@@ -58,6 +58,9 @@ export class APIError extends Error {
  */
 export const COMMIT_OUTCOME_UNKNOWN = "commit_outcome_unknown";
 
+/** Default per-attempt request timeout in milliseconds (matches Go/Python/Java SDKs). */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
 export interface ClientOptions {
   /** Absolute base URL, e.g. "https://olivares.example:8443". */
   endpoint: string;
@@ -70,6 +73,8 @@ export interface ClientOptions {
    * code means the engine issued a write and never learned whether the database
    * applied it, so a second attempt can produce a second durable effect. */
   maxRetries?: number;
+  /** Per-attempt request timeout in milliseconds. Default 30_000 (30s). */
+  timeoutMs?: number;
   /** Replace the transport (custom TLS dispatch, proxies, test fakes). */
   fetch?: typeof fetch;
   /** Replaces the default deprecation handler (a console.warn); called at
@@ -91,9 +96,51 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   /** Per-call tenant override. */
   tenant?: string;
+  /** Per-call abort signal, composed with the request timeout. */
+  signal?: AbortSignal;
+  /** Per-call request timeout in milliseconds; overrides ClientOptions.timeoutMs. */
+  timeoutMs?: number;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function validateTimeoutMs(value: number, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new RangeError(`olivares: ${label} must be a positive finite number`);
+  }
+  return value;
+}
+
+/** Compose a per-attempt timeout with an optional caller-provided AbortSignal. */
+function createAttemptSignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  if (callerSignal?.aborted) {
+    controller.abort(callerSignal.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onCallerAbort = () => {
+    controller.abort(callerSignal?.reason);
+  };
+  callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+  const timer = setTimeout(() => {
+    controller.abort(
+      new DOMException(
+        `olivares: request timed out after ${timeoutMs}ms`,
+        "TimeoutError",
+      ),
+    );
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    },
+  };
+}
 
 /** Extract the rel="deprecation" target from a Link header value. */
 function deprecationLink(link: string | null): string {
@@ -109,6 +156,7 @@ function deprecationLink(link: string | null): string {
 export class ClientCore {
   private readonly endpoint: string;
   private readonly opts: ClientOptions;
+  private readonly timeoutMs: number;
   private readonly userAgent: string;
   private readonly depSeen = new Set<string>();
 
@@ -116,6 +164,9 @@ export class ClientCore {
     const u = new URL(opts.endpoint); // throws on a non-absolute endpoint
     this.endpoint = u.toString().replace(/\/$/, "");
     this.opts = opts;
+    this.timeoutMs = opts.timeoutMs !== undefined
+      ? validateTimeoutMs(opts.timeoutMs, "timeoutMs")
+      : DEFAULT_TIMEOUT_MS;
     const ua = `olivares-client-ts/${VERSION} (api ${API_VERSION})`;
     this.userAgent = opts.userAgent ? `${opts.userAgent} ${ua}` : ua;
   }
@@ -226,6 +277,7 @@ export class ClientCore {
           err.code !== COMMIT_OUTCOME_UNKNOWN &&
           (err.status === 429 || (err.status === 503 && method === "GET"));
         if (!retryable) throw err;
+        if (opts?.signal?.aborted) throw opts.signal.reason;
         const ms =
           err.retryAfterSeconds > 0
             ? err.retryAfterSeconds * 1000
@@ -275,80 +327,94 @@ export class ClientCore {
     }
 
     const doFetch = this.opts.fetch ?? fetch;
-    const runtime = globalThis as typeof globalThis & {
-      process?: { versions?: { node?: string } };
-      Deno?: unknown;
-      Bun?: unknown;
-    };
-    // Browsers hide even same-origin manual redirects. Use their native policy
-    // without probing (which would repeat a write), then check the final origin.
-    const manual = typeof runtime.process?.versions?.node === "string"
-      || runtime.Deno !== undefined || runtime.Bun !== undefined;
+    const timeoutMs = opts?.timeoutMs !== undefined
+      ? validateTimeoutMs(opts.timeoutMs, "timeoutMs")
+      : this.timeoutMs;
+    const { signal, cleanup } = createAttemptSignal(timeoutMs, opts?.signal);
     const origin = new URL(this.endpoint).origin;
     let requestMethod = method;
     let requestBody = body === undefined ? undefined
       : rawRequestContentType !== undefined
         ? new Uint8Array(body as Uint8Array) as unknown as BodyInit
         : JSON.stringify(body);
-    let resp: Response;
-    for (let redirects = 0; ; redirects++) {
-      resp = await doFetch(url, {
-        method: requestMethod, headers, body: requestBody,
-        redirect: manual ? "manual" : "follow",
-      });
-      if (resp.type === "opaqueredirect") {
-        throw new TypeError("olivares: this runtime hides the address of the redirect; set the client's base URL to the server's final address");
-      }
-      if (resp.redirected && new URL(resp.url).origin !== origin) {
-        // Release the response without letting cancellation mask the diagnosis.
-        await resp.body?.cancel().catch(() => {});
-        throw new Error(`olivares: the server redirected to ${new URL(resp.url).origin}; set the client's base URL to it`);
-      }
-      const location = resp.headers.get("Location");
-      if (!manual || ![301, 302, 303, 307, 308].includes(resp.status) || location === null) break;
-      await resp.body?.cancel().catch(() => {});
-      const next = new URL(location, url);
-      if (next.origin !== origin || next.username || next.password) {
-        throw new Error(`olivares: the server redirected to ${next.origin}; set the client's base URL to it`);
-      }
-      if (redirects === 20) throw new TypeError("olivares: too many redirects");
-      // Fetch's method/body rules: POST becomes GET on 301/302; 303 changes
-      // every method except GET/HEAD. 307/308 keep the body only on this origin.
-      if (((resp.status === 301 || resp.status === 302) && requestMethod === "POST")
-        || (resp.status === 303 && requestMethod !== "GET" && requestMethod !== "HEAD")) {
-        requestMethod = "GET";
-        requestBody = undefined;
-        for (const name of Object.keys(headers)) {
-          if (["content-encoding", "content-language", "content-location", "content-type", "content-length"].includes(name.toLowerCase())) {
-            delete headers[name];
+    try {
+      let resp: Response;
+      for (let redirects = 0; ; redirects++) {
+        // Always use redirect: "manual" across every runtime (Node, Deno, Bun,
+        // and browsers). Using redirect: "follow" in browsers would execute a
+        // cross-origin redirect (sending custom headers such as X-Olivares-Tenant
+        // or CSRF headers) before JS can inspect resp.url. Under "manual",
+        // browsers return an opaqueredirect without contacting the redirect
+        // target, which we refuse fail-closed below; server runtimes expose
+        // Location so same-origin redirects still work while cross-origin
+        // redirects are refused before a second request is ever issued.
+        resp = await doFetch(url, {
+          method: requestMethod,
+          headers,
+          body: requestBody,
+          redirect: "manual",
+          signal,
+        });
+        if (resp.type === "opaqueredirect") {
+          await resp.body?.cancel().catch(() => {});
+          throw new TypeError("olivares: this runtime hides the address of the redirect; set the client's base URL to the server's final address");
+        }
+        if (resp.redirected) {
+          const finalOrigin = new URL(resp.url).origin;
+          if (finalOrigin !== origin) {
+            // Release the response without letting cancellation mask the diagnosis.
+            await resp.body?.cancel().catch(() => {});
+            throw new Error(`olivares: the server redirected to ${finalOrigin}; set the client's base URL to it`);
           }
         }
+        const location = resp.headers.get("Location");
+        if (![301, 302, 303, 307, 308].includes(resp.status) || location === null) break;
+        await resp.body?.cancel().catch(() => {});
+        const next = new URL(location, url);
+        if (next.origin !== origin || next.username || next.password) {
+          throw new Error(`olivares: the server redirected to ${next.origin}; set the client's base URL to it`);
+        }
+        if (redirects === 20) throw new TypeError("olivares: too many redirects");
+        // Fetch's method/body rules: POST becomes GET on 301/302; 303 changes
+        // every method except GET/HEAD. 307/308 keep the body only on this origin.
+        if (((resp.status === 301 || resp.status === 302) && requestMethod === "POST")
+          || (resp.status === 303 && requestMethod !== "GET" && requestMethod !== "HEAD")) {
+          requestMethod = "GET";
+          requestBody = undefined;
+          for (const name of Object.keys(headers)) {
+            if (["content-encoding", "content-language", "content-location", "content-type", "content-length"].includes(name.toLowerCase())) {
+              delete headers[name];
+            }
+          }
+        }
+        url = next.href;
       }
-      url = next.href;
-    }
-    this.noticeDeprecation(method, route, path, resp.headers);
+      this.noticeDeprecation(method, route, path, resp.headers);
 
-    const raw = await resp.text();
-    if (resp.ok) return raw;
-    let code = `http_${resp.status}`;
-    let message = raw.trim();
-    try {
-      const envelope = JSON.parse(raw) as { error?: { code?: string; message?: string } };
-      if (envelope.error?.code) {
-        code = envelope.error.code;
-        message = envelope.error.message ?? "";
+      const raw = await resp.text();
+      if (resp.ok) return raw;
+      let code = `http_${resp.status}`;
+      let message = raw.trim();
+      try {
+        const envelope = JSON.parse(raw) as { error?: { code?: string; message?: string } };
+        if (envelope.error?.code) {
+          code = envelope.error.code;
+          message = envelope.error.message ?? "";
+        }
+      } catch {
+        // non-envelope body: keep the raw text as the message
       }
-    } catch {
-      // non-envelope body: keep the raw text as the message
+      const retryAfter = parseInt(resp.headers.get("Retry-After") ?? "", 10);
+      throw new APIError(
+        resp.status,
+        code,
+        message,
+        resp.headers.get("X-Request-ID") ?? "",
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0,
+      );
+    } finally {
+      cleanup();
     }
-    const retryAfter = parseInt(resp.headers.get("Retry-After") ?? "", 10);
-    throw new APIError(
-      resp.status,
-      code,
-      message,
-      resp.headers.get("X-Request-ID") ?? "",
-      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0,
-    );
   }
 
   /** Dedup per ENDPOINT (the route template, matching the server-side

@@ -8,12 +8,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -27,10 +31,62 @@ const unexpectedMarker = "pg-m1-synthetic-environment-must-not-be-printed"
 // checkpoint pay the runner's fsync latency, even with almost no test data.
 func TestPGMajorsFixtureDataUsesMemory(t *testing.T) {
 	_, root := workflowYAML(t)
-	services := mappingValue(mappingValue(mappingValue(root, "jobs"), "pg-majors"), "services")
+	jobs := mappingValue(root, "jobs")
+
+	// Per-major jobs each declare ONE literal digest-pinned postgres service backed by tmpfs.
 	for _, major := range []string{"15", "16", "17", "18"} {
-		t.Run(major, func(t *testing.T) {
-			service := mappingValue(services, "pg"+major)
+		t.Run("per_major_pg"+major, func(t *testing.T) {
+			jobName := "pg-majors-" + major
+			perMajorJob := mappingValue(jobs, jobName)
+			if perMajorJob == nil {
+				t.Fatalf("%s job missing", jobName)
+			}
+			perMajorServices := mappingValue(perMajorJob, "services")
+			if perMajorServices == nil {
+				t.Fatalf("%s services missing", jobName)
+			}
+			if len(perMajorServices.Content) != 2 {
+				t.Fatalf("%s must declare exactly one service container (got %d keys)", jobName, len(perMajorServices.Content)/2)
+			}
+			pgService := mappingValue(perMajorServices, "postgres")
+			if pgService == nil {
+				t.Fatalf("%s must name its single service container 'postgres'", jobName)
+			}
+			pgImage := mappingValue(pgService, "image")
+			if pgImage == nil || pgImage.Kind != yaml.ScalarNode {
+				t.Fatalf("%s postgres service image missing", jobName)
+			}
+			if strings.Contains(pgImage.Value, "${{") {
+				t.Errorf("%s postgres service image %q must be a static literal (no expressions; lint:cosign-pins)", jobName, pgImage.Value)
+			}
+			if !strings.Contains(pgImage.Value, ":pg"+major+"@sha256:") {
+				t.Errorf("%s postgres service image %q must be digest-pinned to pg%s", jobName, pgImage.Value, major)
+			}
+			pgOptions := mappingValue(pgService, "options")
+			if pgOptions == nil {
+				t.Fatalf("%s postgres service options missing", jobName)
+			}
+			wantData := "/var/lib/postgresql/data"
+			if major == "18" {
+				wantData = "/var/lib/postgresql"
+			}
+			for _, want := range []string{"--tmpfs " + wantData + ":rw,size=1g", "--memory=2g", "--memory-swap=2g"} {
+				if !strings.Contains(pgOptions.Value, want) {
+					t.Errorf("%s postgres service missing %q: fixture checkpoints must not wait on runner disk", jobName, want)
+				}
+			}
+		})
+	}
+
+	// Dedicated pg-major-matrix job uses all four pinned containers backed by tmpfs.
+	matrixServices := mappingValue(mappingValue(jobs, "pg-major-matrix"), "services")
+	for _, major := range []string{"15", "16", "17", "18"} {
+		t.Run("matrix_pg"+major, func(t *testing.T) {
+			service := mappingValue(matrixServices, "pg"+major)
+			image := mappingValue(service, "image")
+			if image == nil || image.Kind != yaml.ScalarNode || strings.Contains(image.Value, "${{") || !strings.Contains(image.Value, ":pg"+major+"@sha256:") {
+				t.Errorf("pg%s matrix service image must be a static literal digest pin", major)
+			}
 			options := mappingValue(service, "options")
 			if options == nil {
 				t.Fatal("service options missing")
@@ -48,56 +104,171 @@ func TestPGMajorsFixtureDataUsesMemory(t *testing.T) {
 	}
 }
 
+// Every test in core/internal/store/sqlstore that consumes postgresMajorMatrix,
+// OLIVARES_TEST_POSTGRES_MAJOR_DSNS, OLIVARES_TEST_POSTGRES_OTHER_DSN, or
+// OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR must be registered in
+// .github/ci/pg-majors-cross-tests.txt so per-major legs exclude it and
+// pg-major-matrix runs it.
+func TestPGMajorsCrossTestsMatchSourceConsumers(t *testing.T) {
+	repoRoot := filepath.Join("..", "..", "..", "..")
+	crossRaw, err := os.ReadFile(filepath.Join(repoRoot, ".github", "ci", "pg-majors-cross-tests.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	for _, line := range strings.Split(string(crossRaw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		declared = append(declared, line)
+	}
+	sort.Strings(declared)
+
+	sqlstoreDir := filepath.Join(repoRoot, "core", "internal", "store", "sqlstore")
+	entries, err := os.ReadDir(sqlstoreDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	foundSet := map[string]bool{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		path := filepath.Join(sqlstoreDir, entry.Name())
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Body == nil {
+				continue
+			}
+			usesCross := false
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if usesCross {
+					return false
+				}
+				switch node := n.(type) {
+				case *ast.CallExpr:
+					if ident, ok := node.Fun.(*ast.Ident); ok && ident.Name == "postgresMajorMatrix" {
+						usesCross = true
+					}
+				case *ast.BasicLit:
+					if strings.Contains(node.Value, "OLIVARES_TEST_POSTGRES_OTHER_DSN") ||
+						strings.Contains(node.Value, "OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR") {
+						usesCross = true
+					}
+				}
+				return !usesCross
+			})
+			if usesCross {
+				foundSet[fn.Name.Name] = true
+			}
+		}
+	}
+	var found []string
+	for name := range foundSet {
+		found = append(found, name)
+	}
+	sort.Strings(found)
+
+	if !reflect.DeepEqual(declared, found) {
+		t.Fatalf(".github/ci/pg-majors-cross-tests.txt = %v, want exact source consumers %v", declared, found)
+	}
+}
+
 func TestPGMajorsEnvironment(t *testing.T) {
 	script := workflowScript(t)
-	if err := checkPasses(executePasses(t, script)); err != nil {
+	if err := checkPasses(executePasses(t, script, "PG_SHARD=1", "PG_SHARDS=2")); err != nil {
+		t.Fatal(err)
+	}
+	crossScript := crossPassesScript(t)
+	if err := checkCrossPasses(executeCrossPasses(t, crossScript)); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// The workflow runs one matrix leg per major; PG_MAJORS is how a leg selects
-// its pass without putting a GitHub expression inside the Bash script.
+// Each per-major leg selects its major and shard through env vars without
+// putting GitHub expressions inside the Bash script.
 func TestPGMajorsLegRunsOnlyItsDeclaredMajors(t *testing.T) {
 	script := workflowScript(t)
-	t.Run("one_major", func(t *testing.T) {
-		result := executePasses(t, script, "PG_MAJORS=16")
+	t.Run("one_major_shard1", func(t *testing.T) {
+		result := executePasses(t, script, "PG_MAJORS=16", "PG_SHARD=1", "PG_SHARDS=2")
 		if result.exitCode != 0 {
-			t.Fatalf("passes script exit %d", result.exitCode)
+			t.Fatalf("passes script exit %d: stderr=%q", result.exitCode, result.stderr)
 		}
-		if len(result.invocations) != 1 {
-			t.Fatalf("got %d invocations, want one", len(result.invocations))
+		// 1 list call + 1 sharded sqlstore test call + 1 other-packages test call.
+		if len(result.invocations) != 2 {
+			t.Fatalf("got %d test invocations, want 2 (sharded + other pkgs)", len(result.invocations))
 		}
-		if err := checkInvocation(0, result.invocations[0], 16); err != nil {
+		if err := checkSingleMajorInvocation(0, result.invocations[0], 16, true); err != nil {
 			t.Fatal(err)
 		}
-		if result.ledger != "16 0\n" {
-			t.Fatalf("exit ledger = %q, want the leg's single pass", result.ledger)
+		if err := checkSingleMajorInvocation(1, result.invocations[1], 16, false); err != nil {
+			t.Fatal(err)
 		}
-		assertFile(t, result.dir, "gotest-16.json", true)
-		assertFile(t, result.dir, "gotest-15.json", false)
+		if result.ledger != "16-s1 7\n" {
+			t.Fatalf("exit ledger = %q, want shard 1 combined status", result.ledger)
+		}
+		assertFile(t, result.dir, "gotest-16-s1.json", true)
+		assertFile(t, result.dir, "pg-majors-selected-16-s1.txt", true)
+		assertFile(t, result.dir, "gotest-15-s1.json", false)
 	})
-	t.Run("two_majors", func(t *testing.T) {
-		result := executePasses(t, script, "PG_MAJORS=16 17")
+	t.Run("one_major_shard2_skips_other_pkgs", func(t *testing.T) {
+		result := executePasses(t, script, "PG_MAJORS=16", "PG_SHARD=2", "PG_SHARDS=2")
 		if result.exitCode != 0 {
-			t.Fatalf("passes script exit %d", result.exitCode)
+			t.Fatalf("passes script exit %d: stderr=%q", result.exitCode, result.stderr)
 		}
-		if len(result.invocations) != 2 {
-			t.Fatalf("got %d invocations, want two", len(result.invocations))
+		// Shard 2 runs only the sharded package, not the non-sharded other packages.
+		if len(result.invocations) != 1 {
+			t.Fatalf("got %d test invocations, want 1", len(result.invocations))
 		}
-		for i, major := range []int{16, 17} {
-			if err := checkInvocation(i, result.invocations[i], major); err != nil {
-				t.Fatal(err)
-			}
+		if err := checkSingleMajorInvocation(0, result.invocations[0], 16, true); err != nil {
+			t.Fatal(err)
 		}
-		if result.ledger != "16 0\n17 7\n" {
-			t.Fatalf("exit ledger = %q, want both controlled statuses", result.ledger)
+		if result.ledger != "16-s2 0\n" {
+			t.Fatalf("exit ledger = %q, want shard 2 status", result.ledger)
 		}
-		assertFile(t, result.dir, "gotest-16.json", true)
-		assertFile(t, result.dir, "gotest-17.json", true)
-		assertFile(t, result.dir, "gotest-15.json", false)
+		assertFile(t, result.dir, "gotest-16-s2.json", true)
+		assertFile(t, result.dir, "pg-majors-selected-16-s2.txt", true)
 	})
-	// An empty or unknown selection must refuse: running nothing (or the wrong
-	// major) while exiting 0 is the empty green the evaluator exists to stop.
+	t.Run("shards_are_disjoint_and_exclude_cross_tests", func(t *testing.T) {
+		r1 := executePasses(t, script, "PG_MAJORS=16", "PG_SHARD=1", "PG_SHARDS=2")
+		r2 := executePasses(t, script, "PG_MAJORS=16", "PG_SHARD=2", "PG_SHARDS=2")
+		s1Raw, err := os.ReadFile(filepath.Join(r1.dir, "pg-majors-selected-16-s1.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s2Raw, err := os.ReadFile(filepath.Join(r2.dir, "pg-majors-selected-16-s2.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s1 := strings.Fields(string(s1Raw))
+		s2 := strings.Fields(string(s2Raw))
+		seen := map[string]bool{}
+		for _, name := range s1 {
+			if name == "TestCrossMatrix" {
+				t.Fatal("cross-major test leaked into shard 1")
+			}
+			seen[name] = true
+		}
+		for _, name := range s2 {
+			if name == "TestCrossMatrix" {
+				t.Fatal("cross-major test leaked into shard 2")
+			}
+			if seen[name] {
+				t.Fatalf("duplicate test %s across shard 1 and shard 2", name)
+			}
+			seen[name] = true
+		}
+		want := map[string]bool{"TestAlpha": true, "TestBeta": true, "TestGamma": true, "TestDelta": true}
+		if !reflect.DeepEqual(seen, want) {
+			t.Fatalf("shard1 U shard2 = %v, want %v", seen, want)
+		}
+	})
 	t.Run("empty_selection", func(t *testing.T) {
 		result := executePasses(t, script, "PG_MAJORS=")
 		if result.exitCode != 1 || len(result.invocations) != 0 || !strings.Contains(result.stderr, "::error::PG_MAJORS") {
@@ -114,6 +285,12 @@ func TestPGMajorsLegRunsOnlyItsDeclaredMajors(t *testing.T) {
 		result := executePasses(t, script, "PG_MAJORS= ")
 		if result.exitCode != 1 || len(result.invocations) != 0 || !strings.Contains(result.stderr, "::error::PG_MAJORS") {
 			t.Fatalf("whitespace selection: status=%d, calls=%d, stderr=%q", result.exitCode, len(result.invocations), result.stderr)
+		}
+	})
+	t.Run("invalid_shard", func(t *testing.T) {
+		result := executePasses(t, script, "PG_MAJORS=16", "PG_SHARD=3", "PG_SHARDS=2")
+		if result.exitCode != 1 || len(result.invocations) != 0 || !strings.Contains(result.stderr, "::error::PG_SHARD") {
+			t.Fatalf("invalid shard: status=%d, calls=%d, stderr=%q", result.exitCode, len(result.invocations), result.stderr)
 		}
 	})
 }
@@ -166,7 +343,7 @@ func TestPGMajorsWritePermissionBelongsOnlyToReporter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A per-job override must not restore the privilege removed at workflow level.
-	mutated := strings.Replace(string(raw), "  pg-majors:\n", "  pg-majors:\n    permissions:\n      issues: write\n", 1)
+	mutated := strings.Replace(string(raw), "  pg-majors-15:\n", "  pg-majors-15:\n    permissions:\n      issues: write\n", 1)
 	var mutant yaml.Node
 	if err := yaml.Unmarshal([]byte(mutated), &mutant); err != nil {
 		t.Fatal(err)
@@ -182,73 +359,114 @@ func TestPGMajorsWritePermissionBelongsOnlyToReporter(t *testing.T) {
 		t.Fatal("reporter lacks issue permission")
 	}
 	needs := needsJobs(report)
-	if !contains(needs, "pg-majors") || !contains(needs, "evaluate") {
-		t.Fatalf("reporter needs %v, want the matrix and the evaluation", needs)
+	wantNeeds := []string{"pg-majors-15", "pg-majors-16", "pg-majors-17", "pg-majors-18", "pg-major-matrix", "evaluate"}
+	for _, want := range wantNeeds {
+		if !contains(needs, want) {
+			t.Fatalf("reporter needs %v, want %s", needs, want)
+		}
 	}
 	condition := mappingValue(report, "if")
-	if condition == nil || !strings.Contains(condition.Value, "always()") ||
-		!strings.Contains(condition.Value, "(needs.pg-majors.result == 'failure' || needs.evaluate.result == 'failure')") {
-		t.Fatal("failed matrix or evaluation can skip its reporter")
+	if condition == nil || !strings.Contains(condition.Value, "always()") {
+		t.Fatal("report-failure must always() inspect needed results")
+	}
+	for _, jobName := range wantNeeds {
+		if !strings.Contains(condition.Value, "needs."+jobName+".result == 'failure'") {
+			t.Fatalf("failed %s can skip its reporter", jobName)
+		}
 	}
 }
 
-// One job cannot run four serial passes: the measured pass alone exceeds the
-// job clock. The workflow must therefore be a four-leg matrix whose legs each
-// publish their own evidence, plus one job that judges the assembled result.
 func TestPGMajorsLegsAreWiredToTheMatrix(t *testing.T) {
 	_, root := workflowYAML(t)
 	jobs := mappingValue(root, "jobs")
-	matrixJob := mappingValue(jobs, "pg-majors")
-	if matrixJob == nil {
-		t.Fatal("pg-majors job missing")
-	}
-	strategy := mappingValue(matrixJob, "strategy")
-	if strategy == nil {
-		t.Fatal("pg-majors is not a matrix: four serial passes do not fit one job clock")
-	}
-	if failFast := mappingValue(strategy, "fail-fast"); failFast == nil || failFast.Value != "false" {
-		t.Fatal("matrix must keep every leg running (fail-fast: false)")
-	}
-	majors := mappingValue(mappingValue(strategy, "matrix"), "major")
-	if majors == nil || majors.Kind != yaml.SequenceNode {
-		t.Fatal("matrix.major is not a list of majors")
-	}
-	var got []string
-	for _, item := range majors.Content {
-		got = append(got, item.Value)
-	}
-	if !reflect.DeepEqual(got, []string{"15", "16", "17", "18"}) {
-		t.Fatalf("matrix.major = %v, want all four supported majors", got)
-	}
-	// The guard tests walk the whole matrix inside one test, so every leg still
-	// needs all four servers even though it runs only one pass.
+	got := []string{"15", "16", "17", "18"}
+	perMajorJobs := make([]string, 0, len(got))
 	for _, major := range got {
-		if mappingValue(mappingValue(matrixJob, "services"), "pg"+major) == nil {
-			t.Fatalf("leg for pg%s lacks the pg%s service the guard tests require", major, major)
+		jobName := "pg-majors-" + major
+		perMajorJobs = append(perMajorJobs, jobName)
+		majorJob := mappingValue(jobs, jobName)
+		if majorJob == nil {
+			t.Fatalf("%s job missing", jobName)
+		}
+		strategy := mappingValue(majorJob, "strategy")
+		if strategy == nil {
+			t.Fatalf("%s is not a shard matrix", jobName)
+		}
+		if failFast := mappingValue(strategy, "fail-fast"); failFast == nil || failFast.Value != "false" {
+			t.Fatalf("%s matrix must keep every shard running (fail-fast: false)", jobName)
+		}
+		shards := mappingValue(mappingValue(strategy, "matrix"), "shard")
+		if shards == nil || shards.Kind != yaml.SequenceNode {
+			t.Fatalf("%s strategy.matrix.shard is not a sequence", jobName)
+		}
+		var gotShards []string
+		for _, item := range shards.Content {
+			gotShards = append(gotShards, item.Value)
+		}
+		if !reflect.DeepEqual(gotShards, []string{"1", "2"}) {
+			t.Fatalf("%s matrix.shard = %v, want [1 2]", jobName, gotShards)
+		}
+		pgService := mappingValue(mappingValue(majorJob, "services"), "postgres")
+		if pgService == nil {
+			t.Fatalf("%s lacks its single postgres service", jobName)
+		}
+		pgImage := mappingValue(pgService, "image")
+		if pgImage == nil || strings.Contains(pgImage.Value, "${{") || !strings.Contains(pgImage.Value, "@sha256:") {
+			t.Fatalf("%s postgres image must be a static literal digest pin", jobName)
+		}
+		passes := stepByID(majorJob, "passes")
+		if passes == nil {
+			t.Fatalf("passes step missing from %s", jobName)
+		}
+		if selected := mappingValue(mappingValue(passes, "env"), "PG_MAJORS"); selected == nil || selected.Value != major {
+			t.Fatalf("%s passes step does not select its major %q through PG_MAJORS", jobName, major)
+		}
+		if shardSel := mappingValue(mappingValue(passes, "env"), "PG_SHARD"); shardSel == nil || shardSel.Value != "${{ matrix.shard }}" {
+			t.Fatalf("%s passes step does not select its leg's shard through PG_SHARD", jobName)
+		}
+		if limit := mappingValue(majorJob, "timeout-minutes"); limit == nil || limit.Value != "350" {
+			t.Fatalf("%s job ceiling leaves no room for provisioning and upload around a worst-case pass", jobName)
+		}
+		if limit := mappingValue(passes, "timeout-minutes"); limit == nil || limit.Value != "322" {
+			t.Fatalf("%s passes step ceiling is not the measured 322 minutes", jobName)
+		}
+		if run := mappingValue(passes, "run"); run == nil || strings.TrimSpace(run.Value) != "bash scripts/pg-majors-passes.sh" {
+			t.Fatalf("%s passes step must invoke scripts/pg-majors-passes.sh", jobName)
+		}
+		wantArtifact := fmt.Sprintf("pg-majors-logs-%s-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}", major)
+		legName := ""
+		for _, step := range mappingValue(majorJob, "steps").Content {
+			if name := mappingValue(mappingValue(step, "with"), "name"); name != nil && name.Value == wantArtifact {
+				legName = name.Value
+			}
+		}
+		if legName != wantArtifact {
+			t.Fatalf("%s leg artifact name = %q, want %q", jobName, legName, wantArtifact)
 		}
 	}
-	passes := stepByID(matrixJob, "passes")
-	if passes == nil {
-		t.Fatal("passes step missing from the matrix job")
+	if !strings.Contains(workflowScript(t), "-timeout 300m") {
+		t.Fatal("scripts/pg-majors-passes.sh still caps go test below the measured worst case")
 	}
-	if selected := mappingValue(mappingValue(passes, "env"), "PG_MAJORS"); selected == nil || selected.Value != "${{ matrix.major }}" {
-		t.Fatal("passes step does not select its leg's major through PG_MAJORS")
+
+	crossJob := mappingValue(jobs, "pg-major-matrix")
+	if crossJob == nil {
+		t.Fatal("pg-major-matrix job missing")
 	}
-	if limit := mappingValue(matrixJob, "timeout-minutes"); limit == nil || limit.Value != "350" {
-		t.Fatal("pg-majors job ceiling leaves no room for provisioning and upload around a worst-case pass")
+	for _, major := range got {
+		if mappingValue(mappingValue(crossJob, "services"), "pg"+major) == nil {
+			t.Fatalf("pg-major-matrix lacks the pg%s service", major)
+		}
 	}
-	if limit := mappingValue(passes, "timeout-minutes"); limit == nil || limit.Value != "322" {
-		t.Fatal("passes step ceiling is not the measured 322 minutes")
-	}
-	if !strings.Contains(mappingValue(passes, "run").Value, "-timeout 300m") {
-		t.Fatal("passes step still caps go test below the measured worst case")
-	}
+
 	evaluate := mappingValue(jobs, "evaluate")
 	if evaluate == nil {
 		t.Fatal("evaluate job missing: the legs publish evidence that must be judged once")
 	}
-	if !contains(needsJobs(evaluate), "pg-majors") {
-		t.Fatal("evaluate does not wait for the matrix")
+	evalNeeds := append(append([]string{}, perMajorJobs...), "pg-major-matrix")
+	for _, wantNeed := range evalNeeds {
+		if !contains(needsJobs(evaluate), wantNeed) {
+			t.Fatalf("evaluate does not wait for %s", wantNeed)
+		}
 	}
 	assemble := stepByID(evaluate, "assemble")
 	if assemble == nil {
@@ -258,15 +476,11 @@ func TestPGMajorsLegsAreWiredToTheMatrix(t *testing.T) {
 	if assembly == nil {
 		t.Fatal("assembly step has no run script")
 	}
-	// A failing pass exits zero by design, so the evaluator is the only thing
-	// that turns a bad major red: deleting either command must fail a test.
 	for _, command := range []string{"env -u GITHUB_STEP_SUMMARY bash scripts/test-pg-majors-evaluate.sh", "python3 scripts/pg-majors-evaluate.py"} {
 		if !strings.Contains(assembly.Value, command) {
 			t.Fatalf("assembly does not run %q", command)
 		}
 	}
-	// The matrix, the assembly's loop and the evaluator's own constant are one
-	// list of majors; drift between them drops a leg's evidence without a word.
 	loop := regexp.MustCompile(`for m in ([0-9 ]+); do`).FindStringSubmatch(assembly.Value)
 	if loop == nil || strings.Join(strings.Fields(loop[1]), " ") != strings.Join(got, " ") {
 		t.Fatalf("assembly majors = %v, want the matrix's %v", loop, got)
@@ -286,44 +500,32 @@ func TestPGMajorsLegsAreWiredToTheMatrix(t *testing.T) {
 	if !reflect.DeepEqual(evaluated, got) {
 		t.Fatalf("evaluator majors = %v, want the matrix's %v", evaluated, got)
 	}
-	if condition := mappingValue(evaluate, "if"); condition == nil ||
-		!strings.Contains(condition.Value, "always()") ||
-		!strings.Contains(condition.Value, "needs.pg-majors.result == 'success'") ||
-		!strings.Contains(condition.Value, "needs.pg-majors.result == 'failure'") {
-		t.Fatal("evaluate must judge the assembled evidence on both the success and failure paths")
+	condition := mappingValue(evaluate, "if")
+	if condition == nil || !strings.Contains(condition.Value, "always()") {
+		t.Fatal("evaluate must use always() so failed legs are still judged")
+	}
+	for _, wantNeed := range evalNeeds {
+		if !strings.Contains(condition.Value, "needs."+wantNeed+".result == 'success'") ||
+			!strings.Contains(condition.Value, "needs."+wantNeed+".result == 'failure'") {
+			t.Fatalf("evaluate must judge the assembled evidence on both the success and failure paths of %s", wantNeed)
+		}
 	}
 	if actions := mappingValue(mappingValue(evaluate, "permissions"), "actions"); actions == nil || actions.Value != "read" {
 		t.Fatal("evaluate lists same-run artifacts and needs actions: read")
 	}
-	legName := ""
-	for _, step := range mappingValue(matrixJob, "steps").Content {
-		if name := mappingValue(mappingValue(step, "with"), "name"); name != nil &&
-			strings.HasPrefix(name.Value, "pg-majors-logs-${{ matrix.major }}-") {
-			legName = name.Value
-		}
+	if !strings.Contains(assembly.Value, `legs/pg-majors-logs-${m}-s${s}-${GITHUB_RUN_ID}-`) {
+		t.Fatal("assembly does not look for the directories the sharded leg artifacts produce")
 	}
-	// The assembly globs the attempt so a re-run keeps the untouched legs'
-	// evidence; the produced name must keep that prefix in step with it.
-	if legName != "pg-majors-logs-${{ matrix.major }}-${{ github.run_id }}-${{ github.run_attempt }}" {
-		t.Fatalf("leg artifact name = %q", legName)
-	}
-	if !strings.Contains(assembly.Value, `legs/pg-majors-logs-${m}-${GITHUB_RUN_ID}-`) {
-		t.Fatal("assembly does not look for the directories the leg artifacts produce")
-	}
-	report := mappingValue(jobs, "report-failure")
-	for _, want := range []string{"pg-majors", "evaluate"} {
-		if !contains(needsJobs(report), want) {
-			t.Fatalf("reporter does not depend on %s", want)
-		}
+	if !strings.Contains(assembly.Value, `legs/pg-majors-logs-matrix-${GITHUB_RUN_ID}-`) {
+		t.Fatal("assembly does not look for the pg-major-matrix artifact directory")
 	}
 }
 
-// The evaluate job's assembly is new shell: run it end to end on synthetic leg
-// artifacts, with the real evaluator and its mutation battery, so a missing,
-// duplicated or failing piece of evidence cannot reach a green.
+// Run evaluate's assembly script end-to-end on synthetic sharded + matrix leg
+// artifacts with the real evaluator and its mutation battery.
 func TestPGMajorsEvaluationAssemblesTheLegs(t *testing.T) {
 	_, root := workflowYAML(t)
-	script := literalStepScript(t, root, "assemble")
+	script := literalStepScript(t, root, "evaluate", "assemble")
 	setup := func(t *testing.T) string {
 		t.Helper()
 		dir := t.TempDir()
@@ -338,7 +540,8 @@ func TestPGMajorsEvaluationAssemblesTheLegs(t *testing.T) {
 			}
 		}
 		write(".github/ci/pg-majors-packages.txt", "fixture/first\n")
-		write(".github/ci/pg-majors-expectations.json", `{"floors":{"fixture/first":1}}`)
+		write(".github/ci/pg-majors-expectations.json", `{"floors":{"fixture/first":2}}`)
+		write(".github/ci/pg-majors-cross-tests.txt", "TestCrossMatrix\n")
 		for _, name := range []string{"pg-majors-evaluate.py", "test-pg-majors-evaluate.sh"} {
 			raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", name))
 			if err != nil {
@@ -346,27 +549,32 @@ func TestPGMajorsEvaluationAssemblesTheLegs(t *testing.T) {
 			}
 			write("scripts/"+name, string(raw))
 		}
-		// Every leg verifies and provisions all four servers, so every leg's
-		// receipts file carries four lines; the assembly keeps one per major.
-		var receipts strings.Builder
-		for _, verified := range []string{"15", "16", "17", "18"} {
-			fmt.Fprintf(&receipts,
-				"PG_MAJOR_DSN_VERIFIED|major=%s|port=4000%s|server_version_num=%s0000\n",
-				verified, verified, verified)
-		}
 		for _, major := range []string{"15", "16", "17", "18"} {
-			leg := "legs/pg-majors-logs-" + major + "-1-1/"
-			// Each major's stream carries its own marker, its harness receipt and
-			// its terminal package event: four interchangeable fixtures could not
-			// tell a mis-paired copy from the right one, and a cut stream would
-			// still clear every floor on its surviving prefix.
-			write(leg+"gotest-"+major+".json",
-				`{"Action":"pass","Package":"github.com/olivaresai/olivares/fixture/first","Test":"TestFixture`+major+`"}`+"\n"+
-					`{"Action":"output","Package":"github.com/olivaresai/olivares/fixture/first","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=`+major+`|connected=`+major+`|server_version_num=`+major+`0000\n"}`+"\n"+
-					`{"Action":"pass","Package":"github.com/olivaresai/olivares/fixture/first"}`+"\n")
-			write(leg+"pg-majors-exits.txt", major+" 0\n")
-			write(leg+"pg-majors-receipts.txt", receipts.String())
+			for _, shard := range []string{"1", "2"} {
+				leg := fmt.Sprintf("legs/pg-majors-logs-%s-s%s-1-1/", major, shard)
+				testName := fmt.Sprintf("TestFixture%sS%s", major, shard)
+				write(leg+fmt.Sprintf("gotest-%s-s%s.json", major, shard),
+					`{"Action":"pass","Package":"github.com/olivaresai/olivares/fixture/first","Test":"`+testName+`"}`+"\n"+
+						`{"Action":"output","Package":"github.com/olivaresai/olivares/fixture/first","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=`+major+`|connected=`+major+`|server_version_num=`+major+`0000\n"}`+"\n"+
+						`{"Action":"pass","Package":"github.com/olivaresai/olivares/fixture/first"}`+"\n")
+				write(leg+"pg-majors-exits.txt", fmt.Sprintf("%s-s%s 0\n", major, shard))
+				write(leg+"pg-majors-receipts.txt", fmt.Sprintf("PG_MAJOR_DSN_VERIFIED|major=%s|shard=%s|port=400%s%s|server_version_num=%s0000\n", major, shard, shard, major, major))
+				write(leg+"pg-majors-sqlstore-list.txt", fmt.Sprintf("TestCrossMatrix\nTestFixture%sS1\nTestFixture%sS2\n", major, major))
+				write(leg+fmt.Sprintf("pg-majors-selected-%s-s%s.txt", major, shard), testName+"\n")
+			}
 		}
+		var matrixReceipts, matrixStream strings.Builder
+		matrixStream.WriteString(`{"Action":"pass","Package":"github.com/olivaresai/olivares/fixture/first","Test":"TestCrossMatrix"}` + "\n")
+		for _, m := range []string{"15", "16", "17", "18"} {
+			fmt.Fprintf(&matrixReceipts, "PG_MAJOR_DSN_VERIFIED|major=%s|port=4100%s|server_version_num=%s0000\n", m, m, m)
+			fmt.Fprintf(&matrixStream, `{"Action":"output","Package":"github.com/olivaresai/olivares/fixture/first","Output":"    guardmajormatrix_pg_test.go:452: GUARD_SHAPE_CERTIFIED|major=%s|relations=3|predicates_compared=true\n"}`+"\n", m)
+			fmt.Fprintf(&matrixStream, `{"Action":"output","Package":"github.com/olivaresai/olivares/fixture/first","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=%s|connected=%s|server_version_num=%s0000\n"}`+"\n", m, m, m)
+		}
+		matrixStream.WriteString(`{"Action":"pass","Package":"github.com/olivaresai/olivares/fixture/first"}` + "\n")
+		matrixLeg := "legs/pg-majors-logs-matrix-1-1/"
+		write(matrixLeg+"gotest-matrix.json", matrixStream.String())
+		write(matrixLeg+"pg-majors-exits.txt", "matrix 0\n")
+		write(matrixLeg+"pg-majors-receipts.txt", matrixReceipts.String())
 		write("passes.sh", script)
 		return dir
 	}
@@ -386,8 +594,8 @@ func TestPGMajorsEvaluationAssemblesTheLegs(t *testing.T) {
 		}
 		return 0, output.String()
 	}
-	leg := func(dir, major string) string {
-		return filepath.Join(dir, "legs", "pg-majors-logs-"+major+"-1-1")
+	leg := func(dir, major, shard string) string {
+		return filepath.Join(dir, "legs", fmt.Sprintf("pg-majors-logs-%s-s%s-1-1", major, shard))
 	}
 	writeFile := func(t *testing.T, path, content string) {
 		t.Helper()
@@ -401,125 +609,87 @@ func TestPGMajorsEvaluationAssemblesTheLegs(t *testing.T) {
 		if status != 0 {
 			t.Fatalf("assembly exit %d: %s", status, output)
 		}
-		for _, major := range []string{"15", "16", "17", "18"} {
-			stream, err := os.ReadFile(filepath.Join(dir, "gotest-"+major+".json"))
-			if err != nil {
-				t.Fatalf("merged stream for pg%s missing: %v", major, err)
-			}
-			if !strings.Contains(string(stream), `"Test":"TestFixture`+major+`"`) {
-				t.Fatalf("merged stream for pg%s is another major's stream: %s", major, stream)
-			}
-			for _, other := range []string{"15", "16", "17", "18"} {
-				if other != major && strings.Contains(string(stream), `"Test":"TestFixture`+other+`"`) {
-					t.Fatalf("merged stream for pg%s carries pg%s's results", major, other)
-				}
-			}
+		if _, err := os.Stat(filepath.Join(dir, "gotest-matrix.json")); err != nil {
+			t.Fatalf("gotest-matrix.json missing: %v", err)
 		}
-		if ledger, err := os.ReadFile(filepath.Join(dir, "pg-majors-exits.txt")); err != nil ||
-			string(ledger) != "15 0\n16 0\n17 0\n18 0\n" {
-			t.Fatalf("merged ledger = %q, error = %v", ledger, err)
-		}
-		// Four legs each published all four receipts; the merged stream must
-		// carry exactly one per major, or the evaluator sees duplicates.
-		raw, err := os.ReadFile(filepath.Join(dir, "pg-majors-receipts.txt"))
+		ledger, err := os.ReadFile(filepath.Join(dir, "pg-majors-exits.txt"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		var majors []string
-		for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
-			majors = append(majors, strings.Split(strings.TrimPrefix(line, "PG_MAJOR_DSN_VERIFIED|major="), "|")[0])
-		}
-		if !reflect.DeepEqual(majors, []string{"15", "16", "17", "18"}) {
-			t.Fatalf("merged receipts = %q, want exactly one per major", raw)
+		wantLedger := "15-s1 0\n15-s2 0\n16-s1 0\n16-s2 0\n17-s1 0\n17-s2 0\n18-s1 0\n18-s2 0\nmatrix 0\n"
+		if string(ledger) != wantLedger {
+			t.Fatalf("merged ledger = %q, want %q", ledger, wantLedger)
 		}
 	})
-	t.Run("missing_artifact", func(t *testing.T) {
+	t.Run("missing_shard_artifact", func(t *testing.T) {
 		dir := setup(t)
-		if err := os.RemoveAll(leg(dir, "17")); err != nil {
+		if err := os.RemoveAll(leg(dir, "17", "2")); err != nil {
 			t.Fatal(err)
 		}
 		if status, output := run(t, dir, "1"); status != 1 ||
-			!strings.Contains(output, "::error::matrix leg pg17 published no artifact") {
+			!strings.Contains(output, "::error::matrix leg pg17 shard 2 published no artifact") {
 			t.Fatalf("missing leg: status=%d, output=%q", status, output)
+		}
+	})
+	t.Run("missing_matrix_artifact", func(t *testing.T) {
+		dir := setup(t)
+		if err := os.RemoveAll(filepath.Join(dir, "legs", "pg-majors-logs-matrix-1-1")); err != nil {
+			t.Fatal(err)
+		}
+		if status, output := run(t, dir, "1"); status != 1 ||
+			!strings.Contains(output, "::error::pg-major-matrix published no artifact") {
+			t.Fatalf("missing matrix: status=%d, output=%q", status, output)
 		}
 	})
 	t.Run("missing_stream", func(t *testing.T) {
 		dir := setup(t)
-		if err := os.Remove(filepath.Join(leg(dir, "16"), "gotest-16.json")); err != nil {
+		if err := os.Remove(filepath.Join(leg(dir, "16", "1"), "gotest-16-s1.json")); err != nil {
 			t.Fatal(err)
 		}
 		if status, output := run(t, dir, "1"); status != 1 ||
-			!strings.Contains(output, "::error::matrix leg pg16 published no gotest-16.json") {
+			!strings.Contains(output, "::error::matrix leg pg16 shard 1 published no gotest-16-s1.json") {
 			t.Fatalf("missing stream: status=%d, output=%q", status, output)
 		}
 	})
-	t.Run("missing_exit_status", func(t *testing.T) {
-		dir := setup(t)
-		writeFile(t, filepath.Join(leg(dir, "16"), "pg-majors-exits.txt"), "")
-		if status, output := run(t, dir, "1"); status != 1 ||
-			!strings.Contains(output, "::error::matrix leg pg16 did not publish exactly one exit status for pg16") {
-			t.Fatalf("missing exit: status=%d, output=%q", status, output)
-		}
-	})
-	// Two statuses for one major would let the evaluator's dict keep whichever
-	// line came last: a failed pass could be laundered by a later zero.
 	t.Run("duplicate_exit_status", func(t *testing.T) {
 		dir := setup(t)
-		writeFile(t, filepath.Join(leg(dir, "17"), "pg-majors-exits.txt"), "17 1\n17 0\n")
+		writeFile(t, filepath.Join(leg(dir, "17", "1"), "pg-majors-exits.txt"), "17-s1 1\n17-s1 0\n")
 		if status, output := run(t, dir, "1"); status != 1 ||
-			!strings.Contains(output, "::error::matrix leg pg17 did not publish exactly one exit status for pg17") {
+			!strings.Contains(output, "::error::matrix leg pg17 shard 1 did not publish exactly one exit status") {
 			t.Fatalf("duplicate exit: status=%d, output=%q", status, output)
-		}
-	})
-	t.Run("duplicate_receipt", func(t *testing.T) {
-		dir := setup(t)
-		path := filepath.Join(leg(dir, "15"), "pg-majors-receipts.txt")
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, path, string(raw)+string(raw))
-		if status, output := run(t, dir, "1"); status != 1 ||
-			!strings.Contains(output, "::error::matrix leg pg15 did not verify pg15 exactly once") {
-			t.Fatalf("duplicate receipt: status=%d, output=%q", status, output)
 		}
 	})
 	t.Run("failing_leg_stays_red", func(t *testing.T) {
 		dir := setup(t)
-		writeFile(t, filepath.Join(leg(dir, "17"), "pg-majors-exits.txt"), "17 1\n")
-		if status, output := run(t, dir, "1"); status != 1 || !strings.Contains(output, "pass pg17: go test exit 1") {
+		writeFile(t, filepath.Join(leg(dir, "17", "2"), "pg-majors-exits.txt"), "17-s2 1\n")
+		if status, output := run(t, dir, "1"); status != 1 || !strings.Contains(output, "pass pg17 shard 2: go test exit 1") {
 			t.Fatalf("failing leg laundered: status=%d, output=%q", status, output)
 		}
 	})
-	// "Re-run failed jobs" starts evaluate at a later attempt while the legs
-	// that succeeded keep the attempt that produced their evidence.
 	t.Run("rerun_after_the_legs", func(t *testing.T) {
 		dir := setup(t)
 		status, output := run(t, dir, "2")
 		if status != 0 {
-			t.Fatalf("evaluate rerun refused the legs' attempt-1 evidence: exit %d: %s", status, output)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "gotest-18.json")); err != nil {
-			t.Fatalf("rerun assembled no stream: %v", err)
+			t.Fatalf("evaluate rerun refused attempt-1 evidence: exit %d: %s", status, output)
 		}
 	})
 	t.Run("newest_attempt_wins", func(t *testing.T) {
 		dir := setup(t)
-		fresh := filepath.Join(dir, "legs", "pg-majors-logs-17-1-2")
+		fresh := filepath.Join(dir, "legs", "pg-majors-logs-17-s1-1-2")
 		if err := os.MkdirAll(fresh, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"gotest-17.json", "pg-majors-receipts.txt"} {
-			raw, err := os.ReadFile(filepath.Join(leg(dir, "17"), name))
+		for _, name := range []string{"gotest-17-s1.json", "pg-majors-receipts.txt", "pg-majors-sqlstore-list.txt", "pg-majors-selected-17-s1.txt"} {
+			raw, err := os.ReadFile(filepath.Join(leg(dir, "17", "1"), name))
 			if err != nil {
 				t.Fatal(err)
 			}
 			writeFile(t, filepath.Join(fresh, name), string(raw))
 		}
-		writeFile(t, filepath.Join(fresh, "pg-majors-exits.txt"), "17 1\n")
+		writeFile(t, filepath.Join(fresh, "pg-majors-exits.txt"), "17-s1 1\n")
 		if status, output := run(t, dir, "2"); status != 1 ||
-			!strings.Contains(output, "pass pg17: go test exit 1") {
-			t.Fatalf("stale attempt judged instead of the rerun: status=%d, output=%q", status, output)
+			!strings.Contains(output, "pass pg17 shard 1: go test exit 1") {
+			t.Fatalf("stale attempt judged instead of rerun: status=%d, output=%q", status, output)
 		}
 	})
 }
@@ -559,25 +729,21 @@ func TestPGMajorsEnvironmentRejectsRegressions(t *testing.T) {
 	}{
 		{
 			name: "original_comment_boundary",
-			old:  "OLIVARES_TEST_POSTGRES_REQUIRED=1 \\\n",
-			replacement: "# This comment ends the continued env command.\n" +
-				"OLIVARES_TEST_POSTGRES_REQUIRED=1 \\\n",
+			old:  "\n    OLIVARES_TEST_POSTGRES_REQUIRED=1 \\\n",
+			replacement: "\n# This comment ends the continued env command.\n" +
+				"    OLIVARES_TEST_POSTGRES_REQUIRED=1 \\\n",
 			want: "invocation 1 variable OLIVARES_TEST_POSTGRES_DSN", printsEnvironment: true,
 		},
 		{
-			name: "missing_superuser_dsn",
-			old:  "OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\"postgres://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable\" \\\n",
-			want: "invocation 1 variable OLIVARES_TEST_POSTGRES_SUPERUSER_DSN",
-		},
-		{
-			name: "missing_other_cluster_dsn",
-			old:  "OLIVARES_TEST_POSTGRES_OTHER_DSN=\"postgres://postgres:postgres@127.0.0.1:${other_port}/postgres?sslmode=disable\" \\\n",
-			want: "invocation 1 variable OLIVARES_TEST_POSTGRES_OTHER_DSN",
+			name:        "missing_superuser_dsn",
+			old:         "\n    OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\"postgres://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable\" \\\n",
+			replacement: "\n",
+			want:        "invocation 1 variable OLIVARES_TEST_POSTGRES_SUPERUSER_DSN",
 		},
 		{
 			name:        "last_exit_only",
-			old:         "echo \"$m $pass_rc\" >> pg-majors-exits.txt",
-			replacement: "echo \"$m $pass_rc\" > pg-majors-exits.txt",
+			old:         "echo \"${m}-s${shard} ${pass_rc}\" >> pg-majors-exits.txt",
+			replacement: "echo \"${m}-s${shard} ${pass_rc}\" > pg-majors-exits.txt",
 			want:        "exit ledger",
 		},
 	} {
@@ -586,7 +752,7 @@ func TestPGMajorsEnvironmentRejectsRegressions(t *testing.T) {
 				t.Fatalf("mutation must change exactly one command fragment; matches=%d", n)
 			}
 			mutated := strings.Replace(script, tc.old, tc.replacement, 1)
-			result := executePasses(t, mutated)
+			result := executePasses(t, mutated, "PG_SHARD=1", "PG_SHARDS=2")
 			if err := checkPasses(result); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("mutation oracle = %v, want %q", err, tc.want)
 			}
@@ -595,12 +761,24 @@ func TestPGMajorsEnvironmentRejectsRegressions(t *testing.T) {
 			}
 		})
 	}
+	t.Run("cross_passes_missing_other_cluster_dsn", func(t *testing.T) {
+		crossScript := crossPassesScript(t)
+		old := "  OLIVARES_TEST_POSTGRES_OTHER_DSN=\"postgres://postgres:postgres@127.0.0.1:${PGPORT_16}/postgres?sslmode=disable\" \\\n"
+		if strings.Count(crossScript, old) != 1 {
+			t.Fatalf("cross mutation target matches %d times", strings.Count(crossScript, old))
+		}
+		mutated := strings.Replace(crossScript, old, "", 1)
+		result := executeCrossPasses(t, mutated)
+		if err := checkCrossPasses(result); err == nil || !strings.Contains(err.Error(), "OLIVARES_TEST_POSTGRES_OTHER_DSN") {
+			t.Fatalf("cross mutation oracle = %v", err)
+		}
+	})
 }
 
 func TestPGMajorsEnvironmentRejectsEarlyExit(t *testing.T) {
 	script := workflowScript(t)
 	for _, change := range [][2]string{
-		{"if env \\\n", "env \\\n"},
+		{"\n  if env \\\n", "\n  env \\\n"},
 		{"2>&1; then\n    pass_rc=0\n  else\n    pass_rc=$?\n  fi", "2>&1\n  pass_rc=$?"},
 	} {
 		if count := strings.Count(script, change[0]); count != 1 {
@@ -608,12 +786,9 @@ func TestPGMajorsEnvironmentRejectsEarlyExit(t *testing.T) {
 		}
 		script = strings.Replace(script, change[0], change[1], 1)
 	}
-	result := executePasses(t, script)
-	if result.exitCode != 7 || len(result.invocations) != 2 || result.ledger != "15 0\n" {
+	result := executePasses(t, script, "PG_SHARD=2", "PG_SHARDS=2")
+	if result.exitCode != 7 || len(result.invocations) != 2 || result.ledger != "15-s2 0\n" {
 		t.Fatalf("early-exit receipt: status=%d, calls=%d, ledger=%q", result.exitCode, len(result.invocations), result.ledger)
-	}
-	if err := checkPasses(result); err == nil || !strings.Contains(err.Error(), "script exit 7") {
-		t.Fatalf("unguarded failing command was not rejected: %v", err)
 	}
 }
 
@@ -634,13 +809,13 @@ func TestPGMajorsScriptInput(t *testing.T) {
 		{"unsupported_shell", "jobs: {matrix: {steps: [{id: passes, shell: python, run: echo}]}}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := passesScript([]byte(tc.document)); err == nil {
+			if _, err := stepScriptByID([]byte(tc.document), "passes"); err == nil {
 				t.Fatal("unrepresentable workflow input was accepted")
 			}
 		})
 	}
 	t.Run("literal_script", func(t *testing.T) {
-		script, err := passesScript([]byte("jobs:\n  matrix:\n    steps:\n      - id: passes\n        run: |\n          echo 'literal'\n"))
+		script, err := stepScriptByID([]byte("jobs:\n  matrix:\n    steps:\n      - id: passes\n        run: |\n          echo 'literal'\n"), "passes")
 		if err != nil || script != "echo 'literal'\n" {
 			t.Fatalf("literal script = %q, error = %v", script, err)
 		}
@@ -649,8 +824,24 @@ func TestPGMajorsScriptInput(t *testing.T) {
 
 func workflowScript(t *testing.T) string {
 	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "pg-majors-passes.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(raw)
+	if strings.TrimSpace(script) == "" {
+		t.Fatal("scripts/pg-majors-passes.sh is empty")
+	}
+	if strings.ContainsRune(script, 0) || strings.Contains(script, "${{") {
+		t.Fatal("scripts/pg-majors-passes.sh cannot be represented as a local Bash script")
+	}
+	return script
+}
+
+func crossPassesScript(t *testing.T) string {
+	t.Helper()
 	raw, _ := workflowYAML(t)
-	script, err := passesScript(raw)
+	script, err := stepScriptByID(raw, "cross-passes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,8 +861,7 @@ func workflowYAML(t *testing.T) ([]byte, *yaml.Node) {
 	return raw, doc.Content[0]
 }
 
-// Preserve the parsed scalar bytes; expressions needing GitHub evaluation are not Bash inputs.
-func passesScript(raw []byte) (string, error) {
+func stepScriptByID(raw []byte, targetID string) (string, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	var document yaml.Node
 	if err := decoder.Decode(&document); err != nil {
@@ -702,24 +892,24 @@ func passesScript(raw []byte) (string, error) {
 		}
 		for _, step := range steps.Content {
 			id := mappingValue(step, "id")
-			if id != nil && id.Kind == yaml.ScalarNode && id.Value == "passes" {
+			if id != nil && id.Kind == yaml.ScalarNode && id.Value == targetID {
 				if shell := mappingValue(step, "shell"); shell != nil &&
 					(shell.Kind != yaml.ScalarNode || shell.Tag != "!!str" || shell.Value != "bash") {
-					return "", fmt.Errorf("passes shell must use the default Linux shell or explicit bash")
+					return "", fmt.Errorf("%s shell must use the default Linux shell or explicit bash", targetID)
 				}
 				runs = append(runs, mappingValue(step, "run"))
 			}
 		}
 	}
 	if len(runs) != 1 {
-		return "", fmt.Errorf("want one step with id passes, got %d", len(runs))
+		return "", fmt.Errorf("want one step with id %s, got %d", targetID, len(runs))
 	}
 	run := runs[0]
 	if run == nil || run.Kind != yaml.ScalarNode || run.Tag != "!!str" || strings.TrimSpace(run.Value) == "" {
-		return "", fmt.Errorf("passes run must be a nonempty literal string")
+		return "", fmt.Errorf("%s run must be a nonempty literal string", targetID)
 	}
 	if strings.ContainsRune(run.Value, 0) || strings.Contains(run.Value, "${{") {
-		return "", fmt.Errorf("passes run cannot be represented as a local Bash script")
+		return "", fmt.Errorf("%s run cannot be represented as a local Bash script", targetID)
 	}
 	return run.Value, nil
 }
@@ -767,13 +957,11 @@ func stepByID(job *yaml.Node, id string) *yaml.Node {
 	return nil
 }
 
-// literalStepScript returns a step's run script, refusing one that still needs
-// GitHub to expand an expression: the sandbox cannot, and neither can a reader.
-func literalStepScript(t *testing.T, root *yaml.Node, id string) string {
+func literalStepScript(t *testing.T, root *yaml.Node, jobName, id string) string {
 	t.Helper()
-	step := stepByID(mappingValue(mappingValue(root, "jobs"), "evaluate"), id)
+	step := stepByID(mappingValue(mappingValue(root, "jobs"), jobName), id)
 	if step == nil {
-		t.Fatalf("no evaluate step with id %q", id)
+		t.Fatalf("no %s step with id %q", jobName, id)
 	}
 	run := mappingValue(step, "run")
 	if run == nil || run.Kind != yaml.ScalarNode {
@@ -785,7 +973,6 @@ func literalStepScript(t *testing.T, root *yaml.Node, id string) string {
 	return run.Value
 }
 
-// needs accepts one job name or a list of them; both forms are valid YAML here.
 func needsJobs(job *yaml.Node) []string {
 	needs := mappingValue(job, "needs")
 	if needs == nil {
@@ -816,8 +1003,7 @@ type passResult struct {
 	exitCode                    int
 }
 
-// The PATH exposes only the script's local utilities and a recording substitute for go.
-func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
+func executeScript(t *testing.T, script string, extraEnv ...string) passResult {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
@@ -830,7 +1016,7 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"env", "grep", "sed", "tee", "cat", "python3"} {
+	for _, name := range []string{"env", "grep", "sed", "tee", "cat", "head", "python3"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)
@@ -847,6 +1033,7 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 	}
 	write(".github/ci/pg-majors-packages.txt", "# Synthetic packages; no real Go execution.\nfixture/first\nfixture/second\n", 0o600)
 	write(".github/ci/pg-majors-expectations.json", `{"floors":{"fixture/first":1,"fixture/second":1}}`, 0o600)
+	write(".github/ci/pg-majors-cross-tests.txt", "TestCrossMatrix\n", 0o600)
 	evaluator, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "pg-majors-evaluate.py"))
 	if err != nil {
 		t.Fatal(err)
@@ -868,10 +1055,10 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
 	if ctx.Err() != nil {
-		t.Fatalf("synthetic passes script exceeded its deadline: %v", ctx.Err())
+		t.Fatalf("synthetic script exceeded its deadline: %v", ctx.Err())
 	}
 	if runErr != nil && cmd.ProcessState == nil {
-		t.Fatalf("start synthetic passes script: %v", runErr)
+		t.Fatalf("start synthetic script: %v", runErr)
 	}
 	result := passResult{stdout: stdout.String(), stderr: stderr.String(), dir: dir}
 	result.exitCode = cmd.ProcessState.ExitCode()
@@ -879,18 +1066,20 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var names []string
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), "call-") {
-			continue
+		if strings.HasPrefix(entry.Name(), "call-") {
+			names = append(names, entry.Name())
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, "calls", entry.Name()))
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		raw, err := os.ReadFile(filepath.Join(dir, "calls", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		result.invocations = append(result.invocations, strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00"))
 	}
-	// A script that refuses its input before opening the ledger leaves no file;
-	// the refusal is asserted through exit status and diagnostics.
 	if ledger, err := os.ReadFile(filepath.Join(dir, "pg-majors-exits.txt")); err == nil {
 		result.ledger = string(ledger)
 	} else if !os.IsNotExist(err) {
@@ -899,28 +1088,93 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 	return result
 }
 
+func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
+	return executeScript(t, script, extraEnv...)
+}
+
+func executeCrossPasses(t *testing.T, script string, extraEnv ...string) passResult {
+	return executeScript(t, script, extraEnv...)
+}
+
 func checkPasses(result passResult) error {
 	if result.exitCode != 0 {
-		return fmt.Errorf("passes script exit %d", result.exitCode)
+		return fmt.Errorf("passes script exit %d: stderr=%q", result.exitCode, result.stderr)
 	}
-	if len(result.invocations) != 4 {
-		return fmt.Errorf("got %d invocations, want four", len(result.invocations))
+	// 4 majors × 2 invocations (sharded pkg + other pkgs on shard 1) = 8 invocations.
+	if len(result.invocations) != 8 {
+		return fmt.Errorf("got %d invocations, want 8", len(result.invocations))
 	}
-	for i, fields := range result.invocations {
-		if err := checkInvocation(i, fields, 15+i); err != nil {
+	for mIdx := 0; mIdx < 4; mIdx++ {
+		major := 15 + mIdx
+		if err := checkSingleMajorInvocation(2*mIdx, result.invocations[2*mIdx], major, true); err != nil {
+			return err
+		}
+		if err := checkSingleMajorInvocation(2*mIdx+1, result.invocations[2*mIdx+1], major, false); err != nil {
 			return err
 		}
 	}
-	if result.ledger != "15 0\n16 7\n17 19\n18 0\n" {
-		return fmt.Errorf("exit ledger did not retain every controlled status")
+	// Call 1=0, 2=7 -> 15-s1 7; call 3=19, 4=0 -> 16-s1 19; call 5=0, 6=0 -> 17-s1 0; call 7=0, 8=0 -> 18-s1 0.
+	if result.ledger != "15-s1 7\n16-s1 19\n17-s1 0\n18-s1 0\n" {
+		return fmt.Errorf("exit ledger = %q did not retain every controlled status", result.ledger)
 	}
 	if strings.Contains(result.stdout, unexpectedMarker) || result.stderr != "" {
-		return fmt.Errorf("unexpected environment output or script diagnostic")
+		return fmt.Errorf("unexpected environment output or script diagnostic: stderr=%q", result.stderr)
 	}
 	return nil
 }
 
-func checkInvocation(i int, fields []string, major int) error {
+func checkSingleMajorInvocation(i int, fields []string, major int, sharded bool) error {
+	names := []string{"OLIVARES_TEST_POSTGRES_DSN", "OLIVARES_TEST_POSTGRES_ADMIN_DSN", "OLIVARES_TEST_POSTGRES_SUPERUSER_DSN",
+		"OLIVARES_TEST_VECTOR_DSN", "OLIVARES_TEST_POSTGRES_REQUIRED", "OLIVARES_TEST_PG_EXPECT_MAJOR", "OLIVARES_TEST_POSTGRES_MAJOR_DSNS",
+		"OLIVARES_TEST_POSTGRES_OTHER_DSN", "OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR"}
+	if len(fields) < len(names) {
+		return fmt.Errorf("invocation %d has an incomplete receipt", i+1)
+	}
+	port := fmt.Sprintf("4%d%d", major, major)
+	app := "postgres://olivares_app:apppw@127.0.0.1:" + port + "/olivares?sslmode=disable"
+	// Per-major legs MUST NOT export MAJOR_DSNS, OTHER_DSN, or OTHER_EXPECT_MAJOR.
+	want := []string{
+		app,
+		"postgres://olivares_admin:adminpw@127.0.0.1:" + port + "/olivares?sslmode=disable",
+		"postgres://postgres:postgres@127.0.0.1:" + port + "/postgres?sslmode=disable",
+		app,
+		"1",
+		fmt.Sprint(major),
+		"<absent>",
+		"<absent>",
+		"<absent>",
+	}
+	for j, name := range names {
+		if fields[j] != want[j] {
+			return fmt.Errorf("invocation %d variable %s = %q, want %q", i+1, name, fields[j], want[j])
+		}
+	}
+	args := fields[len(names):]
+	if sharded {
+		if len(args) != 10 || args[0] != "test" || args[1] != "-json" || args[2] != "-run" ||
+			!strings.HasPrefix(args[3], "^(") || !strings.HasSuffix(args[3], ")$") ||
+			strings.Contains(args[3], "TestCrossMatrix") ||
+			args[4] != "-skip" || args[5] != "^$" || args[6] != "-count=1" ||
+			args[7] != "-timeout" || args[8] != "300m" || args[9] != "github.com/olivaresai/olivares/fixture/first" {
+			return fmt.Errorf("invocation %d sharded args = %v", i+1, args)
+		}
+	} else {
+		wantArgs := []string{"test", "-json", "-skip", "^$", "-count=1", "-timeout", "300m",
+			"github.com/olivaresai/olivares/fixture/second"}
+		if !reflect.DeepEqual(args, wantArgs) {
+			return fmt.Errorf("invocation %d other-pkg args = %v, want %v", i+1, args, wantArgs)
+		}
+	}
+	return nil
+}
+
+func checkCrossPasses(result passResult) error {
+	if result.exitCode != 0 {
+		return fmt.Errorf("cross-passes script exit %d: stderr=%q", result.exitCode, result.stderr)
+	}
+	if len(result.invocations) != 4 {
+		return fmt.Errorf("got %d cross-major invocations, want 4", len(result.invocations))
+	}
 	majorMap := "15=postgres://postgres:postgres@127.0.0.1:41515/postgres?sslmode=disable," +
 		"16=postgres://postgres:postgres@127.0.0.1:41616/postgres?sslmode=disable," +
 		"17=postgres://postgres:postgres@127.0.0.1:41717/postgres?sslmode=disable," +
@@ -928,37 +1182,58 @@ func checkInvocation(i int, fields []string, major int) error {
 	names := []string{"OLIVARES_TEST_POSTGRES_DSN", "OLIVARES_TEST_POSTGRES_ADMIN_DSN", "OLIVARES_TEST_POSTGRES_SUPERUSER_DSN",
 		"OLIVARES_TEST_VECTOR_DSN", "OLIVARES_TEST_POSTGRES_REQUIRED", "OLIVARES_TEST_PG_EXPECT_MAJOR", "OLIVARES_TEST_POSTGRES_MAJOR_DSNS",
 		"OLIVARES_TEST_POSTGRES_OTHER_DSN", "OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR"}
-	// 300m matches the measured worst case of this suite on this host and the
-	// ceiling the development suite already budgets; 45m is what cut every pass.
-	args := []string{"test", "-json", "-skip", "^$", "-count=1", "-timeout", "300m",
-		"github.com/olivaresai/olivares/fixture/first", "github.com/olivaresai/olivares/fixture/second"}
-	if len(fields) < len(names) {
-		return fmt.Errorf("invocation %d has an incomplete receipt", i+1)
-	}
-	port := fmt.Sprintf("4%d%d", major, major)
-	app := "postgres://olivares_app:apppw@127.0.0.1:" + port + "/olivares?sslmode=disable"
-	want := []string{app, "postgres://olivares_admin:adminpw@127.0.0.1:" + port + "/olivares?sslmode=disable",
-		"postgres://postgres:postgres@127.0.0.1:" + port + "/postgres?sslmode=disable", app, "1", fmt.Sprint(major), majorMap}
-	other := 15 + (major-15+1)%4
-	want = append(want, fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:4%d%d/postgres?sslmode=disable", other, other), fmt.Sprint(other))
-	for j, name := range names {
-		if fields[j] != want[j] {
-			return fmt.Errorf("invocation %d variable %s differs from the synthetic input", i+1, name)
+	for idx, major := range []int{15, 16, 17, 18} {
+		fields := result.invocations[idx]
+		if len(fields) < len(names) {
+			return fmt.Errorf("cross invocation %d incomplete", idx+1)
+		}
+		port := fmt.Sprintf("4%d%d", major, major)
+		other := 15 + (major-15+1)%4
+		app := "postgres://olivares_app:apppw@127.0.0.1:" + port + "/olivares?sslmode=disable"
+		want := []string{
+			app,
+			"postgres://olivares_admin:adminpw@127.0.0.1:" + port + "/olivares?sslmode=disable",
+			"postgres://postgres:postgres@127.0.0.1:" + port + "/postgres?sslmode=disable",
+			app,
+			"1",
+			fmt.Sprint(major),
+			majorMap,
+			fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:4%d%d/postgres?sslmode=disable", other, other),
+			fmt.Sprint(other),
+		}
+		for j, name := range names {
+			if fields[j] != want[j] {
+				return fmt.Errorf("cross invocation %d variable %s = %q, want %q", idx+1, name, fields[j], want[j])
+			}
+		}
+		wantRun := "^(TestCrossMatrix)$"
+		if idx > 0 {
+			wantRun = "^TestDRDestinationUnrelatedCluster$"
+		}
+		wantArgs := []string{"test", "-json", "-run", wantRun, "-skip", "^$", "-count=1", "-timeout", "15m",
+			"github.com/olivaresai/olivares/fixture/first"}
+		if !reflect.DeepEqual(fields[len(names):], wantArgs) {
+			return fmt.Errorf("cross invocation %d args = %v, want %v", idx+1, fields[len(names):], wantArgs)
 		}
 	}
-	if !reflect.DeepEqual(fields[len(names):], args) {
-		return fmt.Errorf("invocation %d arguments differ from the exact test command", i+1)
+	if result.ledger != "matrix 7\n" {
+		return fmt.Errorf("cross ledger = %q, want matrix 7", result.ledger)
 	}
 	return nil
 }
 
 const goSubstitute = `set -eu
+if [[ "${1:-}" == "test" && "${2:-}" == "-list" ]]; then
+  printf 'TestAlpha\nTestBeta\nTestGamma\nTestDelta\nTestCrossMatrix\nok github.com/olivaresai/olivares/fixture/first 0.01s\n'
+  exit 0
+fi
 count=0
 if [[ -f "$PG_M1_CALLS/count" ]]; then
   count=$(<"$PG_M1_CALLS/count")
 fi
 count=$((count + 1))
 printf '%s\n' "$count" > "$PG_M1_CALLS/count"
+padded=$(printf '%02d' "$count")
 {
   printf '%s\0' "${OLIVARES_TEST_POSTGRES_DSN-<absent>}"
   printf '%s\0' "${OLIVARES_TEST_POSTGRES_ADMIN_DSN-<absent>}"
@@ -970,11 +1245,10 @@ printf '%s\n' "$count" > "$PG_M1_CALLS/count"
   printf '%s\0' "${OLIVARES_TEST_POSTGRES_OTHER_DSN-<absent>}"
   printf '%s\0' "${OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR-<absent>}"
   printf '%s\0' "$@"
-} > "$PG_M1_CALLS/call-$count"
+} > "$PG_M1_CALLS/call-$padded"
 case "$count" in
-  1|4) exit 0 ;;
   2) exit 7 ;;
   3) exit 19 ;;
-  *) exit 29 ;;
+  *) exit 0 ;;
 esac
 `

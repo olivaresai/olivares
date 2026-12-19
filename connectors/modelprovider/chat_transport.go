@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // ChatTransportErrorKind classifies a failure without retaining upstream data.
@@ -112,7 +114,7 @@ func NewChatTextTransport(cfg ChatTextTransportConfig) (*ChatTextTransport, erro
 		return nil, &ChatTransportError{Kind: ChatTransportInvalidConfig}
 	}
 	if client.Transport == nil {
-		client.Transport = &http.Transport{
+		client.Transport = netbind.WrapOutboundTransport(&http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			ForceAttemptHTTP2:     true,
@@ -120,7 +122,7 @@ func NewChatTextTransport(cfg ChatTextTransportConfig) (*ChatTextTransport, erro
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ExpectContinueTimeout: time.Second,
-		}
+		})
 	}
 	client.Jar = nil
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

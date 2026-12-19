@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# golangci-lint v2 configuration (schema version 2). Pinned tool: v2.12.2.
+# golangci-lint v2 configuration (schema version 2). Pinned tool: v2.16.0.
 # Docs: https://golangci-lint.run/docs/configuration/file/
 #
 # go.work note: `golangci-lint run ./...` from the repo root does NOT lint all

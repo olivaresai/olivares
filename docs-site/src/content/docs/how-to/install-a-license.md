@@ -67,15 +67,118 @@ licensed build:
   for it rather than restarting the service. When the channel does not hold `olivares-business` at your version yet,
   nothing changes and Olivares AI Community keeps running; once that release is published, run
   `sudo olivares edition-switch` (it needs no key), or let the server try again when its license renews.
-- **Alpine (apk) and Arch Linux packages**: it installs the license and stops with
-  `No supported package manager (apt, dnf, zypper) detected.`; switch the binary with the `--target` command in
-  [Package installs](#3--community--business-in-place).
+- **Alpine (apk) and Arch Linux packages**: neither has a licensed package. `sudo olivares activate` stores the
+  license and stops with `No supported package manager (apt, dnf, zypper) detected.`, and `olivares upgrade` refuses
+  with or without `--target` (exit 2) while the `olivares` package owns `/usr/bin/olivares`. The licensed Linux archive
+  (`olivares_<version>_linux_<arch>.tar.gz`) contains only the `olivares` binary and the license and documentation
+  files (it does not include `scripts/install-service.sh`). Remove the package and run the licensed binary at a path no
+  package owns, under a system service running as `olivares:olivares` so it can open the kept data directory
+  (`/var/lib/olivares`, mode `0750`, owned by `olivares:olivares`, with all data, keys, and license files inside it
+  owned by `olivares:olivares`) and configuration (`/etc/olivares/olivares.env`, mode `0640`, owned by
+  `root:olivares`):
+  1. Prepare and remove the package:
+     - **Alpine** (as root, or with `sudo` where installed): `apk del olivares` also purges runtime dependencies that
+       were installed only for `olivares`, so mark them explicitly installed first, then remove the package:
+       `apk add git passt bubblewrap nodejs && apk del olivares`. This stops the service, removes it from the `default`
+       runlevel, and deletes `/usr/bin/olivares`, `/etc/init.d/olivares`, and `/usr/lib/olivares/openrc-load-env.sh`.
+     - **Arch Linux**: save an adapted copy of the packaged hardened systemd unit before removing `olivares` (`pacman -R`
+       keeps `git`, `passt`, and `bubblewrap`):
+       `sudo sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /usr/lib/systemd/system/olivares.service | sudo tee /etc/olivares/olivares.service.licensed >/dev/null && sudo pacman -R olivares`.
+       This stops and disables `olivares.service` and deletes `/usr/bin/olivares` and
+       `/usr/lib/systemd/system/olivares.service`.
+     Both keep `/var/lib/olivares` (`0750`, `olivares:olivares`), `/etc/olivares/olivares.env` (`0640`,
+     `root:olivares`), `/var/lib/olivares/install-manifest.json` (`0640`, `root:olivares`), the `olivares` service
+     account, and (on Alpine) `/var/log/olivares.log` (`0640`, `olivares:olivares`).
+  2. Download the licensed Linux archive (`olivares_<version>_linux_<arch>.tar.gz`) from your customer portal's
+     **Downloads** page, unpack it, and install the `olivares` binary to `/usr/local/bin/olivares` (`0755`,
+     `root:root`): `sudo install -m 0755 -o root -g root olivares /usr/local/bin/olivares` (as root on Alpine).
+  3. Recreate the system service running as `olivares:olivares` and update `/var/lib/olivares/install-manifest.json`
+     (keeping mode `0640` and owner `root:olivares` so `olivares doctor` recognizes the new paths):
+     - **Alpine (OpenRC)**: write `/etc/init.d/olivares` (`0755`, `root:root`):
+
+       ```sh
+       #!/sbin/openrc-run
+       name="Olivares AI"
+       description="Olivares AI server"
+       olivares_config="/etc/olivares/olivares.env"
+       command="/usr/local/bin/olivares"
+       command_args_base="serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h"
+       command_args="$command_args_base"
+       command_user="olivares:olivares"
+       command_background=true
+       pidfile="/run/olivares.pid"
+       output_log="/var/log/olivares.log"
+       error_log="/var/log/olivares.log"
+
+       depend() {
+         use net
+         after firewall
+       }
+
+       start_pre() {
+         command_args="$command_args_base"
+         olivares_extra_args=
+         if [ -r "$olivares_config" ]; then
+           while IFS= read -r line || [ -n "$line" ]; do
+             case "$line" in
+               ""|"#"*) continue ;;
+               *=*)
+                 key=${line%%=*}
+                 val=${line#*=}
+                 case "$key" in ""|*[!A-Za-z0-9_]*|[0-9]*) return 1 ;; esac
+                 case "$val" in
+                   \"*\") val=${val#\"}; val=${val%\"} ;;
+                   \'*\') val=${val#\'}; val=${val%\'} ;;
+                 esac
+                 if [ "$key" = OLIVARES_EXTRA_ARGS ]; then
+                   olivares_extra_args=$val
+                 else
+                   export "${key}=${val}" || return 1
+                 fi
+                 ;;
+               *) return 1 ;;
+             esac
+           done <"$olivares_config"
+         fi
+         set -f
+         command_args="$command_args_base $olivares_extra_args"
+         set +f
+         checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
+         checkpath -f -m 0640 -o "$command_user" /var/log/olivares.log || return 1
+         export RUNTIME_DIRECTORY=/run/olivares
+         return 0
+       }
+       ```
+
+       Then set its permissions and update the install manifest (as root):
+       `chmod 0755 /etc/init.d/olivares && tmp=$(mktemp) && sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /var/lib/olivares/install-manifest.json > "$tmp" && install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"`.
+     - **Arch Linux (systemd)**: install the saved unit (which keeps `User=olivares`, `Group=olivares`, and all unit
+       hardening), update the install manifest, and reload systemd:
+
+       ```sh
+       sudo install -m 0644 -o root -g root /etc/olivares/olivares.service.licensed /etc/systemd/system/olivares.service && sudo rm -f /etc/olivares/olivares.service.licensed
+       tmp=$(mktemp) && sudo sed -e 's|/usr/bin/olivares|/usr/local/bin/olivares|g' -e 's|/usr/lib/systemd/system/olivares.service|/etc/systemd/system/olivares.service|g' /var/lib/olivares/install-manifest.json > "$tmp" && sudo install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"
+       sudo systemctl daemon-reload
+       ```
+
+       If you already removed `olivares` before saving the unit on Arch Linux, extract `scripts/install-service.sh` and
+       `packaging/service/` from the verified Community Linux archive (`olivares_<version>_linux_amd64.tar.gz` on
+       GitHub Releases, verified against `checksums.txt`) and run
+       `sudo scripts/install-service.sh --system --binary /usr/local/bin/olivares`.
+  4. If this server is not yet activated, run `sudo /usr/local/bin/olivares activate --data-dir /var/lib/olivares`
+     (as root on Alpine without `sudo`). Passing `--data-dir /var/lib/olivares` reuses the kept directory and hands
+     ownership of the license files it writes to `olivares:olivares`.
+  5. Enable at boot and start the service: `rc-update add olivares default && rc-service olivares start` on Alpine (as
+     root, or with `sudo`; `rc-update add` is needed because `apk del olivares` removed `olivares` from the `default`
+     runlevel), or `sudo systemctl enable --now olivares` on Arch Linux. The service then runs
+     `/usr/local/bin/olivares` as `olivares:olivares` and starts automatically after a reboot.
 - **A binary you installed yourself** (`install.sh`): it downloads the licensed build, verifies its signature and
   swaps it in place; then restart the service (`sudo systemctl restart olivares`).
 - **Docker and Compose**: run it in the container
   (`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate`, or
-  `docker exec -it olivares olivares activate`), then restart the container. The release is kept in the data volume,
-  as [Docker and Compose](#docker-and-compose) describes.
+  `docker exec -it olivares olivares activate`). No container restart is needed: the command restarts the server inside
+  the container on the licensed build automatically (if no server process is running, it starts on the licensed build
+  at the next start). The release is kept in the data volume, as [Docker and Compose](#docker-and-compose) describes.
 
 From the console instead: sign in as a system administrator, open **Settings › Edition**, paste the key under
 **Activate with a license key** and select **Activate and switch** (with a step-up confirmation when your
@@ -96,6 +199,40 @@ Business license, turn the modules on (`starter`, `regulated`, or `full`; see
 
 When the license is already active on another server, `activate` changes nothing and says so: release it there, or
 move it here with `--transfer` ([Move the license to another server](#move-the-license-to-another-server)).
+
+If you converted a SQLite store first created on Olivares AI Community, see [Channels, Inbox and Handoffs after converting from Community](#channels-inbox-and-handoffs-after-converting-from-community) to create the two local key files.
+
+## Modules to turn on when you add the license later
+
+A server that has its Olivares AI Engineer or Olivares AI Business license at its first start selects the modules of its
+edition by itself. A server first installed without a license, such as an Olivares AI Community server you activate
+later, keeps the modules it had, so modules of your new edition can still be off. Among them are `capabilities`,
+`skills`, `claude-policy` (managed policy files) and `eventing` (webhooks; Channels, Inbox and Handoffs need it too).
+While a module is off, the console does not show its pages.
+
+Sign the CLI in to the server as an administrator and list the modules; `off` under `RUNNING` marks the ones that are
+off:
+
+```sh
+olivares login
+olivares modules ls
+```
+
+Turn on the ones you want, one name at a time. For these four:
+
+```sh
+olivares modules on capabilities
+olivares modules on claude-policy
+olivares modules on skills
+olivares modules on eventing
+```
+
+In the console, open **Settings › Modules**, turn them on together and apply the change once.
+
+Turn `eventing` on last. With no session running, the server then restarts itself once. With a session running, nothing
+stops: the change is saved, the command ends with an error that says so, and `eventing` starts the next time the server
+starts. Sessions receive the packs of Skills only after a start with `skills` on: if `eventing` was already on, restart
+the service yourself when no session is running.
 
 ## What renews the license
 
@@ -164,8 +301,10 @@ renewal that reaches the license service, and at the latest when its lease ends,
 the console, the same refusal offers **Transfer to this server**. When the limit is reached, release the license on the
 server that holds it with `sudo olivares deactivate`, or write to support.
 
-A server connected by the license-file route (`license connect start`) that is gone is released in your customer
-portal: **Licenses** names every server the license is bound to and offers the release.
+Both key-activated servers (`olivares activate`) and servers connected by the license-file route
+(`license connect start`) can be released in your customer portal: **Licenses** names every server holding the license
+and offers **Release this server** (for an owner or admin; releasing a key-activated server requires a fresh sign-in
+within 10 minutes). A portal release does not count against the 3-in-30-days `--transfer` limit.
 
 ## Return to Olivares AI Community
 
@@ -268,7 +407,7 @@ pbpaste | sudo olivares license install - --data-dir /var/lib/olivares
 Installing over an existing license **replaces** it, atomically, and prints which one it
 replaced.
 
-### Apply it to a running engine, no restart
+### Apply it to a running engine
 
 A running engine picks the new license up in place. Use the command for your install method (systemd package, Alpine OpenRC package, a binary you started yourself, or the API):
 
@@ -279,7 +418,13 @@ kill -HUP "$(pidof olivares)"
 curl -X POST .../v1/console/runtime/reload
 ```
 
-…or the console's own reload control. Restarting also works; it is just not necessary.
+…or the console's own reload control. The Alpine command restarts the service; the others reload the license in place.
+
+On a server that already runs the licensed build and still has its default module selection, the reload also selects the
+modules of your edition. If that turns `eventing` on, the server restarts itself once when no session is running; with a
+session running, nothing stops, and the added modules start the next time the server starts. Restarting the service also
+applies the license, but does not select those modules: see
+[Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later).
 
 ### Where the engine looks, in order
 
@@ -325,7 +470,18 @@ sealed to that machine and that deployment. The server renews it about every 12 
 while it can reach the license service ([What renews the license](#what-renews-the-license)), and it keeps its edition
 until the lease it holds ends. The license service
 can end the lease at once: when it refuses a renewal because this server may no longer hold the
-lease, the edition ends at that renewal, and the hours left do not count. One server may hold a license at a time: releasing from a reachable server frees its lease immediately, whereas recovering a lost key (`connect recover`) or releasing in the portal waits out any remaining 72-hour lease on the previous server before the new server's lease starts renewing.
+lease, the edition ends at that renewal, and the hours left do not count. One server may hold a license at a time, and what happens on release depends on how the server was activated:
+
+- **Activated with an activation key (`olivares activate`)**: releasing from the server (`sudo olivares deactivate`) or
+  from the customer portal deactivates that server immediately. Another server can activate with the key at once, with
+  no wait. The previous server stops paid capabilities at its next renewal or start that reaches the license service,
+  or when its 72-hour lease ends if it stays offline.
+- **Connected by the license-file route (`license connect start`)**: releasing from a reachable server frees its lease
+  custody at once. Releasing in the customer portal removes the binding and marks the live instance lease as released
+  without shortening it: another server can bind right away, and a server activated with `olivares activate` can
+  activate at once, while a new license-file server's instance lease waits until the previous server's remaining
+  72-hour lease expires. Recovering a lost key (`connect recover`) replaces the binding epoch with owner approval, and
+  any live lease on the previous binding keeps blocking a different binding until it expires.
 
 When something is wrong with the lease, `status` and **Settings › Edition** show one of these
 sentences. `status` also names the state in its `renewal` field.
@@ -539,7 +695,14 @@ wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitl
 On openSUSE Leap 16, `sudo olivares activate` is the switch: it installs `olivares-business` through zypper.
 
 Alpine (apk) and Arch Linux have no licensed package. There the licensed build runs from the binary archive at a path no
-package owns: remove the `olivares` package and install the archive as the binary install above describes.
+package owns, such as `/usr/local/bin/olivares`, under a system service running as `olivares:olivares` so it can open
+the kept `/var/lib/olivares` directory (`0750`, `olivares:olivares`) and `/etc/olivares/olivares.env` (`0640`,
+`root:olivares`). Because removing `olivares` deletes the packaged service unit (and on Alpine removes `olivares` from
+the `default` runlevel and purges unpinned dependencies), follow the full sequence in
+[Activate with your key](#activate-with-your-key): on Alpine, pin `git passt bubblewrap nodejs` before
+`apk del olivares`, write `/etc/init.d/olivares`, and re-add `olivares` to `default`; on Arch Linux, save an adapted
+copy of `/usr/lib/systemd/system/olivares.service` before `sudo pacman -R olivares`, install it at
+`/etc/systemd/system/olivares.service`, and run `sudo systemctl enable --now olivares`.
 
 On Olivares AI Server 1.0.0<!-- release-fixed -->, the edition switch is done with us: write to `enterprise@olivares.ai` with your order number after connecting the server above.
 :::
@@ -584,7 +747,8 @@ you want to see the plan without taking it; it names the move as `edition: commu
 olivares upgrade --edition business --check
 ```
 
-Restart the service.
+Restart the service. Then turn on the modules that are still off: see
+[Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later).
 
 ### Turn the Business modules on
 
@@ -677,6 +841,8 @@ To release the license on this server, run `docker exec -it olivares olivares de
 server then serves the Olivares AI Community capabilities, and your data stays readable. To run the
 image's own build again, remove `ota/` from the data volume and restart the container.
 
+If you converted a SQLite store first created on Olivares AI Community, see [Channels, Inbox and Handoffs after converting from Community](#channels-inbox-and-handoffs-after-converting-from-community) to create the two local key files.
+
 ## Removing a license
 
 ```sh
@@ -719,6 +885,132 @@ audit log records who. After a lift every folder is reached by role again, or th
 organization's providers are reached as without Olivares AI Business. Installing the
 edition's license restores the restriction; while that license is in force the lift is
 refused, and the restriction is changed grant by grant.
+
+## Channels, Inbox and Handoffs after converting from Community
+
+On a new SQLite store, the Engineer and Business build creates two key files for Channels, Inbox and Handoffs. A SQLite store first created on Olivares AI Community does not have them, and the engine never adds them to an existing store: the three modules stay off while sessions still start. While the `eventing` module is on, the log says so at each start, and `sudo olivares doctor` shows the warning `communication-keyrings`. This section creates the two files once. The commands are for a deb or rpm package install.
+
+**Turn the `eventing` module on first**, in **Settings › Modules** or, signed in as an administrator, with `olivares modules on eventing`. The three modules need it, and while it is off neither the log nor `olivares doctor` says that the files are missing. See [Modules to turn on when you add the license later](#modules-to-turn-on-when-you-add-the-license-later) for when it starts.
+
+**Create new keys only if all of this is true:**
+
+- the store is SQLite, and it was first created on Olivares AI Community;
+- Channels have never worked on this server, in any edition or version;
+- both `communication-content-keyring.json` and `communication-cursor-keyring.json` are missing from the data directory (`/var/lib/olivares` on a package install);
+- `/etc/olivares/olivares.env` sets no `OLIVARES_COMMUNICATION_...` variable and no `OLIVARES_KEY_WRAP`: with either, the engine does not use files in the data directory.
+
+In every other case, or if you are not sure, do not create keys. Messages sealed with the old keys cannot be read with new ones. Restore the missing file from a backup instead (see the end of this section).
+
+Then run `sudo journalctl -u olivares | grep 'staged and not activated'`. If it prints a line, do not create keys: this store needs an activation first, and with the keys in place the server would refuse every session. Contact Olivares AI support.
+
+**1. Stop the service and take a backup.** Keep the backup passphrase in a file that only root can read, apart from the bundle.
+
+```bash
+sudo systemctl stop olivares
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares \
+  --out /var/backups/olivares/before-channel-keys.drbundle \
+  --passphrase-file <passphrase-file>
+```
+
+**2. Create both files as the `olivares` account.** The script needs only coreutils. It stops without changing anything if either file exists, and it never prints a key. It writes each keyring into its own `mktemp` staging file (`.communication-content-keyring.XXXXXX` and `.communication-cursor-keyring.XXXXXX`) with mode `0600`, hard-links each to its final name, and removes both staging files in its `EXIT` trap.
+
+```bash
+sudo -u olivares bash -euo pipefail <<'EOF'
+umask 077
+cd /var/lib/olivares
+if [ -e communication-content-keyring.json ] || [ -e communication-cursor-keyring.json ]; then
+  echo "ERROR: a communication keyring file already exists in /var/lib/olivares" >&2
+  exit 1
+fi
+ver="manual-$(date -u +%Y%m%d)-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
+tmp_content="$(mktemp ./.communication-content-keyring.XXXXXX)"
+tmp_cursor="$(mktemp ./.communication-cursor-keyring.XXXXXX)"
+cleanup_tmp() { rm -f "$tmp_content" "$tmp_cursor"; }
+trap cleanup_tmp EXIT
+{
+  printf '{\n  "format": "olivares.communication-content-keyring.v1",\n'
+  printf '  "current_seal_version": "%s-seal",\n' "$ver"
+  printf '  "current_digest_version": "%s-digest",\n' "$ver"
+  printf '  "keys": [\n'
+  printf '    { "version": "%s-seal", "root_key_base64": "' "$ver"
+  head -c 32 /dev/urandom | base64 -w0
+  printf '" },\n'
+  printf '    { "version": "%s-digest", "root_key_base64": "' "$ver"
+  head -c 32 /dev/urandom | base64 -w0
+  printf '" }\n  ]\n}\n'
+} > "$tmp_content"
+{
+  printf '{\n  "format": "olivares.communication-cursor-keyring.v1",\n'
+  printf '  "current_kid": "%s-cursor",\n' "$ver"
+  printf '  "keys": [\n'
+  printf '    { "kid": "%s-cursor", "key_base64": "' "$ver"
+  head -c 32 /dev/urandom | base64 -w0
+  printf '" }\n  ]\n}\n'
+} > "$tmp_cursor"
+chmod 0600 "$tmp_content" "$tmp_cursor"
+ln "$tmp_content" communication-content-keyring.json
+if ! ln "$tmp_cursor" communication-cursor-keyring.json; then
+  rm -f communication-content-keyring.json
+  exit 1
+fi
+EOF
+sudo stat -c '%n mode=%a owner=%U:%G' \
+  /var/lib/olivares/communication-content-keyring.json \
+  /var/lib/olivares/communication-cursor-keyring.json
+```
+
+Both lines must end with `mode=600 owner=olivares:olivares`.
+
+**3. Start the service and check it.**
+
+```bash
+sudo systemctl start olivares
+sudo olivares doctor
+```
+
+The engine needs a moment before it answers. If `livez`, `readyz` or `store` fails, wait and run `sudo olivares doctor` again; its answer about `communication-keyrings` counts only when those three pass.
+
+`olivares doctor` must no longer show `communication-keyrings`. Then open Channels, send a message and read it back, and start a session. Always start a session: if the files are there but the engine cannot use them, it refuses every session.
+
+**4. Take and verify a new backup.** It now holds both key files. Keep it: if you lose the files and have no backup of them, the messages they sealed cannot be read again.
+
+```bash
+sudo systemctl stop olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares \
+  --out /var/backups/olivares/after-channel-keys.drbundle \
+  --passphrase-file <passphrase-file>
+sudo olivares dr verify \
+  --in /var/backups/olivares/after-channel-keys.drbundle \
+  --passphrase-file <passphrase-file>
+sudo systemctl start olivares
+```
+
+**If sessions are refused after this.** The engine starts, but Channels, Inbox and Handoffs stay off and every new session fails with HTTP `503` and `session communication readiness is not effective; launch denied`. This happens when only one of the two files is there, when the `olivares` account cannot read one, when its permissions are not `0400`, `0440`, `0600` or `0640`, or when it is empty or not a valid keyring. `sudo olivares doctor` then fails with exit code 1 and names the file and the reason. The cause is also in the log: `sudo journalctl -u olivares -b | grep 'custody is unavailable'`. If `olivares doctor` only warns that the files are valid but not ready, and the log says `staged and not activated`, undo the change as described below and contact Olivares AI support.
+
+**To undo, only while no channel exists:** stop the service, move both files out of `/var/lib/olivares`, and start the service. Sessions start again and Channels stay off.
+
+**To restore a missing key file from a backup,** use the newest backup that holds it. The commands unpack the backup into a separate directory and copy back only a file that is missing; they do not replace a key file that is there. If a file is there but damaged, move it out of `/var/lib/olivares` first. The disk needs room for a second copy of the store and of the registered folders.
+
+```bash
+sudo systemctl stop olivares
+sudo install -d -m 0700 -o olivares -g olivares /var/lib/olivares-restored
+sudo olivares dr restore \
+  --in /var/backups/olivares/<backup>.drbundle \
+  --passphrase-file <passphrase-file> \
+  --data-dir /var/lib/olivares-restored \
+  --files-root /var/lib/olivares-restored/registered-folders
+for f in communication-content-keyring.json communication-cursor-keyring.json; do
+  sudo test -e "/var/lib/olivares/$f" ||
+    sudo install -o olivares -g olivares -m 0600 "/var/lib/olivares-restored/$f" "/var/lib/olivares/$f"
+done
+sudo systemctl start olivares
+sudo olivares doctor
+```
+
+When `olivares doctor` passes `livez`, `readyz` and `store` and no longer shows `communication-keyrings`, remove the unpacked copy, which holds all of the server's keys: `sudo rm -rf /var/lib/olivares-restored`.
 
 ## What is *not* on this page
 

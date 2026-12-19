@@ -223,6 +223,13 @@ func openDirectoryReconcileInventory(
 		)
 	}
 	out.adminTx = adminTx
+	if err := pinTxSearchPath(ctx, adminTx, dia); err != nil {
+		out.close()
+		return directoryReconcileInventory{}, fmt.Errorf(
+			"%w: pin transaction-local search_path on AdminDSN epoch inventory snapshot: %v",
+			store.ErrEnumerationNotAuthoritative, err,
+		)
+	}
 	posture, err := dia.ConnRolePosture(ctx, adminTx)
 	if err != nil {
 		out.close()
@@ -818,7 +825,6 @@ func directoryStatusFromBoot(
 		posture = store.DirectoryWriterSplitOwner
 	}
 	return store.DirectoryStatus{
-		Enabled:                       false,
 		EpochCoverageComplete:         result.coverageComplete,
 		ControlMode:                   store.DirectoryControlMode(result.control.Mode),
 		WriterPosture:                 posture,

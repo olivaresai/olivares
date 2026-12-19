@@ -319,13 +319,13 @@ type protocolReplayTransactionContext struct {
 // Module, workData, normalized limit, dead-letter flag, caller restriction
 // and request context. It must not retain a store.Scope or repository.
 type deferredWorkOutboxDrain struct { //nolint:unused // used by modules/sessions/communication_replay_service.go (//go:build enterprise)
-	module          *Module
-	ctx             context.Context
-	data            workData
-	tenant          model.TenantID
+	module          *Module         //nolint:unused // used by modules/sessions/communication_replay_service.go (withheld in Community export)
+	ctx             context.Context //nolint:unused // used by modules/sessions/communication_replay_service.go (withheld in Community export)
+	data            workData        //nolint:unused // used by modules/sessions/communication_replay_service.go (withheld in Community export)
+	tenant          model.TenantID  //nolint:unused // used by modules/sessions/communication_replay_service.go (withheld in Community export)
 	limit           int
 	allowDeadLetter bool
-	caller          WorkOutboxClaimPolicy
+	caller          WorkOutboxClaimPolicy //nolint:unused // used by modules/sessions/communication_replay_service.go (withheld in Community export)
 }
 
 type deferredWorkOutboxCollector struct {

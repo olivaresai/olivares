@@ -92,6 +92,9 @@ func newHarnessOnStore(t *testing.T, m *Module, st store.Store, policy auth.Poli
 		Store: st, Authenticator: auth.NewAuthenticator(st, nil), Authorizer: authorizer,
 		Signer: signer, SetupToken: tok, Version: "test", Modules: []api.Module{m},
 	}
+	if m.CommunicationAuthority == nil {
+		m.CommunicationAuthority = NewCommunicationRequestAuthority(opts.Authenticator, authorizer)
+	}
 	m.ActiveUserCount = opts.Authenticator.ActiveUserCount
 	for _, configure := range configure {
 		configure(&opts)

@@ -7,11 +7,13 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +21,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/sdk"
@@ -92,10 +96,97 @@ func (unrestrictedProfileAccess) AssignedTool(context.Context, model.TenantID, a
 	return true, nil
 }
 
+var callerQuestionServers sync.Map // *Module -> *callerQuestionServer
+
+type callerQuestionServer struct {
+	srv   *api.Server
+	authr *auth.Authenticator
+	admin auth.Principal
+}
+
+// bindCallerQuestionServer attaches an ungated api.Server to m so direct handler calls
+// carry a served ModuleContext where GatedRouteEdition does not reject templates as
+// Community; these tests isolate the caller-question authorizer, not edition gating.
+func bindCallerQuestionServer(t *testing.T, m *Module, st store.Store, tenant model.TenantID) *callerQuestionServer {
+	t.Helper()
+	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := audit.NewSigner(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authr := auth.NewAuthenticator(st, nil)
+	srv, err := api.New(api.Options{
+		Store:         st,
+		Authenticator: authr,
+		Authorizer:    auth.NewAuthorizer(nil),
+		Signer:        signer,
+		SetupToken:    secure.NewSetupToken(filepath.Join(t.TempDir(), "setup.token")),
+		Version:       "test",
+		Modules:       []api.Module{m},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pw = "fixture-password-2026!"
+	const adminEmail = "caller-admin@example.invalid"
+	if _, _, err := authr.BootstrapSuperadminOwning(t.Context(), adminEmail, pw, tenant); err != nil {
+		t.Fatal(err)
+	}
+	adminTok, _, err := authr.Login(t.Context(), adminEmail, pw, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := authr.Authenticate(t.Context(), adminTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &callerQuestionServer{srv: srv, authr: authr, admin: admin}
+	callerQuestionServers.Store(m, s)
+	t.Cleanup(func() { callerQuestionServers.Delete(m) })
+	return s
+}
+
+func (s *callerQuestionServer) moduleContext(t *testing.T, tenant model.TenantID, superadmin bool) api.ModuleContext {
+	t.Helper()
+	ctx := t.Context()
+	p := s.admin
+	if !superadmin {
+		email := fmt.Sprintf("caller-%s@example.invalid", model.NewID().String())
+		const pw = "fixture-password-2026!"
+		if _, _, err := s.authr.CreateUserWithMembership(ctx, s.admin, auth.NewUser{
+			Email: email, Password: pw, Tenant: tenant, Role: "viewer",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		tok, _, err := s.authr.Login(ctx, email, pw, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err = s.authr.Authenticate(ctx, tok)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref, ok := p.Ref()
+	if !ok {
+		t.Fatal("authenticated caller has no principal ref")
+	}
+	_, mc, err := s.srv.ModuleOperationContext(ctx, ref, tenant, "sessions")
+	if err != nil {
+		t.Fatalf("ModuleOperationContext: %v", err)
+	}
+	mc.Admission = nil
+	return mc
+}
+
 func callerQuestionsHarness(t *testing.T, allow map[auth.Permission]bool, opts ...Option) (*Module, model.TenantID, *fakeRunner, *questionedAuthorizer) {
 	t.Helper()
 	fr := &fakeRunner{initSID: "sess-questions"}
-	m, _, tenant, _ := newRuntimeHarness(t, append([]Option{WithRunner(fr), WithCredentialSource(staticCred())}, opts...)...)
+	m, st, tenant, _ := newRuntimeHarness(t, append([]Option{WithRunner(fr), WithCredentialSource(staticCred())}, opts...)...)
 	az := &questionedAuthorizer{allow: allow}
 	WithWorkAuthorizer(az)(m)
 	if m.rt.ProfileAccess == nil {
@@ -105,11 +196,20 @@ func callerQuestionsHarness(t *testing.T, allow map[auth.Permission]bool, opts .
 	// person's. These tests measure the questions a launch or resume asks, not the edition
 	// of steering (edition_steering_test.go), so the Business seam is open.
 	m.rt.SteerOthers = steerOthersLicensed
+	bindCallerQuestionServer(t, m, st, tenant)
 	return m, tenant, fr, az
 }
 
 func callerContext(tenant model.TenantID) api.ModuleContext {
 	return api.ModuleContext{Tenant: tenant, Principal: auth.Principal{UserID: model.NewID()}}
+}
+
+func callerContextFor(t *testing.T, m *Module, tenant model.TenantID) api.ModuleContext {
+	t.Helper()
+	if raw, ok := callerQuestionServers.Load(m); ok {
+		return raw.(*callerQuestionServer).moduleContext(t, tenant, false)
+	}
+	return callerContext(tenant)
 }
 
 func postRun(t *testing.T, m *Module, tenant model.TenantID, body map[string]any) *httptest.ResponseRecorder {
@@ -121,7 +221,7 @@ func postRun(t *testing.T, m *Module, tenant model.TenantID, body map[string]any
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	m.handleCreateRun(w, httptest.NewRequest(http.MethodPost, "/v1/m/sessions/runs", bytes.NewReader(raw)), callerContext(tenant))
+	m.handleCreateRun(w, httptest.NewRequest(http.MethodPost, "/v1/m/sessions/runs", bytes.NewReader(raw)), callerContextFor(t, m, tenant))
 	return w
 }
 
@@ -132,7 +232,7 @@ func postResume(t *testing.T, m *Module, tenant model.TenantID, runRef string) *
 	r := httptest.NewRequest(http.MethodPost, "/v1/m/sessions/runs/"+runRef+"/resume", nil)
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
-	m.handleResumeRun(w, r, callerContext(tenant))
+	m.handleResumeRun(w, r, callerContextFor(t, m, tenant))
 	return w
 }
 
@@ -313,10 +413,10 @@ func TestLaunchCallerQuestionsRetainTheirAnswers(t *testing.T) {
 					// test measures the questions asked, not the edition of steering.
 					m.rt.SteerOthers = steerOthersLicensed
 					vault.values[tenant.String()+"|env/github"] = secretCanary
-					principal := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: allow}
+					mc := bindCallerQuestionServer(t, m, st, tenant).moduleContext(t, tenant, allow)
+					principal := mc.Principal
 					ref := ensureRuntimeTestProfileRef(t, m, tenant)
 					m.rt.ProfileAccess = fixtureToolAssignment{tenant: tenant, drivers: []string{"claude"}, profiles: []string{ref}, users: []model.ID{principal.UserID}}
-					mc := api.ModuleContext{Tenant: tenant, Principal: principal}
 					p := CreateRunParams{PermissionMode: "default", MayRunUnrestricted: true, MayUseSecretEnv: true}
 					body := map[string]any{"transport": "stream-json", "isolation": "native", "permission_mode": "default", "provider_profile_ref": ref}
 					var permission auth.Permission

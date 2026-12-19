@@ -178,18 +178,25 @@ func main() {
 			fatalf("cannot locate the repository root: %v", err)
 		}
 	}
+	os.Exit(run(root, os.Stdout, os.Stderr))
+}
+
+func run(root string, stdout, stderr io.Writer) int {
 	canonRoot, err := canonical(root)
 	if err != nil {
-		fatalf("cannot canonicalize the repository root %s: %v", root, err)
+		fmt.Fprintf(stderr, "::error::cosign-pins: cannot canonicalize the repository root %s: %v\n", root, err)
+		return 1
 	}
 
 	c := &checker{root: canonRoot, scanned: map[string]bool{}}
 	entry, err := c.collect()
 	if err != nil {
-		fatalf("scanning %s: %v", canonRoot, err)
+		fmt.Fprintf(stderr, "::error::cosign-pins: scanning %s: %v\n", canonRoot, err)
+		return 1
 	}
 	if len(entry) == 0 {
-		fatalf("no workflow or action metadata found under %s/.github — either the layout moved (re-scope this gate) or it is pointed at the wrong tree", canonRoot)
+		fmt.Fprintf(stderr, "::error::cosign-pins: no workflow or action metadata found under %s/.github — either the layout moved (re-scope this gate) or it is pointed at the wrong tree\n", canonRoot)
+		return 1
 	}
 	for _, f := range entry {
 		c.scanFile(f)
@@ -202,30 +209,32 @@ func main() {
 				rel = f.file
 			}
 			if f.line > 0 {
-				fmt.Fprintf(os.Stderr, "::error::cosign-pins: %s:%d — %s\n", rel, f.line, f.msg)
+				fmt.Fprintf(stderr, "::error::cosign-pins: %s:%d — %s\n", rel, f.line, f.msg)
 			} else {
-				fmt.Fprintf(os.Stderr, "::error::cosign-pins: %s — %s\n", rel, f.msg)
+				fmt.Fprintf(stderr, "::error::cosign-pins: %s — %s\n", rel, f.msg)
 			}
 		}
-		fmt.Fprintf(os.Stderr, "\ncosign-pins: %d problem(s). cosign may be obtained ONLY as:\n", len(c.findings))
-		fmt.Fprintf(os.Stderr, "    - uses: %s@%s\n      with:\n        cosign-release: '%s'\n", installerRepo, approvedActionSHA, approvedCosign)
-		fmt.Fprintf(os.Stderr, "To change the version: run scripts/check-cosign-contract.sh against the new binary\nfirst, then update approvedCosign here and APPROVED_COSIGN in that script.\n")
-		os.Exit(1)
+		fmt.Fprintf(stderr, "\ncosign-pins: %d problem(s). cosign may be obtained ONLY as:\n", len(c.findings))
+		fmt.Fprintf(stderr, "    - uses: %s@%s\n      with:\n        cosign-release: '%s'\n", installerRepo, approvedActionSHA, approvedCosign)
+		fmt.Fprintf(stderr, "To change the version: run scripts/check-cosign-contract.sh against the new binary\nfirst, then update approvedCosign here and APPROVED_COSIGN in that script.\n")
+		return 1
 	}
 
 	if c.installers == 0 {
-		fatalf("no %s step found anywhere under .github — either the release pipeline stopped installing cosign (revisit this gate and scripts/check-cosign-contract.sh) or the scan has drifted", installerRepo)
+		fmt.Fprintf(stderr, "::error::cosign-pins: no %s step found anywhere under .github — either the release pipeline stopped installing cosign (revisit this gate and scripts/check-cosign-contract.sh) or the scan has drifted\n", installerRepo)
+		return 1
 	}
 
-	fmt.Printf("cosign-pins: OK (%d installer step(s) across %d file(s), each on revision %s with cosign-release %s)\n",
+	fmt.Fprintf(stdout, "cosign-pins: OK (%d installer step(s) across %d file(s), each on revision %s with cosign-release %s)\n",
 		c.installers, len(c.scannedFiles), approvedActionSHA[:12], approvedCosign)
-	fmt.Printf("cosign-pins: STATIC half — installer steps declared in executable step sequences are\n")
-	fmt.Printf("cosign-pins: pinned, and the modeled alternative paths (run scripts, container images,\n")
-	fmt.Printf("cosign-pins: matrix values, local actions, reusable workflow calls) are absent. This does\n")
-	fmt.Printf("cosign-pins: NOT prove that no unapproved cosign can be obtained. What does the load-bearing\n")
-	fmt.Printf("cosign-pins: work is scripts/assert-cosign-binary.sh plus scripts/cosign-verified.sh, which\n")
-	fmt.Printf("cosign-pins: authenticate the BYTES by digest before each signing invocation — and which\n")
-	fmt.Printf("cosign-pins: state their own residual (a hash-then-exec window) rather than claim a proof.\n")
+	fmt.Fprintf(stdout, "cosign-pins: STATIC half — installer steps declared in executable step sequences are\n")
+	fmt.Fprintf(stdout, "cosign-pins: pinned, and the modeled alternative paths (run scripts, container images,\n")
+	fmt.Fprintf(stdout, "cosign-pins: matrix values, local actions, reusable workflow calls) are absent. This does\n")
+	fmt.Fprintf(stdout, "cosign-pins: NOT prove that no unapproved cosign can be obtained. What does the load-bearing\n")
+	fmt.Fprintf(stdout, "cosign-pins: work is scripts/assert-cosign-binary.sh plus scripts/cosign-verified.sh, which\n")
+	fmt.Fprintf(stdout, "cosign-pins: authenticate the BYTES by digest before each signing invocation — and which\n")
+	fmt.Fprintf(stdout, "cosign-pins: state their own residual (a hash-then-exec window) rather than claim a proof.\n")
+	return 0
 }
 
 func (c *checker) add(file string, line int, format string, a ...any) {

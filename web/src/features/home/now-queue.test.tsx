@@ -19,6 +19,7 @@ import { useClientSettings } from '@/features/settings/preferences'
 import { setKeyOverride } from '@/lib/keybindings/effective'
 import type { ApprovalDTO } from '@/features/governance/types'
 import { expectNoRawI18nKeys } from '@/test/i18n-keys'
+import { clientAtEdition } from '@/test/edition-tree'
 import { AccountMarksContext } from '@/features/agent-tools/account-marks'
 import type { LiveDTO } from '@/features/sessions/types'
 import type { RunDTO } from '@/lib/api/sessions/types'
@@ -250,7 +251,9 @@ describe('NowQueue — what needs a person', () => {
           },
         ],
       } as never)
-      renderIntel(<Queue state="ready" sessions={[]} />)
+      renderIntel(<Queue state="ready" sessions={[]} />, {
+        queryClient: clientAtEdition('engineer'),
+      })
       const row = await screen.findByTestId('now-needs-row')
       expect(row.getAttribute('href')).toBe(
         '/communications/handoffs?handoff=d-1',
@@ -271,7 +274,9 @@ describe('NowQueue — what needs a person', () => {
       const inbox = vi
         .spyOn(offeredHandoffsReader!, 'list')
         .mockResolvedValue({ items: [] } as never)
-      renderIntel(<Queue state="ready" sessions={[]} />)
+      renderIntel(<Queue state="ready" sessions={[]} />, {
+        queryClient: clientAtEdition('engineer'),
+      })
       await vi.waitFor(() =>
         expect(inbox).toHaveBeenCalledWith(
           expect.objectContaining({ workspace: 'w1' }),

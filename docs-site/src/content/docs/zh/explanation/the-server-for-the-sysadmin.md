@@ -106,7 +106,7 @@ OpenCode 自身登录的会话只在使用 OpenCode Zen、OpenCode Go 或 ChatGP
 
 密钥留在服务器内。使用“提供商”中某个密钥的会话，会在其工具读取密钥的变量中收到一个自己的令牌，为这次启动生成。服务器的会话代理持有该密钥，并且只在提供商自己的地址上，
 用密钥替换令牌。从会话中复制出去的令牌得不到提供商的应答。另一个会话的代理会拒绝它，会话结束后没有任何代理再持有它。这适用于使用 Anthropic 密钥的 Claude Code、
-使用 OpenAI 或兼容 OpenAI 密钥的 Codex、使用 Gemini 密钥的 Antigravity（以及旧版 `gemini-cli` 驱动）、使用 Anthropic、OpenAI、xAI 或兼容 OpenAI 密钥的 OpenCode、使用 OpenAI 或兼容 OpenAI 密钥的 Qwen Code、使用兼容 OpenAI 密钥的 Mistral Vibe，以及使用 Anthropic 或兼容 OpenAI 密钥的 Kimi Code 或 GLM Agent。
+使用 OpenAI 或兼容 OpenAI 密钥的 Codex、使用 Gemini 密钥的 Antigravity、使用 Anthropic、OpenAI、xAI 或兼容 OpenAI 密钥的 OpenCode、使用 OpenAI 或兼容 OpenAI 密钥的 Qwen Code、使用兼容 OpenAI 密钥的 Mistral Vibe，以及使用 Anthropic 或兼容 OpenAI 密钥的 Kimi Code 或 GLM Agent。
 对于任何其他工具或密钥种类，会话会被拒绝并给出原因。它从不回退到环境中的密钥。在服务器上与所有人共享的提供商属于 Olivares AI Engineer。
 把提供商和工具分配给个人、组或部门属于 Olivares AI Business。
 

@@ -169,6 +169,16 @@ func (m *Module) launchToolFiles(tenant model.TenantID, runRef string, p CreateR
 // again, and what may still hold a value is listed (UnprovenToolFiles).
 // A failure is logged by the run, never with a value.
 func (m *Module) maskLeftToolFiles(dir string) bool {
+	return m.maskLeftToolFilesWithBarrier(dir, true)
+}
+
+// maskLeftToolFilesInBarrier is maskLeftToolFiles called when the caller already holds the
+// tenant's disposition barrier and has already verified no legal hold covers the run.
+func (m *Module) maskLeftToolFilesInBarrier(dir string) bool {
+	return m.maskLeftToolFilesWithBarrier(dir, false)
+}
+
+func (m *Module) maskLeftToolFilesWithBarrier(dir string, useBarrier bool) bool {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return true
@@ -269,8 +279,43 @@ func (m *Module) maskLeftToolFiles(dir string) bool {
 		}
 	}
 	r := newSecretRedactor([]SecretEnvRef{{Env: leftValueName, Secret: leftValueName}}, values)
-	_, maskErr := maskToolFiles(ctx, tf, append(r.maskNeedles(), forwardedNeedles(kept)...))
+	needles := append(r.maskNeedles(), forwardedNeedles(kept)...)
 	clear(kept)
+	var maskErr error
+	if useBarrier && left.Tenant != "" {
+		tid := model.TenantID(left.Tenant)
+		maskErr = m.underLegalHolds(ctx, tid, "tool-files-mask-left", func(ctx context.Context) error {
+			var herr error
+			if left.Listed == "" && left.Run != "" {
+				herr = m.guardRunOrSessionHold(ctx, tid, left.Run, "the tool's files",
+					"this session is under a legal hold; its tool files cannot be masked in place until the hold is released")
+			} else {
+				herr = m.guardSharedHomesHold(ctx, tid, run, tf.paths(), "the tool's files",
+					"a legal hold covers this provider home, user or session; tool files cannot be masked in place until the hold is released")
+			}
+			if herr != nil {
+				var held []error
+				for _, path := range tf.paths() {
+					held = append(held, &unprovenMask{path: path, reason: herr})
+				}
+				if len(held) == 0 {
+					return herr
+				}
+				return errors.Join(held...)
+			}
+			holdWindow("tool-files-mask-left", "destroy")
+			_, merr := maskToolFiles(ctx, tf, needles)
+			return merr
+		})
+		if isLegalHoldErr(maskErr) || isLegalHoldUnavailableErr(maskErr) {
+			if len(unprovenMasks(maskErr)) > 0 {
+				return keep(maskErr.Error(), maskErr)
+			}
+			return keep(maskErr.Error(), &unprovenMask{path: dir, reason: maskErr})
+		}
+	} else {
+		_, maskErr = maskToolFiles(ctx, tf, needles)
+	}
 	// A path in none of the run's homes is the account's word alone: the directory is what is
 	// listed, never a path it names.
 	var listed []error

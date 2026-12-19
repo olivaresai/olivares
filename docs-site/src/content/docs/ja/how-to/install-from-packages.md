@@ -301,10 +301,12 @@ sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 `--totp-code-file`（`-` は標準入力を読みます）で渡します。
 
 ```bash
-sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting --dlp off
 sudo olivares login
 olivares login --email it@example.com --password-file ./pw --totp-code-file -
 ```
+
+`--dlp off` は、コンテンツ分類なしでフォルダーを登録します。この分類は Olivares AI Community には含まれません。Olivares AI Engineer 以上ではこのオプションを省略でき、読み取られる内容にラベルが付きます。
 
 ## 5. 最初のソース: pgAudit
 
@@ -453,7 +455,7 @@ sudo olivares upgrade --check    # what would change, without changing anything
   [パッケージがしないこと](#8-パッケージがしないこと) を参照。systemd の生成器である。
   パッケージインストールでは拒否される。`/usr/bin/olivares` はパッケージマネージャーの管理下に
   あるため、`--install-timer` は終了コード 2 で終わり、unit を書き込まない。パッケージ
-  マネージャーで更新する（Olivares AI アプライアンスでは `systemctl start olivares-appliance-update.service`）。
+  マネージャーで更新する（Olivares AI アプライアンスのライセンス版では `systemctl start olivares-appliance-update.service`。ライセンスがない場合は更新せずに終了します。Community は `sudo dnf upgrade` で更新します）。
 
 ステージングと exec 探査は **インストールディレクトリ内、対象の隣 — `/tmp` ではない**
 で行われるので、[上で](#実行可能なスクラッチマウント) 述べた `noexec` マウントは

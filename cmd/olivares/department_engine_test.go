@@ -41,7 +41,7 @@ func newDepartmentEngineAs(t *testing.T, serve bool) departmentEngine {
 // newDepartmentEngineOn is newDepartmentEngineAs on the store db names (bootStubSessionEngineOn).
 func newDepartmentEngineOn(t *testing.T, db store.Config, serve bool) departmentEngine {
 	t.Helper()
-	s := bootStubSessionEngineOn(t, db, serve, false, "sourcescope")
+	s := bootStubSessionEngineOn(t, db, serve, false, "sourcescope", "claude-policy", "skills")
 	return departmentEngine{t: t, s: s, tenant: model.TenantID(s.tenant)}
 }
 

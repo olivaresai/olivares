@@ -272,11 +272,15 @@ func (m *Module) handleClassifyAgentRisk(w http.ResponseWriter, r *http.Request,
 			// tier was pinned critical fail-safe, and a reviewer sees WHY.
 			signalsJSON["truncated"] = true
 		}
+		encodedSignals, merr := json.Marshal(signalsJSON)
+		if merr != nil {
+			return merr
+		}
 
 		var rec model.Record
 		if found {
 			existing[colARPSuggestedTier] = suggested
-			existing[colARPSignals] = signalsJSON
+			existing[colARPSignals] = string(encodedSignals)
 			eff := effectiveTier(existing.String(colARPOperatorTier), suggested)
 			existing[colARPEffectiveTier] = eff
 			if existing.String(colARPState) == arpStateUnclassified {
@@ -293,7 +297,7 @@ func (m *Module) handleClassifyAgentRisk(w http.ResponseWriter, r *http.Request,
 				colARPSuggestedTier: suggested,
 				colARPEffectiveTier: eff,
 				colARPState:         arpStateSuggested,
-				colARPSignals:       signalsJSON,
+				colARPSignals:       string(encodedSignals),
 			})
 			if err != nil {
 				return err

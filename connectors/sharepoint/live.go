@@ -25,11 +25,12 @@ var _ contentsource.LiveSource = (*Source)(nil)
 
 // liveClient holds the runtime state for Microsoft Graph API access.
 type liveClient struct {
-	http      *http.Client
-	siteID    string
-	driveID   string
-	graphBase string
-	token     string
+	http         *http.Client
+	downloadHTTP *http.Client
+	siteID       string
+	driveID      string
+	graphBase    string
+	token        string
 }
 
 // newLiveClient constructs a liveClient from resolved configuration.
@@ -42,16 +43,21 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	}
 	driveID := strings.TrimSpace(cfg.Get("drive_id"))
 	token := strings.TrimSpace(cfg.Get("credential_ref"))
-	graphBase := strings.TrimSpace(cfg.Get("graph_base"))
-	if graphBase == "" {
-		graphBase = "https://graph.microsoft.com/v1.0"
+	graphBaseRaw := strings.TrimSpace(cfg.Get("graph_base"))
+	if graphBaseRaw == "" {
+		graphBaseRaw = "https://graph.microsoft.com/v1.0"
+	}
+	graphBase, err := content.ValidateBaseURL(graphBaseRaw)
+	if err != nil {
+		return nil, fmt.Errorf("sharepoint: invalid graph_base: %w", err)
 	}
 	return &liveClient{
-		http:      &http.Client{},
-		siteID:    siteID,
-		driveID:   driveID,
-		graphBase: graphBase,
-		token:     token,
+		http:         content.NewLiveHTTPClient(0),
+		downloadHTTP: content.NewDownloadHTTPClient(0),
+		siteID:       siteID,
+		driveID:      driveID,
+		graphBase:    graphBase,
+		token:        token,
 	}, nil
 }
 
@@ -64,22 +70,26 @@ type graphDeltaResponse struct {
 
 // DeltaList calls the Microsoft Graph delta endpoint and returns a page of
 // changes since sinceToken. sinceToken is the persisted Graph deltaLink on the
-// first pass call and a Graph nextLink on subsequent pagination calls. When the
-// token has expired (HTTP 410 or 404) the returned page carries Expired=true so
-// the caller can trigger a full re-sync.
+// first pass call and a Graph nextLink on subsequent pagination calls. Both are
+// validated to share graphBase's origin and HTTPS requirement before sending
+// the Bearer token. When the token has expired (HTTP 410 or 404) the returned
+// page carries Expired=true so the caller can trigger a full re-sync.
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
 		return contentsource.DeltaPage{}, errors.New("sharepoint: DeltaList requires live mode")
 	}
 
 	var reqURL string
-	if sinceToken != "" {
-		// Graph returns a full delta link URL; use it verbatim.
-		reqURL = sinceToken
+	if strings.TrimSpace(sinceToken) != "" {
+		validated, err := content.ValidateSameOriginURL(s.live.graphBase, sinceToken)
+		if err != nil {
+			return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: invalid delta link: %w", err)
+		}
+		reqURL = validated
 	} else {
 		reqURL = fmt.Sprintf(
 			"%s/sites/%s/drive/root/delta?$select=id,name,parentReference,lastModifiedDateTime,permissions,sensitivityLabel,deleted",
-			s.live.graphBase, s.live.siteID,
+			s.live.graphBase, url.PathEscape(s.live.siteID),
 		)
 	}
 
@@ -115,9 +125,18 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: parse delta response: %w", err)
 	}
 
+	nextLink := strings.TrimSpace(gr.NextLink)
+	if nextLink != "" {
+		validatedNext, err := content.ValidateSameOriginURL(s.live.graphBase, nextLink)
+		if err != nil {
+			return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: unsafe @odata.nextLink: %w", err)
+		}
+		nextLink = validatedNext
+	}
+
 	page := contentsource.DeltaPage{
-		NextToken:   gr.NextLink,
-		ResumeToken: gr.DeltaLink,
+		NextToken:   nextLink,
+		ResumeToken: strings.TrimSpace(gr.DeltaLink),
 	}
 	for _, item := range gr.Value {
 		if strings.TrimSpace(item.ID) == "" {
@@ -155,10 +174,16 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 	}
 
 	reqURL := strings.TrimSpace(cursor)
-	if reqURL == "" {
+	if reqURL != "" {
+		validated, err := content.ValidateSameOriginURL(s.live.graphBase, reqURL)
+		if err != nil {
+			return nil, "", fmt.Errorf("sharepoint: invalid list cursor: %w", err)
+		}
+		reqURL = validated
+	} else {
 		reqURL = fmt.Sprintf(
 			"%s/sites/%s/drive/root/delta?$select=id,name,parentReference,lastModifiedDateTime,deleted",
-			s.live.graphBase, s.live.siteID,
+			s.live.graphBase, url.PathEscape(s.live.siteID),
 		)
 	}
 
@@ -189,6 +214,15 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 		return nil, "", fmt.Errorf("sharepoint: parse list response: %w", err)
 	}
 
+	nextLink := strings.TrimSpace(gr.NextLink)
+	if nextLink != "" {
+		validatedNext, err := content.ValidateSameOriginURL(s.live.graphBase, nextLink)
+		if err != nil {
+			return nil, "", fmt.Errorf("sharepoint: unsafe @odata.nextLink: %w", err)
+		}
+		nextLink = validatedNext
+	}
+
 	refs := make([]contentsource.DocRef, 0, len(gr.Value))
 	for _, item := range gr.Value {
 		if strings.TrimSpace(item.ID) == "" || item.Deleted != nil {
@@ -201,23 +235,26 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 			ModifiedAt:  parseTime(item.LastModifiedDateTime),
 		})
 	}
-	return refs, gr.NextLink, nil
+	return refs, nextLink, nil
 }
 
 // fetchLive downloads a drive item body through Microsoft Graph. Graph may
-// redirect to a pre-signed download URL; the default http.Client follows that
-// redirect and strips Authorization when it crosses hosts.
+// redirect to a pre-signed download URL; downloadHTTP follows that redirect
+// while stripping Authorization/Cookie headers and blocking HTTPS downgrades.
 func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Document, error) {
 	if s.live == nil {
 		return contentsource.Document{}, errors.New("sharepoint: Fetch requires live mode")
+	}
+	if strings.TrimSpace(docID) == "" {
+		return contentsource.Document{}, errors.New("sharepoint: docID is required")
 	}
 
 	escapedID := url.PathEscape(docID)
 	var reqURL string
 	if s.live.driveID != "" {
-		reqURL = fmt.Sprintf("%s/drives/%s/items/%s/content", s.live.graphBase, s.live.driveID, escapedID)
+		reqURL = fmt.Sprintf("%s/drives/%s/items/%s/content", s.live.graphBase, url.PathEscape(s.live.driveID), escapedID)
 	} else {
-		reqURL = fmt.Sprintf("%s/sites/%s/drive/items/%s/content", s.live.graphBase, s.live.siteID, escapedID)
+		reqURL = fmt.Sprintf("%s/sites/%s/drive/items/%s/content", s.live.graphBase, url.PathEscape(s.live.siteID), escapedID)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -228,7 +265,7 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 		req.Header.Set("Authorization", "Bearer "+s.live.token)
 	}
 
-	resp, err := s.live.http.Do(req)
+	resp, err := s.live.downloadHTTP.Do(req)
 	if err != nil {
 		return contentsource.Document{}, fmt.Errorf("sharepoint: fetch request: %w", err)
 	}
@@ -273,19 +310,23 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLR
 	if s.live == nil {
 		return contentsource.ACLResult{}, errors.New("sharepoint: FetchACL requires live mode")
 	}
+	if strings.TrimSpace(docID) == "" {
+		return contentsource.ACLResult{}, errors.New("sharepoint: docID is required")
+	}
 
+	escapedID := url.PathEscape(docID)
 	// Build the item URL; prefer drives/{driveId} when a drive ID is configured,
 	// fall back to sites/{siteId}/drive for the site's default drive.
 	var reqURL string
 	if s.live.driveID != "" {
 		reqURL = fmt.Sprintf(
 			"%s/drives/%s/items/%s?$select=id,permissions,sensitivityLabel",
-			s.live.graphBase, s.live.driveID, docID,
+			s.live.graphBase, url.PathEscape(s.live.driveID), escapedID,
 		)
 	} else {
 		reqURL = fmt.Sprintf(
 			"%s/sites/%s/drive/items/%s?$select=id,permissions,sensitivityLabel",
-			s.live.graphBase, s.live.siteID, docID,
+			s.live.graphBase, url.PathEscape(s.live.siteID), escapedID,
 		)
 	}
 

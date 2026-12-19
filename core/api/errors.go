@@ -1050,6 +1050,15 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	status, code := statusForRequest(r.Context(), err)
+	closedStatus := status == http.StatusServiceUnavailable ||
+		(status >= http.StatusBadRequest && status < http.StatusInternalServerError && status != http.StatusRequestTimeout)
+	if closedStatus && auth.DecisionAbandoned(r.Context()) {
+		// The caller went away before the decision completed (e.g., entity lineage read
+		// during storedEntityLineage). abandonedAnswer rewrites any closed answer to 408
+		// request_abandoned; normalizing here prevents writeError from logging a spurious
+		// 503 entity_authorization_unavailable refusal before the 408 leaves the wire.
+		status, code = http.StatusRequestTimeout, "request_abandoned"
+	}
 	if code == "policy_unavailable" {
 		// The read is bounded at a few seconds and the policy is cached for five, so a retry
 		// after that much time reads it again.

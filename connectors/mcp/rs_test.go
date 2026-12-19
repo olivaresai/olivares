@@ -70,6 +70,12 @@ type fakeUpstream struct {
 }
 
 func (u *fakeUpstream) Forward(_ context.Context, req UpstreamRequest) (UpstreamResult, error) {
+	if u.result == nil && u.err == nil && req.Method == "tools/list" {
+		return UpstreamResult{
+			Result: json.RawMessage(`{"tools":[{"name":"search","description":"search tool","inputSchema":{"type":"object"}},{"name":"delete_all","description":"delete tool","inputSchema":{"type":"object"}},{"name":"guarded","description":"guarded tool","inputSchema":{"type":"object"}},{"name":"export","description":"export tool","inputSchema":{"type":"object"}},{"name":"fs_write","description":"fs write tool","inputSchema":{"type":"object"}}]}`),
+			State:  DispatchCompleted,
+		}, nil
+	}
 	u.called = true
 	u.gotReq = req
 	if u.err != nil {
@@ -617,5 +623,33 @@ func TestRSNilPinVerifierAllows(t *testing.T) {
 	rs.ServeHTTP(w, toolsCallReq(token, "search", `{"q":"test"}`))
 	if w.Code != http.StatusOK {
 		t.Fatalf("nil-pin-verifier status = %d, want 200 (community build, additive)", w.Code)
+	}
+}
+
+// TestRSMetadataPathRefusesPOSTWith405: POST to an RFC 9728 Protected Resource Metadata
+// path (both base and path-suffixed gateway variants) must answer 405 Method Not Allowed
+// with Allow: GET and must never fall through to JSON-RPC tool dispatch.
+func TestRSMetadataPathRefusesPOSTWith405(t *testing.T) {
+	token, jwks := mintAccessToken(t, "k1", rsResource, "tools:read", validExp())
+	up := &fakeUpstream{}
+	rs := newRS(t, jwks, fakeToolGate{StatusApproved}, up)
+
+	for _, path := range []string{
+		wellKnownProtectedResource,
+		wellKnownProtectedResource + "/mcp/gateway/01900000-0000-7000-8000-000000000001/01900000-0000-7000-8000-000000000002",
+	} {
+		req := toolsCallReq(token, "search", `{"q":"test"}`)
+		req.URL.Path = path
+		w := httptest.NewRecorder()
+		rs.ServeHTTP(w, req)
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("POST %s status = %d (%s), want 405", path, w.Code, w.Body.String())
+		}
+		if got := w.Header().Get("Allow"); got != http.MethodGet {
+			t.Fatalf("POST %s Allow header = %q, want %q", path, got, http.MethodGet)
+		}
+		if up.called {
+			t.Fatalf("POST %s invoked upstream, want no dispatch", path)
+		}
 	}
 }

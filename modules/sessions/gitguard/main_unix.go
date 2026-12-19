@@ -54,11 +54,14 @@ func Main(args []string) int {
 		args = append([]string{"git"}, args[1:]...)
 		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, EnvGuard+"=") })
 	}
-	if err := guard(context.Background(), realBin, args, env); err != nil {
-		fmt.Fprintln(os.Stderr, strings.TrimSuffix(err.Error(), "\n"))
-	}
+	err = guard(context.Background(), realBin, args, env)
+	fmt.Fprintln(os.Stderr, strings.TrimSuffix(err.Error(), "\n"))
 	return 128
 }
+
+// execGit replaces the current process with the real git binary. Tests may swap it to
+// inspect allowed invocations without replacing the test process.
+var execGit = syscall.Exec
 
 // guard checks, then becomes the real git. It returns only when git does not run. A
 // dashed program (git-receive-pack, which Git starts to push to a repository on this host
@@ -72,6 +75,21 @@ func guard(ctx context.Context, realBin string, args, env []string) error {
 		}
 	}
 	inv := parseGitInvocation(args)
+	var (
+		person       personValues
+		personLoaded bool
+	)
+	if !inv.remote && inv.sub != "" {
+		var err error
+		person, err = personConfig(ctx, realBin, env, inv.cliConfigs)
+		if err != nil {
+			return fmt.Errorf("fatal: %v", err)
+		}
+		personLoaded = true
+		if err := checkGitAliasTarget(inv.sub, person); err != nil {
+			return err
+		}
+	}
 	var (
 		repo  Repo
 		found bool
@@ -106,18 +124,85 @@ func guard(ctx context.Context, realBin string, args, env []string) error {
 			return errors.New(rep.Refusal())
 		}
 	}
+	var (
+		explicitGitDir    string
+		explicitCommonDir string
+		hasExplicitGitDir bool
+	)
+	if !inv.remote && !found {
+		explicitGitDir, explicitCommonDir, hasExplicitGitDir, err = resolveExplicitGitDir(inv, env)
+		if err != nil {
+			return fmt.Errorf("fatal: %v", err)
+		}
+		if hasExplicitGitDir {
+			// When Locate returns found==false (not a valid git repository), Git's
+			// read_early_config() still reads <commondir>/config when GIT_DIR,
+			// --git-dir, or --bare is set. Inspect any present config file so
+			// unaccepted aliases or keys in a decoy directory cannot run.
+			for _, cfgPath := range []string{
+				filepath.Join(explicitCommonDir, "config"),
+				filepath.Join(explicitCommonDir, "config.worktree"),
+				filepath.Join(explicitGitDir, "config.worktree"),
+			} {
+				if _, statErr := os.Lstat(cfgPath); statErr == nil || (!errors.Is(statErr, os.ErrNotExist) && !errors.Is(statErr, syscall.ENOTDIR)) {
+					decoyRep := Inspect(ctx, realBin, Repo{GitDir: explicitGitDir, CommonDir: explicitCommonDir}, w)
+					if !decoyRep.Runnable(ReadAccepted(os.Getenv(EnvAccepted))) {
+						return errors.New(decoyRep.Refusal())
+					}
+					break
+				}
+			}
+		}
+	}
+	if !inv.remote && inv.sub != "" {
+		effective, err := effectiveConfig(ctx, realBin, env, inv.options)
+		if err != nil {
+			return fmt.Errorf("fatal: %v", err)
+		}
+		if err := checkGitAliasTarget(inv.sub, effective); err != nil {
+			return err
+		}
+		if !found && hasExplicitGitDir {
+			// Git's config builtin skips includeIf.gitdir:* when GIT_DIR is not a
+			// valid git repository, but handle_alias() uses read_early_config()
+			// which still evaluates includeIf.gitdir:* against explicit GIT_DIR /
+			// --git-dir / --bare. Expand conditional includes fail-closed.
+			extraAliases, err := earlyGitDirAliases(ctx, realBin, env, inv.cDirs, explicitGitDir, explicitCommonDir, effective)
+			if err != nil {
+				return fmt.Errorf("fatal: %v", err)
+			}
+			if len(extraAliases) > 0 {
+				if err := checkGitAliasTargetCandidates(inv.sub, mergeAliasCandidates(effective, extraAliases)); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	hooks := HooksNone
 	if !w.NoHooks {
 		if hooks, err = HooksFor(rep, found && len(rep.Unaccepted) > 0, cacheDir()); err != nil {
 			return fmt.Errorf("fatal: the hooks of this repository cannot be prepared: %v", err)
 		}
 	}
-	over, err := Overrides(ctx, realBin, env, hooks)
+	if !personLoaded {
+		person, err = personConfig(ctx, realBin, env, inv.cliConfigs)
+		if err != nil {
+			return fmt.Errorf("fatal: %v", err)
+		}
+	}
+	over, err := overridesFromPerson(person, env, hooks)
 	if err != nil {
 		return fmt.Errorf("fatal: %v", err)
 	}
-	err = syscall.Exec(realBin, args, ApplyEnv(env, over)) // #nosec G204 -- execs the pinned real git binary after policy inspection with guarded environment overrides; no shell
-	return fmt.Errorf("fatal: run %s: %v", realBin, err)
+	execArgs := args
+	if !inv.remote && inv.sub != "" && inv.subIdx > 0 && inv.subIdx < len(args) {
+		execArgs = make([]string, 0, len(args)+2)
+		execArgs = append(execArgs, args[:inv.subIdx]...)
+		execArgs = append(execArgs, "-c", "help.autocorrect=0")
+		execArgs = append(execArgs, args[inv.subIdx:]...)
+	}
+	err = execGit(realBin, execArgs, ApplyEnv(env, over)) // #nosec G204 -- execs the pinned real git binary after policy inspection with guarded environment overrides; no shell
+	return fmt.Errorf("fatal: run %s: %w", realBin, err)
 }
 
 type gitInvocation struct {
@@ -125,6 +210,9 @@ type gitInvocation struct {
 	remoteCmd  string
 	remoteSub  string
 	remoteArgs []string
+	sub        string
+	subIdx     int
+	cliConfigs []string
 	cDirs      []string
 	options    []string
 }
@@ -162,7 +250,11 @@ func parseGitInvocation(args []string) gitInvocation {
 		// Other dashed builtins (git-diff, git-status, etc.) operate on cwd / GIT_DIR.
 		return gitInvocation{}
 	}
-	var options, cDirs []string
+	var (
+		options, cliConfigs, cDirs []string
+		sub                        string
+		subIdx                     int
+	)
 	rest := args[1:]
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
@@ -173,9 +265,12 @@ func parseGitInvocation(args []string) gitInvocation {
 					remoteCmd:  "git " + a,
 					remoteSub:  a,
 					remoteArgs: rest[i+1:],
+					cliConfigs: cliConfigs,
 					cDirs:      cDirs,
 				}
 			}
+			sub = a
+			subIdx = i + 1
 			break
 		}
 		switch {
@@ -185,19 +280,414 @@ func parseGitInvocation(args []string) gitInvocation {
 				cDirs = append(cDirs, rest[i+1])
 			}
 			i++
-		case a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--config-env":
+		case a == "-c":
+			if i+1 < len(rest) {
+				options = append(options, a, rest[i+1])
+				cliConfigs = append(cliConfigs, a, rest[i+1])
+			}
+			i++
+		case strings.HasPrefix(a, "-c="):
+			options = append(options, a)
+			cliConfigs = append(cliConfigs, "-c", strings.TrimPrefix(a, "-c="))
+		case a == "--config-env":
+			if i+1 < len(rest) {
+				options = append(options, a, rest[i+1])
+				cliConfigs = append(cliConfigs, a, rest[i+1])
+			}
+			i++
+		case strings.HasPrefix(a, "--config-env="):
+			options = append(options, a)
+			cliConfigs = append(cliConfigs, a)
+		case a == "--git-dir" || a == "--work-tree" || a == "--namespace":
 			if i+1 < len(rest) {
 				options = append(options, a, rest[i+1])
 			}
 			i++
 		case a == "--bare" || strings.HasPrefix(a, "--git-dir=") || strings.HasPrefix(a, "--work-tree=") ||
-			strings.HasPrefix(a, "--namespace=") || strings.HasPrefix(a, "--config-env="):
+			strings.HasPrefix(a, "--namespace="):
 			options = append(options, a)
 		case a == "--super-prefix" || a == "--attr-source":
 			i++ // their value is not an option
 		}
 	}
-	return gitInvocation{options: options, cDirs: cDirs}
+	return gitInvocation{sub: sub, subIdx: subIdx, cliConfigs: cliConfigs, options: options, cDirs: cDirs}
+}
+
+// splitGitAliasTokens splits a Git alias value into argv tokens using Git's split_cmdline
+// rules (ASCII whitespace ' ', '\t', '\n', '\r' only, single/double quotes, and backslash
+// escapes). It returns an error on unclosed quotes or a trailing backslash.
+func splitGitAliasTokens(s string) ([]string, error) {
+	var (
+		tokens []string
+		buf    strings.Builder
+		inTok  bool
+		quote  byte
+	)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+				continue
+			}
+			if quote == '"' && c == '\\' {
+				i++
+				if i >= len(s) {
+					return nil, errors.New("unterminated escape in alias")
+				}
+				buf.WriteByte(s[i])
+				continue
+			}
+			buf.WriteByte(c)
+			continue
+		}
+		switch c {
+		case ' ', '\t', '\n', '\r':
+			if inTok {
+				tokens = append(tokens, buf.String())
+				buf.Reset()
+				inTok = false
+			}
+		case '\'', '"':
+			quote = c
+			inTok = true
+		case '\\':
+			i++
+			if i >= len(s) {
+				return nil, errors.New("unterminated escape in alias")
+			}
+			buf.WriteByte(s[i])
+			inTok = true
+		default:
+			buf.WriteByte(c)
+			inTok = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("unterminated quote in alias")
+	}
+	if inTok {
+		tokens = append(tokens, buf.String())
+	}
+	return tokens, nil
+}
+
+const (
+	maxGitAliasDepth     = 16
+	maxEarlyIncludeDepth = 16
+	maxEarlyIncludeFiles = 64
+)
+
+func isBlockedAliasConfigKey(kv string) bool {
+	k, _, _ := strings.Cut(kv, "=")
+	k = strings.ToLower(strings.TrimSpace(k))
+	return strings.HasPrefix(k, "alias.") ||
+		strings.HasPrefix(k, "include.") ||
+		strings.HasPrefix(k, "includeif.") ||
+		k == "help.autocorrect"
+}
+
+func isEarlyConditionalInclude(key string) bool {
+	if !strings.HasSuffix(key, ".path") {
+		return false
+	}
+	return strings.HasPrefix(key, "includeif.gitdir:") ||
+		strings.HasPrefix(key, "includeif.gitdir/i:") ||
+		strings.HasPrefix(key, "includeif.onbranch:")
+}
+
+// resolveExplicitGitDir resolves an explicit Git directory specified by --git-dir,
+// GIT_DIR, or --bare (which sets GIT_DIR=. in Git) when Locate returned found==false.
+func resolveExplicitGitDir(inv gitInvocation, env []string) (gitDir, commonDir string, ok bool, err error) {
+	var (
+		flagGitDir    string
+		hasFlagGitDir bool
+		bare          bool
+	)
+	for i := 0; i < len(inv.options); i++ {
+		opt := inv.options[i]
+		switch {
+		case opt == "--git-dir" && i+1 < len(inv.options):
+			flagGitDir = inv.options[i+1]
+			hasFlagGitDir = true
+			i++
+		case strings.HasPrefix(opt, "--git-dir="):
+			flagGitDir = strings.TrimPrefix(opt, "--git-dir=")
+			hasFlagGitDir = true
+		case opt == "--bare":
+			bare = true
+		case (opt == "-C" || opt == "-c" || opt == "--config-env" ||
+			opt == "--work-tree" || opt == "--namespace") && i+1 < len(inv.options):
+			i++
+		}
+	}
+	if hasFlagGitDir {
+		gitDir = flagGitDir
+	} else if v, present := lookupEnv(env, "GIT_DIR"); present {
+		gitDir = v
+	} else if bare {
+		gitDir = "."
+	} else {
+		return "", "", false, nil
+	}
+	if gitDir == "" {
+		return "", "", true, errors.New("empty GIT_DIR")
+	}
+	wd, err := resolveCDirs(inv.cDirs)
+	if err != nil {
+		return "", "", true, err
+	}
+	if !filepath.IsAbs(gitDir) {
+		gitDir = joinRaw(wd, gitDir)
+	}
+	gitDir = filepath.Clean(gitDir)
+	commonDir = gitDir
+	if v, present := lookupEnv(env, "GIT_COMMON_DIR"); present && v != "" {
+		if !filepath.IsAbs(v) {
+			v = joinRaw(wd, v)
+		}
+		commonDir = filepath.Clean(v)
+	}
+	return gitDir, commonDir, true, nil
+}
+
+// earlyGitDirAliases expands conditional includes (includeIf.gitdir:*, includeIf.gitdir/i:*,
+// includeIf.onbranch:*) and any present config file in an explicit non-repo Git directory,
+// returning all candidate alias values per alias name so no unmatched include can shadow a
+// dangerous alias.
+func earlyGitDirAliases(ctx context.Context, realBin string, env, cDirs []string, explicitGitDir, explicitCommonDir string, effective personValues) (map[string][]string, error) {
+	type includeItem struct {
+		origin  string
+		rawPath string
+		depth   int
+	}
+	var queue []includeItem
+	for _, e := range effective.originEntries {
+		if isEarlyConditionalInclude(e.key) {
+			queue = append(queue, includeItem{origin: e.origin, rawPath: e.value, depth: 1})
+		}
+	}
+	for _, cfgPath := range []string{
+		filepath.Join(explicitCommonDir, "config"),
+		filepath.Join(explicitCommonDir, "config.worktree"),
+		filepath.Join(explicitGitDir, "config.worktree"),
+	} {
+		if info, err := os.Stat(cfgPath); err == nil && !info.IsDir() {
+			queue = append(queue, includeItem{rawPath: cfgPath, depth: 1})
+		}
+	}
+	if len(queue) == 0 {
+		return nil, nil
+	}
+
+	var (
+		wd       string
+		wdLoaded bool
+		visited  = make(map[string]bool)
+		extra    = make(map[string][]string)
+	)
+	for len(queue) > 0 {
+		item := queue[0]
+		queue = queue[1:]
+		if item.rawPath == "" {
+			continue
+		}
+		if item.depth > maxEarlyIncludeDepth {
+			return nil, fmt.Errorf("conditional Git configuration include depth exceeds limit (%d)", maxEarlyIncludeDepth)
+		}
+		var resolved string
+		switch {
+		case strings.HasPrefix(item.rawPath, "~"):
+			var err error
+			resolved, err = expandTilde(item.rawPath, env)
+			if err != nil {
+				return nil, err
+			}
+		case filepath.IsAbs(item.rawPath):
+			resolved = item.rawPath
+		default:
+			originFile, ok := strings.CutPrefix(item.origin, "file:")
+			if !ok || originFile == "" {
+				// Git rejects relative include paths from command-line config.
+				continue
+			}
+			if !filepath.IsAbs(originFile) {
+				if !wdLoaded {
+					var err error
+					wd, err = resolveCDirs(cDirs)
+					if err != nil {
+						return nil, err
+					}
+					wdLoaded = true
+				}
+				originFile = joinRaw(wd, originFile)
+			}
+			resolved = filepath.Join(filepath.Dir(originFile), item.rawPath)
+		}
+		resolved = filepath.Clean(resolved)
+		info, err := os.Stat(resolved)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+				continue
+			}
+			return nil, fmt.Errorf("read included Git configuration %s: %v", resolved, err)
+		}
+		if info.IsDir() {
+			return nil, fmt.Errorf("read included Git configuration %s: is a directory", resolved)
+		}
+		canon := realOr(resolved)
+		if visited[canon] {
+			continue
+		}
+		if len(visited) >= maxEarlyIncludeFiles {
+			return nil, fmt.Errorf("conditional Git configuration include count exceeds limit (%d)", maxEarlyIncludeFiles)
+		}
+		visited[canon] = true
+
+		entries, originEntries, err := parseConfigFileWithIncludes(ctx, realBin, resolved, env)
+		if err != nil {
+			return nil, err
+		}
+		fileAliases := make(map[string]string)
+		var fileAliasOrder []string
+		for _, e := range entries {
+			if name, ok := strings.CutPrefix(e.key, "alias."); ok && name != "" {
+				if _, seen := fileAliases[name]; !seen {
+					fileAliasOrder = append(fileAliasOrder, name)
+				}
+				fileAliases[name] = e.value
+			}
+		}
+		for _, name := range fileAliasOrder {
+			v := fileAliases[name]
+			if !slices.Contains(extra[name], v) {
+				extra[name] = append(extra[name], v)
+			}
+		}
+		for _, e := range originEntries {
+			if isEarlyConditionalInclude(e.key) {
+				queue = append(queue, includeItem{origin: e.origin, rawPath: e.value, depth: item.depth + 1})
+			}
+		}
+	}
+	return extra, nil
+}
+
+func aliasCandidatesFromPerson(person personValues) map[string][]string {
+	last := make(map[string]string)
+	for _, e := range person.entries {
+		if name, ok := strings.CutPrefix(e.key, "alias."); ok && name != "" {
+			last[name] = e.value
+		}
+	}
+	out := make(map[string][]string, len(last))
+	for name, val := range last {
+		out[name] = []string{val}
+	}
+	return out
+}
+
+func mergeAliasCandidates(person personValues, extra map[string][]string) map[string][]string {
+	out := aliasCandidatesFromPerson(person)
+	for name, vals := range extra {
+		for _, v := range vals {
+			if !slices.Contains(out[name], v) {
+				out[name] = append(out[name], v)
+			}
+		}
+	}
+	return out
+}
+
+// checkGitAliasTarget resolves non-shell Git alias chains (capped at maxGitAliasDepth,
+// failing closed on cycles or excessive depth) and refuses aliases that cannot be parsed
+// safely, inject alias/include/config-env overrides, or resolve to a remote plumbing
+// subcommand (or its dashed helper form).
+func checkGitAliasTarget(sub string, person personValues) error {
+	return checkGitAliasTargetCandidates(sub, aliasCandidatesFromPerson(person))
+}
+
+func checkGitAliasTargetCandidates(sub string, candidates map[string][]string) error {
+	return checkGitAliasDFS(sub, sub, candidates, make(map[string]bool), 0)
+}
+
+func checkGitAliasDFS(rootSub, cur string, candidates map[string][]string, visited map[string]bool, depth int) error {
+	aliasKey := strings.ToLower(cur)
+	vals := candidates[aliasKey]
+	if len(vals) == 0 {
+		return nil
+	}
+	if visited[aliasKey] {
+		return fmt.Errorf("fatal: git alias %q forms a cycle", rootSub)
+	}
+	if depth >= maxGitAliasDepth {
+		return fmt.Errorf("fatal: git alias %q exceeds maximum alias depth (%d)", rootSub, maxGitAliasDepth)
+	}
+	visited[aliasKey] = true
+	defer delete(visited, aliasKey)
+
+	for _, val := range vals {
+		if strings.HasPrefix(val, "!") {
+			continue
+		}
+		tokens, err := splitGitAliasTokens(val)
+		if err != nil {
+			return fmt.Errorf("fatal: git alias %q cannot be parsed safely", cur)
+		}
+		nextSub := ""
+		for i := 0; i < len(tokens); i++ {
+			tok := tokens[i]
+			if !strings.HasPrefix(tok, "-") {
+				nextSub = tok
+				break
+			}
+			switch {
+			case tok == "-c":
+				if i+1 >= len(tokens) {
+					return fmt.Errorf("fatal: git alias %q cannot be parsed safely", cur)
+				}
+				if isBlockedAliasConfigKey(tokens[i+1]) {
+					return fmt.Errorf("fatal: git alias %q cannot override configuration %q", cur, tokens[i+1])
+				}
+				i++
+			case strings.HasPrefix(tok, "-c="):
+				kv := strings.TrimPrefix(tok, "-c=")
+				if isBlockedAliasConfigKey(kv) {
+					return fmt.Errorf("fatal: git alias %q cannot override configuration %q", cur, kv)
+				}
+			case tok == "--config-env" || strings.HasPrefix(tok, "--config-env="):
+				return fmt.Errorf("fatal: git alias %q cannot use --config-env", cur)
+			case tok == "-C" || tok == "--git-dir" || tok == "--work-tree" ||
+				tok == "--namespace" || tok == "--super-prefix" || tok == "--attr-source":
+				if i+1 >= len(tokens) {
+					return fmt.Errorf("fatal: git alias %q cannot be parsed safely", cur)
+				}
+				i++
+			case strings.HasPrefix(tok, "--git-dir=") ||
+				strings.HasPrefix(tok, "--work-tree=") ||
+				strings.HasPrefix(tok, "--namespace=") ||
+				strings.HasPrefix(tok, "--super-prefix=") ||
+				strings.HasPrefix(tok, "--attr-source=") ||
+				strings.HasPrefix(tok, "--exec-path=") ||
+				tok == "--bare" || tok == "--no-pager" || tok == "-p" || tok == "--paginate" || tok == "-P" ||
+				tok == "--no-replace-objects" || tok == "--no-lazy-fetch" || tok == "--no-optional-locks" ||
+				tok == "--no-advice" || tok == "--literal-pathspecs" || tok == "--glob-pathspecs" ||
+				tok == "--noglob-pathspecs" || tok == "--icase-pathspecs":
+			default:
+				return fmt.Errorf("fatal: git alias %q uses unsupported leading option %q", cur, tok)
+			}
+		}
+		if nextSub == "" {
+			continue
+		}
+		if isRemoteSubcommand(nextSub) || isRemoteHelper(nextSub) {
+			return fmt.Errorf("fatal: git alias %q cannot invoke remote plumbing subcommand %q", rootSub, nextSub)
+		}
+		if err := checkGitAliasDFS(rootSub, nextSub, candidates, visited, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // resolveCDirs resolves sequential git -C directories starting from the current working
@@ -457,11 +947,16 @@ func enterRepoCandidates(target, baseDir string, strict bool, env []string) ([]s
 	if target == "" {
 		return nil, errors.New("empty repository path")
 	}
-	if !strict && strings.HasPrefix(target, "~") {
-		var err error
-		target, err = expandTilde(target, env)
-		if err != nil {
-			return nil, err
+	if !strict {
+		for len(target) > 1 && target[len(target)-1] == filepath.Separator {
+			target = target[:len(target)-1]
+		}
+		if strings.HasPrefix(target, "~") {
+			var err error
+			target, err = expandTilde(target, env)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	wd := baseDir
@@ -478,23 +973,19 @@ func enterRepoCandidates(target, baseDir string, strict bool, env []string) ([]s
 		}
 		wd = joinRaw(cwd, wd)
 	}
-	trimmed := target
-	for len(trimmed) > 1 && trimmed[len(trimmed)-1] == filepath.Separator {
-		trimmed = trimmed[:len(trimmed)-1]
-	}
 	var raw []string
 	if strict {
-		raw = []string{trimmed}
+		raw = []string{target}
 	} else {
-		dotGit := trimmed + string(filepath.Separator) + ".git"
-		if trimmed == string(filepath.Separator) {
-			dotGit = string(filepath.Separator) + ".git"
+		dotGit := target + string(filepath.Separator) + ".git"
+		if strings.HasSuffix(target, string(filepath.Separator)) {
+			dotGit = target + ".git"
 		}
 		raw = []string{
 			dotGit,
-			trimmed,
-			trimmed + ".git" + string(filepath.Separator) + ".git",
-			trimmed + ".git",
+			target,
+			target + ".git" + string(filepath.Separator) + ".git",
+			target + ".git",
 		}
 	}
 	out := make([]string, 0, len(raw))

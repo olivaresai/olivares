@@ -183,27 +183,18 @@ ACP Registry в том виде, в каком его публикует Google.
 показанной ссылке `olivares tool login antigravity --account <name>` запрашивает URL
 перенаправления из адресной строки браузера.
 
-Gemini CLI также использует ключ провайдера `gemini` на собственном адресе API Google и не
-принимает пользовательскую конечную точку. Установите его в разделе **Инструменты ИИ** или
-командой `olivares tool install gemini`. Официальный переносимый пакет требует Node.js 20 или
-новее на хосте движка. Начните с ключа API. С 18 июня 2026 года Gemini CLI работает с платным
-ключом Gemini API или с аккаунтом Gemini Code Assist Standard или Enterprise; бесплатные личные
-аккаунты Google, Google AI Pro и Google AI Ultra больше не работают. Для аккаунта Google Code
-Assist создайте профиль Gemini и используйте `olivares tool login gemini --account <name>`; у
-каждого профиля свой собственный домашний каталог аутентификации `.gemini`. Профили с ключом API
-отклоняют конфликтующие собственные настройки Google, Vertex или шлюза вместо выбора другой
-идентичности.
-
 ## 4. Запустите первую сессию
 
 ```sh
-olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent session create \
   --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
 ```
+
+`--dlp off` регистрирует папку без классификации содержимого, которой нет в Olivares AI Community. Начиная с Olivares AI Engineer этот параметр можно не указывать: тогда читаемое содержимое получает метки.
 
 `--provider-profile` явно выбирает профиль. Если запуск с профилями включён, при
 отсутствии этого параметра движок определяет профиль для Claude Code — инструмента

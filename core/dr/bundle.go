@@ -155,6 +155,27 @@ func WriteBundle(w io.Writer, in BundleInput) error {
 // it). Each sealed key lands at destDir/<KeyRef.File>.
 // Entry names are validated to stay within destDir (no absolute paths, no "..").
 func ExtractBundle(r io.Reader, destDir string) (*Manifest, KDFParams, error) {
+	return readBundle(r, destDir, false)
+}
+
+// ReadBundleManifest reads the manifest of the bundle r and writes nothing. With whole,
+// it reads every entry and refuses what ExtractBundle refuses (a damaged stream, an
+// entry that is not a regular file or escapes the bundle, a missing kek.json), without
+// keeping the members. Without whole, it stops at the manifest, which WriteBundle writes
+// first, so it reads a few kilobytes of a bundle of any size: what the Backups list
+// shows; a restore still reads and authenticates the whole bundle.
+func ReadBundleManifest(r io.Reader, whole bool) (*Manifest, error) {
+	m, _, err := readBundle(r, "", !whole)
+	return m, err
+}
+
+// readBundle is ExtractBundle into destDir, or, when destDir is "", a pass that keeps
+// nothing; manifestOnly returns as soon as the manifest is read.
+func readBundle(r io.Reader, destDir string, manifestOnly bool) (*Manifest, KDFParams, error) {
+	root := destDir
+	if root == "" {
+		root = "." // names are checked as for an extraction; nothing is written
+	}
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, KDFParams{}, fmt.Errorf("dr: open bundle: %w", err)
@@ -179,7 +200,7 @@ func ExtractBundle(r io.Reader, destDir string) (*Manifest, KDFParams, error) {
 		if hdr.Typeflag != tar.TypeReg {
 			return nil, KDFParams{}, fmt.Errorf("dr: bundle entry %q is not a regular file", hdr.Name)
 		}
-		clean, err := safeJoin(destDir, hdr.Name)
+		clean, err := safeJoin(root, hdr.Name)
 		if err != nil {
 			return nil, KDFParams{}, err
 		}
@@ -201,6 +222,9 @@ func ExtractBundle(r io.Reader, destDir string) (*Manifest, KDFParams, error) {
 				return nil, KDFParams{}, fmt.Errorf("dr: unknown manifest format %q (want %q or %q)", parsed.Format, ManifestFormat, ManifestFormatV1)
 			}
 			m = &parsed
+			if manifestOnly {
+				return m, KDFParams{}, nil
+			}
 		case bundleKEKName:
 			b, err := io.ReadAll(tr)
 			if err != nil {
@@ -209,14 +233,23 @@ func ExtractBundle(r io.Reader, destDir string) (*Manifest, KDFParams, error) {
 			if err := json.Unmarshal(b, &kek); err != nil {
 				return nil, KDFParams{}, fmt.Errorf("dr: parse kek params: %w", err)
 			}
+			hasKEK = true
+			if destDir == "" {
+				continue
+			}
 			if err := os.MkdirAll(filepath.Dir(clean), 0o700); err != nil {
 				return nil, KDFParams{}, err
 			}
 			if err := os.WriteFile(clean, b, 0o600); err != nil {
 				return nil, KDFParams{}, err
 			}
-			hasKEK = true
 		default:
+			if destDir == "" {
+				if _, err := io.Copy(io.Discard, tr); err != nil {
+					return nil, KDFParams{}, err
+				}
+				continue
+			}
 			if err := extractTo(clean, tr); err != nil {
 				return nil, KDFParams{}, err
 			}
@@ -234,12 +267,12 @@ func ExtractBundle(r io.Reader, destDir string) (*Manifest, KDFParams, error) {
 		// PITR normally names an external archive, not a local snapshot. A claimed
 		// digest still makes the legacy CLI hash this path, so check it too.
 		if m.Store.Method != MethodPITR || m.Store.SHA256 != "" {
-			if _, err := safeJoin(destDir, m.Store.File); err != nil {
+			if _, err := safeJoin(root, m.Store.File); err != nil {
 				return nil, KDFParams{}, err
 			}
 		}
 		for _, key := range m.Keys {
-			if _, err := safeJoin(destDir, key.File); err != nil {
+			if _, err := safeJoin(root, key.File); err != nil {
 				return nil, KDFParams{}, err
 			}
 			if key.Name == "" || key.Name == "." || key.Name == ".." || filepath.Base(key.Name) != key.Name || strings.Contains(key.Name, `\`) {

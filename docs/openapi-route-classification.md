@@ -31,10 +31,12 @@ Classes (the four the issue names):
 - **internal**: an engine mechanism that is not a client contract. The census found none: every
   remaining Olivares AI Community route is a public console/directory surface beside already-published
   siblings. The class stays available (with a reason) for a future census.
-- **Olivares AI Business**: registered only in the Olivares AI Business distribution (the `session-cockpit` and
-  `ldap` module namespaces); ships in the Olivares AI Business distribution, which publishes its own
-  documents. 65 operations; not an Olivares AI Community gap. This repository cannot mount them, so the
-  enforceable table does not list them.
+- **Commercial distributions (Olivares AI Engineer and Olivares AI Business)**: registered only in the
+  licensed commercial distribution (the `session-cockpit` and `ldap` module namespaces), which publishes its
+  own documents. 65 operations; not an Olivares AI Community gap. Within `session-cockpit`, personal cockpit
+  controls are served in **Olivares AI Engineer** (K1), while multi-machine fleet listeners, remote nodes,
+  organization-wide cockpit oversight (O1), and `ldap` directory integration require **Olivares AI Business**.
+  This repository cannot mount them, so the enforceable table does not list them.
 
 Known limit of the guard: the test mounts the production module set with no runtime services, so a
 route mounted only when an optional service is wired is not walked. Today that is the three MCP gateway
@@ -164,11 +166,12 @@ Module routes, covered by the beta reflector (snapshot regenerated):
 | PUT | `/v1/scim/v2/Users/{id}` | SCIM 2.0 (RFC 7644) |
 | POST | `/v1/ssf/events` | SSF/CAEP |
 
-## Olivares AI Business: 65 operations (enterprise registrations, not Olivares AI Community)
+## Commercial distributions: 65 operations (licensed registrations, not Olivares AI Community)
 
-All 65 are module routes of two namespaces registered only in the private enterprise tree:
-`/v1/m/session-cockpit/…` (55, the Olivares AI Business session cockpit) and `/v1/m/ldap/…` (10, the LDAP
-directory connector).
+All 65 are module routes of two namespaces registered only in the licensed commercial tree:
+`/v1/m/session-cockpit/…` (55 operations: personal cockpit controls are served in **Olivares AI Engineer**,
+while multi-machine fleet listeners, remote nodes, and organization-wide cockpit oversight require
+**Olivares AI Business**) and `/v1/m/ldap/…` (10 operations, the LDAP directory connector, **Olivares AI Business**).
 
 | Method | Path |
 | --- | --- |

@@ -192,13 +192,71 @@ jobs:
           GRYPE_SARIF: ${{ steps.grype.outputs.sarif }}
         run: |
           set -uo pipefail
+          if [ -n "${GRYPE_SARIF:-}" ] && [ -f "$GRYPE_SARIF" ]; then
+            if [ "$(realpath "$GRYPE_SARIF" 2>/dev/null || echo "$GRYPE_SARIF")" != "$(realpath ./grype.sarif 2>/dev/null || echo ./grype.sarif)" ]; then
+              cp "$GRYPE_SARIF" ./grype.sarif
+            fi
+          fi
           count_sarif() { # count_sarif <file> -> results whose level is error (High/Critical)
             [ -f "$1" ] || { echo "MISSING"; return; }
             jq '[.runs[]?.results[]? | select(.level == "error")] | length' "$1" 2>/dev/null | grep -E '^[0-9]+$' || echo "UNREADABLE"
           }
-          g="$(count_sarif "$GRYPE_SARIF")"
+          g="$(count_sarif "${GRYPE_SARIF:-grype.sarif}")"
           t="$(count_sarif trivy.sarif)"
           echo "grype=$g trivy=$t"
+          python3 - "${GRYPE_SARIF:-grype.sarif}" trivy.sarif findings-summary.md <<'PY'
+          import json, os, sys
+
+          grype_path, trivy_path, out_path = sys.argv[1:4]
+          rows = []
+
+          def clean(val):
+              return " ".join(str(val or "").replace("|", "\\|").split())
+
+          for scanner, path in (("grype", grype_path), ("trivy", trivy_path)):
+              if not path or not os.path.isfile(path):
+                  continue
+              try:
+                  data = json.load(open(path, encoding="utf-8"))
+              except (OSError, ValueError):
+                  continue
+              for run in data.get("runs") or []:
+                  for res in run.get("results") or []:
+                      if res.get("level") != "error":
+                          continue
+                      rule_id = clean(res.get("ruleId") or "unknown")
+                      level = clean(res.get("level") or "")
+                      locs = res.get("locations") or []
+                      loc = ""
+                      if locs:
+                          phys = (locs[0].get("physicalLocation") or {})
+                          art = (phys.get("artifactLocation") or {})
+                          loc = clean(art.get("uri") or "")
+                      msg = clean((res.get("message") or {}).get("text") or "")[:160]
+                      rows.append((scanner, rule_id, level, loc or "-", msg or "-"))
+
+          lines = []
+          if rows:
+              lines.append("### Fixable HIGH/CRITICAL image scanner findings")
+              lines.append("")
+              lines.append("| Scanner | Rule | Level | Location | Message |")
+              lines.append("| :--- | :--- | :--- | :--- | :--- |")
+              for scanner, rule_id, level, loc, msg in rows[:50]:
+                  lines.append(f"| {scanner} | `{rule_id}` | {level} | `{loc}` | {msg} |")
+              if len(rows) > 50:
+                  lines.append("")
+                  lines.append(f"_Showing 50 of {len(rows)} fixable HIGH/CRITICAL findings; inspect `grype.sarif` / `trivy.sarif` artifacts for the full list._")
+
+          summary_md = "\n".join(lines) + ("\n" if lines else "")
+          with open(out_path, "w", encoding="utf-8") as fh:
+              fh.write(summary_md)
+          if summary_md:
+              print(summary_md, end="")
+              gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if gh_summary:
+                  with open(gh_summary, "a", encoding="utf-8") as fh:
+                      fh.write("\n" + summary_md)
+          PY
           # THREE answers, not two: a scan that could not be READ is not a scan
           # that found nothing, and it must not be reported as clean.
           case "$g$t" in
@@ -246,6 +304,9 @@ jobs:
             refreshed.image.spdx.json
             refreshed.image.cdx.json
             refreshed.vex.openvex.json
+            grype.sarif
+            trivy.sarif
+            findings-summary.md
       - name: upload refreshed SBOM/VEX
         if: always()
         continue-on-error: true
@@ -256,7 +317,10 @@ jobs:
             refreshed.image.spdx.json
             refreshed.image.cdx.json
             refreshed.vex.openvex.json
-          retention-days: 1
+            grype.sarif
+            trivy.sarif
+            findings-summary.md
+          retention-days: 7
 
       # --- alert: open/update a tracking issue if anything needs a patch release -
       - name: open remediation issue on findings
@@ -284,10 +348,13 @@ jobs:
           - image scanners (grype + trivy), fixable at/above HIGH: \`${SCANNERS_FOUND}\` — ${SCANNERS_DETAIL}
           - agent runtime base check: \`${BASE_OUTCOME}\`, drift: \`${BASE_DRIFT}\` (pinned \`${BASE_PINNED}\` vs current \`${BASE_CURRENT}\`)
 
-          Next step (human): cut a patch tag \`vX.Y.Z\` to rebuild + re-sign + republish via release.yml. Refreshed SBOM/VEX are attached to this workflow run.
+          Next step (human): cut a patch tag \`vX.Y.Z\` to rebuild + re-sign + republish via release.yml. Refreshed SBOM/VEX and scanner SARIF reports are attached to this workflow run.
           See the run: ${RUN_URL}
           EOF
           )
+          if [ -s findings-summary.md ]; then
+            body="${body}"$'\n\n'"$(cat findings-summary.md)"
+          fi
           # python3 and the REST API, not the gh CLI: the self-hosted runner class has no gh.
           export title body
           python3 - <<'PY'

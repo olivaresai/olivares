@@ -4,4 +4,4 @@
 // enumerating. Stdlib only — no dependency to resolve in an air-gapped gate.
 module github.com/olivaresai/olivares/scripts/guide-docs
 
-go 1.26.12
+go 1.27.5

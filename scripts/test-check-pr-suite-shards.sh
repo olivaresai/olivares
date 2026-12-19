@@ -46,6 +46,10 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/pr-suite-battery.XXXXXX")" ||
   { echo "test-check-pr-suite-shards: cannot create a scratch directory" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 
+# A workspace that is not the fixtures', above all of them: the scratch directory may sit inside a Go tree (a release
+# export puts TMPDIR there), and Go looks for go.work upward. Each Go fixture below therefore carries its own.
+printf 'go 1.26.6\n' > "$T/go.work"
+
 PASS=0; FAIL=0
 
 # ── the fixture ───────────────────────────────────────────────────────────────────────
@@ -364,6 +368,7 @@ enum_fixture() {
   local dir="$T/enum"
   rm -rf "$dir"; mkdir -p "$dir"
   printf 'module example.test/enum\n\ngo 1.26.6\n' > "$dir/go.mod"
+  printf 'go 1.26.6\n\nuse .\n' > "$dir/go.work"
   printf 'package enum\n' > "$dir/enum.go"
   {
     printf 'package enum\n\nimport "testing"\n\n'
@@ -381,6 +386,7 @@ enum_bad_fixture() {
   local dir="$T/enumbad"
   rm -rf "$dir"; mkdir -p "$dir"
   printf 'module example.test/enumbad\n\ngo 1.26.6\n' > "$dir/go.mod"
+  printf 'go 1.26.6\n\nuse .\n' > "$dir/go.work"
   printf 'package enumbad\n' > "$dir/enumbad.go"
   {
     printf 'package enumbad\n\nimport "testing"\n\n'

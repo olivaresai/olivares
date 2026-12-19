@@ -61,12 +61,15 @@ export function parseOlivaresConfig(root: ConfigReader): OlivaresConfig {
   }
   // getString throws if baseUrl is absent — exactly the loud failure we want.
   const baseUrl = trimTrailingSlash(o.getString('baseUrl'));
+  const rawTimeout = o.getOptionalNumber('timeoutSeconds');
+  if (rawTimeout !== undefined && (!Number.isFinite(rawTimeout) || rawTimeout <= 0)) {
+    throw new Error('olivares: `olivares.timeoutSeconds` must be a positive finite number');
+  }
   return {
     baseUrl,
     token: o.getOptionalString('token'),
     tenant: o.getOptionalString('tenant'),
     attributeOnBehalfOf: o.getOptionalBoolean('attributeOnBehalfOf') ?? true,
-    timeoutMs:
-      (o.getOptionalNumber('timeoutSeconds') ?? DEFAULT_TIMEOUT_SECONDS) * 1000,
+    timeoutMs: (rawTimeout ?? DEFAULT_TIMEOUT_SECONDS) * 1000,
   };
 }

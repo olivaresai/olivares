@@ -54,7 +54,7 @@
     "reads_below": true,
     "title": "The capabilities page",
     "kind": "catalog",
-    "standard": true,
+    "standard": false,
     "requires": [],
     "selectable": true,
     "published_26100": true,
@@ -126,7 +126,7 @@
     "reads_below": true,
     "title": "The skill catalog",
     "kind": "catalog",
-    "standard": true,
+    "standard": false,
     "requires": [],
     "selectable": true,
     "published_26100": false,
@@ -226,7 +226,7 @@
     "reads_below": true,
     "title": "Webhook delivery",
     "kind": "catalog",
-    "standard": true,
+    "standard": false,
     "requires": [
       "governance"
     ],
@@ -311,7 +311,7 @@
     "reads_below": true,
     "title": "Policy file management",
     "kind": "catalog",
-    "standard": true,
+    "standard": false,
     "requires": [
       "governance"
     ],

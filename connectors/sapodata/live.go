@@ -5,12 +5,14 @@ package sapodata
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
@@ -21,6 +23,21 @@ import (
 // Compile-time assertion: *Source always satisfies LiveSource (methods are
 // defined unconditionally; they return errors when not in live mode).
 var _ contentsource.LiveSource = (*Source)(nil)
+
+const (
+	sapListCursorPrefix  = "saplist:"
+	sapDeltaCursorPrefix = "sapdelta:"
+	sapResumePrefix      = "sapresume:"
+)
+
+var validODataIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
+
+func validateEntitySet(name string) error {
+	if !validODataIdentRe.MatchString(name) {
+		return fmt.Errorf("sapodata: invalid entity_set %q", name)
+	}
+	return nil
+}
 
 // liveClient holds the runtime state for SAP OData v4 API access.
 type liveClient struct {
@@ -37,9 +54,13 @@ type liveClient struct {
 // The credential_ref setting is expected to hold the already-resolved
 // credential (the composition root resolves the secret reference before Open).
 func newLiveClient(cfg sdk.Config) (*liveClient, error) {
-	baseURL := strings.TrimSpace(cfg.Get("base_url"))
-	if baseURL == "" {
+	baseURLRaw := strings.TrimSpace(cfg.Get("base_url"))
+	if baseURLRaw == "" {
 		return nil, errors.New("sapodata: base_url is required for live mode")
+	}
+	baseURL, err := content.ValidateBaseURL(baseURLRaw)
+	if err != nil {
+		return nil, fmt.Errorf("sapodata: invalid base_url: %w", err)
 	}
 	servicePath := strings.TrimSpace(cfg.Get("service_path"))
 	if servicePath == "" {
@@ -49,9 +70,17 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if authScheme == "" {
 		authScheme = "basic"
 	}
-	tokenURL := strings.TrimSpace(cfg.Get("token_url"))
-	if authScheme == "oauth2_btp" && tokenURL == "" {
+	tokenURLRaw := strings.TrimSpace(cfg.Get("token_url"))
+	if authScheme == "oauth2_btp" && tokenURLRaw == "" {
 		return nil, errors.New("sapodata: token_url is required for oauth2_btp auth scheme")
+	}
+	var tokenURL string
+	if tokenURLRaw != "" {
+		validated, verr := content.ValidateBaseURL(tokenURLRaw)
+		if verr != nil {
+			return nil, fmt.Errorf("sapodata: invalid token_url: %w", verr)
+		}
+		tokenURL = validated
 	}
 	token := strings.TrimSpace(cfg.Get("credential_ref"))
 
@@ -59,14 +88,17 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if raw := strings.TrimSpace(cfg.Get("entity_sets")); raw != "" {
 		for _, es := range strings.Split(raw, ",") {
 			if s := strings.TrimSpace(es); s != "" {
+				if err := validateEntitySet(s); err != nil {
+					return nil, err
+				}
 				entitySets = append(entitySets, s)
 			}
 		}
 	}
 
 	return &liveClient{
-		http:        &http.Client{},
-		baseURL:     strings.TrimRight(baseURL, "/"),
+		http:        content.NewLiveHTTPClient(0),
+		baseURL:     baseURL,
 		servicePath: strings.TrimRight(servicePath, "/"),
 		token:       token,
 		authScheme:  authScheme,
@@ -91,21 +123,22 @@ func (lc *liveClient) setAuth(req *http.Request) {
 	}
 }
 
-// validateDeltaLink checks that a delta link URL targets the same host as the
-// configured baseURL, preventing SSRF via a crafted sinceToken.
-func (lc *liveClient) validateDeltaLink(link string) error {
-	linkURL, err := url.Parse(link)
+// validateDeltaLink checks that a delta or pagination link URL targets the
+// same origin as the configured baseURL and enforces HTTPS, preventing SSRF
+// and credential exfiltration via a crafted sinceToken or cursor.
+func (lc *liveClient) validateDeltaLink(link string) (string, error) {
+	validated, err := content.ValidateSameOriginURL(lc.baseURL, link)
 	if err != nil {
-		return fmt.Errorf("sapodata: invalid delta link URL: %w", err)
+		return "", fmt.Errorf("sapodata: delta link %w", err)
 	}
-	baseURL, err := url.Parse(lc.baseURL)
-	if err != nil {
-		return fmt.Errorf("sapodata: invalid base_url: %w", err)
+	return validated, nil
+}
+
+func (lc *liveClient) allEntitySets() []string {
+	if len(lc.entitySets) > 0 {
+		return lc.entitySets
 	}
-	if !strings.EqualFold(linkURL.Host, baseURL.Host) || linkURL.Scheme != baseURL.Scheme {
-		return fmt.Errorf("sapodata: delta link host %q does not match configured base %q", linkURL.Host, baseURL.Host)
-	}
-	return nil
+	return []string{"EntitySet"}
 }
 
 // --- OData v4 delta response shape ---------------------------------------------
@@ -116,10 +149,103 @@ type odataDeltaResponse struct {
 	DeltaLink string        `json:"@odata.deltaLink"`
 }
 
+type sapListCursor struct {
+	SetIdx  int    `json:"i"`
+	NextURL string `json:"u,omitempty"`
+}
+
+type sapDeltaCursor struct {
+	SetIdx    int               `json:"i"`
+	NextURL   string            `json:"u,omitempty"`
+	PrevLinks map[string]string `json:"p,omitempty"`
+	NewLinks  map[string]string `json:"n,omitempty"`
+}
+
+type sapResumeToken struct {
+	Links map[string]string `json:"links"`
+}
+
+func encodeSAPListCursor(c sapListCursor) string {
+	b, _ := json.Marshal(c)
+	return sapListCursorPrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeSAPListCursor(raw string, numSets int, lc *liveClient) (sapListCursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, sapListCursorPrefix))
+	if err != nil {
+		return sapListCursor{}, fmt.Errorf("sapodata: decode list cursor: %w", err)
+	}
+	var c sapListCursor
+	if err := json.Unmarshal(b, &c); err != nil {
+		return sapListCursor{}, fmt.Errorf("sapodata: parse list cursor: %w", err)
+	}
+	if c.SetIdx < 0 || c.SetIdx >= numSets {
+		return sapListCursor{}, errors.New("sapodata: list cursor entity set index out of range")
+	}
+	if c.NextURL != "" {
+		validated, err := lc.validateDeltaLink(c.NextURL)
+		if err != nil {
+			return sapListCursor{}, err
+		}
+		c.NextURL = validated
+	}
+	return c, nil
+}
+
+func encodeSAPDeltaCursor(c sapDeltaCursor) string {
+	b, _ := json.Marshal(c)
+	return sapDeltaCursorPrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeSAPDeltaCursor(raw string, numSets int, lc *liveClient) (sapDeltaCursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, sapDeltaCursorPrefix))
+	if err != nil {
+		return sapDeltaCursor{}, fmt.Errorf("sapodata: decode delta cursor: %w", err)
+	}
+	var c sapDeltaCursor
+	if err := json.Unmarshal(b, &c); err != nil {
+		return sapDeltaCursor{}, fmt.Errorf("sapodata: parse delta cursor: %w", err)
+	}
+	if c.SetIdx < 0 || c.SetIdx >= numSets {
+		return sapDeltaCursor{}, errors.New("sapodata: delta cursor entity set index out of range")
+	}
+	if c.NextURL != "" {
+		validated, err := lc.validateDeltaLink(c.NextURL)
+		if err != nil {
+			return sapDeltaCursor{}, err
+		}
+		c.NextURL = validated
+	}
+	return c, nil
+}
+
+func encodeSAPResumeToken(links map[string]string) string {
+	b, _ := json.Marshal(sapResumeToken{Links: links})
+	return sapResumePrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeSAPResumeToken(raw string) (map[string]string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, sapResumePrefix))
+	if err != nil {
+		return nil, fmt.Errorf("sapodata: decode resume token: %w", err)
+	}
+	var rt sapResumeToken
+	if err := json.Unmarshal(b, &rt); err != nil {
+		return nil, fmt.Errorf("sapodata: parse resume token: %w", err)
+	}
+	if rt.Links == nil {
+		rt.Links = map[string]string{}
+	}
+	return rt.Links, nil
+}
+
 // DeltaList calls the SAP OData v4 endpoint with delta-token change tracking
-// and returns a page of entity changes. When sinceToken is non-empty it is the
-// full OData delta link URL and is used verbatim. When empty the initial
-// entity-set URL with $deltatoken=! is built from configuration.
+// across every configured entity set and returns a page of entity changes.
+// When only one entity set is configured, sinceToken is the OData delta/next
+// link URL directly (validated to match baseURL's origin). When multiple
+// entity sets are configured, NextToken walks every page of every entity set
+// and ResumeToken carries the per-entity-set delta links once the final entity
+// set finishes.
 //
 // HTTP 410 Gone means the delta token has expired; the returned page carries
 // Expired=true so the caller can trigger a full re-sync.
@@ -128,25 +254,68 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 		return contentsource.DeltaPage{}, errors.New("sapodata: DeltaList requires live mode")
 	}
 
-	var reqURL string
-	if sinceToken != "" {
-		// The previous delta link is a full URL returned by the server. Validate
-		// that its host matches the configured baseURL to prevent SSRF: a crafted
-		// sinceToken pointing at an internal service would leak credentials.
-		if err := s.live.validateDeltaLink(sinceToken); err != nil {
+	entitySets := s.live.allEntitySets()
+	multiSet := len(entitySets) > 1
+
+	var (
+		setIdx    int
+		reqURL    string
+		prevLinks map[string]string
+		newLinks  map[string]string
+	)
+	trimmed := strings.TrimSpace(sinceToken)
+	switch {
+	case trimmed == "":
+		prevLinks = map[string]string{}
+		newLinks = map[string]string{}
+	case multiSet && strings.HasPrefix(trimmed, sapDeltaCursorPrefix):
+		cur, err := decodeSAPDeltaCursor(trimmed, len(entitySets), s.live)
+		if err != nil {
 			return contentsource.DeltaPage{}, err
 		}
-		reqURL = sinceToken
-	} else {
-		// Build the initial delta request. Use the first configured entity set.
-		entitySet := "EntitySet"
-		if len(s.live.entitySets) > 0 {
-			entitySet = s.live.entitySets[0]
+		setIdx = cur.SetIdx
+		reqURL = cur.NextURL
+		prevLinks = cur.PrevLinks
+		if prevLinks == nil {
+			prevLinks = map[string]string{}
 		}
-		reqURL = fmt.Sprintf(
-			"%s%s/%s?$deltatoken=!",
-			s.live.baseURL, s.live.servicePath, entitySet,
-		)
+		newLinks = cur.NewLinks
+		if newLinks == nil {
+			newLinks = map[string]string{}
+		}
+	case multiSet && strings.HasPrefix(trimmed, sapResumePrefix):
+		links, err := decodeSAPResumeToken(trimmed)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		prevLinks = links
+		newLinks = map[string]string{}
+	default:
+		// Validate any raw delta/next link URL against baseURL before issuing
+		// a request (prevents SSRF and credential exfiltration).
+		validated, err := s.live.validateDeltaLink(trimmed)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		reqURL = validated
+		prevLinks = map[string]string{}
+		newLinks = map[string]string{}
+	}
+
+	entitySet := entitySets[setIdx]
+	if reqURL == "" {
+		if saved := strings.TrimSpace(prevLinks[entitySet]); saved != "" {
+			validated, err := s.live.validateDeltaLink(saved)
+			if err != nil {
+				return contentsource.DeltaPage{}, err
+			}
+			reqURL = validated
+		} else {
+			reqURL = fmt.Sprintf(
+				"%s%s/%s?$deltatoken=!",
+				s.live.baseURL, s.live.servicePath, url.PathEscape(entitySet),
+			)
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -180,10 +349,16 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 		return contentsource.DeltaPage{}, fmt.Errorf("sapodata: parse delta response: %w", err)
 	}
 
-	page := contentsource.DeltaPage{
-		NextToken:   dr.NextLink,
-		ResumeToken: dr.DeltaLink,
+	nextLink := strings.TrimSpace(dr.NextLink)
+	if nextLink != "" {
+		validatedNext, err := s.live.validateDeltaLink(nextLink)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		nextLink = validatedNext
 	}
+
+	page := contentsource.DeltaPage{}
 	for _, e := range dr.Value {
 		if strings.TrimSpace(e.ID) == "" {
 			continue
@@ -205,6 +380,37 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 		}
 		page.Changes = append(page.Changes, entry)
 	}
+
+	if !multiSet {
+		page.NextToken = nextLink
+		page.ResumeToken = strings.TrimSpace(dr.DeltaLink)
+		return page, nil
+	}
+
+	if nextLink != "" {
+		page.NextToken = encodeSAPDeltaCursor(sapDeltaCursor{
+			SetIdx:    setIdx,
+			NextURL:   nextLink,
+			PrevLinks: prevLinks,
+			NewLinks:  newLinks,
+		})
+		return page, nil
+	}
+
+	if dl := strings.TrimSpace(dr.DeltaLink); dl != "" {
+		newLinks[entitySet] = dl
+	}
+	if setIdx+1 < len(entitySets) {
+		page.NextToken = encodeSAPDeltaCursor(sapDeltaCursor{
+			SetIdx:    setIdx + 1,
+			PrevLinks: prevLinks,
+			NewLinks:  newLinks,
+		})
+		return page, nil
+	}
+	if len(newLinks) > 0 {
+		page.ResumeToken = encodeSAPResumeToken(newLinks)
+	}
 	return page, nil
 }
 
@@ -213,13 +419,35 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 		return nil, "", errors.New("sapodata: List requires live mode")
 	}
 
-	reqURL := strings.TrimSpace(cursor)
-	if reqURL != "" {
-		if err := s.live.validateDeltaLink(reqURL); err != nil {
+	entitySets := s.live.allEntitySets()
+	var (
+		setIdx int
+		reqURL string
+	)
+	trimmed := strings.TrimSpace(cursor)
+	switch {
+	case trimmed == "":
+		setIdx = 0
+	case strings.HasPrefix(trimmed, sapListCursorPrefix):
+		cur, err := decodeSAPListCursor(trimmed, len(entitySets), s.live)
+		if err != nil {
 			return nil, "", err
 		}
-	} else {
-		reqURL = fmt.Sprintf("%s%s/%s?$top=100", s.live.baseURL, s.live.servicePath, s.live.entitySet())
+		setIdx = cur.SetIdx
+		reqURL = cur.NextURL
+	default:
+		validated, err := s.live.validateDeltaLink(trimmed)
+		if err != nil {
+			return nil, "", err
+		}
+		reqURL = validated
+	}
+
+	if reqURL == "" {
+		reqURL = fmt.Sprintf(
+			"%s%s/%s?$top=100",
+			s.live.baseURL, s.live.servicePath, url.PathEscape(entitySets[setIdx]),
+		)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -260,7 +488,24 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 			ModifiedAt:  parseTime(e.ModifiedAt),
 		})
 	}
-	return refs, lr.NextLink, nil
+
+	var nextCursor string
+	nextLink := strings.TrimSpace(lr.NextLink)
+	switch {
+	case nextLink != "":
+		validatedNext, err := s.live.validateDeltaLink(nextLink)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(entitySets) == 1 {
+			nextCursor = validatedNext
+		} else {
+			nextCursor = encodeSAPListCursor(sapListCursor{SetIdx: setIdx, NextURL: validatedNext})
+		}
+	case setIdx+1 < len(entitySets):
+		nextCursor = encodeSAPListCursor(sapListCursor{SetIdx: setIdx + 1})
+	}
+	return refs, nextCursor, nil
 }
 
 func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Document, error) {
@@ -268,7 +513,11 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 		return contentsource.Document{}, errors.New("sapodata: Fetch requires live mode")
 	}
 
-	reqURL := fmt.Sprintf("%s%s/%s", s.live.baseURL, s.live.servicePath, s.live.entityPath(docID))
+	entityPath, err := s.live.entityPath(docID)
+	if err != nil {
+		return contentsource.Document{}, err
+	}
+	reqURL := fmt.Sprintf("%s%s/%s", s.live.baseURL, s.live.servicePath, entityPath)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return contentsource.Document{}, fmt.Errorf("sapodata: build fetch request: %w", err)
@@ -319,13 +568,29 @@ func (lc *liveClient) entitySet() string {
 	return "EntitySet"
 }
 
-func (lc *liveClient) entityPath(docID string) string {
+// entityPath safely constructs an OData v4 single-entity path segment of the
+// form EntitySet('escapedKey'). Both bare keys ("MAT001") and qualified OData
+// IDs ("Materials('MAT001')") are supported, with strict entity-set identifier
+// validation and URL/quote escaping to block path traversal.
+func (lc *liveClient) entityPath(docID string) (string, error) {
 	docID = strings.TrimSpace(docID)
-	if strings.Contains(docID, "(") {
-		return docID
+	if docID == "" {
+		return "", errors.New("sapodata: docID is required")
+	}
+	if open := strings.IndexByte(docID, '('); open > 0 && strings.HasSuffix(docID, ")") {
+		es := docID[:open]
+		if err := validateEntitySet(es); err != nil {
+			return "", fmt.Errorf("sapodata: invalid docID entity set: %w", err)
+		}
+		rawKey := docID[open+1 : len(docID)-1]
+		if strings.HasPrefix(rawKey, "'") && strings.HasSuffix(rawKey, "'") && len(rawKey) >= 2 {
+			rawKey = strings.ReplaceAll(rawKey[1:len(rawKey)-1], "''", "'")
+		}
+		escapedKey := url.PathEscape(strings.ReplaceAll(rawKey, "'", "''"))
+		return fmt.Sprintf("%s('%s')", url.PathEscape(es), escapedKey), nil
 	}
 	escapedKey := url.PathEscape(strings.ReplaceAll(docID, "'", "''"))
-	return fmt.Sprintf("%s('%s')", lc.entitySet(), escapedKey)
+	return fmt.Sprintf("%s('%s')", url.PathEscape(lc.entitySet()), escapedKey), nil
 }
 
 // FetchACL queries the SAP OData v4 endpoint for a single entity's
@@ -335,12 +600,13 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLR
 		return contentsource.ACLResult{}, errors.New("sapodata: FetchACL requires live mode")
 	}
 
-	// Build the entity URL. Escape single quotes per OData spec (double them)
-	// and URL-encode the key to prevent path injection.
-	escapedKey := url.PathEscape(strings.ReplaceAll(docID, "'", "''"))
+	entityPath, err := s.live.entityPath(docID)
+	if err != nil {
+		return contentsource.ACLResult{}, err
+	}
 	reqURL := fmt.Sprintf(
-		"%s%s/%s('%s')?$select=AuthorizationGroup",
-		s.live.baseURL, s.live.servicePath, s.live.entitySet(), escapedKey,
+		"%s%s/%s?$select=AuthorizationGroup",
+		s.live.baseURL, s.live.servicePath, entityPath,
 	)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)

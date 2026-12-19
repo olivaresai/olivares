@@ -262,12 +262,14 @@ tenants que setup a installé, que les rôles d'Olivares AI ne peuvent pas
 recréer ; supprimez le fichier une fois la restauration vérifiée. Sur une base à
 rôle unique, omettez `--owner-dsn`.
 
-Sous PostgreSQL 18, fixez `max_locks_per_transaction = 256` dans le
-`postgresql.conf` du serveur et redémarrez PostgreSQL avant la restauration :
+Sous PostgreSQL 15, 16, 17 et 18, fixez `max_locks_per_transaction = 256` dans
+le `postgresql.conf` du serveur et redémarrez PostgreSQL avant la restauration :
 remplacer le contenu du nouveau serveur supprime et recrée chaque table dans une
-seule transaction, et la table des verrous par défaut est trop petite pour cela
-en 18 (15, 16 et 17 n'ont besoin d'aucun changement). Sans ce réglage, la
-restauration échoue en bloc, ne change rien et nomme le paramètre.
+seule transaction, et la table des verrous par défaut est trop petite pour cela.
+Sans ce réglage, la restauration échoue en bloc, ne change rien et nomme le
+paramètre. Pour trouver ce fichier, exécutez `SHOW config_file` en tant que superutilisateur
+PostgreSQL sur le serveur de base de données ; avec PostgreSQL installé par paquet :
+`sudo -u postgres psql -c 'SHOW config_file'`.
 
 Avant d’écrire quoi que ce soit, la restauration vérifie ce dont elle a besoin hors du répertoire de données et sur chaque système de fichiers où elle écrit : qu’elle peut créer et écrire chaque dossier enregistré ; sous SELinux, que chaque dossier a la règle qui l’étiquette ; que chaque système de fichiers a la place pour tout ce qui y arrive, le stockage, les dossiers et les fichiers du répertoire de données comptés ensemble lorsqu’ils en partagent un (l’espace et les inodes que peut utiliser le compte qui exécute la restauration : en root, les blocs que le système de fichiers réserve à root comptent aussi) ; et que ni le répertoire de données ni aucun dossier ne se trouvent sous un point de montage que le système déclare sans rien de monté. Une ligne de `/etc/fstab` déclare son point de montage sauf si elle porte `noauto` ; une unité de montage systemd le déclare lorsqu’elle est activée et non masquée. S’il manque quelque chose, elle s’arrête avec le code de sortie 5, nomme ce qui manque et ce qu’il faut exécuter, et laisse le répertoire de données tel qu’il était. Pour un point de montage où rien n’est monté, elle nomme chaque issue, dans cet ordre : la commande qui le monte ; `--files-root <directory>`, pour restaurer les dossiers ailleurs ; `--force`, pour écrire sur le disque en dessous (la restauration affiche alors une ligne d’avertissement pour chacun de ces chemins, et le disque, une fois monté, masque ces fichiers) ; et, pour un disque qui n’existe plus, la ligne de `/etc/fstab` ou l’unité qui le déclare. Si un autre programme remplit un disque pendant que la restauration écrit, une restauration SQLite remet l’état qu’elle a trouvé et le dit : les copies `*.pre-restore-*` reprennent leur nom, ce qu’elle a écrit est supprimé, et un fichier qu’elle a remplacé dans un dossier revient.
 
@@ -279,6 +281,34 @@ démarre sur les fichiers restaurés sans rien de plus à faire. Ce qui apparten
 à root y garde son propriétaire. Avec `--force`, le store et les clés précédents
 restent à côté des fichiers restaurés sous le nom `*.pre-restore-*` ; supprimez-les
 lorsque vous en êtes satisfait.
+
+Les dossiers enregistrés hors du répertoire de données font exception : leurs fichiers
+gardent les numéros de propriétaire et de groupe qu'ils avaient sur le premier serveur. Si
+`olivares` a un autre numéro sur ce serveur, le service ne peut pas ouvrir un tel dossier et
+répond `workspace root is not a directory on this node`. Cela arrive quand le premier serveur a
+été installé avec la 1.0.0<!-- release-fixed --> ou la 1.0.1<!-- release-fixed --> et celui-ci avec
+une version ultérieure, ou quand le compte a reçu un autre numéro pour toute autre raison.
+Après la restauration, comparez les numéros, avec le chemin de votre dossier :
+
+```bash
+sudo stat -c '%u:%g %n' /var/lib/olivares
+sudo stat -c '%u:%g %n' /srv/larkspur/platform-api
+```
+
+Si la seconde ligne montre les numéros qu'avait `olivares` sur le premier serveur et non ceux
+de la première ligne, donnez ces fichiers au compte de ce serveur avant de démarrer le
+service, une fois pour chaque dossier concerné. Ici, les anciens numéros sont 999 et 989 :
+
+```bash
+sudo find /srv/larkspur/platform-api -xdev -uid 999 -exec chown -h olivares {} +
+sudo find /srv/larkspur/platform-api -xdev -gid 989 -exec chgrp -h olivares {} +
+```
+
+Seul ce qui porte ces deux numéros change : les fichiers d'une autre personne gardent leur
+propriétaire, un lien symbolique est modifié lui-même et non le fichier vers lequel il mène,
+et le contenu d'un système de fichiers monté dans le dossier n'est pas touché. Olivares AI n'ajoute aucune
+entrée d'ACL à ces dossiers ; si vous en avez donné une au compte, remplacez-la, avec les
+droits qu'elle avait : `sudo setfacl -x u:999 -m u:olivares:rw <file>`.
 
 La séquence de restauration est délibérée : les clés de signature d'abord
 (fail-closed en cas d'écrasement — `--force` est la dérogation explicite), puis

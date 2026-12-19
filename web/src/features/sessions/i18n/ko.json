@@ -5,7 +5,9 @@
     "folder": "폴더",
     "loading": "대화를 읽는 중…",
     "empty": "도구 계정에서 기존 대화를 찾지 못했습니다.",
-    "failed": "대화를 가져올 수 없습니다."
+    "failed": "대화를 가져올 수 없습니다.",
+    "selectFirst": "먼저 가져올 대화를 선택하세요.",
+    "folderRequired": "가져올 세션의 폴더 경로를 입력하세요."
   },
   "pathChip": {
     "open": "{{editor}}에서 열기",
@@ -25,7 +27,8 @@
     "loadError": "모든 세션을 읽을 수 없습니다. 접근 권한을 확인하고 다시 시도하세요.",
     "notStopped": "중지되지 않은 세션이 있습니다. 브랜치를 병합하거나 삭제하지 않았습니다.",
     "failed": "이 세션을 유지할 수 없습니다.",
-    "uncommitted": "커밋되지 않은 변경 사항 및 Git"
+    "uncommitted": "커밋되지 않은 변경 사항 및 Git",
+    "keepBlockedByMerged": "이 비교의 다른 실행이 이미 병합되었습니다."
   },
   "compact": {
     "context": "컨텍스트",

@@ -2591,14 +2591,14 @@ func verifyGuardTerminals(
 			// transaction, and a durable diagnostic appended there would roll back with the
 			// close it was diagnosing. The caller records it once the transaction has ended.
 			return &guardTerminalRefusal{
-					UnitID: p.UnitID,
-					Refusal: guardPlanRefusal{
-						Key:    p.Spec.Key,
-						Code:   summary.Diagnosis,
-						Detail: fmt.Sprintf("the terminal unit reconciles as %s", outcome),
-					},
-				}, fmt.Errorf("sqlstore: the terminal unit for %s reconciles as %s rather than applied",
-					p.Spec.Key, outcome)
+				UnitID: p.UnitID,
+				Refusal: guardPlanRefusal{
+					Key:    p.Spec.Key,
+					Code:   summary.Diagnosis,
+					Detail: fmt.Sprintf("the terminal unit reconciles as %s", outcome),
+				},
+			}, fmt.Errorf("sqlstore: the terminal unit for %s reconciles as %s rather than applied",
+				p.Spec.Key, outcome)
 		}
 	}
 	return nil, nil

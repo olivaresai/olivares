@@ -67,6 +67,7 @@ message CreateAgentRequest {
   string kind = 3;
   string external_id = 4;
   string status = 5;
+  string workspace_id = 6;
 }
 
 message VerifyAuditRequest {

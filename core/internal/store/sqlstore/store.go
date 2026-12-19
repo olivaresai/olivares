@@ -251,6 +251,9 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 	default:
 		return fmt.Errorf("sqlstore: invalid audit spool on_full mode %q", cfg.AuditSpoolOnFull)
 	}
+	if err := cfg.ValidatePGPoolConfig(); err != nil {
+		return fmt.Errorf("sqlstore: %w", err)
+	}
 	dia, ok := dialect.New(cfg.Engine)
 	if !ok {
 		return fmt.Errorf("sqlstore: unsupported engine %q", cfg.Engine)
@@ -534,7 +537,7 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 	// on every Postgres boot and fails closed when the role is genuinely unknown, because
 	// NewForAppRole refuses an empty role instead of defaulting it.
 	if cfg.Engine == store.EnginePostgres {
-		bound, ok := dialect.NewForAppRole(cfg.Engine, guardRoleFact{Role: posture.Role, Known: appRoleKnown}.bindable())
+		bound, ok := dialect.NewForAppRoleWithPoolMode(cfg.Engine, guardRoleFact{Role: posture.Role, Known: appRoleKnown}.bindable(), cfg.PoolMode)
 		if !ok {
 			// Fail closed. Falling through would silently leave the dialect bound to
 			// the default role name — precisely the defect this binding removes, and
@@ -703,6 +706,22 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		} else {
 			slog.Warn("could not read the owner pool's role by either route, so the guard control plane's topology is UNDETERMINED; the boot will refuse rather than assume the single-role posture the operator did not configure",
 				"posture_err", operr, "identity_err", iderr)
+		}
+	} else if directDSN := strings.TrimSpace(cfg.DirectDSN); cfg.Engine == store.EnginePostgres && directDSN != "" && directDSN != strings.TrimSpace(cfg.DSN) {
+		// Single-role topology with a separate DirectDSN (required under
+		// OLIVARES_PG_POOL_MODE=transaction): route schema migrations and the
+		// session-level migration advisory lock exclusively through the direct
+		// primary connection so they never traverse a transaction pooler.
+		// OwnerConfigured stays false because the direct connection must
+		// authenticate as the exact same single application role rather than a
+		// distinct owner role; verify parity fail-closed here.
+		ownerDB, err = openOwnerPool(ctx, dia, cfg, directDSN)
+		if err != nil {
+			return err
+		}
+		b.ownerDB = ownerDB
+		if err := verifyDirectPoolMatchesAppRole(ctx, dia, ownerDB, guardRolesForBoot.App); err != nil {
+			return err
 		}
 	}
 
@@ -1282,6 +1301,9 @@ length(prev_hash) + length(hash) + COALESCE(length(sig), 0)`
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if err := pinTxSearchPath(ctx, tx, dia); err != nil {
+		return err
+	}
 	var locked int64
 	if err := tx.QueryRowContext(ctx,
 		"SELECT bytes FROM "+auditSpoolUsageTable+" WHERE id = 1 FOR UPDATE").Scan(&locked); err != nil {
@@ -1296,6 +1318,18 @@ length(prev_hash) + length(hash) + COALESCE(length(sig), 0)`
 		// either succeeds or raises the FORCE-RLS error immediately, which Open
 		// wraps with the configure-AdminDSN remediation.
 		if err := tx.QueryRowContext(ctx, sumQuery).Scan(&total); err != nil {
+			return err
+		}
+	} else if needsTxSearchPathPin(dia) {
+		adminTx, err := adminDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return err
+		}
+		defer adminTx.Rollback() //nolint:errcheck // read-only transaction
+		if err := pinTxSearchPath(ctx, adminTx, dia); err != nil {
+			return err
+		}
+		if err := adminTx.QueryRowContext(ctx, sumQuery).Scan(&total); err != nil {
 			return err
 		}
 	} else if err := adminDB.QueryRowContext(ctx, sumQuery).Scan(&total); err != nil {
@@ -1319,16 +1353,39 @@ func (s *sqlStore) AuditSpoolStatus(ctx context.Context) (store.AuditSpoolStatus
 	if s.spoolMaxBytes <= 0 {
 		return store.AuditSpoolStatus{}, false, nil
 	}
+	usageQuery := "SELECT bytes FROM " + engineQualifiedTable(s.dia, auditSpoolUsageTable) + " WHERE id = 1"
 	var used int64
-	if err := s.db.QueryRowContext(ctx,
-		"SELECT bytes FROM "+auditSpoolUsageTable+" WHERE id = 1").Scan(&used); err != nil {
+	if needsTxSearchPathPin(s.dia) {
+		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool usage: %w", err)
+		}
+		defer tx.Rollback() //nolint:errcheck // read-only transaction
+		if err := pinTxSearchPath(ctx, tx, s.dia); err != nil {
+			return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool usage: %w", err)
+		}
+		if err := tx.QueryRowContext(ctx, usageQuery).Scan(&used); err != nil {
+			return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool usage: %w", err)
+		}
+	} else if err := s.db.QueryRowContext(ctx, usageQuery).Scan(&used); err != nil {
 		return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool usage: %w", err)
 	}
+	gapsQuery := "SELECT COUNT(*), COALESCE(SUM(dropped), 0) FROM " + engineQualifiedTable(s.dia, auditSpoolGapsTable)
 	var pendingTenants int
 	var pendingDrops int64
-	if err := s.adminDB.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(SUM(dropped), 0) FROM "+auditSpoolGapsTable,
-	).Scan(&pendingTenants, &pendingDrops); err != nil {
+	if needsTxSearchPathPin(s.dia) {
+		adminTx, err := s.adminDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool pending drops: %w", err)
+		}
+		defer adminTx.Rollback() //nolint:errcheck // read-only transaction
+		if err := pinTxSearchPath(ctx, adminTx, s.dia); err != nil {
+			return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool pending drops: %w", err)
+		}
+		if err := adminTx.QueryRowContext(ctx, gapsQuery).Scan(&pendingTenants, &pendingDrops); err != nil {
+			return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool pending drops: %w", err)
+		}
+	} else if err := s.adminDB.QueryRowContext(ctx, gapsQuery).Scan(&pendingTenants, &pendingDrops); err != nil {
 		return store.AuditSpoolStatus{}, true, fmt.Errorf("read audit spool pending drops: %w", err)
 	}
 	// Report the EFFECTIVE mode: the guard treats anything but an explicit
@@ -1796,7 +1853,7 @@ func restrictSQLiteFiles(path string) error {
 // DSN is the non-owner, non-superuser, NOBYPASSRLS application role; the dedicated
 // cross-tenant admin pool is opened separately from AdminDSN (openAdminPool).
 func openPostgres(cfg store.Config) (*sql.DB, error) {
-	return openPGPinnedToEngineSchema(cfg.DSN, cfg.MaxConns)
+	return openPGPinnedToEngineSchemaForPoolMode(cfg.DSN, cfg.MaxConns, cfg.PoolMode)
 }
 
 // openPGPinnedToEngineSchema opens a Postgres pool whose every physical connection
@@ -1839,7 +1896,14 @@ func openPostgres(cfg store.Config) (*sql.DB, error) {
 // hook before it is used. Anything that adds a reset hook, or moves to transaction
 // pooling, must re-pin.
 func openPGPinnedToEngineSchema(dsn string, maxConns int) (*sql.DB, error) {
-	connCfg, err := pgEngineConnConfig(dsn)
+	return openPGPinnedToEngineSchemaForPoolMode(dsn, maxConns, store.PGPoolModeSession)
+}
+
+// openPGPinnedToEngineSchemaForPoolMode opens a Postgres pool pinned to
+// dialect.EngineSchema and applies transaction-pooling execution-mode defaults
+// when poolMode is store.PGPoolModeTransaction.
+func openPGPinnedToEngineSchemaForPoolMode(dsn string, maxConns int, poolMode store.PGPoolMode) (*sql.DB, error) {
+	connCfg, err := pgEngineConnConfigForPoolMode(dsn, poolMode)
 	if err != nil {
 		return nil, err
 	}
@@ -1847,11 +1911,23 @@ func openPGPinnedToEngineSchema(dsn string, maxConns int) (*sql.DB, error) {
 	// stashes the config — password included — in a process-global map that must be
 	// released by name, and a pool that outlives its registration entry (or forgets
 	// to unregister) leaks both memory and credentials. This form owns nothing global.
-	// Pinned at the ValidateConnect stage as well as AfterConnect: a DSN carrying
-	// target_session_attrs makes pgx run `select pg_is_in_recovery()` UNQUALIFIED before
-	// AfterConnect ever fires, and the owner and admin pools authenticate as roles more
-	// privileged than the application role that could define a shadow of it.
-	db := stdlib.OpenDB(*pinBeforeValidate(connCfg, dialect.EngineSchema), stdlib.OptionAfterConnect(pinSearchPath))
+	// Pinned at the ValidateConnect stage as well as AfterConnect in session mode:
+	// a DSN carrying target_session_attrs makes pgx run `select pg_is_in_recovery()`
+	// UNQUALIFIED before AfterConnect ever fires, and the owner and admin pools
+	// authenticate as roles more privileged than the application role that could
+	// define a shadow of it.
+	//
+	// In transaction pooling mode, NEVER send session-level set_config(..., false)
+	// in ValidateConnect or AfterConnect: server connections are multiplexed across
+	// clients, so any ValidateConnect hook runs inside a transaction with SET LOCAL
+	// search_path, and runtime transactions re-pin search_path transaction-locally
+	// (is_local=true).
+	var db *sql.DB
+	if poolMode.IsTransaction() {
+		db = stdlib.OpenDB(*pinBeforeValidateForTransactionMode(connCfg, dialect.EngineSchema))
+	} else {
+		db = stdlib.OpenDB(*pinBeforeValidate(connCfg, dialect.EngineSchema), stdlib.OptionAfterConnect(pinSearchPath))
+	}
 	if maxConns > 0 {
 		db.SetMaxOpenConns(maxConns)
 	}
@@ -1871,6 +1947,65 @@ func pgEngineConnConfig(dsn string) (*pgx.ConnConfig, error) {
 		return nil, fmt.Errorf("sqlstore: parse postgres dsn: %w", err)
 	}
 	return connCfg, nil
+}
+
+// pgEngineConnConfigForPoolMode parses dsn and, in transaction pool mode,
+// defaults DefaultQueryExecMode to pgx.QueryExecModeDescribeExec unless the
+// operator explicitly configured default_query_exec_mode in the DSN. Using
+// unnamed statements avoids prepared-statement collisions across PgBouncer
+// server-connection reassignments.
+func pgEngineConnConfigForPoolMode(dsn string, poolMode store.PGPoolMode) (*pgx.ConnConfig, error) {
+	connCfg, err := pgEngineConnConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if poolMode.IsTransaction() && !store.PGDSNHasQueryExecMode(dsn) {
+		connCfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	}
+	return connCfg, nil
+}
+
+// needsTxSearchPathPin reports whether dia requires transaction-local
+// search_path re-pinning (PostgreSQL transaction pool mode).
+func needsTxSearchPathPin(dia dialect.Dialect) bool {
+	pinner, ok := dia.(dialect.TxSearchPathPinner)
+	return ok && pinner.NeedsTxSearchPathPin()
+}
+
+// engineQualifiedTable returns table qualified with dialect.EngineSchema on
+// PostgreSQL and unqualified on SQLite.
+func engineQualifiedTable(dia dialect.Dialect, table string) string {
+	if dia.Name() == store.EnginePostgres {
+		return dialect.EngineSchema + "." + table
+	}
+	return table
+}
+
+// pinTxSearchPath re-pins search_path transaction-locally on tx when the
+// dialect runs in PostgreSQL transaction pool mode. It is a no-op otherwise.
+func pinTxSearchPath(ctx context.Context, tx *sql.Tx, dia dialect.Dialect) error {
+	if pinner, ok := dia.(dialect.TxSearchPathPinner); ok {
+		return pinner.PinTxSearchPath(ctx, tx)
+	}
+	return nil
+}
+
+// withPinnedReadOnlyQuerier executes fn inside a read-only transaction with
+// transaction-local search_path pinning when PostgreSQL transaction pooling is
+// active, and against db directly otherwise.
+func withPinnedReadOnlyQuerier(ctx context.Context, db *sql.DB, dia dialect.Dialect, fn func(dialect.Querier) error) error {
+	if !needsTxSearchPathPin(dia) {
+		return fn(db)
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // read-only verification never commits
+	if err := pinTxSearchPath(ctx, tx, dia); err != nil {
+		return err
+	}
+	return fn(tx)
 }
 
 // pinSearchPath sets search_path to the engine's schema on a freshly established
@@ -1906,6 +2041,34 @@ func pinSearchPath(ctx context.Context, conn *pgx.Conn) error {
 	return nil
 }
 
+// verifyDirectPoolMatchesAppRole verifies that a DirectDSN opened in
+// single-role mode (!OwnerConfigured) authenticates as the exact same role as
+// the application pool. If the application role is unknown, the direct pool's
+// role cannot be read, or the two roles differ, startup fails closed without
+// echoing any DSN credentials.
+func verifyDirectPoolMatchesAppRole(
+	ctx context.Context,
+	dia dialect.Dialect,
+	directDB dialect.Querier,
+	appRole guardRoleFact,
+) error {
+	if !appRole.Known || appRole.Role == "" {
+		return fmt.Errorf("sqlstore: single-role direct pool requires a known application role identity to verify parity; configure --owner-dsn for a distinct migration owner role or ensure the application role identity is readable")
+	}
+	var directRole string
+	if dp, perr := dia.ConnRolePosture(ctx, directDB); perr == nil && dp.Role != "" {
+		directRole = dp.Role
+	} else if id, iderr := dia.ConnRoleIdentity(ctx, directDB); iderr == nil && id != "" {
+		directRole = id
+	} else {
+		return fmt.Errorf("sqlstore: could not verify direct pool role identity for single-role topology: posture_err=%v identity_err=%v", perr, iderr)
+	}
+	if directRole != appRole.Role {
+		return fmt.Errorf("sqlstore: direct pool authenticates as role %q, which differs from application role %q in single-role mode; configure --owner-dsn for a distinct migration owner role or align OLIVARES_PG_DIRECT_DSN with the application role", directRole, appRole.Role)
+	}
+	return nil
+}
+
 // openAdminPool opens the dedicated cross-tenant admin pool from cfg.AdminDSN
 // (Postgres only) and validates its privilege. Unlike the application pool, this
 // pool is SUPPOSED to bypass row-level security — that is the whole point: a
@@ -1921,7 +2084,7 @@ func openAdminPool(ctx context.Context, dia dialect.Dialect, cfg store.Config) (
 	// Pinned to the engine schema: this pool runs unqualified cross-tenant reads, so
 	// an inherited search_path would let it read a shadow of the table the rest of
 	// the engine guards.
-	adb, err := openPGPinnedToEngineSchema(cfg.AdminDSN, cfg.MaxConns)
+	adb, err := openPGPinnedToEngineSchemaForPoolMode(cfg.AdminDSN, cfg.MaxConns, cfg.PoolMode)
 	if err != nil {
 		return nil, fmt.Errorf("sqlstore: open admin pool: %w", err)
 	}

@@ -245,7 +245,7 @@ func TestDecodeRequestBodyWirePaths(t *testing.T) {
 		{"ambiguous tags reject the parent", `{"shared":{"bad":1}}`, "shared", ambiguous},
 		{"escaped member names stay quoted", `{"request":{"odd.name\n":42}}`, `request["odd.name\n"]`, &payload{}},
 		{"invalid tag falls back to wire field name", `{"X":{"bad":1},"tail":{"bad":1}}`, "X.bad", &struct {
-			X    leaf `json:"bad\\key"` //nolint:staticcheck // SA5008: the malformed tag is the input under test (the decoder falls back to the field name)
+			X    leaf `json:"\\badkey"` //nolint:staticcheck // SA5008: the malformed tag is the input under test (the decoder falls back to the field name)
 			Tail leaf `json:"tail"`
 		}{}},
 		{"root type mismatch", `"private-value"`, "$", &payload{}},

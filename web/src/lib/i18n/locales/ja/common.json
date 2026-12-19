@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "DLP ルールセットを部門とグループに割り当てる",
       "binding-end-dates": "ソースバインディングの終了日",
       "access-requests": "アクセス申請",
-      "siem-push": "SIEM プッシュ"
+      "siem-push": "SIEM プッシュ",
+      "channels": "チャネル",
+      "routine-policies": "ルーチンポリシー"
     }
   },
   "errors": {

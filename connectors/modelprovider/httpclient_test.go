@@ -8,8 +8,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -172,10 +174,66 @@ func TestGetText_ErrorStatus(t *testing.T) {
 }
 
 func TestGetJSON_NilDoerUsesDefault(t *testing.T) {
-	// NewClient must not panic with a nil doer; it falls back to the default client.
+	// NewClient must not panic with a nil doer; it falls back to a hardened client.
 	c := NewClient("https://127.0.0.1:1", nil, AuthNone, "", nil)
+	hc, ok := c.doer.(*http.Client)
+	if !ok || hc == http.DefaultClient {
+		t.Fatalf("nil doer must build a dedicated *http.Client, got %T", c.doer)
+	}
+	if hc.Timeout != 0 {
+		t.Fatalf("default client limits a whole answer to %v: it may only end a stalled one", hc.Timeout)
+	}
+	if hc.Transport == nil || hc.Transport == http.DefaultTransport {
+		t.Fatal("default client must use a dedicated hardened transport")
+	}
 	// Unreachable host => an error, but no panic and no credential involved.
 	if err := c.GetJSON(context.Background(), "/", nil, nil); err == nil {
 		t.Skip("unexpected success against closed port; environment-dependent")
+	}
+}
+
+func TestNewClientHardensTransportAndRefusesCrossOriginRedirect(t *testing.T) {
+	var attacked atomic.Bool
+	attacker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attacked.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer attacker.Close()
+
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same":
+			http.Redirect(w, r, "/landed", http.StatusFound)
+		case "/landed":
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			http.Redirect(w, r, attacker.URL+"/exfil", http.StatusFound)
+		}
+	}))
+	defer provider.Close()
+
+	c := NewClient(provider.URL, nil, AuthAnthropicKey, "sk-ant-secret", nil)
+	if err := c.GetJSON(context.Background(), "/models", nil, nil); err == nil {
+		t.Error("cross-origin redirect was followed without error")
+	}
+	if attacked.Load() {
+		t.Fatal("credentialed request reached attacker host across redirect")
+	}
+	var out struct{ OK bool }
+	if err := c.GetJSON(context.Background(), "/same", nil, &out); err != nil || !out.OK {
+		t.Fatalf("same-origin redirect failed: %v ok=%v", err, out.OK)
+	}
+
+	injected := &http.Client{}
+	c2 := NewClient(provider.URL, injected, AuthBearer, "secret-token", nil)
+	hc2 := c2.doer.(*http.Client)
+	if hc2.Timeout != 0 || hc2.Transport == nil || hc2.CheckRedirect == nil {
+		t.Fatalf("hardened injected client = %+v, want a stall limit, a redirect guard and no total timeout", hc2)
+	}
+	if err := c2.GetJSON(context.Background(), "/models", nil, nil); err == nil {
+		t.Error("injected client followed cross-origin redirect")
+	}
+	if injected.Timeout != 0 || injected.CheckRedirect != nil || injected.Transport != nil {
+		t.Fatal("caller's injected *http.Client was mutated")
 	}
 }

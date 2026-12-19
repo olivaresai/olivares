@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
@@ -32,13 +33,14 @@ import (
 // created. The removal is best effort: a racing swap of a folder for a link can leave
 // an empty folder in a path the child cannot change, never content.
 //
-// ponytail: whole-file writes in place (a rename would break a write-without-delete
-// folder), no per-path audit row and no check that an approval was granted for the
-// path: the scope is what the confined child could write itself. A write that fails
-// midway (disk full) leaves an existing file truncated, as the child's own edit would,
-// and nothing is synced. A path is compared as written, so a case-folding filesystem
-// could name a protected path another way. Add either when a provider needs an atomic
-// or audited client write.
+// Every fs/write_text_file request requires either a verified prior
+// session/request_permission grant for that exact canonical path during the active turn
+// or live authorization from DriverSessionConfig.Approve (deny-closed when neither is
+// present), and emits a per-path audit event via DriverSessionConfig.OnFileWrite before
+// writing to disk.
+//
+// Whole-file writes happen in place because a rename would break a write-without-delete
+// folder. A path is compared as written on Linux filesystems.
 
 // maxQueuedFileWrites bounds the writes waiting for the one that runs. The engine's
 // memory holds each request until its turn, and the child sends them as fast as the
@@ -70,6 +72,10 @@ type fileScope struct {
 	// afterJudged runs between the look at the path and the open; a test swaps a
 	// folder for a link there. Nil in production.
 	afterJudged func()
+	// guardOverwrite, when set, runs truncating and overwriting an existing file inside
+	// the store's disposition barrier so a covering legal hold or folder retention period
+	// refuses the overwrite before any byte is truncated.
+	guardOverwrite func(ctx context.Context, absPath string, write func(context.Context) error) error
 }
 
 // newFileScope is nil, which keeps every file request refused, when the session may
@@ -105,6 +111,49 @@ func newFileScope(dir string, container bool, preset string, ws *resolvedWorkspa
 	return scope
 }
 
+// attachFileScopeHoldGuard wires legal-hold and folder-retention checks under the store's
+// disposition barrier onto scope, so overwriting an existing file through ACP fs/write_text_file
+// refuses before any byte is truncated whenever a legal hold covers the session, its folder
+// or an overlapping registered folder. Creating a new file destroys nothing and stays allowed.
+func (m *Module) attachFileScopeHoldGuard(scope *fileScope, tenant model.TenantID, runRef string, ws *resolvedWorkspace) {
+	if scope == nil || m == nil {
+		return
+	}
+	wsRef := ""
+	if ws != nil {
+		wsRef = ws.ref
+	}
+	scope.guardOverwrite = func(ctx context.Context, absPath string, write func(context.Context) error) error {
+		return m.underLegalHolds(ctx, tenant, "acp-write", func(ctx context.Context) error {
+			if runRef != "" {
+				if err := m.guardRunOrSessionHold(ctx, tenant, runRef, "the session's files",
+					"this session is under a legal hold; existing files cannot be overwritten until the hold is released"); err != nil {
+					return err
+				}
+			}
+			if wsRef != "" {
+				if cur, rerr := m.resolveLaunchWorkspace(ctx, tenant, wsRef); rerr == nil && cur != nil {
+					defer cur.close()
+					if err := m.guardRecords(ctx, tenant, cur, absPath); err != nil {
+						return err
+					}
+				} else {
+					if err := m.guardFolderHold(ctx, tenant, wsRef); err != nil {
+						return err
+					}
+					if err := m.guardPathRecordsHold(ctx, tenant, nil, absPath); err != nil {
+						return err
+					}
+				}
+			} else if err := m.guardPathRecordsHold(ctx, tenant, nil, absPath); err != nil {
+				return err
+			}
+			holdWindow("acp-write", "destroy")
+			return write(ctx)
+		})
+	}
+}
+
 // fileRefusal is a request the scope understood and will not carry out.
 type fileRefusal string
 
@@ -114,6 +163,13 @@ func (e fileRefusal) Error() string { return string(e) }
 // its folders when they are missing. live runs once the write holds its turn and is
 // the last word on whether the session may still write.
 func (f *fileScope) writeFile(path, content string, live func() error) error {
+	return f.writeFileExpected(path, "", content, live)
+}
+
+// writeFileExpected writes content to path and, when expectedCanonical is non-empty,
+// requires the resolved and opened file descriptor path to match expectedCanonical
+// before truncating or writing, blocking intra-workspace symlink-swap TOCTOU races.
+func (f *fileScope) writeFileExpected(path, expectedCanonical, content string, live func() error) error {
 	select {
 	case f.queue <- struct{}{}:
 		defer func() { <-f.queue }()
@@ -130,6 +186,13 @@ func (f *fileScope) writeFile(path, content string, live func() error) error {
 	rootReal, rel, err := f.target(path)
 	if err != nil {
 		return err
+	}
+	wantCanonical := filepath.Join(rootReal, rel)
+	if expectedCanonical != "" {
+		if wantCanonical != expectedCanonical {
+			return fileRefusal("the path no longer matches the approved target")
+		}
+		wantCanonical = expectedCanonical
 	}
 	if f.afterJudged != nil {
 		f.afterJudged()
@@ -188,16 +251,26 @@ func (f *fileScope) writeFile(path, content string, live func() error) error {
 	if err == nil {
 		err = f.judge(rootReal, opened)
 	}
+	if err == nil && opened != wantCanonical {
+		err = fileRefusal("the opened file does not match the approved path")
+	}
 	if err != nil {
 		return err
 	}
-	if err := file.Truncate(0); err != nil {
-		return err
+	commit := func(_ context.Context) error {
+		if err := file.Truncate(0); err != nil {
+			return err
+		}
+		if _, err := file.WriteString(content); err != nil {
+			return err
+		}
+		return file.Close()
 	}
-	if _, err := file.WriteString(content); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
+	if !created && f.guardOverwrite != nil {
+		if err := f.guardOverwrite(context.Background(), opened, commit); err != nil {
+			return err
+		}
+	} else if err := commit(context.Background()); err != nil {
 		return err
 	}
 	done = true
@@ -327,6 +400,82 @@ func realTarget(abs string) string {
 	}
 }
 
+// ACPFileWriteAudit describes one ACP fs/write_text_file attempt for the per-path audit log.
+// It never carries file content.
+type ACPFileWriteAudit struct {
+	ConversationID string
+	TurnID         string
+	Path           string
+	Outcome        string // "allowed", "refused", or "failed"
+	Reason         string
+	ViaPriorGrant  bool
+	Bytes          int
+}
+
+// recordApprovedWritePaths records canonical paths approved via session/request_permission
+// for the active turn so a subsequent fs/write_text_file for one of those paths is verified.
+// When singleUse is true (e.g. an allow_once grant), the entry is consumed on first use.
+func (s *acpSession) recordApprovedWritePaths(turn string, singleUse bool, groups ...[]string) {
+	if turn == "" || s.cfg.files == nil {
+		return
+	}
+	var canonical []string
+	for _, group := range groups {
+		for _, p := range group {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			if !filepath.IsAbs(p) && s.cfg.files.root != "" {
+				p = filepath.Join(s.cfg.files.root, p)
+			}
+			if rootReal, rel, err := s.cfg.files.target(p); err == nil {
+				canonical = append(canonical, filepath.Join(rootReal, rel))
+			}
+		}
+	}
+	if len(canonical) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.promptID != turn || s.cancelledTurn == turn {
+		return
+	}
+	if s.approvedWriteTurn != turn || s.approvedWritePaths == nil {
+		s.approvedWriteTurn = turn
+		s.approvedWritePaths = make(map[string]bool, len(canonical))
+	}
+	for _, path := range canonical {
+		if len(s.approvedWritePaths) >= maxACPToolFacts {
+			break
+		}
+		if existingSingleUse, ok := s.approvedWritePaths[path]; ok && !existingSingleUse {
+			continue
+		}
+		s.approvedWritePaths[path] = singleUse
+	}
+}
+
+func (s *acpSession) consumeApprovedWritePath(turn, canonical string) bool {
+	if turn == "" || canonical == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.promptID != turn || s.cancelledTurn == turn || s.approvedWriteTurn != turn {
+		return false
+	}
+	singleUse, ok := s.approvedWritePaths[canonical]
+	if !ok {
+		return false
+	}
+	if singleUse {
+		delete(s.approvedWritePaths, canonical)
+	}
+	return true
+}
+
 type acpWriteTextFileParams struct {
 	SessionID string  `json:"sessionId"`
 	Path      string  `json:"path"`
@@ -344,38 +493,143 @@ func (s *acpSession) writeTextFile(id json.RawMessage, raw json.RawMessage) {
 			s.warn("sessions: could not answer a provider file write", "run_ref", s.cfg.RunRef, "cause", errorCause(err, "unavailable"))
 		}
 	}
+	auditWrite := func(ev ACPFileWriteAudit) error {
+		if s.cfg.OnFileWrite == nil {
+			return nil
+		}
+		return s.cfg.OnFileWrite(ctx, ev)
+	}
 	var params acpWriteTextFileParams
 	if err := json.Unmarshal(raw, &params); err != nil || params.Content == nil {
+		_ = auditWrite(ACPFileWriteAudit{Path: params.Path, Outcome: "refused", Reason: "malformed request"})
 		refuse(acpErrInvalidParams, "could not be read and was refused", "the write request needs a sessionId, a path and content")
 		return
 	}
-	if session := s.ConversationID(); session == "" || params.SessionID != session {
+	session := s.ConversationID()
+	if session == "" || params.SessionID != session {
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: params.SessionID, Path: params.Path, Outcome: "refused", Reason: "foreign conversation"})
 		refuse(acpErrInvalidParams, "named a foreign conversation and was refused", "the write names another conversation")
 		return
+	}
+	s.mu.Lock()
+	turn, closed := s.promptID, s.closed
+	canceling := turn != "" && s.cancelledTurn == turn
+	s.mu.Unlock()
+	if closed {
+		return
+	}
+	if turn == "" || canceling {
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: params.Path, Outcome: "refused", Reason: "no live turn"})
+		refuse(acpErrInvalidParams, "was refused: the session has no live turn to write for", "the session has no live turn to write for")
+		return
+	}
+	if s.cfg.AuthorityCheck != nil && s.cfg.AuthorityCheck(ctx) != nil {
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: params.Path, Outcome: "refused", Reason: "launch authority lost"})
+		refuse(acpErrInvalidParams, "was refused: this session no longer holds its launch authority", "this session no longer holds its launch authority")
+		return
+	}
+	rootReal, rel, err := s.cfg.files.target(params.Path)
+	if err != nil {
+		var refusal fileRefusal
+		if errors.As(err, &refusal) {
+			_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: params.Path, Outcome: "refused", Reason: string(refusal)})
+			refuse(acpErrInvalidParams, "was refused: "+string(refusal), string(refusal))
+			return
+		}
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: params.Path, Outcome: "failed", Reason: fileFailure(err)})
+		refuse(acpErrInternal, "failed ("+fileFailure(err)+")", "the file could not be written")
+		return
+	}
+	canonical := filepath.Join(rootReal, rel)
+	viaPrior := s.consumeApprovedWritePath(turn, canonical)
+	if !viaPrior {
+		if s.cfg.Approve == nil {
+			_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: rel, Outcome: "refused", Reason: "file write requires approval"})
+			refuse(acpErrInvalidParams, "was refused: file write requires prior approval", "the file write was not approved")
+			return
+		}
+		deadline := s.cfg.ApprovalDeadline
+		if deadline <= 0 {
+			deadline = defaultDriverApprovalDeadline
+		}
+		actx, cancel := context.WithTimeout(ctx, deadline)
+		dec, aerr := s.cfg.Approve(actx, ProviderApprovalRequest{
+			Driver:             s.driver,
+			RunRef:             s.cfg.RunRef,
+			ProfileRef:         s.cfg.ProfileRef,
+			ConversationID:     session,
+			TurnID:             turn,
+			Method:             acpReqWriteTextFile,
+			Kind:               acpKindToolCallPermission,
+			ToolKind:           "edit",
+			Requested:          []string{acpPermissionAllowOnce},
+			FilePaths:          []string{canonical},
+			EffectiveFilePaths: []string{canonical},
+			FactsComplete:      true,
+		})
+		timedOut := actx.Err() != nil
+		cancel()
+		if aerr != nil || timedOut || !dec.Allow {
+			reason := "file write was not approved"
+			if aerr != nil {
+				reason = "approval authority failed"
+			} else if timedOut {
+				reason = "approval timed out"
+			}
+			_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: rel, Outcome: "refused", Reason: reason})
+			refuse(acpErrInvalidParams, "was refused: "+reason, "the file write was not approved")
+			return
+		}
 	}
 	// The write has the last look just before it runs, behind the writes ahead of it.
 	live := func() error {
 		s.mu.Lock()
-		turn, closed := s.promptID, s.closed
-		canceling := turn != "" && s.cancelledTurn == turn
+		curTurn, curClosed := s.promptID, s.closed
+		curCanceling := curTurn != "" && s.cancelledTurn == curTurn
 		s.mu.Unlock()
 		switch {
-		case closed:
+		case curClosed:
 			return errSessionClosed
-		case turn == "" || canceling:
+		case curTurn == "" || curTurn != turn || curCanceling:
 			return fileRefusal("the session has no live turn to write for")
 		case s.cfg.AuthorityCheck != nil && s.cfg.AuthorityCheck(ctx) != nil:
 			return fileRefusal("this session no longer holds its launch authority")
 		}
 		return nil
 	}
-	err := s.cfg.files.writeFile(params.Path, *params.Content, live)
+	if err := live(); err != nil {
+		if errors.Is(err, errSessionClosed) {
+			return
+		}
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: rel, Outcome: "refused", Reason: err.Error(), ViaPriorGrant: viaPrior})
+		refuse(acpErrInvalidParams, "was refused: "+err.Error(), err.Error())
+		return
+	}
+	// Audit before mutating disk: an unaudited write is refused fail-closed.
+	if err := auditWrite(ACPFileWriteAudit{
+		ConversationID: session,
+		TurnID:         turn,
+		Path:           rel,
+		Outcome:        "allowed",
+		ViaPriorGrant:  viaPrior,
+		Bytes:          len(*params.Content),
+	}); err != nil {
+		refuse(acpErrInternal, "could not be audited and was refused", "the file write could not be audited")
+		return
+	}
+	err = s.cfg.files.writeFileExpected(canonical, canonical, *params.Content, live)
 	var refusal fileRefusal
 	switch {
 	case errors.Is(err, errSessionClosed):
 	case errors.As(err, &refusal):
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: rel, Outcome: "refused", Reason: string(refusal), ViaPriorGrant: viaPrior})
 		refuse(acpErrInvalidParams, "was refused: "+string(refusal), string(refusal))
+	case isLegalHoldErr(err):
+		refuse(acpErrInvalidParams, "was refused: legal hold", "this folder or session is under a legal hold; existing files cannot be overwritten")
+	case isLegalHoldUnavailableErr(err):
+		refuse(acpErrInternal, "was refused: legal-hold check unavailable", "legal-hold check unavailable; the file was not changed")
 	case err != nil:
+		_ = auditWrite(ACPFileWriteAudit{ConversationID: session, TurnID: turn, Path: rel, Outcome: "failed", Reason: fileFailure(err), ViaPriorGrant: viaPrior})
 		refuse(acpErrInternal, "failed ("+fileFailure(err)+")", "the file could not be written")
 	default:
 		if err := s.conn.respond(ctx, id, struct{}{}); err != nil && !errors.Is(err, errRPCClosed) {
@@ -529,6 +783,9 @@ func (r *readScope) readFile(path string, line, limit *int, live func() error) (
 	}
 	if !info.Mode().IsRegular() {
 		return "", fileRefusal("the path is not a regular file")
+	}
+	if fsName, isKernel, _ := fileKernelVirtualFS(file); isKernel {
+		return "", fileRefusal("the file lies on a kernel virtual or device filesystem (" + fsName + ")")
 	}
 	if info.Size() > maxReadTextFileBytes {
 		return "", fileRefusal("the file exceeds the maximum readable size")

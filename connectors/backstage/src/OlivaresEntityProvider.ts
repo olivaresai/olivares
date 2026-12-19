@@ -26,6 +26,9 @@ import type { Entity } from '@backstage/catalog-model';
  * bearer token comes from plugin config and is sent only as an Authorization
  * header, never copied into an entity. See README "Minimal data".
  */
+/** Default per-request HTTP timeout in milliseconds (30 seconds). */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
 export class OlivaresEntityProvider implements EntityProvider {
   private connection?: EntityProviderConnection;
 
@@ -38,6 +41,8 @@ export class OlivaresEntityProvider implements EntityProvider {
    *     never inline the literal. Optional but the API requires auth.
    *   - tenant: an optional tenant reference (olivares.tenant) sent as the
    *     X-Olivares-Tenant header for multi-tenant deployments.
+   *   - timeoutMs: optional per-request HTTP timeout in milliseconds (defaults
+   *     to DEFAULT_TIMEOUT_MS = 30_000).
    *   - schedule: a TaskRunner the module wires from the SchedulerService; the
    *     provider does NOT own a timer (the same contract as a Go SourceConnector
    *     — scheduling is the host's job, sdk/connector.go). Required.
@@ -48,6 +53,7 @@ export class OlivaresEntityProvider implements EntityProvider {
       baseUrl: string;
       token?: string;
       tenant?: string;
+      timeoutMs?: number;
       schedule: { run: (task: { id: string; fn: () => Promise<void> }) => Promise<void> };
       fetchImpl?: typeof fetch;
     },
@@ -132,6 +138,11 @@ export class OlivaresEntityProvider implements EntityProvider {
    * getJSON performs an authenticated GET against the control-plane REST surface.
    * The bearer token is sent ONLY as an Authorization header; the optional tenant
    * is sent as X-Olivares-Tenant. Neither ever enters an emitted entity.
+   *
+   * Every outbound request is bounded by an AbortController timeout (cleaned up
+   * in `finally`) and rejects redirects (`redirect: 'error'` plus explicit
+   * cross-origin validation) so a hung or redirecting upstream cannot stall
+   * Backstage catalog syncs or exfiltrate bearer credentials.
    */
   private async getJSON(path: string): Promise<unknown> {
     const doFetch = this.options.fetchImpl ?? fetch;
@@ -143,12 +154,40 @@ export class OlivaresEntityProvider implements EntityProvider {
       headers['X-Olivares-Tenant'] = this.options.tenant;
     }
     const url = joinURL(this.options.baseUrl, path);
-    const res = await doFetch(url, { method: 'GET', headers });
-    if (!res.ok) {
-      // The status line is non-sensitive; the body may not be, so it is not read.
-      throw new Error(`olivares: GET ${path} failed: ${res.status} ${res.statusText}`);
+    const timeoutMs = resolveTimeoutMs(this.options.timeoutMs);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error(`olivares: GET ${path} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    try {
+      const res = await doFetch(url, {
+        method: 'GET',
+        headers,
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        throw new Error(`olivares: redirect rejected for GET ${path}: ${res.status}`);
+      }
+      if (res.redirected && res.url && isCrossOrigin(url, res.url)) {
+        throw new Error(`olivares: cross-origin redirect rejected for GET ${path}`);
+      }
+      if (!res.ok) {
+        // The status line is non-sensitive; the body may not be, so it is not read.
+        throw new Error(`olivares: GET ${path} failed: ${res.status} ${res.statusText}`);
+      }
+      return await res.json();
+    } catch (err) {
+      if (timedOut) {
+        throw new Error(`olivares: GET ${path} timed out after ${timeoutMs}ms`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    return res.json();
   }
 }
 
@@ -294,4 +333,21 @@ function normalizeList<T>(body: unknown): T[] {
 /** joinURL concatenates a base and a path with exactly one separating slash. */
 function joinURL(base: string, path: string): string {
   return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
+/** resolveTimeoutMs returns a positive finite timeout in ms, falling back to DEFAULT_TIMEOUT_MS. */
+function resolveTimeoutMs(value?: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  return DEFAULT_TIMEOUT_MS;
+}
+
+/** isCrossOrigin reports whether two URLs have different origins (or cannot be parsed). */
+function isCrossOrigin(requestUrl: string, responseUrl: string): boolean {
+  try {
+    return new URL(requestUrl).origin !== new URL(responseUrl).origin;
+  } catch {
+    return true;
+  }
 }

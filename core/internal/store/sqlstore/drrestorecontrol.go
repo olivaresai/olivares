@@ -198,10 +198,7 @@ func withPostgresRestoreControl(
 	if clock == nil {
 		clock = model.SystemClock{}
 	}
-	ddlDSN := strings.TrimSpace(cfg.OwnerDSN)
-	if ddlDSN == "" {
-		ddlDSN = cfg.DSN
-	}
+	ddlDSN := cfg.MigrationDSN()
 	// The fence is taken on the DDL connection's destination, exclusively, and
 	// BEFORE any pool this call opens for work: a control installed while another
 	// operation held the fence would be a second operation on one destination.

@@ -2457,6 +2457,77 @@ var consoleDeferredOperatorSurface = map[string]string{
 	"GET /v1/m/sessions/restrictions/managed-scim":        "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
 	"GET /v1/m/sessions/restrictions/recording":           "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
 	"GET /v1/m/sessions/restrictions/tool-pins":           "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
+	// T10 network folders (modules/sessions/netfolder_api.go): managed via `olivares netfolder`
+	// CLI and REST/SDK until a console network-folders panel lands.
+	"GET /v1/m/sessions/network-folders":       "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/network-folders":      "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/sessions/network-folders/{}":    "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/sessions/network-folders/{}": "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
+	// K3 recurring session schedules and mission template schedule instantiation:
+	// managed via `olivares session schedule` / `olivares session template` CLI and REST/SDK
+	// until the console schedules panel lands.
+	"GET /v1/m/sessions/schedules":                          "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/schedules":                         "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/sessions/schedules/{}":                       "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"PATCH /v1/m/sessions/schedules/{}":                     "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/sessions/schedules/{}":                    "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/schedules/{}/pause":                "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/schedules/{}/resume":               "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/schedules/{}/run-now":              "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/sessions/schedules/{}/runs":                  "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/templates/{}/instantiate-schedule": "mission template schedule instantiation ships as `olivares session template` CLI and REST/SDK; no console panel yet",
+	// K3 + R18/R19 bidirectional external thread bridges: managed via `olivares session bridge`
+	// CLI and REST/SDK until a console thread-bridges panel lands.
+	"GET /v1/m/sessions/bridges":            "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/bridges":           "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/sessions/bridges/{}":         "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"PATCH /v1/m/sessions/bridges/{}":       "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/sessions/bridges/{}":      "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/bridges/{}/pause":  "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/sessions/bridges/{}/resume": "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/sessions/bridges/{}/events":  "bidirectional thread bridges ship as `olivares session bridge` CLI and REST/SDK; no console panel yet",
+	// EU compliance packs (DORA concentration, NIS 2 SLA status, EU AI Act literacy/Annex IV,
+	// GDPR RoPA/DPIA/DSAR): managed via `olivares compliance` CLI and REST/SDK until console panels land.
+	"GET /v1/m/compliance/dora/concentration":           "DORA ICT concentration-risk views ship as `olivares compliance dora` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/nis2/sla-status":              "NIS 2 SLA status ships as `olivares compliance nis2` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/eu-ai-act/literacy/export":    "EU AI Act Article 4 literacy export ships as `olivares compliance` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/compliance/eu-ai-act/annex-iv":          "EU AI Act Annex IV documentation bundles ship as `olivares compliance` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/eu-ai-act/annex-iv":           "EU AI Act Annex IV documentation bundles ship as `olivares compliance` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/eu-ai-act/annex-iv/{}":        "EU AI Act Annex IV documentation bundles ship as `olivares compliance` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/eu-ai-act/annex-iv/{}/export": "EU AI Act Annex IV documentation bundles ship as `olivares compliance` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/compliance/eu-ai-act/annex-iv/{}":     "EU AI Act Annex IV documentation bundles ship as `olivares compliance` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/compliance/gdpr/ropa":                   "GDPR Article 30 RoPA exports ship as `olivares compliance gdpr ropa` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/ropa":                    "GDPR Article 30 RoPA exports ship as `olivares compliance gdpr ropa` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/ropa/{}":                 "GDPR Article 30 RoPA exports ship as `olivares compliance gdpr ropa` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/ropa/{}/export":          "GDPR Article 30 RoPA exports ship as `olivares compliance gdpr ropa` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/compliance/gdpr/ropa/{}":              "GDPR Article 30 RoPA exports ship as `olivares compliance gdpr ropa` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/compliance/gdpr/dpia":                   "GDPR Article 35 DPIA exports ship as `olivares compliance gdpr dpia` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/dpia":                    "GDPR Article 35 DPIA exports ship as `olivares compliance gdpr dpia` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/dpia/{}":                 "GDPR Article 35 DPIA exports ship as `olivares compliance gdpr dpia` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/dpia/{}/export":          "GDPR Article 35 DPIA exports ship as `olivares compliance gdpr dpia` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/compliance/gdpr/dpia/{}":              "GDPR Article 35 DPIA exports ship as `olivares compliance gdpr dpia` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/compliance/gdpr/dsar":                   "GDPR Article 15/20 DSAR exports ship as `olivares compliance gdpr dsar` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/dsar":                    "GDPR Article 15/20 DSAR exports ship as `olivares compliance gdpr dsar` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/dsar/{}":                 "GDPR Article 15/20 DSAR exports ship as `olivares compliance gdpr dsar` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/compliance/gdpr/dsar/{}/export":          "GDPR Article 15/20 DSAR exports ship as `olivares compliance gdpr dsar` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/compliance/gdpr/dsar/{}":              "GDPR Article 15/20 DSAR exports ship as `olivares compliance gdpr dsar` CLI and REST/SDK; no console panel yet",
+	// Governed memory proposals: reviewed via `olivares knowledge memory proposal` CLI and REST/SDK.
+	"GET /v1/m/knowledge/memory/proposals":             "memory proposals ship as `olivares knowledge memory proposal` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/knowledge/memory/proposals":            "memory proposals ship as `olivares knowledge memory proposal` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/knowledge/memory/proposals/{}":          "memory proposals ship as `olivares knowledge memory proposal` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/knowledge/memory/proposals/{}":       "memory proposals ship as `olivares knowledge memory proposal` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/knowledge/memory/proposals/{}/approve": "memory proposals ship as `olivares knowledge memory proposal` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/knowledge/memory/proposals/{}/reject":  "memory proposals ship as `olivares knowledge memory proposal` CLI and REST/SDK; no console panel yet",
+	// Governed skill proposals: reviewed via `olivares skills proposal` CLI and REST/SDK.
+	"GET /v1/m/skills/proposals":             "skill proposals ship as `olivares skills` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/skills/proposals":            "skill proposals ship as `olivares skills` CLI and REST/SDK; no console panel yet",
+	"GET /v1/m/skills/proposals/{}":          "skill proposals ship as `olivares skills` CLI and REST/SDK; no console panel yet",
+	"DELETE /v1/m/skills/proposals/{}":       "skill proposals ship as `olivares skills` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/skills/proposals/{}/approve": "skill proposals ship as `olivares skills` CLI and REST/SDK; no console panel yet",
+	"POST /v1/m/skills/proposals/{}/reject":  "skill proposals ship as `olivares skills` CLI and REST/SDK; no console panel yet",
+	// Aggregate AI BOM and server supply-chain status: CLI and REST/SDK surfaces.
+	"GET /v1/m/models/aibom/aggregate":     "aggregate AI BOM ships as `olivares models aibom aggregate` CLI and REST/SDK; no console view yet",
+	"GET /v1/m/observability/supply-chain": "server supply-chain status ships as `olivares observability supply-chain` CLI and REST/SDK; no console view yet",
 }
 
 // Keep the run-result write accounted for even when other console improvements

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // workspace_server_data.go keeps the server's own data out of every registered folder.
@@ -46,6 +48,10 @@ func (m *Module) serverDataRefusalAtRegistration(typed string, t folderTouch) er
 		instead = "Choose a folder that neither contains nor lies inside another organization's or person's folder."
 	case t.kind == touchEngineTemp:
 		instead = fmt.Sprintf("Register a folder inside it, such as %s, or another folder.", filepath.Join(t.path, "<project>"))
+	case t.kind == touchKernelFS:
+		instead = "Choose an ordinary folder containing project files instead."
+	case t.kind == touchRuntimeDir:
+		instead = "Choose an ordinary folder outside the server's runtime and credential directories."
 	case m.rt != nil && m.rt.folderHome != "":
 		instead = fmt.Sprintf("Choose a folder under the server's folder home, %s, or outside the server's data directory.", m.rt.folderHome)
 	}
@@ -56,6 +62,9 @@ func (m *Module) serverDataRefusalAtRegistration(typed string, t folderTouch) er
 // root is root and that touches the server's data at t. 409, as the other answers that need
 // an administrator to change the setup.
 func serverDataRefusalAtUse(root string, t folderTouch) *runErr {
+	if t.kind == touchKernelFS || t.kind == touchRuntimeDir {
+		return &runErr{http.StatusConflict, fmt.Sprintf("The folder %s %s, so it is not used. Its registration and files were kept as they are: an administrator removes the registration, which touches no file, and registers an ordinary folder instead.", root, t.clause(root))}
+	}
 	if t.kind == touchEngineTemp {
 		return &runErr{http.StatusConflict, fmt.Sprintf("The folder %s %s, so it is not used. Its registration and its files were kept as they are: an administrator removes the registration, which touches no file, and registers a folder inside it, such as %s, or another folder.", root, t.clause(root), filepath.Join(t.path, "<project>"))}
 	}
@@ -133,10 +142,23 @@ func (m *Module) folderHoldsServerData(tenant model.TenantID, root string, perso
 	return m.serverDataTouched(tenant, root, personal).touches()
 }
 
+func (m *Module) warnUndecidedFSOnce(path, msg string, args ...any) {
+	if m.rt != nil {
+		if _, seen := m.rt.undecidedFSWarned.LoadOrStore(path, struct{}{}); seen {
+			return
+		}
+	}
+	m.warnf(msg, args...)
+}
+
 // folderUseRefusal is the answer to a use of the registered folder rec, whose canonical root
 // is root, or nil when it may be used: it touches neither the server's data nor a folder
 // another organization or person registered (workspace_folder_overlap.go).
 func (m *Module) folderUseRefusal(tenant model.TenantID, rec model.Record, root string) *runErr {
+	return m.folderUseRefusalCtx(context.Background(), tenant, rec, root, nil, false)
+}
+
+func (m *Module) folderUseRefusalCtx(ctx context.Context, tenant model.TenantID, rec model.Record, root string, held *os.Root, allowUnresponsive bool) *runErr {
 	root = filepath.Clean(root)
 	if refusal := m.personalAllocationRefusal(tenant, root, rec.String(colWsPersonalRoot), rec.String(colWsRef)); refusal != nil {
 		return refusal
@@ -154,11 +176,37 @@ func (m *Module) folderUseRefusal(tenant model.TenantID, rec model.Record, root 
 	if t := m.serverDataTouched(tenant, root, rec.String(colWsPersonalRoot) == root); t.touches() {
 		return serverDataRefusalAtUse(root, t)
 	}
+	var fsName string
+	var isKernel bool
+	var kerr error
+	if held != nil {
+		fsName, isKernel, kerr = rootKernelVirtualFS(held)
+	} else {
+		fsName, isKernel, kerr = pathKernelVirtualFSWithTimeout(ctx, root)
+		if errors.Is(kerr, fs.ErrNotExist) || errors.Is(kerr, fs.ErrPermission) {
+			kerr = nil
+		}
+	}
+	if isKernel {
+		return serverDataRefusalAtUse(root, folderTouch{fsName, touchIs, touchKernelFS})
+	}
+	if errors.Is(kerr, errRootNotResponding) {
+		m.warnf("sessions: folder filesystem type not checked (folder not responding)",
+			"folder", rec.String(colWsRef), "path", root)
+		if !allowUnresponsive {
+			return &runErr{http.StatusFailedDependency, rootNotResponding(root).Error()}
+		}
+	} else if kerr != nil && !errors.Is(kerr, context.Canceled) && !errors.Is(kerr, context.DeadlineExceeded) {
+		m.warnUndecidedFSOnce(root, "sessions: could not verify folder filesystem type; allowing use",
+			"folder", rec.String(colWsRef), "path", root, "err", redactErr(kerr))
+	}
 	if t := folderOverlap(folders, tenant, id, owner, root); t.touches() {
 		return serverDataRefusalAtUse(root, t)
 	}
-	if t, touches := m.peoplesHomesTouchedFor(context.Background(), tenant, owner, root); touches {
-		return errFolderUseOverPeoplesHomes(root, t)
+	if !errors.Is(kerr, errRootNotResponding) {
+		if t, touches := m.peoplesHomesTouchedFor(context.Background(), tenant, owner, root); touches {
+			return errFolderUseOverPeoplesHomes(root, t)
+		}
 	}
 	roFolders, derr := decodeWorkspaceReadOnlyFolders(rec)
 	if derr != nil {
@@ -195,6 +243,8 @@ const (
 	touchFolderHome                  // the folder home, which holds every person's folders
 	touchOtherFolder                 // a folder another organization or person registered
 	touchEngineTemp                  // the engine's temporary directory, or a folder above it
+	touchKernelFS                    // a kernel virtual or device filesystem (by path or fstatfs)
+	touchRuntimeDir                  // the engine's runtime directory or a system credential directory
 )
 
 // folderTouch is what a folder touches, and how. path is the server path; it is empty for
@@ -215,6 +265,22 @@ func (t folderTouch) clause(root string) string {
 		return otherFolderClause(t.how)
 	case t.kind == touchEngineTemp:
 		return fmt.Sprintf("is, or lies above, this server's temporary directory %s, which holds the temporary files of every session (the sockets where each session talks to the server)", t.path)
+	case t.kind == touchKernelFS && t.how == touchIs && root == t.path:
+		return "is a kernel virtual or device filesystem"
+	case t.kind == touchKernelFS && t.how == touchIs:
+		return fmt.Sprintf("is on a kernel virtual or device filesystem (%s)", t.path)
+	case t.kind == touchKernelFS && t.how == touchContains:
+		return fmt.Sprintf("contains %s, a kernel virtual or device filesystem", t.path)
+	case t.kind == touchKernelFS && t.path == "/dev" && within("/dev/shm", root):
+		return "lies inside /dev (/dev/shm is a kernel device tmpfs location and cannot be registered; choose a folder outside /dev instead)"
+	case t.kind == touchKernelFS:
+		return fmt.Sprintf("lies inside %s, a kernel virtual or device filesystem", t.path)
+	case t.kind == touchRuntimeDir && t.how == touchIs:
+		return "is a server runtime or credential directory"
+	case t.kind == touchRuntimeDir && t.how == touchContains:
+		return fmt.Sprintf("contains %s, a server runtime or credential directory", t.path)
+	case t.kind == touchRuntimeDir:
+		return fmt.Sprintf("lies inside %s, a server runtime or credential directory", t.path)
 	case t.kind == touchFolderHome && t.how == touchIs && root == t.path:
 		return "is the server's folder home, where it keeps every person's folders"
 	case t.kind == touchFolderHome && t.how == touchIs:
@@ -241,6 +307,9 @@ func (m *Module) serverDataTouched(tenant model.TenantID, root string, personal 
 		return folderTouch{}
 	}
 	root = filepath.Clean(root)
+	if t := kernelFSPathTouch(root); t.touches() {
+		return t
+	}
 	v := m.serverDataPaths()
 	// The folder is a protected path or lies above one.
 	for _, p := range slices.Concat(v.protected, v.homes) {
@@ -249,6 +318,21 @@ func (m *Module) serverDataTouched(tenant model.TenantID, root string, personal 
 				return folderTouch{p, touchIs, touchServerData}
 			}
 			return folderTouch{p, touchContains, touchServerData}
+		}
+	}
+	for _, base := range kernelFSPaths {
+		if within(root, base) {
+			return folderTouch{base, touchContains, touchKernelFS}
+		}
+	}
+	for _, dir := range v.runtimeDirs {
+		switch {
+		case root == dir:
+			return folderTouch{dir, touchIs, touchRuntimeDir}
+		case within(root, dir):
+			return folderTouch{dir, touchContains, touchRuntimeDir}
+		case within(dir, root):
+			return folderTouch{dir, touchInside, touchRuntimeDir}
 		}
 	}
 	// The folder lies in a home of the AI tools' logins: one person's login.
@@ -378,6 +462,10 @@ type serverDataView struct {
 	// scratch is the engine's temporary directory: a folder at or above it is refused, one
 	// inside it is not.
 	scratch []string
+	// runtimeDirs are the engine's runtime directory and system credential directories:
+	// refused at, above, or inside, but kept out of ConfinementPolicy.Protect so a
+	// session's own network helper can reach its runtime socket.
+	runtimeDirs []string
 }
 
 // serverDataPaths resolves the protected paths, the login homes, the folder home and the
@@ -395,9 +483,12 @@ func (m *Module) serverDataPaths() *serverDataView {
 	}
 	homes := m.loginHomeRoots()
 	scratch := os.TempDir()
-	configured := make([]string, 0, len(protected)+len(homes)+7)
+	runtimeEnv := os.Getenv("RUNTIME_DIRECTORY")
+	runtimeBase := egress.RuntimeBase()
+	credsEnv := os.Getenv("CREDENTIALS_DIRECTORY")
+	configured := make([]string, 0, len(protected)+len(homes)+10)
 	configured = append(append(append(configured, protected...), "\x00"), homes...)
-	configured = append(configured, "\x00", folderHome, personalFiles, "\x00", dataDir, scratch)
+	configured = append(configured, "\x00", folderHome, personalFiles, "\x00", dataDir, scratch, runtimeEnv, runtimeBase, credsEnv)
 	if m.rt != nil {
 		if v := m.rt.serverData.Load(); v != nil && slices.Equal(v.configured, configured) {
 			return v
@@ -422,6 +513,9 @@ func (m *Module) serverDataPaths() *serverDataView {
 	}
 	if filepath.IsAbs(scratch) {
 		v.scratch = serverDataSpellings(scratch)
+	}
+	for _, dir := range collectRuntimeAndCredentialDirs(runtimeEnv, runtimeBase, credsEnv) {
+		v.runtimeDirs = append(v.runtimeDirs, serverDataSpellings(dir)...)
 	}
 	if m.rt != nil {
 		m.rt.serverData.Store(v)
@@ -458,4 +552,90 @@ func serverDataSpellings(path string) []string {
 		out = append(out, resolved)
 	}
 	return out
+}
+
+// readOnlyFolderRefusalAtUse formats a 409 refusal for a stored read_only_folders entry.
+func readOnlyFolderRefusalAtUse(clean string, t folderTouch) *runErr {
+	if t.kind == touchKernelFS || t.kind == touchRuntimeDir {
+		return &runErr{http.StatusConflict, fmt.Sprintf("The read-only folder %s %s, so this workspace is not used. Its registration and files were kept as they are: an administrator removes that read-only folder entry, which touches no file.", clean, t.clause(clean))}
+	}
+	return serverDataRefusalAtUse(clean, t)
+}
+
+func kernelFSPathTouch(root string) folderTouch {
+	for _, base := range kernelFSPaths {
+		if within(base, root) {
+			how := touchInside
+			if root == base {
+				how = touchIs
+			}
+			return folderTouch{base, how, touchKernelFS}
+		}
+	}
+	return folderTouch{}
+}
+
+func collectRuntimeAndCredentialDirs(runtimeEnv, runtimeBase, credsEnv string) []string {
+	var out []string
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" || !filepath.IsAbs(dir) {
+			return
+		}
+		clean := filepath.Clean(dir)
+		if !slices.Contains(out, clean) {
+			out = append(out, clean)
+		}
+	}
+	for _, dir := range filepath.SplitList(runtimeEnv) {
+		add(dir)
+	}
+	add(runtimeBase)
+	add(credsEnv)
+	for _, dir := range staticRuntimeAndCredentialDirs() {
+		add(dir)
+	}
+	return out
+}
+
+// BackupFolderRefusal returns the reason a disaster-recovery backup must leave a
+// registered folder at root out (rather than walking it), or "" when it may be packed.
+// It refuses only kernel virtual/device filesystems (path rule and held-descriptor type)
+// and runtime/credential directories, without applying process-local protected lists or
+// TMPDIR rules that could differ from the running engine.
+func BackupFolderRefusal(root string) string {
+	clean := filepath.Clean(strings.TrimSpace(root))
+	if clean == "" {
+		return ""
+	}
+	omit := func(reason string) string {
+		return fmt.Sprintf("the backup did not pack %s because %s; its registration and files were kept as they are", clean, reason)
+	}
+	if t := kernelFSPathTouch(clean); t.touches() {
+		return omit("it " + t.clause(clean))
+	}
+	for _, base := range kernelFSPaths {
+		if within(clean, base) {
+			return omit("it " + (folderTouch{base, touchContains, touchKernelFS}).clause(clean))
+		}
+	}
+	rtDirs := collectRuntimeAndCredentialDirs(os.Getenv("RUNTIME_DIRECTORY"), egress.RuntimeBase(), os.Getenv("CREDENTIALS_DIRECTORY"))
+	for _, raw := range rtDirs {
+		for _, dir := range serverDataSpellings(raw) {
+			switch {
+			case clean == dir:
+				return omit("it " + (folderTouch{dir, touchIs, touchRuntimeDir}).clause(clean))
+			case within(clean, dir):
+				return omit("it " + (folderTouch{dir, touchContains, touchRuntimeDir}).clause(clean))
+			case within(dir, clean):
+				return omit("it " + (folderTouch{dir, touchInside, touchRuntimeDir}).clause(clean))
+			}
+		}
+	}
+	fsName, isKernel, _ := pathKernelVirtualFS(clean)
+	if isKernel {
+		return omit("it " + (folderTouch{fsName, touchIs, touchKernelFS}).clause(clean))
+	}
+	// Undecided filesystem types are packed (never silently dropped from a backup).
+	return ""
 }

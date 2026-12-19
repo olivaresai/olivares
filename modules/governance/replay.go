@@ -202,9 +202,12 @@ func reconstructInScope(ctx context.Context, sc store.Scope, tenant model.Tenant
 		outcome = retainedAccessOutcome(retained)
 		reason = "retained_authorization"
 	} else {
-		outcome, reason, evalErr = evaluateRetainedCedar(artifact.Artifact.Content, tenant, decision.Decision.Question, at)
+		outcome, reason, evalErr = evaluateRetainedCedar(ctx, artifact.Artifact.Content, tenant, decision.Decision.Question, at)
 	}
 	if evalErr != nil {
+		if errors.Is(evalErr, context.Canceled) || errors.Is(evalErr, context.DeadlineExceeded) {
+			return ReconstructResult{}, evalErr
+		}
 		res := unsupported(MissingEvaluator, artifact.Artifact.Engine)
 		if errors.Is(evalErr, errRetainedQuestion) {
 			res = insufficient(MissingQuestion)
@@ -363,7 +366,10 @@ func cedarEngine(name string) bool {
 	return name == "cedar" || strings.HasPrefix(name, "cedar-")
 }
 
-func evaluateRetainedCedar(content string, tenant model.TenantID, question sdk.AccessQuestion, at time.Time) (sdk.AccessDecisionOutcome, string, error) {
+func evaluateRetainedCedar(ctx context.Context, content string, tenant model.TenantID, question sdk.AccessQuestion, at time.Time) (sdk.AccessDecisionOutcome, string, error) {
+	if err := ctx.Err(); err != nil {
+		return sdk.AccessOutcomeIndeterminate, "", err
+	}
 	ce, err := NewCedarEvaluator(content, nil)
 	if err != nil {
 		return sdk.AccessOutcomeIndeterminate, "", err
@@ -373,7 +379,10 @@ func evaluateRetainedCedar(content string, tenant model.TenantID, question sdk.A
 		when = time.Unix(0, 0).UTC()
 	}
 	ce.now = func() time.Time { return when }
-	dec, err := ce.Evaluate(context.Background(), questionToAuthRequest(tenant, question))
+	if err := ctx.Err(); err != nil {
+		return sdk.AccessOutcomeIndeterminate, "", err
+	}
+	dec, err := ce.Evaluate(ctx, questionToAuthRequest(tenant, question))
 	if err != nil {
 		return sdk.AccessOutcomeIndeterminate, "", err
 	}

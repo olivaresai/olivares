@@ -453,3 +453,30 @@ func TestGetRawExposesHeaders(t *testing.T) {
 		t.Errorf("Link header not exposed: %q", resp.Header.Get("Link"))
 	}
 }
+
+func TestDefaultAndInjectedClientAreHardened(t *testing.T) {
+	c := New("https://api.example.com", nil, nil, nil)
+	hc, ok := c.doer.(*http.Client)
+	if !ok || hc == http.DefaultClient {
+		t.Fatalf("nil doer must construct a dedicated *http.Client, got %T", c.doer)
+	}
+	if hc.Timeout != 0 {
+		t.Fatalf("default client limits a whole answer to %v: it may only end a stalled one", hc.Timeout)
+	}
+	if hc.Transport == nil || hc.Transport == http.DefaultTransport {
+		t.Fatal("default client must use a dedicated hardened transport")
+	}
+
+	injected := &http.Client{}
+	c2 := New("https://api.example.com", injected, nil, nil)
+	hc2, ok := c2.doer.(*http.Client)
+	if !ok {
+		t.Fatalf("expected *http.Client, got %T", c2.doer)
+	}
+	if hc2.Timeout != 0 || hc2.Transport == nil || hc2.CheckRedirect == nil {
+		t.Fatalf("hardened injected client = %+v, want a stall limit, a redirect guard and no total timeout", hc2)
+	}
+	if injected.Timeout != 0 || injected.Transport != nil || injected.CheckRedirect != nil {
+		t.Fatal("caller's injected *http.Client was mutated")
+	}
+}

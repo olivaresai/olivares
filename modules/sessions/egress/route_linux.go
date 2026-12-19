@@ -210,8 +210,11 @@ func (r router) attach(ctx context.Context, pid int) (*attachedRoute, error) {
 	}
 	_ = readyW.Close()
 	_ = exitR.Close()
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
 	stop := func() {
 		_ = exitW.Close()
 		select {

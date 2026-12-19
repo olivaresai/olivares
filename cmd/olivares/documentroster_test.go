@@ -48,6 +48,7 @@ func (c closeCounter) Close(context.Context) error { *c.closed++; return nil }
 // module without a restart; an imported one without its credential says so; and a
 // new credential replaces the open source on the next apply.
 func TestDocumentSourcesAreLiveRosterRows(t *testing.T) {
+	withoutEditionRouteGate(t)
 	ctx := context.Background()
 	sr, _, _ := newOnboardHarness(t)
 	sr.useKnowledge(stubKnowledgeSourceRegistry{}, nil)

@@ -10,12 +10,15 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // A job's record carries the installer's receipt, which may occupy toolinstall.MaxReceiptBytes
@@ -155,7 +158,34 @@ func (m *Module) run(j *savedJob, p *Plan, mc api.ModuleContext) {
 	var receipt any
 	var err error
 	out := progressWriter{m, j}
-	if p.v1 != nil {
+	if mirrorDir, airgap := sessions.ResolveToolMirrorDir(filepath.Dir(m.root), os.Getenv); mirrorDir != "" || airgap {
+		reqVer := strings.TrimSpace(p.requested)
+		if reqVer == "latest" || reqVer == "stable" {
+			reqVer = ""
+		}
+		targetVer := reqVer
+		if targetVer == "" {
+			targetVer = strings.TrimSpace(j.Version)
+		}
+		if targetVer == "" {
+			targetVer = "mirror"
+		}
+		destDir := filepath.Join(m.root, p.Driver, targetVer+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+		res, mErr := sessions.ResolveOrInstallFromMirror(sessions.ToolMirrorInstallRequest{
+			ToolID:     p.Driver,
+			Version:    reqVer,
+			TargetOS:   runtime.GOOS,
+			TargetArch: runtime.GOARCH,
+			DataDir:    filepath.Dir(m.root),
+			DestDir:    destDir,
+			Getenv:     os.Getenv,
+		})
+		if mErr != nil {
+			err = mErr
+		} else {
+			receipt = res
+		}
+	} else if p.v1 != nil {
 		receipt, _, err = m.engine.Install(ctx, toolinstall.Request{Driver: p.Driver, Version: p.requested, Platform: toolinstall.HostPlatform(), DestRoot: m.root}, p.v1, out)
 	} else {
 		req := toolinstall.RequestV2{Driver: p.Driver, Version: p.requested, Platform: p.v2.Selection.Platform, DestRoot: m.root}

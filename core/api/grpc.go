@@ -39,14 +39,27 @@ type grpcService struct {
 // IngestService is registered too (CB-1 option C). The caller wraps it in TLS
 // credentials and Serve()s it.
 func (s *Server) NewGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
-	// Metrics first (outermost), so auth rejections are measured too (gRPC
-	// SLIs); then authentication; then — only in the HA leader-routing layout —
+	// Metrics first (outermost), so auth rejections and recovered panics are
+	// measured too (gRPC SLIs); then panic recovery; then abandoned-request
+	// tracking; then DR restore-maintenance refusal (before auth touches a closed
+	// store); then authentication; then — only in the HA leader-routing layout —
 	// the leader gate, so an invalid credential still reports Unauthenticated
 	// rather than Unavailable (the REST chain orders them the same way).
-	// The abandoned-request answer sits right inside the metrics, as on REST: every
-	// decision below it is asked under the context it marks.
-	unary := []grpc.UnaryServerInterceptor{s.grpcMetricsUnaryInterceptor, s.grpcAbandonedUnaryInterceptor, s.grpcAuthInterceptor, s.grpcAuthorizationRecordingInterceptor}
-	stream := []grpc.StreamServerInterceptor{s.grpcMetricsStreamInterceptor, s.grpcAbandonedStreamInterceptor, s.grpcStreamAuthInterceptor}
+	unary := []grpc.UnaryServerInterceptor{
+		s.grpcMetricsUnaryInterceptor,
+		s.grpcRecovererUnaryInterceptor,
+		s.grpcAbandonedUnaryInterceptor,
+		s.grpcRestoreMaintenanceUnaryInterceptor,
+		s.grpcAuthInterceptor,
+		s.grpcAuthorizationRecordingInterceptor,
+	}
+	stream := []grpc.StreamServerInterceptor{
+		s.grpcMetricsStreamInterceptor,
+		s.grpcRecovererStreamInterceptor,
+		s.grpcAbandonedStreamInterceptor,
+		s.grpcRestoreMaintenanceStreamInterceptor,
+		s.grpcStreamAuthInterceptor,
+	}
 	if s.leaderRouteGate {
 		unary = append(unary, s.grpcLeaderGateUnaryInterceptor)
 		stream = append(stream, s.grpcLeaderGateStreamInterceptor)
@@ -64,6 +77,95 @@ func (s *Server) NewGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(gs, hs)
 	return gs
+}
+
+// grpcRecovererUnaryInterceptor turns a handler panic into codes.Internal and
+// logs it so a single panicking RPC cannot crash the server (mirroring REST's
+// recoverer middleware).
+func (s *Server) grpcRecovererUnaryInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			if s.log != nil {
+				s.log.Error("api: grpc handler panic", "panic", rec, "method", info.FullMethod)
+			}
+			resp = nil
+			err = status.Error(codes.Internal, "internal: internal error")
+		}
+	}()
+	return handler(ctx, req)
+}
+
+// grpcRecovererStreamInterceptor is the streaming counterpart of
+// grpcRecovererUnaryInterceptor.
+func (s *Server) grpcRecovererStreamInterceptor(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			if s.log != nil {
+				s.log.Error("api: grpc handler panic", "panic", rec, "method", info.FullMethod)
+			}
+			err = status.Error(codes.Internal, "internal: internal error")
+		}
+	}()
+	return handler(srv, ss)
+}
+
+func (s *Server) restoreMaintenanceMessage() (string, bool) {
+	svc := s.drSvc
+	if svc == nil || !svc.restartRequired.Load() {
+		return "", false
+	}
+	svc.smu.Lock()
+	jobID := svc.maintenanceJob
+	svc.smu.Unlock()
+	job, ok := svc.jobs.get(jobID)
+	switch {
+	case !ok || job.Status == drJobPending || job.Status == drJobRunning:
+		return "Restore is still running with the live store stopped. Wait for its result before restarting.", true
+	case job.Status == drJobFailed && !job.restartSafe:
+		return "Restore requires complete custody recovery. Do not restart until all custody keys from the bundle are restored, including keys not yet attempted; consult the restore job or DR runbook.", true
+	default:
+		return "The live store is stopped. Restart the engine to load the signing keys and module state before continuing.", true
+	}
+}
+
+// grpcRestoreMaintenanceUnaryInterceptor mirrors REST's restoreMaintenance
+// middleware: while a DR restore has stopped the live store and awaits restart,
+// application RPCs fail closed with Unavailable before authentication touches
+// the closed store. The standard gRPC health service stays reachable.
+func (s *Server) grpcRestoreMaintenanceUnaryInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	if !grpcLeaderGateExempt(info.FullMethod) {
+		if msg, active := s.restoreMaintenanceMessage(); active {
+			_ = grpc.SetHeader(ctx, metadata.Pairs("retry-after", "30"))
+			return nil, status.Error(codes.Unavailable, "restore_restart_required: "+msg)
+		}
+	}
+	return handler(ctx, req)
+}
+
+// grpcRestoreMaintenanceStreamInterceptor gates streaming RPCs on the DR
+// restore-maintenance state both at stream creation and on every inbound message.
+func (s *Server) grpcRestoreMaintenanceStreamInterceptor(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	if grpcLeaderGateExempt(info.FullMethod) {
+		return handler(srv, ss)
+	}
+	if msg, active := s.restoreMaintenanceMessage(); active {
+		_ = ss.SetHeader(metadata.Pairs("retry-after", "30"))
+		return status.Error(codes.Unavailable, "restore_restart_required: "+msg)
+	}
+	return handler(srv, &restoreMaintenanceStream{ServerStream: ss, s: s})
+}
+
+type restoreMaintenanceStream struct {
+	grpc.ServerStream
+	s *Server
+}
+
+func (r *restoreMaintenanceStream) RecvMsg(m any) error {
+	if msg, active := r.s.restoreMaintenanceMessage(); active {
+		_ = r.SetHeader(metadata.Pairs("retry-after", "30"))
+		return status.Error(codes.Unavailable, "restore_restart_required: "+msg)
+	}
+	return r.ServerStream.RecvMsg(m)
 }
 
 // grpcAbandoned is the same answer on gRPC: Canceled, the code a call its client
@@ -271,9 +373,10 @@ func (s *Server) grpcAuthorizeEntity(ctx context.Context, perm auth.Permission, 
 	return s.grpcAuthorizeResource(ctx, perm, tenantStr, res)
 }
 
-// grpcAuthorizeResource is the shared core: tenant resolution, the per-tenant rate
-// limiter, and admission of perm against res through admit, as REST.
-func (s *Server) grpcAuthorizeResource(ctx context.Context, perm auth.Permission, tenantStr string, res auth.ResourceAttrs) (auth.Principal, model.TenantID, error) {
+// grpcPrepareAuth runs the pre-decision checks shared by every authorized gRPC
+// RPC: setup gate, authenticated principal, tenant resolution, standing watch,
+// and per-tenant rate limiting.
+func (s *Server) grpcPrepareAuth(ctx context.Context, perm auth.Permission, tenantStr string) (auth.Principal, model.TenantID, error) {
 	if !s.isSetupComplete(ctx) {
 		return auth.Principal{}, "", errSetupRequired
 	}
@@ -307,15 +410,30 @@ func (s *Server) grpcAuthorizeResource(ctx context.Context, perm auth.Permission
 			return auth.Principal{}, "", errRateLimited
 		}
 	}
+	return p, tenant, nil
+}
+
+// grpcAdmit is the single admission door for the gRPC transport (pinned by
+// TestGRPCAdmissionIsAnAdapterOfAdmit): every ControlPlane RPC's REST twin is an
+// ungoverned tenant, entity, or collection route, so it asks admit the same
+// question with no route metadata, the generic denial, and no witness.
+func (s *Server) grpcAdmit(ctx context.Context, p auth.Principal, perm auth.Permission, tenant model.TenantID, res auth.ResourceAttrs) error {
 	// Unary RPCs share the handler's buffer. A long-lived stream has no request
 	// buffer: retain this question here, before its caller opens store callbacks.
 	ctx, flush := s.beginAuthorizationRecording(ctx)
 	defer flush()
-	// The gRPC adapter of admit. Every ControlPlane RPC's REST twin is an ungoverned
-	// tenant or entity route (core_routes.go entityRoute), so it asks the same
-	// question: no route metadata, the generic denial, no witness. IngestService.Push
-	// has no REST twin and asks the same. grpcError keeps the codes.
-	if _, err := s.admit(ctx, auth.Request{Principal: p, Permission: perm, Tenant: tenant, Resource: res}, errForbidden, ungovernedRoute); err != nil {
+	_, err := s.admit(ctx, auth.Request{Principal: p, Permission: perm, Tenant: tenant, Resource: res}, errForbidden, ungovernedRoute)
+	return err
+}
+
+// grpcAuthorizeResource is the shared core: tenant resolution, the per-tenant rate
+// limiter, and admission of perm against res through admit, as REST.
+func (s *Server) grpcAuthorizeResource(ctx context.Context, perm auth.Permission, tenantStr string, res auth.ResourceAttrs) (auth.Principal, model.TenantID, error) {
+	p, tenant, err := s.grpcPrepareAuth(ctx, perm, tenantStr)
+	if err != nil {
+		return auth.Principal{}, "", err
+	}
+	if err := s.grpcAdmit(ctx, p, perm, tenant, res); err != nil {
 		return auth.Principal{}, "", err
 	}
 	return p, tenant, nil
@@ -382,15 +500,72 @@ func (g *grpcService) GetAgent(ctx context.Context, req *apiv1.GetAgentRequest) 
 	return out, nil
 }
 
+// grpcAuthorizeScopedCollection mirrors REST's authzScopedCollectionPolicy for
+// collection-creation RPCs with an optional workspace_id selector: tenant-wide
+// callers keep default creation semantics, while workspace-confined principals
+// and scoped-grant holders are corroborated against an active workspace before
+// admission.
+func (s *Server) grpcAuthorizeScopedCollection(ctx context.Context, perm auth.Permission, tenantStr, rawWorkspace string) (auth.Principal, model.TenantID, auth.ResourceAttrs, error) {
+	res := auth.ResourceFor(perm)
+	p, tenant, err := s.grpcPrepareAuth(ctx, perm, tenantStr)
+	if err != nil {
+		return auth.Principal{}, "", res, err
+	}
+
+	_, confined := p.ConfinedWorkspaceIn(tenant)
+	if rawWorkspace == "" {
+		if err := s.grpcAdmit(ctx, p, perm, tenant, res); err != nil {
+			return auth.Principal{}, "", res, err
+		}
+		return p, tenant, res, nil
+	}
+	if !confined {
+		err := s.grpcAdmit(ctx, p, perm, tenant, res)
+		if err == nil {
+			return p, tenant, res, nil
+		}
+		role, member := p.RoleIn(tenant)
+		if !errors.Is(err, errForbidden) || p.Superadmin || (member && auth.RoleGrants(role, perm)) {
+			return auth.Principal{}, "", res, err
+		}
+	}
+	workspace, admission := s.corroborateActiveWorkspace(ctx, p, tenant, rawWorkspace)
+	switch admission {
+	case workspaceAdmissionOK:
+	case workspaceAdmissionInvalid:
+		return auth.Principal{}, "", res, errBadRequest
+	case workspaceAdmissionNotAdmissible:
+		return auth.Principal{}, "", res, forbiddenFor(perm, false)
+	default:
+		auth.DecisionNotMade(ctx)
+		return auth.Principal{}, "", res, errEntityAuthorizationUnavailable
+	}
+	res.WorkspaceID = workspace
+	if err := s.grpcAdmit(ctx, p, perm, tenant, res); err != nil {
+		return auth.Principal{}, "", res, err
+	}
+	return p, tenant, res, nil
+}
+
 func (g *grpcService) CreateAgent(ctx context.Context, req *apiv1.CreateAgentRequest) (*apiv1.Agent, error) {
-	p, tenant, err := g.s.grpcAuthorize(ctx, "agent:write", req.GetTenant())
+	p, tenant, resource, err := g.s.grpcAuthorizeScopedCollection(ctx, "agent:write", req.GetTenant(), req.GetWorkspaceId())
 	if err != nil {
 		return nil, grpcErrorFor(ctx, err)
 	}
 	var out *apiv1.Agent
 	err = g.s.st.Mutate(ctx, tenant, func(sc store.Scope) error {
-		a := model.Agent{Name: req.GetName(), Kind: req.GetKind(), ExternalID: req.GetExternalId(),
-			Status: model.LifecycleStatus(req.GetStatus())}
+		var err error
+		sc, err = collectionMutationScopeCtx(ctx, sc, tenant, resource.WorkspaceID, req.GetWorkspaceId())
+		if err != nil {
+			return err
+		}
+		a := model.Agent{
+			Name:        req.GetName(),
+			Kind:        req.GetKind(),
+			ExternalID:  req.GetExternalId(),
+			Status:      model.LifecycleStatus(req.GetStatus()),
+			WorkspaceID: model.ID(req.GetWorkspaceId()),
+		}
 		if a.Status == "" {
 			a.Status = model.StatusActive
 		}

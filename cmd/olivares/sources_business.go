@@ -6,14 +6,16 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/olivaresai/olivares/core/api"
 )
 
 // businessSourceKinds are the enterprise-system connectors that belong to Business
 // (docs/editions.md): the SharePoint, SAP OData, Salesforce, Confluence, Snowflake and
-// Azure AI Search document sources, the ServiceNow CMDB, Oracle audit, KMIP and Claude
-// Compliance API observation sources, and Conjur (the NHI actuator and identity roster).
+// Azure AI Search document sources, the ServiceNow CMDB, Oracle audit, KMIP, Claude
+// Compliance API and CAEP/SSF receiver observation sources, and Conjur (the NHI actuator
+// and identity roster).
 // Community does not construct them: the Business edition adds them through inProcSourceFactories and
 // thisEdition.contentSource. This set only lets a Community build say "Business" for them
 // instead of "unknown kind". The value is the connector's name: its directory under
@@ -31,6 +33,7 @@ var businessSourceKinds = map[string]string{
 	"sap_odata":         "sapodata",
 	"sharepoint":        "sharepoint",
 	"snowflake":         "snowflake",
+	"ssf":               "ssf",
 	// Conjur (NHI actuator and identity roster) is built only by the Business overlay; this tree
 	// has no connectors/conjur directory, so the value names the overlay's connector.
 	"conjur": "conjur",
@@ -69,6 +72,30 @@ func unsupportedSourceKindReason(kind string) string {
 		return errBusinessSourceKind(kind).Error()
 	}
 	return fmt.Sprintf("unknown or unsupported source kind %q", kind)
+}
+
+// sourceKindEditionRefusal enforces the live edition gate on first-party connector
+// kinds (rows V10, R11, R33):
+//   - Enterprise connectors (businessSourceKinds): Business (R33, ent:industrial).
+//   - Open knowledge document content sources (isDocumentKind): Engineer (R11, knowledge).
+//   - Open observation connectors: Community (V10).
+//
+// When thisEdition.routeGate is nil (behavior tests calling withoutEditionRouteGate),
+// no edition check runs.
+func sourceKindEditionRefusal(kind string) error {
+	if thisEdition.routeGate == nil {
+		return nil
+	}
+	if _, business := businessSourceKinds[kind]; business {
+		if err := thisEdition.routeGate(http.MethodPut, "/v1/console/sso"); err != nil {
+			return api.EditionRefusalNaming(err, "ent:industrial", "Olivares AI Enterprise connectors")
+		}
+		return nil
+	}
+	if isDocumentKind(kind) {
+		return thisEdition.routeGate(http.MethodPost, "/v1/m/knowledge/kbs")
+	}
+	return nil
 }
 
 // validateBusinessSourcesConfig refuses a first-party Business kind in the operator's

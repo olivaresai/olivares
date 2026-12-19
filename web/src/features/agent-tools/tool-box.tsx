@@ -9,6 +9,7 @@ import { MoreHorizontal, Plus } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,6 +28,7 @@ export function ToolBox({
   onUpdate,
   onDetails,
   updateDisabled,
+  updateDisabledReason,
   onAdd,
   children,
 }: {
@@ -42,6 +44,8 @@ export function ToolBox({
   /** Plan the latest release of the tool, from the menu, while the newest is unknown. */
   onUpdate?: () => void
   updateDisabled?: boolean
+  /** Why update actions are disabled, shown beside the button when `updateDisabled` is true. */
+  updateDisabledReason?: string
   /** Open the install details sheet. */
   onDetails: () => void
   /** Open Add profile; omitted for a tool that has no profiles. */
@@ -72,14 +76,21 @@ export function ToolBox({
         ) : null}
         <span className="flex-1" />
         {updateTo && onUpdateTo ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={updateDisabled}
-            onClick={onUpdateTo}
+          <DisabledReason
+            mode="native"
+            layout="inline"
+            disabled={!!updateDisabled}
+            reason={updateDisabledReason || t('tool.updateUnavailable')}
           >
-            {t('tool.updateTo', { version: updateTo })}
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={updateDisabled}
+              onClick={onUpdateTo}
+            >
+              {t('tool.updateTo', { version: updateTo })}
+            </Button>
+          </DisabledReason>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -94,7 +105,15 @@ export function ToolBox({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {onUpdate ? (
-              <DropdownMenuItem disabled={updateDisabled} onSelect={onUpdate}>
+              <DropdownMenuItem
+                disabled={updateDisabled}
+                title={
+                  updateDisabled
+                    ? updateDisabledReason || t('tool.updateUnavailable')
+                    : undefined
+                }
+                onSelect={onUpdate}
+              >
                 {t('tool.update')}
               </DropdownMenuItem>
             ) : null}

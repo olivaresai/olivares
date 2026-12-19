@@ -36,6 +36,7 @@ export const ADMIN_READS: ReadonlySet<string> = new Set([
   'accessmap:graph:read',
   'inferenceproxy:config:read',
   'evals:run:read',
+  'compliance:gdpr:read',
   'compliance:retention:read',
   'observability:attestation:read',
   'eventing:subscription:read',

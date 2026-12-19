@@ -26,7 +26,8 @@
     "verified": "Cadena verificada",
     "invalid": "Falló la verificación de la cadena o de un punto de control",
     "localCheck": "Comprueba los enlaces de la cadena y los puntos de control firmados con la clave de este servidor.",
-    "cliHint": "Para una comprobación completa sin conexión, incluidas las firmas de eventos, ejecuta:"
+    "cliHint": "Para una comprobación completa sin conexión, incluidas las firmas de eventos, ejecuta:",
+    "selectOrganization": "Selecciona una organización para verificar su cadena de auditoría."
   },
   "notice": {
     "signedAt": "Cadena verificada · atestiguada hasta la entrada {{seq}} por el punto de control del {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Clave de proveedor añadida",
     "sessions_provider_record_repoint": "Dirección de la clave de proveedor cambiada",
     "sessions_provider_record_change_refused": "Cambio de la clave de proveedor rechazado",
+    "sessions_run_acp_file_write": "La sesión escribió un archivo mediante ACP",
     "sessions_run_activity": "Actividad de la sesión consultada",
     "sessions_run_activity_agent": "Actividad del agente de una sesión consultada",
     "sessions_run_agent_start": "Sesión iniciada por otra sesión",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Restricción de carpetas levantada",
     "sessions_providers_assigned": "Regla de asignación de proveedores registrada",
     "sessions_providers_lifted": "Regla de asignación de proveedores levantada",
-    "sessions_restrictions_lifted": "Restricción guardada levantada"
+    "sessions_restrictions_lifted": "Restricción guardada levantada",
+    "sessions_run_queue_dispatch_denied": "Envío de mensaje en cola de la sesión rechazado",
+    "governance_approval_workspace_drift_blocked": "Aprobación bloqueada por cambios en el espacio de trabajo",
+    "governance_approval_workspace_drift_verified": "Instantánea del espacio de trabajo verificada para la aprobación",
+    "sessions_proxy_policy_block": "Tráfico saliente de la sesión bloqueado por política de contenido",
+    "sessions_proxy_policy_inspect": "Tráfico saliente de la sesión inspeccionado por política de contenido",
+    "sessions_proxy_policy_observe": "Tráfico saliente de la sesión observado por política de contenido",
+    "sessions_proxy_policy_redact": "Tráfico saliente de la sesión censurado por política de contenido",
+    "governance_approval_escalation_blocked": "Escalado de aprobación bloqueado",
+    "governance_approval_escalation_routed": "Escalado de aprobación enrutado"
   },
   "targets": {
     "core_policy": "Política"

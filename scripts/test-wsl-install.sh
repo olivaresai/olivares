@@ -94,6 +94,10 @@ if grep -Fq "IPv4Address" "$ps1"; then
   fail "install.ps1 must not fall back to the adapter's IPv4 address for OLIVARES_PUBLIC_URL"
 fi
 ok "install.ps1 defaults OLIVARES_PUBLIC_URL to the PC's DNS name and warns on an explicit IP"
+for flag in '[switch]$Silent' '[switch]$Uninstall' '[switch]$KeepData' 'function Uninstall-Olivares'; do
+  grep -Fq -- "$flag" "$ps1" || fail "install.ps1 missing parity flag or handler: $flag"
+done
+ok "install.ps1 exposes -Silent, -Uninstall, and -KeepData parity with setup.ps1"
 
 # --- the recipe, run for real against a fixture release -------------------------------------
 fix="$scratch/release/olivaresai/olivares/releases/download/1.0.0"
@@ -274,6 +278,35 @@ grep -qx 'OLIVARES_PUBLIC_URL=https://olivares.lan:8443' "$scratch/root/etc/oliv
 grep -qx 'OLIVARES_EXTRA_ARGS=--x' "$scratch/root/etc/olivares/olivares.env" || fail "other settings were lost"
 grep -Fq 'systemctl restart olivares' "$scratch/log" || fail "a running systemd did not get a restart"
 ok "recipe: running it again downloads nothing, keeps other settings, replaces the address and restarts"
+
+# Downgrade refusal: an older requested release must fail before downloading or changing anything.
+for newer in 1.0.1 1.10.0 2.0.0 1.0.3-1 1:1.0.3-1; do
+  RECIPE_ENV="OLIVARES_COSIGN=$scratch/cosign FAKE_INSTALLED=$newer" \
+    run_recipe 1 "downgrade refused from $newer" "${args[@]}"
+  said "installed olivares $newer is newer than requested 1.0.0: refusing downgrade"
+  not_installed "downgrade from $newer"
+  ! grep -q . "$scratch/log" || fail "downgrade from $newer still touched apt, curl, cosign or systemctl"
+done
+ok "recipe refuses: downgrading from a newer installed release (including Debian epoch/revision) before touching anything"
+
+# Unparseable installed version must fail closed rather than skipping the downgrade check.
+for weird in not-a-version 1.0.0+custom; do
+  RECIPE_ENV="OLIVARES_COSIGN=$scratch/cosign FAKE_INSTALLED=$weird" \
+    run_recipe 1 "unparseable installed version $weird refused" "${args[@]}"
+  said "cannot compare installed olivares version '$weird' with requested '1.0.0': refusing to proceed"
+  not_installed "unparseable installed $weird"
+  ! grep -q . "$scratch/log" || fail "unparseable installed $weird still touched apt, curl, cosign or systemctl"
+done
+ok "recipe refuses: unparseable installed versions fail closed before touching anything"
+
+# Upgrade from a pre-release candidate (1.0.0~rc.1 -> 1.0.0) logs the upgrade summary and installs.
+RECIPE_ENV="OLIVARES_COSIGN=$scratch/cosign FAKE_INSTALLED=1.0.0~rc.1" \
+  run_recipe 0 "upgrade from rc" "${args[@]}"
+grep -Fq 'upgrading olivares 1.0.0~rc.1 -> 1.0.0 (data preserved)' "$scratch/out" ||
+  { cat "$scratch/out" >&2; fail "upgrade did not log the upgrade summary"; }
+cmp -s "$scratch/log.installed" "$fix/olivares_1.0.0_linux_amd64.deb" ||
+  fail "upgrade did not install the verified package"
+ok "recipe: upgrading from an older release logs the upgrade summary and installs"
 
 # -Network None: the server listens on loopback only, through the env file's documented OLIVARES_EXTRA_ARGS;
 # switching back to every interface removes exactly those flags and keeps the user's own.

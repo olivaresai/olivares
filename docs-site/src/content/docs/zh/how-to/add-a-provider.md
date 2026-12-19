@@ -155,21 +155,18 @@ Antigravity 是 Google 的工具，使用 `gemini` 提供商密钥，连接 Goog
 使用其自身登录时，它提供 Google 账户（`--method oauth-personal`，默认）、Google Cloud 上的 Gemini Enterprise（`oauth-business`）以及 Vertex AI / Agent Platform（`agent-platform`）。两种 Google Cloud 方式还需要 `--gcp-project <project>` 和 `--gcp-location <region>`（例如 `us-central1` 或 `global`）。
 在其给出的链接上登录后，`olivares tool login antigravity --account <name>` 会要求你粘贴浏览器地址栏中的重定向 URL。
 
-Gemini CLI 同样使用 `gemini` 提供商密钥，连接 Google 自身的 API 地址；它不接受自定义端点。
-请在 **AI 工具** 下安装，或使用 `olivares tool install gemini`。官方便携包需要引擎主机上的 Node.js 20 或更高版本。
-先使用 API 密钥。自 2026 年 6 月 18 日起，Gemini CLI 可用付费 Gemini API 密钥，或 Gemini Code Assist Standard 或 Enterprise 账户；免费的个人 Google 账户、Google AI Pro 和 Google AI Ultra 不再可用。
-对于 Code Assist Google 账户，请创建一个 Gemini 配置档案，并使用 `olivares tool login gemini --account <name>`；每个配置档案都有其自身的原生 `.gemini` 认证主目录。API 密钥配置档案会拒绝与原生 Google、Vertex 或网关设置相冲突的配置，而不是改选另一个身份。
-
 ## 4. 启动第一次会话
 
 ```sh
-olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent session create \
   --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
 ```
+
+`--dlp off` 注册文件夹时不做内容分类，Olivares AI Community 不包含该功能。在 Olivares AI Engineer 及更高版本中可以省略此选项，读取的内容会被打上标签。
 
 `--provider-profile` 用于显式选择配置档案。启用基于配置档案的启动后，省略它时，
 引擎会为默认工具 Claude Code 解析配置档案：优先复用或创建使用工具自身登录的

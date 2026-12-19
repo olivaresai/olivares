@@ -77,3 +77,70 @@ export function buildUpstreamHeaders(input: UpstreamHeaderInput): Record<string,
   }
   return headers;
 }
+
+/** Default upstream HTTP request timeout in milliseconds (30 seconds). */
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 30_000;
+
+/** Options for an outbound control-plane GET via fetchUpstream. */
+export interface FetchUpstreamOptions {
+  url: string;
+  headers: Record<string, string>;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/** isCrossOrigin reports whether two URLs have different origins (or fail to parse). */
+export function isCrossOrigin(requestUrl: string, responseUrl: string): boolean {
+  try {
+    return new URL(requestUrl).origin !== new URL(responseUrl).origin;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * fetchUpstream executes a read-only GET against the Olivares control plane
+ * with an explicit AbortController timeout (always cleared in `finally`) and
+ * redirect rejection (`redirect: 'error'` plus explicit 3xx and cross-origin
+ * validation) so hung or redirecting upstreams cannot stall the proxy or
+ * exfiltrate the control-plane bearer token.
+ */
+export async function fetchUpstream(options: FetchUpstreamOptions): Promise<Response> {
+  const doFetch = options.fetchImpl ?? fetch;
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_UPSTREAM_TIMEOUT_MS;
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error(`olivares proxy: upstream request timed out after ${timeoutMs}ms`));
+  }, timeoutMs);
+
+  try {
+    const res = await doFetch(options.url, {
+      method: 'GET',
+      headers: options.headers,
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (res.status >= 300 && res.status < 400) {
+      throw new Error(`olivares proxy: upstream redirect rejected (${res.status})`);
+    }
+    if (res.redirected && res.url && isCrossOrigin(options.url, res.url)) {
+      throw new Error('olivares proxy: cross-origin redirect rejected');
+    }
+    return res;
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(`olivares proxy: upstream request timed out after ${timeoutMs}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}

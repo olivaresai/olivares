@@ -142,6 +142,47 @@ check "host output wired to credential message and live check" 2 \
 check "pin check still runs before the deploy" yes \
 	"$([ "$(n 'run: node scripts/check-wrangler-pin.mjs')" -lt "$(n 'wrangler deploy --cwd docs-site')" ] && echo yes || echo no)"
 check "deploys still serialize without cancelling" 1 "$(grep -c -E '^  cancel-in-progress: false$' "$WF")"
+check "non-production unauth refusal check runs after deploy" yes \
+	"$([ "$(n '        id: verify-unauth-refusal')" -gt "$(n 'wrangler deploy --cwd docs-site')" ] && echo yes || echo no)"
+check "non-production unauth refusal check gates on non-production config" 1 \
+	"$(grep -c -F "if: \${{ steps.target.outputs.config != 'wrangler.jsonc' }}" "$WF")"
+check "non-production unauth refusal check targets the selected host" 1 \
+	"$(grep -c -F 'TARGET_HOST: ${{ steps.target.outputs.host }}' "$WF")"
+
+echo "== non-production unauthenticated refusal step: extracts and runs the real step"
+awk '
+	grab && $0 !~ /^          / && $0 !~ /^[[:space:]]*$/ { grab = 0; in_step = 0 }
+	grab { sub(/^          /, ""); print; next }
+	/^      - / { in_step = 0 }
+	/^        id: verify-unauth-refusal[[:space:]]*$/ { in_step = 1; hits++; next }
+	in_step && /^        run: \|[[:space:]]*$/ { grab = 1; next }
+	END { if (hits != 1) exit 3 }
+' "$WF" >"$WORK/unauth.sh" || cannot "the 'id: verify-unauth-refusal' step does not appear exactly once in $WF"
+[ -s "$WORK/unauth.sh" ] || cannot "the 'id: verify-unauth-refusal' step has no run block"
+mkdir -p "$WORK/bin"
+cat >"$WORK/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "${FAKE_CURL_REPLY:?}"
+STUB
+chmod +x "$WORK/bin/curl"
+run_unauth() {
+	(cd "$WORK" && env -i PATH="$WORK/bin:$PATH" TARGET_HOST="docs-staging.example.invalid" \
+		FAKE_CURL_REPLY="$1" bash "$WORK/unauth.sh") >"$WORK/unauth.log" 2>&1
+	echo $?
+}
+check "unauth refusal accepts HTTP 401" 0 "$(run_unauth "401 ")"
+check "unauth refusal accepts HTTP 403" 0 "$(run_unauth "403 ")"
+check "unauth refusal accepts Cloudflare Access HTTPS sign-in redirect" 0 \
+	"$(run_unauth "302 https://team.cloudflareaccess.com/cdn-cgi/access/login")"
+check "unauth refusal fails on HTTP 200 (exposed docs)" 1 "$(run_unauth "200 ")"
+check "unauth refusal fails on HTTP 404" 1 "$(run_unauth "404 ")"
+check "unauth refusal fails on HTTP 000" 1 "$(run_unauth "000 ")"
+check "unauth refusal fails on non-Access redirect" 1 \
+	"$(run_unauth "302 https://docs-staging.example.invalid/start/")"
+check "unauth refusal fails on plaintext HTTP Access redirect" 1 \
+	"$(run_unauth "302 http://team.cloudflareaccess.com/cdn-cgi/access/login")"
+check "unauth refusal fails on spoofed userinfo redirect" 1 \
+	"$(run_unauth "302 https://evil@team.cloudflareaccess.com/cdn-cgi/access/login")"
 
 echo "== control: the test notices a missing built-in public row or dropped id equality"
 grep -v -F "$PUBLIC)" "$G" >"$WORK/mutant.sh"

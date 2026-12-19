@@ -141,6 +141,8 @@ func (m *Module) Permissions() []auth.Permission {
 		permDecisionRead, permDecisionWrite, permDecisionAdmin,
 		permLeaseRead, permLeaseWrite, permLeaseAdmin,
 		permProtocolBindingRead, permProtocolBindingWrite, permProtocolBindingAdmin)
+	perms = append(perms, schedulePermissions()...)
+	perms = append(perms, bridgePermissions()...)
 	return append(perms, communicationPermissions()...)
 }
 
@@ -162,6 +164,7 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	// Community registers every sharing route to refuse it naming Business, never a 404.
 	m.shareRoutes(reg)
 	m.workspaceRoutes(reg)
+	m.netfolderRoutes(reg)
 	// A stored restriction below its edition, and the administrator's lift (restriction_lift.go).
 	m.restrictionRoutes(reg)
 	m.templateRoutes(reg)
@@ -169,6 +172,8 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	m.workRoutes(reg)
 	m.protocolBindingRoutes(reg)
 	m.communicationRoutes(reg)
+	m.scheduleRoutes(reg)
+	m.bridgeRoutes(reg)
 }
 
 // liveRoutes mounts the observe reads and the stream of observed sessions.

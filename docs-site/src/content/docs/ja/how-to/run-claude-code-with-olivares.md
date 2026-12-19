@@ -175,7 +175,7 @@ export OLIVARES_TOKEN=<your-api-token>
 export OLIVARES_TENANT=<your-tenant-id>
 
 # 1) register the shared workspace (the session's working dir; jailed file API on top)
-olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw
+olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw --dlp off
 
 # 2) launch a governed session over the stream-json transport
 olivares agent session create --transport stream-json \
@@ -187,6 +187,8 @@ olivares agent session attach <run-ref>
 olivares agent session input  <run-ref> --line '{"type":"user","message":{"role":"user","content":"…"}}'
 olivares agent session stop   <run-ref>
 ```
+
+`--dlp off` は、コンテンツ分類なしでフォルダーを登録します。この分類は Olivares AI Community には含まれません。Olivares AI Engineer 以上ではこのオプションを省略でき、読み取られる内容にラベルが付きます。
 
 すべての遷移（`created → launched → … → stopped`）は **署名済み監査台帳にアンカー** されます
 （`olivares agent session events <run-ref>`）。ワークスペースのファイル API

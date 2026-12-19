@@ -90,8 +90,9 @@ import {
 } from '@/features/first-hour/readiness.fixture'
 import { NewSessionDialog } from '@/features/first-hour/first-hour'
 import { useModulesStore } from '@/stores/modules'
+import type { Edition } from '@/components/ui/edition-note'
 import { COST_VIEW } from '@/features/registry'
-import { isRegistered } from '@/test/edition-tree'
+import { clientAtEdition, isRegistered } from '@/test/edition-tree'
 import { viewById } from '@/features/navigation/model'
 import { OnboardingView } from './onboarding-view'
 
@@ -108,8 +109,10 @@ function runsOnKey(
   )
 }
 
-function wrap(ui: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function wrap(ui: ReactNode, edition?: Edition) {
+  const qc = edition
+    ? clientAtEdition(edition)
+    : new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 
@@ -214,7 +217,7 @@ describe('the setup wizard', () => {
   // workspace that already existed, a second administrator, a source and a
   // managed-settings policy. None of that is needed for the first session.
   it('asks only for what the first session needs; the rest are optional links', async () => {
-    const { container } = wrap(<OnboardingView />)
+    const { container } = wrap(<OnboardingView />, 'business')
     expect(await screen.findByText('0 of 3 done')).toBeInTheDocument()
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
@@ -253,11 +256,23 @@ describe('the setup wizard', () => {
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
   })
 
+  it('does not offer the Business budgets link on a Community server', () => {
+    wrap(<OnboardingView />, 'community')
+    const next = screen.getByRole('region', {
+      name: 'Next, when you need them',
+    })
+    expect(
+      within(next).queryByRole('link', {
+        name: business ? 'Set budgets' : 'Budgets',
+      }),
+    ).toBeNull()
+  })
+
   // A fresh install runs without Cost (finops), whose page then shows only "Cost is not
   // enabled on this installation": the wizard does not offer a page with nothing on it.
   it('does not offer a next step whose module is off', () => {
     useModulesStore.getState().setOff(['finops', 'claude-policy'])
-    wrap(<OnboardingView />)
+    wrap(<OnboardingView />, 'business')
     const next = screen.getByRole('region', {
       name: 'Next, when you need them',
     })

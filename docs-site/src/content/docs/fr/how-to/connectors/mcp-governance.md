@@ -51,6 +51,17 @@ Pointez-la vers les serveurs de l'une ou l'autre façon :
 | `config_path` | chemin vers un `.mcp.json` de Claude Code dont les `mcpServers` sont introspectés |
 | `timeout` | délai d'introspection par serveur |
 
+Un serveur démarré avec `command` reçoit l'environnement de l'hôte sans les variables qui
+appartiennent au moteur : tous les noms `OLIVARES_*`, ce que le moteur lit comme identifiants
+(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `VAULT_TOKEN`, `PGPASSWORD`,
+`PGSSLPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`,
+`DATABASE_URL` et les `OTEL_EXPORTER_OTLP_*HEADERS`), ce que systemd donne au
+service du moteur, et toute variable que la configuration du moteur lit par une référence `env:`.
+Le journal du moteur énumère les noms retenus. Si un serveur en a besoin, nommez-la dans le bloc
+`env` de ce serveur : `"VAULT_TOKEN": "env:VAULT_TOKEN"` transmet la valeur du moteur sans
+l'écrire dans la configuration. Toute autre valeur arrive telle qu'elle est écrite, de même
+qu'une référence à une variable non définie ; le journal nomme alors la variable.
+
 ## Les couches de gouvernance (chacune optionnelle, chacune assumée)
 
 - **Scan de posture** (`posture_scan`, `true` par défaut) — scanne les

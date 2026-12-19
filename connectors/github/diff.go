@@ -146,13 +146,17 @@ func scopeGitHubRepo(org, repository string) error {
 // hostGET sends one authenticated GET and caps the body it returns at limit
 // bytes. A non-200 answer is mapped by mapStatus.
 func (s *Source) hostGET(ctx context.Context, rawURL, accept string, limit int, mapStatus func(*http.Response) error) (io.ReadCloser, error) {
+	tok, err := s.bearerToken(ctx)
+	if err != nil {
+		return nil, ErrUpstream
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, ErrUpstream
 	}
-	req.Header.Set("Authorization", "Bearer "+s.token)
+	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", accept)
-	resp, err := s.client.Do(req)
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return nil, ErrUpstream
 	}

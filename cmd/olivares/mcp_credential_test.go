@@ -22,6 +22,7 @@ import (
 )
 
 func TestManagedMCPCatalogCannotReleaseUpstreamCredential(t *testing.T) {
+	withoutEditionRouteGate(t)
 	m, f, p := mcpManagementFixture(t)
 	calls := 0
 	toolCalls := 0

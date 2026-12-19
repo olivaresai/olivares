@@ -25,7 +25,7 @@ that the server runs as a service that restarts on its own.
 - A Linux host with systemd and `curl` (and `cosign` if you install from the release archive).
 - At least **2 GiB of RAM**; on hosts with less than 4 GiB, add **1 GiB of swap**. Measured on Arch Linux (2 GiB RAM, 1 GiB swap): the idle engine used about 300 MiB after first boot. Each session adds memory; see [sizing](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md).
 - A second machine on the same network with a browser.
-- **Go 1.26+** if you prefer to build this tutorial from source; otherwise download and verify the latest published Olivares AI release archive (`olivares_<version>_linux_amd64.tar.gz` or `olivares_<version>_linux_arm64.tar.gz`).
+- **Go 1.27.5+** if you prefer to build this tutorial from source; otherwise download and verify the latest published Olivares AI release archive (`olivares_<version>_linux_amd64.tar.gz` or `olivares_<version>_linux_arm64.tar.gz`).
 
 ## 1. Build and install the binary
 

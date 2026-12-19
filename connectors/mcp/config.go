@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/sdk"
@@ -84,6 +85,12 @@ type serverSpec struct {
 	// with no list, any observed ui:// surface is flagged as ungoverned. The RS
 	// PEP enforces the same inventory at render time (apps.go).
 	UITemplates []string `json:"ui_templates"`
+	// withheldEnv comes from the composition root (Source.WithholdEnv), never from
+	// the configuration: the host variables a stdio server does not inherit.
+	withheldEnv func(name string) bool
+	// envSaid makes what the log says of a server's environment once per server, not once
+	// per poll.
+	envSaid *sync.Once
 }
 
 // config is the resolved connector configuration.

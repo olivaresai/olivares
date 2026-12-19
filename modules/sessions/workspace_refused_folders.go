@@ -42,7 +42,7 @@ func (m *Module) RefusedFolders(ctx context.Context, tenants []model.TenantID) (
 		}
 		if refusal := m.personalAllocationRefusal(tenant, root, rec.String(colWsPersonalRoot), ref); refusal != nil {
 			out = append(out, RefusedFolder{Tenant: tenant, Ref: ref, Reason: refusal.msg, Integrity: true})
-		} else if refusal := m.folderUseRefusal(tenant, rec, filepath.Clean(root)); refusal != nil {
+		} else if refusal := m.folderUseRefusalCtx(ctx, tenant, rec, filepath.Clean(root), nil, true); refusal != nil {
 			if refusal == errFolderIndexUnread {
 				return errors.New("the registered folders could not be read")
 			}

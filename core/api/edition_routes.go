@@ -109,12 +109,11 @@ var placedRoutes = []struct {
 	// and cost of each session stay shown in that session and in the Sessions list in every
 	// edition (U1): they are fields of the run reads, which no row here places.
 	{"/v1/m/sessions/usage", "GET HEAD", license.EditionEngineer, "usage", "Usage and limit management"},
-	// The limits the server sets per person: reading them is the row above,
-	// setting and removing them this one, every verb at Engineer. The store is the apps
-	// gateway's spend limits, whose admin API keeps what was stored readable and removable
-	// below the edition. A limit for another person is also Business (U5), refused by the
-	// handler through its seam.
-	{"/v1/m/sessions/usage/limits", "PUT DELETE", license.EditionEngineer, "usage", "Usage and limit management"},
+	// The limits the server sets per person (U3): creating or updating a limit is gated at
+	// Engineer; reading (GET/HEAD) and removing (DELETE) stored limits stay open below
+	// Engineer via openRoutes so a lapsed license never strands stored limits. A limit for
+	// another person is also Business (U5), refused by the handler through its seam.
+	{"/v1/m/sessions/usage/limits", "PUT POST", license.EditionEngineer, "usage", "Usage and limit management"},
 	// Registering and granting a secret that agents use opens at Engineer, to people; a grant
 	// to a group or a department is Business and refused by the grant body itself
 	// (modules/governance session_secrets.go). What is stored stays readable and removable,
@@ -168,9 +167,20 @@ var placedRoutes = []struct {
 	{"/v1/m/sessions/decision-requests", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
 	{"/v1/m/sessions/protocol-binding-specs", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
 	{"/v1/m/sessions/protocol-bindings", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
+	// Recurring session schedules sit in Engineer alongside channels (K3): creating,
+	// editing, resuming and running now require Engineer; reading, deleting and pausing
+	// stored schedules stay open below Engineer (Rule 2.5).
+	{"/v1/m/sessions/schedules", "POST PUT PATCH", license.EditionEngineer, "channels", "Recurring session scheduling"},
+	// Bidirectional thread bridges sit in Engineer alongside channels (K3 + R18/R19):
+	// creating, editing and resuming require Engineer; reading, deleting and pausing
+	// stored bridges stay open below Engineer (Rule 2.5).
+	{"/v1/m/sessions/bridges", "POST PUT PATCH", license.EditionEngineer, "channels", "Bidirectional thread bridging"},
 	// Routine policies: authoring and changing one is Engineer; stored ones stay
 	// readable and removable.
 	{"/v1/m/governance/routine-policies", "POST PUT PATCH", license.EditionEngineer, "routine-policies", "Routine policy management"},
+	// Network folders (NFS, SMB): registering or changing a network folder is Engineer;
+	// stored folders stay readable and removable below Engineer per Rule 2.5.
+	{"/v1/m/sessions/network-folders", "POST PUT PATCH", license.EditionEngineer, "network-folders", "Network folder mounting"},
 }
 
 // sharedProviderCreate places one exact route, not a prefix: creating a shared provider
@@ -204,6 +214,7 @@ var openRoutes = []struct{ prefix, methods string }{
 	// the module's edition for every other approval.
 	{"/v1/m/sourcescope/posture-requests/{id}/approve", "POST"},
 	{"/v1/m/observability/attestation", "GET HEAD"},
+	{"/v1/m/observability/supply-chain", "GET HEAD"},
 	{"/v1/m/models/keys", "GET"},
 	{"/v1/m/governance/nhi/{ref}/rotate", "POST"},
 	{"/v1/m/governance/nhi/{ref}/offboard", "POST"}, // and its /finalize, by prefix
@@ -212,6 +223,10 @@ var openRoutes = []struct{ prefix, methods string }{
 	// route approves and activates: the catalog asks the edition for those two before it reads
 	// or writes the instance.
 	{"/v1/m/catalog/instances/{id}/transition", "POST"},
+	// Stored per-person spend limits remain readable and removable under a lapsed or lower
+	// license (U3), while creating or updating them stays Engineer above and the computed
+	// usage page (/v1/m/sessions/usage) stays closed below Engineer.
+	{"/v1/m/sessions/usage/limits", "GET HEAD DELETE"},
 }
 
 // handlerPlacedWrites are writes of a placed module whose body decides whether they are
@@ -227,6 +242,12 @@ var openRoutes = []struct{ prefix, methods string }{
 var handlerPlacedWrites = []struct{ prefix, methods string }{
 	{"/v1/m/health/checks/{id}", "PUT"},
 	{"/v1/m/security/enforcement", "PUT"},
+	// Pausing a stored recurring session schedule stops recurring execution and stays
+	// open below Engineer (Rule 2.5).
+	{"/v1/m/sessions/schedules/{id}/pause", "POST"},
+	// Pausing a stored external thread bridge halts inbound delivery and stays open
+	// below Engineer (Rule 2.5).
+	{"/v1/m/sessions/bridges/{id}/pause", "POST"},
 }
 
 // computedReads are reads of a placed module that keeps what a person stored readable below its
@@ -300,6 +321,8 @@ var communityUndescribed = []struct{ prefix, methods string }{
 	{"/v1/m/sessions/decision-requests", "GET HEAD DELETE"},
 	{"/v1/m/sessions/protocol-binding-specs", "GET HEAD DELETE"},
 	{"/v1/m/sessions/protocol-bindings", "GET HEAD DELETE"},
+	{"/v1/m/sessions/schedules", "GET HEAD DELETE"},
+	{"/v1/m/sessions/bridges", "GET HEAD DELETE"},
 	{"/v1/m/governance/routine-policies", "GET HEAD DELETE"},
 	// Custom policies and inheritance filters keep their stored data in the licensed build.
 	{"/v1/m/governance/pdp", "GET HEAD DELETE"},
@@ -321,6 +344,9 @@ var communityUndescribed = []struct{ prefix, methods string }{
 	// The inbound SCIM server and the CAEP receiver (I7, I6).
 	{"/v1/scim/v2", "GET HEAD POST PUT PATCH DELETE"},
 	{"/v1/ssf/events", "POST"},
+	// Stored per-person spend limits stay readable and removable in the licensed build on a
+	// lapsed license; the Community build carries no spend-limit store.
+	{"/v1/m/sessions/usage/limits", "GET HEAD DELETE"},
 }
 
 // openTeardownRoutes are the rows of openRoutes that only retire what a module stored. Below

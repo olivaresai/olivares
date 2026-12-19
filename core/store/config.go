@@ -88,6 +88,18 @@ type Config struct {
 	// SQLite; RLS-limited on Postgres, where boot logs a warning). See
 	// deploy/postgres/01-app-role.sql for the role.
 	AdminDSN string
+	// DirectDSN (Postgres only) is a direct connection URL to the PostgreSQL
+	// primary bypassing transaction poolers (such as PgBouncer). Session-locked
+	// control paths — leader election advisory locks, migrations when OwnerDSN is
+	// unset, DR publication coordination, and disposition barriers — route here
+	// when set. Empty falls back to DSN in the default "session" pool mode and is
+	// refused fail-closed when PoolMode is PGPoolModeTransaction.
+	DirectDSN string
+	// PoolMode (Postgres only) selects PostgreSQL connection pooling semantics:
+	// PGPoolModeSession (default, empty resolves to session) or
+	// PGPoolModeTransaction (PgBouncer transaction pooling with tx-local
+	// search_path re-pinning and mandatory DirectDSN separation).
+	PoolMode PGPoolMode
 	// MaxConns caps the application pool (Postgres). Ignored for SQLite, which
 	// is single-writer by design.
 	MaxConns int

@@ -1,7 +1,7 @@
 ---
 title: Session permissions
 description: The permissions a session can run under, what each one hands Claude
-  Code, Codex, OpenCode, Grok Build and Gemini CLI, and where a tool asks
+  Code, Codex, OpenCode, Grok Build and Antigravity, and where a tool asks
   instead.
 ---
 

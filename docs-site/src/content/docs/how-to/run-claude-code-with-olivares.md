@@ -184,7 +184,7 @@ export OLIVARES_TOKEN=<your-api-token>
 export OLIVARES_TENANT=<your-tenant-id>
 
 # 1) register the shared workspace (the session's working dir; jailed file API on top)
-olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw
+olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw --dlp off
 
 # 2) launch a governed session over the stream-json transport
 olivares agent session create --transport stream-json \
@@ -196,6 +196,8 @@ olivares agent session attach <run-ref>
 olivares agent session input  <run-ref> --line '{"type":"user","message":{"role":"user","content":"…"}}'
 olivares agent session stop   <run-ref>
 ```
+
+`--dlp off` registers the folder without content classification, which Olivares AI Community does not include. From Olivares AI Engineer up, you can leave the flag out and the content that is read gets labeled.
 
 Every transition (`created → launched → … → stopped`) is **anchored in the signed audit
 ledger** (`olivares agent session events <run-ref>`); the workspace file API

@@ -34,6 +34,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/release"
 )
 
@@ -87,7 +88,7 @@ func Check(ctx context.Context, cfg Config) Status {
 	if channel == "" {
 		channel = release.ChannelStable
 	}
-	if strings.TrimSpace(cfg.Endpoint) == "" || cfg.PubKey == nil {
+	if airgap.Active() || strings.TrimSpace(cfg.Endpoint) == "" || cfg.PubKey == nil {
 		// Air-gap / unconfigured: silent, not an error.
 		return Status{Enabled: false, Channel: channel, CurrentVersion: cfg.CurrentVersion}
 	}

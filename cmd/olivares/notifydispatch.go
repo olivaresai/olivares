@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -454,6 +455,7 @@ func (d *connectorDispatcher) setStored(specs []notifyDestinationSpec, log *slog
 			continue
 		}
 		d.stored = append(d.stored, s)
+		secret.NoteReferences(slices.Collect(maps.Values(s.Config))...)
 		d.consoleOwned[s.Name] = struct{}{}
 		d.setTenantScope(s, log)
 	}

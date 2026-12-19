@@ -88,8 +88,8 @@ func TestReconcileBeforeServingAppliesLiveActivatedModulesWithoutDoubleBoot(t *t
 func TestReconcileBeforeServingStillRestartsForBootBoundModuleChanges(t *testing.T) {
 	prepareCompositionTestBoot(t)
 	dir := t.TempDir()
-	// Boot with standard selection (includes boot-bound "eventing").
-	if err := saveNodeModuleSelection(dir, standardModuleSelection(), productSettingsT); err != nil {
+	// Boot with boot-bound "eventing" explicitly selected.
+	if err := saveNodeModuleSelection(dir, append(standardModuleSelection(), "eventing"), productSettingsT); err != nil {
 		t.Fatal(err)
 	}
 	eng, err := boot(context.Background(), bootConfig{

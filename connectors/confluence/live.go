@@ -5,11 +5,13 @@ package confluence
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -21,6 +23,8 @@ import (
 // Compile-time assertion: *Source always satisfies LiveSource (methods are
 // defined unconditionally; they return errors when not in live mode).
 var _ contentsource.LiveSource = (*Source)(nil)
+
+const cfDeltaCursorPrefix = "cfdelta:"
 
 // liveClient holds the runtime state for Confluence Cloud REST API v2 access.
 type liveClient struct {
@@ -38,15 +42,19 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if spaceKey == "" {
 		return nil, errors.New("confluence: space_key is required for live mode")
 	}
-	baseURL := strings.TrimSpace(cfg.Get("base_url"))
-	if baseURL == "" {
+	baseURLRaw := strings.TrimSpace(cfg.Get("base_url"))
+	if baseURLRaw == "" {
 		return nil, errors.New("confluence: base_url is required for live mode")
+	}
+	baseURL, err := content.ValidateBaseURL(baseURLRaw)
+	if err != nil {
+		return nil, fmt.Errorf("confluence: invalid base_url: %w", err)
 	}
 	token := strings.TrimSpace(cfg.Get("credential_ref"))
 	return &liveClient{
-		http:     &http.Client{},
+		http:     content.NewLiveHTTPClient(0),
 		spaceKey: spaceKey,
-		baseURL:  strings.TrimRight(baseURL, "/"),
+		baseURL:  baseURL,
 		token:    token,
 	}, nil
 }
@@ -85,10 +93,53 @@ type confluenceV2Permission struct {
 	} `json:"operation"`
 }
 
+type cfDeltaCursor struct {
+	NextURL   string `json:"u"`
+	Since     string `json:"s,omitempty"`
+	HighWater string `json:"hw,omitempty"`
+}
+
+func encodeDeltaCursor(c cfDeltaCursor) string {
+	b, _ := json.Marshal(c)
+	return cfDeltaCursorPrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeDeltaCursor(raw, baseURL string) (cfDeltaCursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, cfDeltaCursorPrefix))
+	if err != nil {
+		return cfDeltaCursor{}, fmt.Errorf("confluence: decode delta cursor: %w", err)
+	}
+	var c cfDeltaCursor
+	if err := json.Unmarshal(b, &c); err != nil {
+		return cfDeltaCursor{}, fmt.Errorf("confluence: parse delta cursor: %w", err)
+	}
+	validatedURL, err := content.ValidateSameOriginURL(baseURL, c.NextURL)
+	if err != nil {
+		return cfDeltaCursor{}, fmt.Errorf("confluence: invalid delta cursor URL: %w", err)
+	}
+	c.NextURL = validatedURL
+	if c.Since != "" {
+		_, canonical, err := content.ValidateRFC3339(c.Since)
+		if err != nil {
+			return cfDeltaCursor{}, fmt.Errorf("confluence: invalid delta cursor since: %w", err)
+		}
+		c.Since = canonical
+	}
+	if c.HighWater != "" {
+		_, canonical, err := content.ValidateRFC3339(c.HighWater)
+		if err != nil {
+			return cfDeltaCursor{}, fmt.Errorf("confluence: invalid delta cursor high-water: %w", err)
+		}
+		c.HighWater = canonical
+	}
+	return c, nil
+}
+
 // DeltaList calls the Confluence Cloud v2 pages endpoint and returns pages
 // modified since sinceToken. sinceToken is an ISO 8601 timestamp (the last
-// sync high-water mark); filtering is performed client-side because the
-// Confluence v2 pages API has no native "modified since" query parameter.
+// sync high-water mark) or an intra-pass NextToken returned by an earlier
+// DeltaList call. NextToken drains _links.next across pages before ResumeToken
+// is emitted on the final page.
 //
 // ┌─────────────────────────────────────────────────────────────────────────────┐
 // │ KNOWN LIMITATION — CONFLUENCE API CANNOT REPORT PAGE DELETIONS             │
@@ -103,28 +154,48 @@ type confluenceV2Permission struct {
 // Timestamps never expire, so Expired is always false. All returned entries
 // carry ChangeContent: the pages API does not distinguish ACL-only changes
 // from content changes.
-//
-// ResumeToken is the RFC3339 timestamp of the most recently modified changed
-// page in the response. NextToken is reserved for provider pagination.
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
 		return contentsource.DeltaPage{}, errors.New("confluence: DeltaList requires live mode")
 	}
 
-	// Parse sinceToken as a reference timestamp (zero value = include all pages).
-	var sinceTime time.Time
-	if sinceToken != "" {
-		if t, err := time.Parse(time.RFC3339, sinceToken); err == nil {
-			sinceTime = t.UTC()
+	var (
+		sinceTime        time.Time
+		sinceStr         string
+		latestModifiedAt time.Time
+		reqURL           string
+	)
+	trimmed := strings.TrimSpace(sinceToken)
+	switch {
+	case trimmed == "":
+	case strings.HasPrefix(trimmed, cfDeltaCursorPrefix):
+		cur, err := decodeDeltaCursor(trimmed, s.live.baseURL)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		reqURL = cur.NextURL
+		sinceStr = cur.Since
+		if cur.Since != "" {
+			sinceTime = parseTime(cur.Since)
+		}
+		if cur.HighWater != "" {
+			latestModifiedAt = parseTime(cur.HighWater)
+		}
+	default:
+		if t, canonical, err := content.ValidateRFC3339(trimmed); err == nil {
+			sinceTime = t
+			sinceStr = canonical
 		}
 		// On parse failure fall through with zero time (no filtering) so a bad
-		// token triggers a full re-sync rather than a hard error.
+		// persisted timestamp triggers a full re-sync rather than a hard error.
 	}
 
-	reqURL := fmt.Sprintf(
-		"%s/wiki/api/v2/spaces/%s/pages?sort=modified-date&limit=100",
-		s.live.baseURL, s.live.spaceKey,
-	)
+	if reqURL == "" {
+		reqURL = fmt.Sprintf(
+			"%s/wiki/api/v2/spaces/%s/pages?sort=modified-date&limit=100",
+			s.live.baseURL, url.PathEscape(s.live.spaceKey),
+		)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
@@ -157,7 +228,6 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 
 	// Timestamps never expire — Expired is always false.
 	page := contentsource.DeltaPage{}
-	var latestModifiedAt time.Time
 	for _, p := range pr.Results {
 		if strings.TrimSpace(p.ID) == "" {
 			continue
@@ -181,8 +251,23 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 		})
 	}
 
+	hw := ""
 	if !latestModifiedAt.IsZero() {
-		page.ResumeToken = latestModifiedAt.UTC().Format(time.RFC3339)
+		hw = latestModifiedAt.UTC().Format(time.RFC3339)
+	}
+
+	if nextRaw := strings.TrimSpace(pr.Links.Next); nextRaw != "" {
+		nextURL, err := s.safeNextURL(nextRaw)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		page.NextToken = encodeDeltaCursor(cfDeltaCursor{
+			NextURL:   nextURL,
+			Since:     sinceStr,
+			HighWater: hw,
+		})
+	} else {
+		page.ResumeToken = hw
 	}
 
 	return page, nil
@@ -193,10 +278,16 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 		return nil, "", errors.New("confluence: List requires live mode")
 	}
 	reqURL := strings.TrimSpace(cursor)
-	if reqURL == "" {
+	if reqURL != "" {
+		validated, err := content.ValidateSameOriginURL(s.live.baseURL, reqURL)
+		if err != nil {
+			return nil, "", fmt.Errorf("confluence: invalid list cursor: %w", err)
+		}
+		reqURL = validated
+	} else {
 		reqURL = fmt.Sprintf(
 			"%s/wiki/api/v2/spaces/%s/pages?sort=modified-date&limit=100",
-			s.live.baseURL, s.live.spaceKey,
+			s.live.baseURL, url.PathEscape(s.live.spaceKey),
 		)
 	}
 
@@ -237,16 +328,23 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 			ModifiedAt:  parseTime(p.Version.CreatedAt),
 		})
 	}
-	return refs, s.absoluteURL(pr.Links.Next), nil
+	nextURL, err := s.safeNextURL(pr.Links.Next)
+	if err != nil {
+		return nil, "", err
+	}
+	return refs, nextURL, nil
 }
 
 func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Document, error) {
 	if s.live == nil {
 		return contentsource.Document{}, errors.New("confluence: Fetch requires live mode")
 	}
+	if strings.TrimSpace(docID) == "" {
+		return contentsource.Document{}, errors.New("confluence: docID is required")
+	}
 	reqURL := fmt.Sprintf(
 		"%s/wiki/rest/api/content/%s?expand=body.storage,version,space",
-		s.live.baseURL, docID,
+		s.live.baseURL, url.PathEscape(docID),
 	)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
@@ -284,18 +382,18 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 	}, nil
 }
 
-func (s *Source) absoluteURL(next string) string {
+// safeNextURL resolves and validates a Confluence _links.next URL, enforcing
+// same-origin and HTTPS against s.live.baseURL.
+func (s *Source) safeNextURL(next string) (string, error) {
 	next = strings.TrimSpace(next)
 	if next == "" {
-		return ""
+		return "", nil
 	}
-	if strings.HasPrefix(next, "http://") || strings.HasPrefix(next, "https://") {
-		return next
+	validated, err := content.ValidateSameOriginURL(s.live.baseURL, next)
+	if err != nil {
+		return "", fmt.Errorf("confluence: unsafe _links.next URL: %w", err)
 	}
-	if strings.HasPrefix(next, "/") {
-		return s.live.baseURL + next
-	}
-	return s.live.baseURL + "/" + next
+	return validated, nil
 }
 
 // FetchACL fetches the space-level permissions for the page identified by
@@ -308,9 +406,12 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLR
 	if s.live == nil {
 		return contentsource.ACLResult{}, errors.New("confluence: FetchACL requires live mode")
 	}
+	if strings.TrimSpace(docID) == "" {
+		return contentsource.ACLResult{}, errors.New("confluence: docID is required")
+	}
 
 	// Step 1: fetch the page to resolve its spaceId.
-	pageURL := fmt.Sprintf("%s/wiki/api/v2/pages/%s", s.live.baseURL, docID)
+	pageURL := fmt.Sprintf("%s/wiki/api/v2/pages/%s", s.live.baseURL, url.PathEscape(docID))
 	pageReq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err != nil {
 		return contentsource.ACLResult{}, fmt.Errorf("confluence: build page request: %w", err)
@@ -339,12 +440,13 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLR
 	if err := json.Unmarshal(pageBody, &p); err != nil {
 		return contentsource.ACLResult{}, fmt.Errorf("confluence: parse page response: %w", err)
 	}
-	if strings.TrimSpace(p.SpaceID) == "" {
+	spaceID := strings.TrimSpace(p.SpaceID)
+	if spaceID == "" {
 		return contentsource.ACLResult{}, fmt.Errorf("confluence: page %s has no spaceId", docID)
 	}
 
 	// Step 2: fetch space-level permissions using the resolved spaceId.
-	permsURL := fmt.Sprintf("%s/wiki/api/v2/spaces/%s/permissions", s.live.baseURL, p.SpaceID)
+	permsURL := fmt.Sprintf("%s/wiki/api/v2/spaces/%s/permissions", s.live.baseURL, url.PathEscape(spaceID))
 	permsReq, err := http.NewRequestWithContext(ctx, http.MethodGet, permsURL, nil)
 	if err != nil {
 		return contentsource.ACLResult{}, fmt.Errorf("confluence: build permissions request: %w", err)

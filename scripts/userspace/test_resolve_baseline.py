@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Development protects the current release; release cuts cannot qualify themselves."""
+import io
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
-from resolve_baseline import older_tags, resolve
+from resolve_baseline import API, get, older_tags, resolve
 
 
 class BaselineSelection(unittest.TestCase):
@@ -325,3 +326,51 @@ urllib.request.urlopen = urlopen
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads((out / 'baseline.json').read_text())['tag_name'], expected)
                 self.assertIn('published baseline: ' + expected, result.stdout)
+
+
+class BaselineAPIAuth(unittest.TestCase):
+    def _capture_request(self, env: dict[str, str], path: str = 'releases/tags/1.0.3'):
+        captured = {}
+
+        def fake_urlopen(request, timeout):
+            captured['request'] = request
+            captured['timeout'] = timeout
+            return io.BytesIO(json.dumps({'tag_name': '1.0.3'}).encode())
+
+        with patch.dict(os.environ, env, clear=True), \
+                patch('resolve_baseline.urllib.request.urlopen', side_effect=fake_urlopen):
+            data = get(path)
+        return data, captured['request'], captured['timeout']
+
+    def test_get_omits_authorization_without_tokens(self) -> None:
+        data, request, timeout = self._capture_request({})
+        self.assertEqual(data, {'tag_name': '1.0.3'})
+        self.assertEqual(request.full_url, API + 'releases/tags/1.0.3')
+        self.assertEqual(timeout, 30)
+        self.assertEqual(request.get_header('Accept'), 'application/vnd.github+json')
+        self.assertEqual(request.get_header('X-github-api-version'), '2022-11-28')
+        self.assertIsNone(request.get_header('Authorization'))
+
+    def test_get_uses_github_token_and_strips_whitespace(self) -> None:
+        _, request, _ = self._capture_request({'GITHUB_TOKEN': '  ghs_example_token \n'})
+        self.assertEqual(request.get_header('Authorization'), 'Bearer ghs_example_token')
+
+    def test_get_falls_back_to_gh_token_when_github_token_absent_or_empty(self) -> None:
+        for env in ({'GH_TOKEN': 'gho_fallback'}, {'GITHUB_TOKEN': '', 'GH_TOKEN': '  gho_fallback  '}):
+            with self.subTest(env=env):
+                _, request, _ = self._capture_request(env)
+                self.assertEqual(request.get_header('Authorization'), 'Bearer gho_fallback')
+
+    def test_get_prefers_github_token_over_gh_token(self) -> None:
+        _, request, _ = self._capture_request({
+            'GITHUB_TOKEN': 'ghs_primary',
+            'GH_TOKEN': 'gho_secondary',
+        })
+        self.assertEqual(request.get_header('Authorization'), 'Bearer ghs_primary')
+
+    def test_get_omits_authorization_for_whitespace_only_token(self) -> None:
+        for env in ({'GITHUB_TOKEN': '   \t\n'}, {'GH_TOKEN': '  '}):
+            with self.subTest(env=env):
+                _, request, _ = self._capture_request(env)
+                self.assertIsNone(request.get_header('Authorization'))
+

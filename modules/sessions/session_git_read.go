@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -31,8 +33,9 @@ import (
 // contents:read only (valid about one hour), writes it to a file under
 // run/<run_ref> the child may read, and points git at it with a credential helper
 // for that repository's URL. The child's environment carries the helper and the
-// file path, never the token. The token is revoked when the launch ends, and the
-// ledger's launch event names the binding and the expiry.
+// file path, never the token. The token is revoked and the 0600 file scrubbed and
+// removed on every error path and when the launch ends, and the ledger's launch
+// event names the binding and the expiry.
 //
 // The App key (the publication credential) never leaves the engine. A kind
 // without a narrow read capability (GitLab or plain git) is refused. A launch
@@ -43,13 +46,11 @@ import (
 // configuration stores credentials (credential.helper=store) keeps no copy of the
 // token after a clone.
 //
-// ponytail: the revocation runs when the launch's context ends; an engine killed
-// or exiting first leaves the token valid until GitHub expires it, within the
-// hour. Its 0600 file under the engine's data directory goes at the engine's next
-// start, before any session is restored (run_files_sweep.go). An unconfined child
-// can read every file the engine user can, other runs' tokens included, as it can
-// their secret_env values. Upgrade trigger: sessions that outlive a token or a
-// deployment that runs sessions unconfined.
+// Any 0600 credential file left by an abrupt engine exit (SIGKILL) is removed at
+// startup by sweepRunFiles (run_files_sweep.go) and also swept opportunistically
+// by maybeSweepStaleGitReadFiles once past token expiry, with ownership, prefix, mode,
+// and active-session checks so live runs are never disrupted. A token from a
+// SIGKILLed engine still expires on GitHub within its short installation lifetime.
 
 // SessionGitReadSource mints a session's read credential from the approved
 // publication custody. The composition root binds it.
@@ -83,7 +84,31 @@ const (
 	gitReadRedactName = "\x00git_read"
 	// gitReadUsername is the user name GitHub takes with an installation token.
 	gitReadUsername = "x-access-token"
+	// gitReadFilePrefix is the temp-file prefix for session git read credentials.
+	gitReadFilePrefix = "git-credential-"
+	// gitReadOrphanMaxAge is the minimum age before an orphaned 0600 credential
+	// file is eligible for background/opportunistic sweep (past the 1h GitHub
+	// installation token lifetime, with margin so live or hand-over sessions are
+	// never disrupted).
+	gitReadOrphanMaxAge = 75 * time.Minute
+	// gitReadSweepInterval rate-limits opportunistic stale-file sweeps per data dir.
+	gitReadSweepInterval = 15 * time.Minute
+	// gitReadScrubMaxBytes bounds zero-overwrite work before unlinking a credential file.
+	gitReadScrubMaxBytes = 64 << 10
 )
+
+// gitReadFileOwned reports whether fi is owned by the current engine user (or true
+// on platforms whose FileInfo does not carry a numeric owner). Tests may override it.
+var gitReadFileOwned = defaultGitReadFileOwned
+
+func defaultGitReadFileOwned(fi fs.FileInfo) bool {
+	owned, known := dirOwnedByEngineUser(fi)
+	return !known || owned
+}
+
+// gitReadLastSweep records the last opportunistic orphan-sweep timestamp (UnixNano)
+// per cleaned GitReadDataDir.
+var gitReadLastSweep sync.Map
 
 // refuseGitReadFor checks a launch's git_read before anything durable.
 func (m *Module) refuseGitReadFor(p CreateRunParams) error {
@@ -132,6 +157,10 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 	if runRef == "" || filepath.Base(runRef) != runRef || strings.ContainsAny(runRef, "\\'\r\n\x00") {
 		return unavailable("could not be prepared", errors.New("invalid run reference"))
 	}
+	if err := runCtx.Err(); err != nil {
+		return unavailable("could not be prepared", err)
+	}
+	m.maybeSweepStaleGitReadFiles(runRef)
 	rec, err := m.loadRun(ctx, tenant, runRef)
 	if err != nil {
 		return unavailable("could not be prepared", err)
@@ -149,16 +178,23 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 	case err != nil:
 		return unavailable("could not be minted", err)
 	}
+	var releaseOnce sync.Once
 	release := func() {
-		if cred.Release == nil {
-			return
-		}
-		rctx, cancel := context.WithTimeout(context.Background(), gitReadHostTimeout)
-		defer cancel()
-		if err := cred.Release(rctx); err != nil {
-			m.warnf("sessions: the repository read credential could not be revoked; it expires on its own",
-				"run_ref", runRef, "binding", p.GitRead, "expires_at", cred.ExpiresAt.UTC().Format(time.RFC3339), "err", redactErr(err))
-		}
+		releaseOnce.Do(func() {
+			if cred.Release == nil {
+				return
+			}
+			rctx, cancel := context.WithTimeout(context.Background(), gitReadHostTimeout)
+			defer cancel()
+			if err := cred.Release(rctx); err != nil {
+				m.warnf("sessions: the repository read credential could not be revoked; it expires on its own",
+					"run_ref", runRef, "binding", p.GitRead, "expires_at", cred.ExpiresAt.UTC().Format(time.RFC3339), "err", redactErr(err))
+			}
+		})
+	}
+	if err := runCtx.Err(); err != nil {
+		release()
+		return unavailable("could not be prepared", err)
 	}
 	u, err := url.Parse(cred.RepoURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
@@ -179,10 +215,20 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 		release()
 		return unavailable("could not be prepared", err)
 	}
-	context.AfterFunc(runCtx, func() {
-		_ = os.Remove(path)
-		release()
-	})
+	var cleanupOnce sync.Once
+	cleanup := func() {
+		cleanupOnce.Do(func() {
+			if rerr := removeGitReadFile(path); rerr != nil {
+				m.warnf("sessions: the repository read credential file could not be removed", "run_ref", runRef, "err", redactErr(rerr))
+			}
+			release()
+		})
+	}
+	context.AfterFunc(runCtx, cleanup)
+	if err := runCtx.Err(); err != nil {
+		cleanup()
+		return unavailable("could not be prepared", err)
+	}
 	// git runs a "!" helper through the shell with the action as its argument; this
 	// one answers only "get" (store and erase have nothing to change). Two URL keys:
 	// git matches the path exactly up to ".git", and both clone forms are common.
@@ -211,7 +257,171 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 
 // writeGitReadFile writes the credential in git's credential format, mode 0600.
 func writeGitReadFile(dir, token string) (string, error) {
-	return writeRunFile(dir, "git-credential-*", "username="+gitReadUsername+"\npassword="+token+"\n")
+	path, err := writeRunFile(dir, gitReadFilePrefix+"*", "username="+gitReadUsername+"\npassword="+token+"\n")
+	if err != nil {
+		return "", err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = removeGitReadFile(path)
+		return "", err
+	}
+	return path, nil
+}
+
+// removeGitReadFile best-effort scrubs and removes a regular credential file
+// without following symlinks. Missing files succeed idempotently.
+func removeGitReadFile(path string) error {
+	if path == "" {
+		return nil
+	}
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("sessions: refusing to remove non-regular credential path %s", filepath.Base(path))
+	}
+	if f, oerr := os.OpenFile(path, os.O_WRONLY, 0); oerr == nil {
+		if n := min(fi.Size(), int64(gitReadScrubMaxBytes)); n > 0 {
+			_, _ = f.Write(make([]byte, n))
+		}
+		_ = f.Truncate(0)
+		_ = f.Close()
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// isLiveRunRef reports whether runRef currently belongs to a live run on this module.
+func (m *Module) isLiveRunRef(runRef string) bool {
+	if m == nil || m.rt == nil || runRef == "" {
+		return false
+	}
+	m.rt.mu.Lock()
+	defer m.rt.mu.Unlock()
+	for _, lr := range m.rt.live {
+		if lr != nil && lr.runRef == runRef {
+			return true
+		}
+	}
+	return false
+}
+
+// maybeSweepStaleGitReadFiles runs a best-effort rate-limited orphan sweep so
+// stale 0600 credential files past token expiry are reclaimed without disrupting
+// currentRunRef or any other live session.
+func (m *Module) maybeSweepStaleGitReadFiles(currentRunRef string) {
+	if m == nil || m.rt == nil || !filepath.IsAbs(m.rt.GitReadDataDir) {
+		return
+	}
+	dir := filepath.Clean(m.rt.GitReadDataDir)
+	now := m.now()
+	if prev, ok := gitReadLastSweep.Load(dir); ok {
+		if last, ok := prev.(int64); ok && now.Sub(time.Unix(0, last)) < gitReadSweepInterval {
+			return
+		}
+	}
+	gitReadLastSweep.Store(dir, now.UnixNano())
+	removed, err := sweepStaleGitReadFilesIn(dir, gitReadOrphanMaxAge, now, func(ref string) bool {
+		return ref == currentRunRef || m.isLiveRunRef(ref)
+	})
+	if err != nil {
+		m.warnf("sessions: opportunistic stale git_read credential sweep encountered an error", "err", redactErr(err))
+	}
+	if removed > 0 && m.log != nil {
+		m.log.Info("sessions: removed stale git_read credential files", "files", removed)
+	}
+}
+
+// sweepStaleGitReadFilesIn sweeps orphaned 0600 git-credential-* files under
+// <dataDir>/run/<run_ref> older than maxAge. It enforces root, run-dir name,
+// active-run, prefix, regular-file (no symlink), 0600-mode, ownership, and age
+// guards so active sessions and unrelated files are never disrupted.
+func sweepStaleGitReadFilesIn(dataDir string, maxAge time.Duration, now time.Time, isActive func(runRef string) bool) (int, error) {
+	if !filepath.IsAbs(dataDir) {
+		return 0, nil
+	}
+	if maxAge < 0 {
+		maxAge = gitReadOrphanMaxAge
+	}
+	root := filepath.Join(filepath.Clean(dataDir), "run")
+	rootInfo, err := os.Lstat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !rootInfo.IsDir() {
+		return 0, fmt.Errorf("sessions: %s is not a directory; skipping git_read sweep", root)
+	}
+	if !gitReadFileOwned(rootInfo) {
+		return 0, fmt.Errorf("sessions: %s is not owned by the engine user; skipping git_read sweep", root)
+	}
+	runEntries, err := os.ReadDir(root)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	var errs []error
+	for _, re := range runEntries {
+		if !re.IsDir() || !runDirName(re.Name()) {
+			continue
+		}
+		if isActive != nil && isActive(re.Name()) {
+			continue
+		}
+		runDir := filepath.Join(root, re.Name())
+		files, rerr := os.ReadDir(runDir)
+		if rerr != nil {
+			if !errors.Is(rerr, fs.ErrNotExist) {
+				errs = append(errs, rerr)
+			}
+			continue
+		}
+		removedHere := 0
+		keptOther := false
+		for _, fe := range files {
+			if !strings.HasPrefix(fe.Name(), gitReadFilePrefix) {
+				keptOther = true
+				continue
+			}
+			filePath := filepath.Join(runDir, fe.Name())
+			fi, lerr := os.Lstat(filePath)
+			if lerr != nil {
+				if !errors.Is(lerr, fs.ErrNotExist) {
+					errs = append(errs, lerr)
+					keptOther = true
+				}
+				continue
+			}
+			if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || !gitReadFileOwned(fi) {
+				keptOther = true
+				continue
+			}
+			if maxAge > 0 && now.Sub(fi.ModTime()) < maxAge {
+				keptOther = true
+				continue
+			}
+			if rerr := removeGitReadFile(filePath); rerr != nil {
+				errs = append(errs, rerr)
+				keptOther = true
+				continue
+			}
+			removed++
+			removedHere++
+		}
+		if removedHere > 0 && !keptOther {
+			// Best-effort cleanup of a now-empty crashed run directory.
+			_ = os.Remove(runDir)
+		}
+	}
+	return removed, errors.Join(errs...)
 }
 
 // outputRedactor withholds the run's vault secret values, its repository read

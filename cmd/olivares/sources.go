@@ -108,7 +108,6 @@ import (
 	"github.com/olivaresai/olivares/connectors/s3content"
 	snowflakeaudit "github.com/olivaresai/olivares/connectors/snowflake-audit"
 	"github.com/olivaresai/olivares/connectors/sops"
-	"github.com/olivaresai/olivares/connectors/ssf"
 	"github.com/olivaresai/olivares/connectors/tak"
 	"github.com/olivaresai/olivares/connectors/vault"
 	"github.com/olivaresai/olivares/connectors/vertex"
@@ -383,7 +382,7 @@ var inProcSourceFactories = map[string]func() sdk.SourceConnector{
 	"litellm":               func() sdk.SourceConnector { return litellm.New() },
 	"local":                 func() sdk.SourceConnector { return local.New() },
 	"managed-settings":      func() sdk.SourceConnector { return managedsettings.New() },
-	"mcp":                   func() sdk.SourceConnector { return mcpc.New() },
+	"mcp":                   func() sdk.SourceConnector { return mcpc.New().WithholdEnv(secret.EngineEnv) },
 	"mcpb":                  func() sdk.SourceConnector { return mcpb.New() },
 	"mistral":               func() sdk.SourceConnector { return mistral.New() },
 	"mongo-audit":           func() sdk.SourceConnector { return mongoaudit.New() },
@@ -405,7 +404,6 @@ var inProcSourceFactories = map[string]func() sdk.SourceConnector{
 	"s3cloudtrail":          func() sdk.SourceConnector { return s3cloudtrail.New() },
 	"snowflake-audit":       func() sdk.SourceConnector { return snowflakeaudit.New() },
 	"sops":                  func() sdk.SourceConnector { return sops.New() },
-	"ssf":                   func() sdk.SourceConnector { return ssf.New() },
 	"tak":                   func() sdk.SourceConnector { return tak.New() },
 	"vault-audit":           func() sdk.SourceConnector { return vault.NewAudit() },
 	"vertex":                func() sdk.SourceConnector { return vertex.New() },

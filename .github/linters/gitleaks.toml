@@ -1079,3 +1079,46 @@ regexes = [
     '''^sk\-rotated\-fixture\-key\-0003$''',
     '''^sk\-rotated\-fixture\-key\-0004$''',
   ]
+
+# ── generic-api-key · docs-site how-to guides (non-secret prose, public digest, protocol constants, and example identifiers)
+# Every entry below is scoped to rule generic-api-key, condition = "AND", exact guide path(s), and
+# exact anchored Secret (no `commits` key so Community export preserves coverage). Any real
+# credential or different value on these paths remains a finding.
+
+# ── generic-api-key · core/release/verify_evidence_p17_coverage_test.go:216,228,234
+# Go tuple-assignment identifier expression (`artifactVerifyKeyB64, nightlyVerifyKeyB64 = ...`).
+# `generic-api-key` joins `Key` in the first package-var name to the second Go identifier
+# `nightlyVerifyKeyB64`, which is a variable name, not a credential.
+# No `commits` key: the Community export re-commits live source under new SHAs. A different value
+# on this path, or this value on another path or for another rule, remains a finding.
+[[allowlists]]
+  description = "release verify-evidence coverage test: Go variable name nightlyVerifyKeyB64 in tuple assignment, not a credential"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^core/release/verify_evidence_p17_coverage_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^nightlyVerifyKeyB64$''']
+
+# ── generic-api-key · connectors/claude-config/authposture_helpers_p47_coverage_test.go:173
+# Go boolean expression (`findingAuthPosture || f1.SubjectKind != ...`). `generic-api-key` joins
+# `Auth` in the constant name across `||` to the Go field selector `f1.SubjectKind`, not a credential.
+# No `commits` key: the Community export re-commits live source under new SHAs.
+[[allowlists]]
+  description = "claude-config authposture coverage test: Go field selector f1.SubjectKind after findingAuthPosture, not a credential"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^connectors/claude-config/authposture_helpers_p47_coverage_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^f1\.SubjectKind$''']
+
+# ── generic-api-key · connectors/tak/posture_ingest_p45_coverage_test.go:145
+# Go boolean expression (`findingAPIUnreachable || f503.Severity != ...`). `generic-api-key` joins
+# `API` in the constant name across `||` to the Go field selector `f503.Severity`, not a credential.
+# No `commits` key: the Community export re-commits live source under new SHAs.
+[[allowlists]]
+  description = "tak posture-ingest coverage test: Go field selector f503.Severity after findingAPIUnreachable, not a credential"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^connectors/tak/posture_ingest_p45_coverage_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^f503\.Severity$''']

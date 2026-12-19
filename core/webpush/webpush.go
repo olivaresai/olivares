@@ -43,6 +43,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/egress"
 )
 
@@ -345,7 +346,7 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, opt
 	// would leave the addresses that were checked.
 	dialer := &net.Dialer{Timeout: dialBudget}
 	client := &http.Client{
-		Transport: &http.Transport{
+		Transport: airgap.GuardTransport(&http.Transport{
 			Proxy: nil,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				return egress.DialPinned(ctx, dialer, network, addr)
@@ -353,7 +354,7 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, opt
 			TLSClientConfig:   s.tls,
 			ForceAttemptHTTP2: true,
 			DisableKeepAlives: true,
-		},
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	defer client.CloseIdleConnections()

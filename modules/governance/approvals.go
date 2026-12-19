@@ -93,6 +93,12 @@ type createApprovalRequest struct {
 	// proposal's own commit. Internal only: a requester never picks its class.
 	ChangeClass string   `json:"-"`
 	ChangePaths []string `json:"-"`
+	// WorkspaceDir, WorkspaceSnapshot, and WorkspaceBaselineMeta are internal-only
+	// workspace tree-drift bindings captured when the approval opens and verified
+	// fail-closed before consume. Never decoded from wire input or exposed in DTOs.
+	WorkspaceDir          string         `json:"-"`
+	WorkspaceSnapshot     string         `json:"-"`
+	WorkspaceBaselineMeta map[string]any `json:"-"`
 }
 
 // approvalDTO is the request view. Status is the EFFECTIVE status (expiry derived
@@ -277,6 +283,15 @@ func (m *Module) handleCreateApproval(w http.ResponseWriter, r *http.Request, mc
 		writeStoreError(w, err)
 		return
 	}
+	if err := m.captureWorkspaceBaseline(r.Context(), mc.Data, mc, actor, actorKind, &in); err != nil {
+		var refusal approvalDecisionError
+		if errors.As(err, &refusal) {
+			writeJSON(w, refusal.Status, errorBodyCode(refusal.Code, refusal.Message))
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
 	now := m.clock.Now()
 	var out approvalDTO
 	err = mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
@@ -367,6 +382,9 @@ func (m *Module) openApprovalRecord(ctx context.Context, sc store.Scope, actor, 
 		}
 		rec[colApprovalReview] = string(encoded)
 	}
+	if in.WorkspaceSnapshot != "" {
+		rec[colWorkspaceSnapshot] = in.WorkspaceSnapshot
+	}
 	if in.SessionScopeAllowed && !matched {
 		rec[colSessionScopeAllowed] = true
 	}
@@ -404,6 +422,9 @@ func approvalCreateMeta(in createApprovalRequest, required int64, tier ActionRis
 	}
 	if in.ChangeClass != "" {
 		meta["change_class"], meta["change_paths"] = in.ChangeClass, in.ChangePaths
+	}
+	if len(in.WorkspaceBaselineMeta) > 0 {
+		meta["workspace_drift_baseline"] = in.WorkspaceBaselineMeta
 	}
 	return meta
 }
@@ -739,9 +760,12 @@ type approvalDecisionError struct {
 	Status  int
 	Code    string
 	Message string
+	Cause   error
 }
 
 func (e approvalDecisionError) Error() string { return e.Message }
+
+func (e approvalDecisionError) Unwrap() error { return e.Cause }
 
 func (e approvalDecisionError) HTTPStatusCode() int { return e.Status }
 
@@ -1344,6 +1368,9 @@ const consumeIdempotencyWindow = 2 * time.Minute
 type consumeApprovalRequest struct {
 	ConsumerID    string `json:"consumer_id"`
 	PolicyVersion string `json:"policy_version,omitempty"`
+	// WorkspaceDir is an internal-only caller workspace scope (never decoded from wire input).
+	// When set, consume drift verification checks that it matches the stored baseline's bound directory.
+	WorkspaceDir string `json:"-"`
 }
 
 // handleConsumeApproval is the single-use spend of an APPROVED request (F-02). A human approval is a ONE-SHOT authorization, not a 24h reusable pass:
@@ -1419,6 +1446,7 @@ func (m *Module) consumeApprovalAndAct(ctx context.Context, data approvalData, m
 	// seen is the change record the first spend was last checked against: the transaction
 	// asks for the read only when it is about to spend an approved, unspent grant.
 	var seen *changeRecordObservation
+	var verifiedDrift *WorkspaceDriftReceipt
 	for attempt := 0; attempt < maxDecisionRetries; attempt++ {
 		var now model.Timestamp
 		var (
@@ -1426,6 +1454,7 @@ func (m *Module) consumeApprovalAndAct(ctx context.Context, data approvalData, m
 			emitReplay  bool
 			replayScope string
 			needRead    *changeRecordSpec
+			needDrift   *workspaceDriftCheck
 		)
 		err := data.Mutate(ctx, func(sc store.Scope) error {
 			if prepare != nil {
@@ -1497,6 +1526,28 @@ func (m *Module) consumeApprovalAndAct(ctx context.Context, data approvalData, m
 				default:
 					m.changeRecordOutages.Delete(endpointForChangeRecord(mc.Tenant, *want))
 				}
+				if baseline := rec.String(colWorkspaceSnapshot); baseline != "" {
+					wsDir := strings.TrimSpace(in.WorkspaceDir)
+					if wsDir == "" {
+						wsDir = extractBaselineWorkspaceDir(baseline)
+					}
+					if m.workspaceDrift == nil {
+						needDrift = &workspaceDriftCheck{
+							approvalID:   id.String(),
+							workspaceDir: wsDir,
+							baselineJSON: []byte(baseline),
+						}
+						return errWorkspaceDriftGuardUnavailable
+					}
+					if !verifiedDrift.matches(id.String(), baseline) {
+						needDrift = &workspaceDriftCheck{
+							approvalID:   id.String(),
+							workspaceDir: wsDir,
+							baselineJSON: []byte(baseline),
+						}
+						return errWorkspaceDriftCheck
+					}
+				}
 				// FIRST consume: bind the grant to this caller under a version-checked
 				// update that serializes concurrent first-consumers to exactly one winner.
 				rec[colConsumedBy] = in.ConsumerID
@@ -1509,6 +1560,13 @@ func (m *Module) consumeApprovalAndAct(ctx context.Context, data approvalData, m
 				meta := map[string]any{"consumer_id": in.ConsumerID, "policy_version": in.PolicyVersion}
 				if seen != nil {
 					meta["change_record"] = seen.meta()
+				}
+				if verifiedDrift != nil {
+					driftMeta := verifiedDrift.auditMeta(id.String(), "")
+					meta["workspace_drift"] = driftMeta
+					if err := auditEvent(ctx, sc, mc, "governance.approval.workspace_drift_verified", approvalKind, id, driftMeta); err != nil {
+						return err
+					}
 				}
 				if err := auditEvent(ctx, sc, mc, "governance.approval.consume", approvalKind, id, meta); err != nil {
 					return err
@@ -1575,13 +1633,55 @@ func (m *Module) consumeApprovalAndAct(ctx context.Context, data approvalData, m
 			m.recordChangeRecordRefusal(ctx, data, mc, id, "spend", *needRead, read, verr)
 			return ApprovalConsumption{}, verr
 		}
+		if errors.Is(err, errWorkspaceDriftGuardUnavailable) {
+			rec := WorkspaceDriftReceipt{
+				Drifted:    true,
+				Outcome:    workspaceDriftOutcomeBlocked,
+				Coverage:   workspaceDriftCoverageNone,
+				ErrorClass: "guard_unavailable",
+			}
+			m.recordWorkspaceDriftConsumeBlocked(ctx, data, mc, id, rec, in, "guard_unavailable")
+			return ApprovalConsumption{Granted: false, Status: statusApproved}, approvalDecisionError{
+				Status:  http.StatusConflict,
+				Code:    codeWorkspaceDriftBlocked,
+				Message: "Workspace drift verification is unavailable; approval cannot be executed.",
+				Cause:   errWorkspaceDriftGuardUnavailable,
+			}
+		}
+		if errors.Is(err, errWorkspaceDriftCheck) && needDrift != nil {
+			receipt, verr := m.workspaceDrift.VerifyBeforeConsume(ctx, mc.Tenant, needDrift.approvalID, needDrift.workspaceDir, needDrift.baselineJSON)
+			if verr != nil || receipt.Drifted || receipt.Outcome != workspaceDriftOutcomeVerified {
+				receipt.Drifted = true
+				receipt.Outcome = workspaceDriftOutcomeBlocked
+				errClass := receipt.ErrorClass
+				if errClass == "" {
+					if verr != nil {
+						errClass = classifyGovernanceDriftError(verr)
+					} else {
+						errClass = "drifted"
+					}
+				}
+				m.recordWorkspaceDriftConsumeBlocked(ctx, data, mc, id, receipt, in, errClass)
+				return ApprovalConsumption{Granted: false, Status: statusApproved}, approvalDecisionError{
+					Status:  http.StatusConflict,
+					Code:    codeWorkspaceDriftBlocked,
+					Message: workspaceDriftRefusalMessage(receipt, verr),
+					Cause:   verr,
+				}
+			}
+			receipt.approvalID = id.String()
+			receipt.baselineRaw = string(needDrift.baselineJSON)
+			verifiedDrift = &receipt
+			continue
+		}
 		if err != nil {
 			if needRead != nil {
 				m.recordChangeRecordOutage(ctx, data, mc, id, *needRead, err)
 			}
 			if isConflict(err) {
-				seen = nil // a conflict can follow a state change: never reuse it
-				continue   // version race on the first-consume: reload and re-evaluate
+				seen = nil          // a conflict can follow a state change: never reuse it
+				verifiedDrift = nil // re-verify workspace drift against the reloaded row
+				continue            // version race on the first-consume: reload and re-evaluate
 			}
 			return ApprovalConsumption{}, err
 		}

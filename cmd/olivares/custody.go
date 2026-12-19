@@ -400,7 +400,33 @@ func loadOperatorJSONConfig(envName, path string, dst any) error {
 	if err := json.Unmarshal(b, dst); err != nil {
 		return fmt.Errorf("%s is set to %q but the file contains invalid JSON; refusing to start instead of silently omitting operator configuration: %w", envName, path, err)
 	}
+	noteConfigReferences(b)
 	return nil
+}
+
+// noteConfigReferences records the variables a configuration document names in `env:`
+// references, at whatever depth. The engine resolves many of them at their first use,
+// and what it starts before that must not inherit them either (secret.EngineEnv).
+func noteConfigReferences(document []byte) {
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case string:
+			secret.NoteReferences(v)
+		case []any:
+			for _, item := range v {
+				walk(item)
+			}
+		case map[string]any:
+			for _, item := range v {
+				walk(item)
+			}
+		}
+	}
+	var doc any
+	if json.Unmarshal(document, &doc) == nil {
+		walk(doc)
+	}
 }
 
 // loadOperatorInlineJSONConfig unmarshals JSON supplied directly through envName.
@@ -411,6 +437,7 @@ func loadOperatorInlineJSONConfig(envName, raw string, dst any) error {
 	if err := json.Unmarshal([]byte(raw), dst); err != nil {
 		return fmt.Errorf("%s contains invalid inline JSON; refusing to start instead of silently omitting operator configuration: %w", envName, err)
 	}
+	noteConfigReferences([]byte(raw))
 	return nil
 }
 

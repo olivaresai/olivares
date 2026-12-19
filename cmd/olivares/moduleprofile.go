@@ -106,11 +106,13 @@ func licensedEditionOf(d licenseDisplay) string {
 
 // licensedModulesToAdd is what applying a license adds to selected: the modules the edition
 // names at the edition the license entitles, while the non-Community-optional selection is
-// still the standard default (so enabling an extra Community module like ocr never blocks
-// additive Engineer/Business first-day auto-enablement), and only those it does not already
-// hold. A selection where an administrator changed standard or paid modules is never added to.
+// still today's standard default or the default selection saved by 1.0.0-1.0.3 (so enabling
+// an extra Community module like ocr, or upgrading an unlicensed 1.0.0-1.0.3 store, never
+// blocks additive Engineer/Business first-day auto-enablement), and only those it does not
+// already hold. A selection where an administrator changed standard or paid modules is never
+// added to.
 func licensedModulesToAdd(selected []string, licensed string) []string {
-	if thisEdition.freshInstallModules == nil || !sameModules(withoutOptionalCommunity(selected), standardModuleSelection()) {
+	if thisEdition.freshInstallModules == nil || !isDefaultModuleSelection(selected) {
 		return nil
 	}
 	var add []string
@@ -120,6 +122,13 @@ func licensedModulesToAdd(selected []string, licensed string) []string {
 		}
 	}
 	return add
+}
+
+// isDefaultModuleSelection reports whether selected, ignoring optional Community modules,
+// matches today's standard selection or the default selection saved by 1.0.0-1.0.3.
+func isDefaultModuleSelection(selected []string) bool {
+	base := withoutOptionalCommunity(selected)
+	return sameModules(base, standardModuleSelection()) || sameModules(base, published100To103ModuleSelection())
 }
 
 // withoutOptionalCommunity drops optional Community modules (such as ocr or claude-agents)
@@ -166,6 +175,27 @@ func published26100ModuleSelection() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// published100To103ModuleSelection is the default module selection saved by
+// Olivares AI 1.0.0 through 1.0.3 (the released Community tags 1.0.0..1.0.3),
+// before capabilities, claude-policy, eventing, and skills left the Community
+// standard selection. Keep it fixed: an unlicensed 1.0.0-1.0.3 installation
+// upgraded to 1.0.4 and then licensed still receives the edition's first-day
+// modules.
+func published100To103ModuleSelection() []string {
+	return []string{
+		"capabilities",
+		"claude-policy",
+		"consoleviews",
+		"documents",
+		"eventing",
+		"gitpublish",
+		"identity",
+		"liveingest",
+		"observability",
+		"skills",
+	}
 }
 
 // moduleProfile is a resolved selection.
@@ -288,8 +318,7 @@ func (p moduleProfile) ActivatedBy(name string) []string { return slices.Clone(p
 // bootBoundModules are the modules whose wiring the engine builds once, when it
 // starts: eventing (communication custody and the work sink). Turning one on or off
 // in a running engine would report it running with nothing wired, so such a change
-// waits for the next start. Eventing runs on every new installation, so nobody has
-// to turn it on.
+// waits for the next start.
 var bootBoundModules = []string{"eventing"}
 
 // routedInference reports whether sessions route their model calls through the

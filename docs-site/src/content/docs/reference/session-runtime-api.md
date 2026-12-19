@@ -94,7 +94,7 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `GET` | `/runs` | Page of managed runs. Optional `state`, `live_ref`, `claude_session_id` (legacy) |
 | `GET` | `/runs/{ref}` | One run. `state` is derived. `exit_code` is observed. No fabricated success field. `archived_at` (RFC 3339, UTC) is present while the session is archived |
 | `GET` | `/runs/{ref}/events` | Lifecycle evidence rows |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output` frames, `lag` if the ring evicted below the cursor, `end` or a not-live `notice`. A Grok, OpenCode or Gemini CLI session resumed after a launch of a run given vault secrets, a repository credential, a managed credential or a package registry token does not stream the conversation its tool replays on resume, and says so in one `olivares_notice` frame (`history_withheld`). With `history=1`, a stored conversation the engine cannot read because a session's start keeps the tool's home busy is read again, up to six times; each wait is announced by a `history_wait` event (`retry_after` in seconds and `try`) before the history |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output` frames, `lag` if the ring evicted below the cursor, `end` or a not-live `notice`. A Grok, OpenCode or Antigravity session resumed after a launch of a run given vault secrets, a repository credential, a managed credential or a package registry token does not stream the conversation its tool replays on resume, and says so in one `olivares_notice` frame (`history_withheld`). With `history=1`, a stored conversation the engine cannot read because a session's start keeps the tool's home busy is read again, up to six times; each wait is announced by a `history_wait` event (`retry_after` in seconds and `try`) before the history |
 | `POST` | `/runs/{ref}/input` | stdin. Stream-json uses `line`/`message`. Codex/Grok use `text`. 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | SIGTERM then SIGKILL of the process group. Observed exit status on the row |
 | `POST` | `/runs/{ref}/resume` | New process generation. Exact stored conversation. No silent new-conversation fallback |
@@ -143,7 +143,7 @@ A session continues in another account in one of two ways, and the console and
 `olivares session move` / `olivares session handoff` offer both. A move carries the
 stored conversation of a Claude Code session to another profile of the same tool, so only
 Claude Code sessions can be moved. A handoff starts a new session from the conversation
-of a Claude Code, Codex, Gemini CLI or OpenCode session.
+of a Claude Code, Codex or OpenCode session.
 
 A run carries `limit` when its tool ended the last turn on a limit:
 `{kind, resets_at, account_ref}`. `kind` is `usage` (the account's plan allowance
@@ -189,14 +189,14 @@ starts again on the target.
 
 `GET /runs/{ref}/handoff` and `POST /runs/{ref}/handoff` continue in another
 tool, where no native resume exists. They read the stored conversation of a
-Claude Code, Codex, Gemini CLI or OpenCode session (a Grok session answers 422).
+Claude Code, Codex or OpenCode session (a Grok session answers 422).
 The session may be `stopped`, `failed`, `running` or `idle`; one that has not
 started answers 409. The preview reads a running session as it is. The POST stops
 a running session first, the way `POST /runs/{ref}/stop` does, and reads its
 conversation once its tool has exited; every refusal that does not need the stop
 (the target profile, vault secrets, a repository credential) comes before it, and
 a refusal after it says that the session was stopped and can be resumed. Codex is
-read from its rollout, Gemini CLI from its chat log, and OpenCode through its own
+read from its rollout, and OpenCode through its own
 `opencode export`, run once and offline under the session's profile.
 The preview is generated from the stored conversation without a model, so the
 person can review and edit it, and each read of it is recorded in the audit
@@ -453,8 +453,8 @@ collects only the keys listed. An empty value (`{}`, `[]`, `""`, `false`,
 | Claude Code | `settings.json` and `settings.local.json` in the `.claude` folder | `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`, `fileSuggestion`, `enabledPlugins`, `extraKnownMarketplaces`, and `env` entries with a name listed in the last row |
 | Claude Code | `.mcp.json` | `mcpServers` |
 | Codex | `.codex/config.toml` | `hooks`, `notify`, `mcp_servers`, `model_providers`, `otel`, any top-level `*_base_url`, and `shell_environment_policy.set` entries with a name listed in the last row; the same keys under `profiles.<name>` |
-| Gemini CLI | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
-| Gemini CLI | `.gemini/.env`, `.env` | entries with a name listed in the last row |
+| Antigravity | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
+| Antigravity | `.gemini/.env`, `.env` | entries with a name listed in the last row |
 | Cursor CLI | `cli.json` in the `.cursor` folder | `permissions`, `approvalMode`, `autoAcceptWebSearch` |
 | Cursor CLI | `mcp.json` in the `.cursor` folder | `mcpServers` |
 | Cursor CLI | `hooks.json` in the `.cursor` folder | `hooks` |
@@ -511,12 +511,10 @@ A Claude Code launch without the engine's hooks (remote control, or an engine
 with no hook endpoint) reads those files and is checked. Codex honors
 `.codex/config.toml` only for a project trusted in its account home and ignores
 an untrusted project's file; the engine cannot ask the tool, so it checks that
-file and a person approves it once. Gemini CLI 0.64.0 started as the engine
-starts it (`gemini --acp`) ignores `.gemini/settings.json` and `.gemini/.env`
-of a folder that its account home does not trust, and in a trusted folder runs
-`tools.discoveryCommand`, the `hooks`, and the `mcpServers` commands and takes
-the base URL from `.gemini/.env`; the engine checks those files for the same
-reason. It also loads files of parent folders, which this check does not read.
+file and a person approves it once. Antigravity shares the `.gemini` configuration
+layout, so the engine checks `.gemini/settings.json` and `.gemini/.env` for the
+same keys (`tools.discoveryCommand`, `hooks`, `mcpServers`, and the base URL).
+It also loads files of parent folders, which this check does not read.
 
 With the CLI, use `olivares agent workspace project-config <ref>` to read it and
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` to approve.

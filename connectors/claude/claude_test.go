@@ -54,15 +54,16 @@ func TestOpenRefusesNonLoopbackBindByDefault(t *testing.T) {
 		t.Fatal("a non-loopback bind must be refused by default")
 	}
 
-	// With the explicit opt-out it is allowed (operator accepted the risk).
+	// With the explicit opt-out and an auth_token it is allowed.
 	s2 := New()
 	if err := s2.Open(t.Context(), sdk.Config{Settings: map[string]string{
 		cfgEnableGRPC:      "false",
 		cfgEnableHTTP:      "true",
 		cfgHTTPAddr:        "0.0.0.0:0",
 		cfgAllowPublicBind: "true",
+		cfgAuthToken:       "public-bind-secret",
 	}}); err != nil {
-		t.Fatalf("opt-in public bind should be allowed: %v", err)
+		t.Fatalf("opt-in public bind with auth_token should be allowed: %v", err)
 	}
 	_ = s2.Close(t.Context())
 }

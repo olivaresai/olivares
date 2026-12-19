@@ -6,6 +6,8 @@ package sessions
 
 import (
 	"bufio"
+	"bytes"
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -48,6 +51,9 @@ const (
 	// reads again whenever the session writes and its stream reconnects, and the ledger
 	// records who read what, not how often a panel refreshed.
 	activityAuditWindow = 15 * time.Minute
+	// activityAuditMaxEntries bounds the in-memory activity-read deduplication cache so
+	// long-running engines cannot accumulate unbounded entries across closed sessions.
+	activityAuditMaxEntries = 8192
 )
 
 // The states of an agent or a background task.
@@ -293,9 +299,23 @@ func (m *Module) activitySource(ctx context.Context, tenant model.TenantID, runR
 	}
 	tr, err := reader.open(m, ctx, tenant, rec, src)
 	if !reader.agentTranscripts {
-		return rec, activitySession{claudeTranscript: tr}, redact, live, err
+		return rec, activitySession{claudeTranscript: tr, ring: ring}, redact, live, err
 	}
 	if err != nil {
+		// Keep the live output ring available when the on-disk Claude transcript has not
+		// been written yet (errNoClaudeSessionID / errClaudeTranscriptMissing) so a live
+		// session with completed turns can still serve redacted messages and activity.
+		// When errNoClaudeSessionID returned before openClaudeTranscript checked the home,
+		// verify provenance first so an unproven home never reads the ring.
+		if live && ring != nil && src.Driver == providerDriverClaude &&
+			(errors.Is(err, errNoClaudeSessionID) || errors.Is(err, errClaudeTranscriptMissing)) {
+			if errors.Is(err, errNoClaudeSessionID) {
+				if perr := m.provenSourceHome(ctx, tenant, rec, src); perr != nil {
+					return rec, activitySession{}, redact, live, perr
+				}
+			}
+			return rec, activitySession{ring: ring}, redact, live, err
+		}
 		return rec, activitySession{}, redact, live, err
 	}
 	if src.Driver == providerDriverAntigravity {
@@ -392,10 +412,19 @@ func (m *Module) runActivity(ctx context.Context, tenant model.TenantID, runRef 
 		fold.dto.Driver = providerDriverAntigravity
 	}
 	switch {
-	case errors.Is(err, errNoClaudeSessionID):
-		fold.dto.Transcript = activityTranscriptPending
-		return fold.dto, nil
-	case errors.Is(err, errClaudeTranscriptMissing):
+	case errors.Is(err, errNoClaudeSessionID), errors.Is(err, errClaudeTranscriptMissing):
+		if live && tr.ring != nil && fold.dto.Driver == providerDriverClaude && activityRunState(rec.String(colState)) {
+			if dto, ok, rerr := foldLiveClaudeActivity(ctx, tr.ring, redact); rerr != nil {
+				return activityDTO{}, rerr
+			} else if ok {
+				activityContextWindow(&dto, rec)
+				return dto, nil
+			}
+		}
+		if errors.Is(err, errNoClaudeSessionID) {
+			fold.dto.Transcript = activityTranscriptPending
+			return fold.dto, nil
+		}
 		// A running tool may not have written it yet; a stopped one should have.
 		fold.dto.Transcript = activityTranscriptMissing
 		if activityRunState(rec.String(colState)) && live {
@@ -841,6 +870,69 @@ func readActivityState(ctx context.Context, home *os.Root, rel string, read func
 	return after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()), nil
 }
 
+// claudeLiveRingJSONL snapshots the live session's stdout frames as newline-delimited
+// JSONL for message and activity reads when Claude Code has not yet flushed its on-disk
+// transcript file. Frames in outputRing were already redacted by the bridge, and callers
+// still apply the redactor when parsing. gapped reports whether earlier frames of the
+// current launch were evicted from the bounded ring.
+func claudeLiveRingJSONL(ring *outputRing) (buf *bytes.Buffer, gapped bool, ok bool) {
+	if ring == nil {
+		return nil, false, false
+	}
+	rd := ring.readFrom(1)
+	if len(rd.frames) == 0 {
+		return nil, rd.gap || rd.earlier, false
+	}
+	var out bytes.Buffer
+	wrote := false
+	for _, f := range rd.frames {
+		if f.Stream != streamStdout || len(f.Data) == 0 {
+			continue
+		}
+		out.Write(f.Data)
+		if f.Data[len(f.Data)-1] != '\n' {
+			out.WriteByte('\n')
+		}
+		wrote = true
+	}
+	return &out, rd.gap || rd.earlier, wrote
+}
+
+// foldLiveClaudeActivity folds the live output ring into an activityDTO when the on-disk
+// transcript is not yet present. It reports ok=false when the ring holds no conversation
+// or activity records yet (e.g., only an init frame), preserving "transcript":"pending".
+func foldLiveClaudeActivity(ctx context.Context, ring *outputRing, redact *secretRedactor) (activityDTO, bool, error) {
+	buf, gapped, ok := claudeLiveRingJSONL(ring)
+	if !ok {
+		return activityDTO{}, false, nil
+	}
+	fold := newActivityFold(false, redact)
+	if err := fold.read(ctx, buf); err != nil {
+		return activityDTO{}, false, err
+	}
+	if err := fold.workflowFrames(ctx, ring); err != nil {
+		return activityDTO{}, false, err
+	}
+	hasActivity := fold.dto.Model != "" ||
+		fold.dto.ContextTokens > 0 ||
+		len(fold.dto.Agents) > 0 ||
+		len(fold.dto.Tasks) > 0 ||
+		len(fold.dto.Files) > 0 ||
+		len(fold.dto.Todos) > 0 ||
+		len(fold.dto.Skills) > 0 ||
+		len(fold.dto.MCPServers) > 0 ||
+		len(fold.dto.Compactions) > 0 ||
+		fold.dto.UpdatedAt != ""
+	if !hasActivity {
+		return activityDTO{}, false, nil
+	}
+	fold.dto.Transcript = activityTranscriptRead
+	if gapped {
+		fold.dto.Incomplete = true
+	}
+	return fold.dto, true, nil
+}
+
 // readActivityFile folds an open transcript, up to the size it had when opened: a
 // running session keeps writing, and the next read has the rest.
 func readActivityFile(ctx context.Context, fold *activityFold, f *os.File, info fs.FileInfo) error {
@@ -881,19 +973,118 @@ func (m *Module) auditActivityRead(ctx context.Context, mc api.ModuleContext, re
 	m.auditActivityReadKeyed(ctx, mc, ref, action, activityAuditKey(mc, ref, action))
 }
 
+// activityAuditStateKey is the single key stored inside runtimeState.activityAudits
+// holding the bounded, thread-safe deduplication cache.
+type activityAuditStateKey struct{}
+
+type activityAuditEntry struct {
+	key string
+	at  time.Time
+}
+
+// activityAuditCache bounds activity-read deduplication entries by both TTL
+// (window) and maximum entry count (maxEntries), evicting expired and oldest
+// entries in O(1) amortized time.
+type activityAuditCache struct {
+	mu         sync.Mutex
+	maxEntries int
+	window     time.Duration
+	entries    map[string]*list.Element
+	order      *list.List
+}
+
+func newActivityAuditCache(maxEntries int, window time.Duration) *activityAuditCache {
+	return &activityAuditCache{
+		maxEntries: maxEntries,
+		window:     window,
+		entries:    make(map[string]*list.Element),
+		order:      list.New(),
+	}
+}
+
+func (c *activityAuditCache) withinWindow(key string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	elem, ok := c.entries[key]
+	if !ok {
+		return false
+	}
+	ent := elem.Value.(*activityAuditEntry)
+	if now.Sub(ent.at) < c.window {
+		return true
+	}
+	c.order.Remove(elem)
+	delete(c.entries, key)
+	return false
+}
+
+func (c *activityAuditCache) record(key string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pruneExpiredLocked(now)
+	if c.maxEntries <= 0 {
+		return
+	}
+	if elem, ok := c.entries[key]; ok {
+		elem.Value.(*activityAuditEntry).at = now
+		c.order.MoveToFront(elem)
+		return
+	}
+	for len(c.entries) >= c.maxEntries {
+		back := c.order.Back()
+		if back == nil {
+			break
+		}
+		ent := back.Value.(*activityAuditEntry)
+		c.order.Remove(back)
+		delete(c.entries, ent.key)
+	}
+	elem := c.order.PushFront(&activityAuditEntry{key: key, at: now})
+	c.entries[key] = elem
+}
+
+func (c *activityAuditCache) pruneExpiredLocked(now time.Time) {
+	for {
+		back := c.order.Back()
+		if back == nil {
+			return
+		}
+		ent := back.Value.(*activityAuditEntry)
+		if now.Sub(ent.at) < c.window {
+			return
+		}
+		c.order.Remove(back)
+		delete(c.entries, ent.key)
+	}
+}
+
+func (c *activityAuditCache) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}
+
+func (m *Module) activityAuditStore() *activityAuditCache {
+	if v, ok := m.rt.activityAudits.Load(activityAuditStateKey{}); ok {
+		return v.(*activityAuditCache)
+	}
+	c := newActivityAuditCache(activityAuditMaxEntries, activityAuditWindow)
+	actual, _ := m.rt.activityAudits.LoadOrStore(activityAuditStateKey{}, c)
+	return actual.(*activityAuditCache)
+}
+
 // auditActivityReadKeyed is auditActivityRead with the window kept under key.
 func (m *Module) auditActivityReadKeyed(ctx context.Context, mc api.ModuleContext, ref, action, key string) {
+	cache := m.activityAuditStore()
 	now := time.Now()
-	if last, ok := m.rt.activityAudits.Load(key); ok && now.Sub(last.(time.Time)) < activityAuditWindow {
+	if cache.withinWindow(key, now) {
 		return
 	}
 	if err := m.appendRunReadAudit(ctx, mc, ref, action); err != nil {
 		m.warnf("sessions: activity read audit failed", "run_ref", ref, "err", redactErr(err))
 		return
 	}
-	// ponytail: one entry per person and session for the engine's lifetime, a few
-	// bytes each; prune expired entries when an engine holds millions.
-	m.rt.activityAudits.Store(key, now)
+	cache.record(key, now)
 }
 
 // activityAuditKey is the key of one person's recorded read of one session: tenant, session,

@@ -49,6 +49,7 @@ func probeRoom(p string) (RoomFilesystem, int, bool) {
 		Avail:       free * uint64(blk),
 		FreeEntries: sfs.Ffree,
 		HasEntries:  sfs.Files > 0,
+		Memory:      sfs.Type == unix.TMPFS_MAGIC || sfs.Type == unix.RAMFS_MAGIC,
 	}
 	out.MountPoint = mountPointOf(at, out.ID)
 	return out, missing, true
@@ -114,4 +115,43 @@ func mountPointOf(at string, dev uint64) string {
 		return best
 	}
 	return resolved
+}
+
+// lockScratch takes the lock of dir, a scratch folder this process just made, and returns the
+// descriptor that holds it; nil when it cannot (a filesystem without flock): then no sweep can
+// take the lock either, and the folder is never removed by one.
+func lockScratch(dir string) *os.File {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil
+	}
+	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		_ = f.Close()
+		return nil
+	}
+	return f
+}
+
+// scratchEUID is the account whose scratch folders a sweep may remove: this process's effective
+// user; a test replaces it.
+var scratchEUID = os.Geteuid
+
+// removeIfUnlocked removes dir, a folder (not a link) of this process's effective user, when no
+// process holds its lock, and holds the lock itself meanwhile, so two sweeps never remove one
+// folder together. Another account's folder stays: root running a DR command never removes, in
+// /var/tmp or TMPDIR, a folder the engine's account or a person made.
+func removeIfUnlocked(dir string) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	var st unix.Stat_t
+	if unix.Fstat(int(f.Fd()), &st) != nil || int64(st.Uid) != int64(scratchEUID()) {
+		return
+	}
+	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		return
+	}
+	_ = os.RemoveAll(dir)
 }

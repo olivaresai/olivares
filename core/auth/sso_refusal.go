@@ -20,6 +20,9 @@ const (
 	SSORefusedOutsideScope = "outside_scope"
 	// SSORefusedAccount: the account cannot sign in through the provider.
 	SSORefusedAccount = "account_unavailable"
+	// SSORefusedInsufficientAssurance: the identity provider returned an authentication
+	// context below the configured Level of Assurance floor (for example, eIDAS LoA).
+	SSORefusedInsufficientAssurance = "insufficient_assurance"
 )
 
 func (e *SSORefusal) Error() string {

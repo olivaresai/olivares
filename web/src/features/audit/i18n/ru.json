@@ -26,7 +26,8 @@
     "verified": "Цепочка проверена",
     "invalid": "Проверка цепочки или контрольной точки не пройдена",
     "localCheck": "Проверяет связи цепочки и подписанные контрольные точки ключом этого сервера.",
-    "cliHint": "Для полной автономной проверки, включая подписи событий, выполните:"
+    "cliHint": "Для полной автономной проверки, включая подписи событий, выполните:",
+    "selectOrganization": "Выберите организацию, чтобы проверить её цепочку аудита."
   },
   "notice": {
     "signedAt": "Цепочка проверена · заверена до записи {{seq}} контрольной точкой от {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Ключ провайдера добавлен",
     "sessions_provider_record_repoint": "Адрес ключа провайдера изменён",
     "sessions_provider_record_change_refused": "Изменение ключа провайдера отклонено",
+    "sessions_run_acp_file_write": "Сессия записала файл через ACP",
     "sessions_run_activity": "Просмотрена активность сессии",
     "sessions_run_activity_agent": "Просмотрена активность агента сессии",
     "sessions_run_agent_start": "Сессия запущена другой сессией",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Ограничение папок снято",
     "sessions_providers_assigned": "Правило назначения провайдеров записано",
     "sessions_providers_lifted": "Правило назначения провайдеров снято",
-    "sessions_restrictions_lifted": "Сохранённое ограничение снято"
+    "sessions_restrictions_lifted": "Сохранённое ограничение снято",
+    "sessions_run_queue_dispatch_denied": "Отправка сообщения сессии из очереди отклонена",
+    "governance_approval_workspace_drift_blocked": "Одобрение заблокировано из-за изменения рабочей области",
+    "governance_approval_workspace_drift_verified": "Снимок рабочей области для одобрения проверен",
+    "sessions_proxy_policy_block": "Исходящий трафик сессии заблокирован политикой содержимого",
+    "sessions_proxy_policy_inspect": "Исходящий трафик сессии проверен политикой содержимого",
+    "sessions_proxy_policy_observe": "Исходящий трафик сессии зафиксирован политикой содержимого",
+    "sessions_proxy_policy_redact": "Исходящий трафик сессии отредактирован политикой содержимого",
+    "governance_approval_escalation_blocked": "Эскалация одобрения заблокирована",
+    "governance_approval_escalation_routed": "Эскалация одобрения перенаправлена"
   },
   "targets": {
     "core_policy": "Политика"

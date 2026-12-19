@@ -7,13 +7,19 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -1120,5 +1126,413 @@ func TestTheQueueFollowsTheSessionsOwnAccessRules(t *testing.T) {
 	other := q.h.createOrg(q.admin, "globex")
 	if r := q.h.do("GET", q.path("/queue"), q.admin, tenantHdr(other)); r.code != http.StatusNotFound {
 		t.Fatalf("another organization reading the queue = %d %s, want 404", r.code, r.raw)
+	}
+}
+
+// A queued follow-up must re-check that the queuing user still holds write permission on
+// the session and workspace at dispatch time. If access is revoked between enqueue and
+// turn completion, the queued item is canceled and audited rather than sent to the tool.
+func TestRunQueue_RevokedWriteAuthorizationBlocksDispatch(t *testing.T) {
+	launchAs := func(t *testing.T, h *harness, admin, caller, callerID string, tenant model.TenantID, wsName, runName string) (string, string) {
+		t.Helper()
+		wr := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{
+			"root_path": t.TempDir(), "name": wsName, "mount_mode": "rw",
+		}, tenantHdr(tenant))
+		if wr.code != http.StatusCreated {
+			t.Fatalf("create workspace = %d %s", wr.code, wr.raw)
+		}
+		wsRef, _ := wr.body["workspace_ref"].(string)
+		profileRef := ownRuntimeTestProfileRef(t, h.m, tenant)
+		setProfileOwner(t, h.m, tenant, profileRef, callerID)
+		r := h.doJSON("POST", "/v1/m/sessions/runs", caller, map[string]any{
+			"workspace_ref":        wsRef,
+			"provider_profile_ref": profileRef,
+			"isolation":            "native",
+			"permission_mode":      "default",
+			"transport":            "stream-json",
+			"name":                 runName,
+		}, tenantHdr(tenant))
+		if r.code != http.StatusCreated {
+			t.Fatalf("create run = %d %s", r.code, r.raw)
+		}
+		ref, _ := r.body["run_ref"].(string)
+		if ref == "" {
+			t.Fatalf("run_ref missing: %s", r.raw)
+		}
+		return ref, wsRef
+	}
+
+	waitCanceledAndAudited := func(t *testing.T, h *harness, tenant model.TenantID, ref, queueID, what string) {
+		t.Helper()
+		ctx := context.Background()
+		waitFor(t, what, func() bool {
+			var remaining int
+			var auditFound bool
+			_ = h.m.Data.View(ctx, tenant, func(sc store.Scope) error {
+				rows, err := queueRows(ctx, sc, ref)
+				if err != nil {
+					return err
+				}
+				remaining = len(rows)
+				cw, ok := sc.Audit().(store.CanonicalWalker)
+				if !ok {
+					return nil
+				}
+				return cw.WalkCanonical(ctx, 0, func(ev model.AuditEvent, raw string, _ []byte) error {
+					if ev.Action != "sessions.run.queue_dispatch_denied" {
+						return nil
+					}
+					var meta map[string]any
+					if err := json.Unmarshal([]byte(raw), &meta); err != nil {
+						return nil
+					}
+					if meta["queue_id"] == queueID && meta["run_ref"] == ref && meta["reason"] != "" {
+						auditFound = true
+					}
+					return nil
+				})
+			})
+			return remaining == 0 && auditFound
+		})
+	}
+
+	t.Run("role downgraded to viewer before turn ends", func(t *testing.T) {
+		h, fr, admin, tenant := attachHTTPHarness(t)
+		fr.initSID = "queue-revoke-role"
+		// Create an editor who starts a session and enqueues a follow-up.
+		created := h.doJSON("POST", "/v1/users", admin, map[string]any{
+			"email": "editor@queue-revoke.test", "password": "userpass12",
+			"tenant": tenant.String(), "role": auth.RoleEditor,
+		}, nil)
+		if created.code != http.StatusCreated {
+			t.Fatalf("create editor = %d %s", created.code, created.raw)
+		}
+		editorID, _ := created.body["id"].(string)
+		login := h.doJSON("POST", "/v1/auth/login", "", map[string]any{
+			"email": "editor@queue-revoke.test", "password": "userpass12",
+		}, nil)
+		editor, _ := login.body["token"].(string)
+		if login.code != http.StatusOK || editor == "" {
+			t.Fatalf("login editor = %d %s", login.code, login.raw)
+		}
+
+		ref, _ := launchAs(t, h, admin, editor, editorID, tenant, "ws-role-revoke", "queue-revoke")
+		proc := fr.lastProc()
+		path := "/v1/m/sessions/runs/" + ref
+		if r := h.doJSON("POST", path+"/input", editor, map[string]any{"text": "first"}, tenantHdr(tenant)); r.code != http.StatusAccepted {
+			t.Fatalf("first message = %d %s", r.code, r.raw)
+		}
+		waitFor(t, "first message reached child", func() bool { return proc.sentCount() == 1 })
+
+		added := h.doJSON("POST", path+"/queue", editor, map[string]any{"text": "must-not-run"}, tenantHdr(tenant))
+		if added.code != http.StatusCreated {
+			t.Fatalf("enqueue = %d %s", added.code, added.raw)
+		}
+		queueID, _ := added.body["id"].(string)
+
+		// Revoke write permission by demoting the queuing user to viewer before the turn ends.
+		ctx := context.Background()
+		if err := h.st.AuthMutate(ctx, func(sc store.AuthScope) error {
+			rows, _, err := sc.Memberships().List(ctx, model.Query{
+				Filters: []model.Filter{{Column: "user_id", Op: model.OpEq, Value: editorID}},
+			})
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				if row.TargetTenantID == tenant {
+					row.Role = auth.RoleViewer
+					_, err = sc.Memberships().Update(ctx, row)
+					return err
+				}
+			}
+			t.Fatalf("membership for %s not found", editorID)
+			return nil
+		}); err != nil {
+			t.Fatalf("demote editor: %v", err)
+		}
+
+		// End the running turn so drainRunQueue attempts to dispatch the queued item.
+		proc.out <- OutputFrame{Stream: streamStdout, Data: []byte(turnResultFrame)}
+
+		// Wait for the queue item to be canceled and the denial audit event to be recorded.
+		waitCanceledAndAudited(t, h, tenant, ref, queueID, "revoked queued item canceled and audited")
+
+		// Verify the revoked message was NEVER sent to the child process.
+		if got := proc.sentCount(); got != 1 {
+			t.Fatalf("child received %d messages, want 1 (revoked queued follow-up must not execute)", got)
+		}
+		// Verify the live handle recorded the denial error.
+		lr, ok := h.m.rt.getLive(tenant, ref)
+		if !ok {
+			t.Fatal("live run missing")
+		}
+		lr.mu.Lock()
+		sendErr := lr.queueSendErr
+		lr.mu.Unlock()
+		if !strings.Contains(sendErr, "revoked") && !strings.Contains(sendErr, "write permission") {
+			t.Fatalf("queue send error = %q, want revocation status", sendErr)
+		}
+	})
+
+	t.Run("workspace disabled before turn ends", func(t *testing.T) {
+		h, fr, admin, tenant := attachHTTPHarness(t)
+		fr.initSID = "queue-revoke-ws"
+		created := h.doJSON("POST", "/v1/users", admin, map[string]any{
+			"email": "ws-editor@queue-revoke.test", "password": "userpass12",
+			"tenant": tenant.String(), "role": auth.RoleEditor,
+		}, nil)
+		if created.code != http.StatusCreated {
+			t.Fatalf("create editor = %d %s", created.code, created.raw)
+		}
+		editorID, _ := created.body["id"].(string)
+		login := h.doJSON("POST", "/v1/auth/login", "", map[string]any{
+			"email": "ws-editor@queue-revoke.test", "password": "userpass12",
+		}, nil)
+		editor, _ := login.body["token"].(string)
+		if login.code != http.StatusOK || editor == "" {
+			t.Fatalf("login editor = %d %s", login.code, login.raw)
+		}
+
+		ref, wsRef := launchAs(t, h, admin, editor, editorID, tenant, "ws-queue", "queue-ws-revoke")
+		proc := fr.lastProc()
+		path := "/v1/m/sessions/runs/" + ref
+		if r := h.doJSON("POST", path+"/input", editor, map[string]any{"text": "first"}, tenantHdr(tenant)); r.code != http.StatusAccepted {
+			t.Fatalf("first message = %d %s", r.code, r.raw)
+		}
+		waitFor(t, "first message reached child", func() bool { return proc.sentCount() == 1 })
+
+		added := h.doJSON("POST", path+"/queue", editor, map[string]any{"text": "must-not-run-ws"}, tenantHdr(tenant))
+		if added.code != http.StatusCreated {
+			t.Fatalf("enqueue = %d %s", added.code, added.raw)
+		}
+		queueID, _ := added.body["id"].(string)
+
+		// Disable the workspace before the turn completes.
+		ctx := context.Background()
+		if err := h.m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(workspaceKind)
+			if err != nil {
+				return err
+			}
+			wsRec, err := findWorkspaceRec(ctx, repo, wsRef)
+			if err != nil {
+				return err
+			}
+			wsRec[colWsState] = wsDisabled
+			_, err = repo.Update(ctx, wsRec)
+			return err
+		}); err != nil {
+			t.Fatalf("disable workspace: %v", err)
+		}
+
+		proc.out <- OutputFrame{Stream: streamStdout, Data: []byte(turnResultFrame)}
+
+		waitCanceledAndAudited(t, h, tenant, ref, queueID, "disabled-workspace queued item canceled and audited")
+
+		if got := proc.sentCount(); got != 1 {
+			t.Fatalf("child received %d messages, want 1 (workspace-revoked follow-up must not execute)", got)
+		}
+		queueBody := h.do("GET", path+"/queue", editor, tenantHdr(tenant))
+		if queueBody.code != http.StatusOK {
+			t.Fatalf("GET queue = %d %s", queueBody.code, queueBody.raw)
+		}
+		if errMsg, _ := queueBody.body["error"].(string); !strings.Contains(errMsg, "workspace") {
+			t.Fatalf("GET queue error = %q, want workspace denial message", errMsg)
+		}
+	})
+}
+
+type interceptScopedData struct {
+	st          store.Store
+	tenant      model.TenantID
+	afterMutate func(sc store.Scope) error
+}
+
+func (d interceptScopedData) View(ctx context.Context, fn func(store.Scope) error) error {
+	return d.st.View(ctx, d.tenant, fn)
+}
+
+func (d interceptScopedData) Mutate(ctx context.Context, fn func(store.Scope) error) error {
+	return d.st.Mutate(ctx, d.tenant, func(sc store.Scope) error {
+		if err := fn(sc); err != nil {
+			return err
+		}
+		if d.afterMutate != nil {
+			return d.afterMutate(sc)
+		}
+		return nil
+	})
+}
+
+func (d interceptScopedData) Export(ctx context.Context, fn func(store.ExportScope) error) error {
+	return d.st.Export(ctx, d.tenant, fn)
+}
+
+// TestQueuedPrincipalRememberedBeforeCommitAndForgottenOnRollback verifies that
+// handleRunQueueAdd and handleRunQueueEdit record the queuing principal before the
+// store transaction commits (so a concurrent drainRunQueue can never observe a
+// committed row without its principal ref), that a rolled-back add forgets the
+// principal, and that a rolled-back edit restores the previous committed principal.
+func TestQueuedPrincipalRememberedBeforeCommitAndForgottenOnRollback(t *testing.T) {
+	q := newQueueRun(t)
+	q.h.m.rt.SteerOthers = func() error { return nil }
+
+	authenticator := auth.NewAuthenticator(q.h.st, nil)
+	authenticateUser := func(email string) (auth.Principal, auth.PrincipalRef) {
+		t.Helper()
+		token := q.h.userToken(q.admin, q.tenant, email, auth.RoleEditor)
+		principal, err := authenticator.Authenticate(context.Background(), token)
+		if err != nil {
+			t.Fatalf("authenticate %s: %v", email, err)
+		}
+		ref, ok := principal.Ref()
+		if !ok {
+			t.Fatalf("%s principal.Ref() = false", email)
+		}
+		return principal, ref
+	}
+	addPrincipal, wantAddRef := authenticateUser("queue-add@example.test")
+	editPrincipal, wantEditRef := authenticateUser("queue-edit@example.test")
+	rollbackEditPrincipal, wantRollbackEditRef := authenticateUser("queue-edit-rollback@example.test")
+	if wantAddRef == wantEditRef || wantEditRef == wantRollbackEditRef || wantAddRef == wantRollbackEditRef {
+		t.Fatal("expected distinct authenticated principal refs")
+	}
+
+	// 1. handleRunQueueAdd records the principal inside the Mutate callback before commit.
+	var createdID string
+	var sawBeforeCommit bool
+	addReq := httptest.NewRequest(http.MethodPost, q.path("/queue"), strings.NewReader(`{"text":"remember-before-commit"}`))
+	addRoute := chi.NewRouteContext()
+	addRoute.URLParams.Add("ref", q.ref)
+	addReq = addReq.WithContext(context.WithValue(addReq.Context(), chi.RouteCtxKey, addRoute))
+	addW := httptest.NewRecorder()
+	q.h.m.handleRunQueueAdd(addW, addReq, api.ModuleContext{
+		Principal: addPrincipal,
+		Tenant:    q.tenant,
+		Data: interceptScopedData{
+			st:     q.h.st,
+			tenant: q.tenant,
+			afterMutate: func(sc store.Scope) error {
+				rows, err := queueRows(context.Background(), sc, q.ref)
+				if err != nil {
+					return err
+				}
+				if len(rows) != 1 {
+					t.Fatalf("expected 1 queued row inside tx, got %d", len(rows))
+				}
+				createdID = rows[0].String(model.ColID)
+				gotRef, found := q.h.m.lookupQueuedPrincipal(createdID)
+				sawBeforeCommit = found && gotRef == wantAddRef
+				return nil
+			},
+		},
+	})
+	if addW.Code != http.StatusCreated {
+		t.Fatalf("handleRunQueueAdd status = %d, want 201: %s", addW.Code, addW.Body.String())
+	}
+	if !sawBeforeCommit {
+		t.Fatal("handleRunQueueAdd did not remember principal before transaction commit")
+	}
+
+	// 2. handleRunQueueAdd forgets the principal when the transaction rolls back.
+	var rolledBackAddID string
+	rbAddReq := httptest.NewRequest(http.MethodPost, q.path("/queue"), strings.NewReader(`{"text":"rollback-add"}`))
+	rbAddRoute := chi.NewRouteContext()
+	rbAddRoute.URLParams.Add("ref", q.ref)
+	rbAddReq = rbAddReq.WithContext(context.WithValue(rbAddReq.Context(), chi.RouteCtxKey, rbAddRoute))
+	rbAddW := httptest.NewRecorder()
+	q.h.m.handleRunQueueAdd(rbAddW, rbAddReq, api.ModuleContext{
+		Principal: addPrincipal,
+		Tenant:    q.tenant,
+		Data: interceptScopedData{
+			st:     q.h.st,
+			tenant: q.tenant,
+			afterMutate: func(sc store.Scope) error {
+				rows, err := queueRows(context.Background(), sc, q.ref)
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					if id := row.String(model.ColID); id != createdID {
+						rolledBackAddID = id
+					}
+				}
+				if rolledBackAddID == "" {
+					t.Fatal("failed to locate rolled-back queue row id inside tx")
+				}
+				if gotRef, found := q.h.m.lookupQueuedPrincipal(rolledBackAddID); !found || gotRef != wantAddRef {
+					t.Fatal("expected add principal to be remembered before simulated add rollback")
+				}
+				return errors.New("simulated add commit failure")
+			},
+		},
+	})
+	if rbAddW.Code == http.StatusCreated {
+		t.Fatalf("handleRunQueueAdd rollback unexpectedly succeeded: %d", rbAddW.Code)
+	}
+	if _, found := q.h.m.lookupQueuedPrincipal(rolledBackAddID); found {
+		t.Fatal("handleRunQueueAdd leaked remembered principal after transaction rollback")
+	}
+
+	// 3. handleRunQueueEdit records the updated principal inside the Mutate callback before commit.
+	var sawEditBeforeCommit bool
+	editReq := httptest.NewRequest(http.MethodPatch, q.path("/queue/"+createdID), strings.NewReader(`{"text":"edited-before-commit"}`))
+	editRoute := chi.NewRouteContext()
+	editRoute.URLParams.Add("ref", q.ref)
+	editRoute.URLParams.Add("id", createdID)
+	editReq = editReq.WithContext(context.WithValue(editReq.Context(), chi.RouteCtxKey, editRoute))
+	editW := httptest.NewRecorder()
+	q.h.m.handleRunQueueEdit(editW, editReq, api.ModuleContext{
+		Principal: editPrincipal,
+		Tenant:    q.tenant,
+		Data: interceptScopedData{
+			st:     q.h.st,
+			tenant: q.tenant,
+			afterMutate: func(_ store.Scope) error {
+				gotRef, found := q.h.m.lookupQueuedPrincipal(createdID)
+				sawEditBeforeCommit = found && gotRef == wantEditRef
+				return nil
+			},
+		},
+	})
+	if editW.Code != http.StatusOK {
+		t.Fatalf("handleRunQueueEdit status = %d, want 200: %s", editW.Code, editW.Body.String())
+	}
+	if !sawEditBeforeCommit {
+		t.Fatal("handleRunQueueEdit did not remember principal before transaction commit")
+	}
+
+	// 4. handleRunQueueEdit restores the previous committed principal when the transaction rolls back.
+	rbEditReq := httptest.NewRequest(http.MethodPatch, q.path("/queue/"+createdID), strings.NewReader(`{"text":"rollback-edit"}`))
+	rbEditRoute := chi.NewRouteContext()
+	rbEditRoute.URLParams.Add("ref", q.ref)
+	rbEditRoute.URLParams.Add("id", createdID)
+	rbEditReq = rbEditReq.WithContext(context.WithValue(rbEditReq.Context(), chi.RouteCtxKey, rbEditRoute))
+	rbEditW := httptest.NewRecorder()
+	q.h.m.handleRunQueueEdit(rbEditW, rbEditReq, api.ModuleContext{
+		Principal: rollbackEditPrincipal,
+		Tenant:    q.tenant,
+		Data: interceptScopedData{
+			st:     q.h.st,
+			tenant: q.tenant,
+			afterMutate: func(_ store.Scope) error {
+				gotRef, found := q.h.m.lookupQueuedPrincipal(createdID)
+				if !found || gotRef != wantRollbackEditRef {
+					t.Fatal("expected rollbackEditPrincipal to be remembered before simulated edit rollback")
+				}
+				return errors.New("simulated edit commit failure")
+			},
+		},
+	})
+	if rbEditW.Code == http.StatusOK {
+		t.Fatalf("handleRunQueueEdit rollback unexpectedly succeeded: %d", rbEditW.Code)
+	}
+	gotRef, found := q.h.m.lookupQueuedPrincipal(createdID)
+	if !found {
+		t.Fatal("handleRunQueueEdit deleted previous committed principal after transaction rollback")
+	}
+	if gotRef != wantEditRef {
+		t.Fatal("handleRunQueueEdit did not restore previous committed principal after transaction rollback")
 	}
 }

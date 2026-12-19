@@ -27,6 +27,7 @@ const (
 	cfgCorrelationWait  = "correlation_window"
 	cfgSilenceThreshold = "silence_threshold"
 	cfgAllowPublicBind  = "allow_public_bind"
+	cfgAuthToken        = "auth_token"
 	cfgContentCapture   = "content_capture"
 	cfgEnforcement      = "enforcement"
 	cfgGateway          = "gateway"
@@ -76,6 +77,7 @@ type config struct {
 	correlationWait   time.Duration
 	silenceThreshold  time.Duration
 	allowPublicBind   bool
+	authToken         string
 	redaction         redactionPolicy
 	enforcement       hookEnforcementPolicy
 	gateway           model.Gateway
@@ -106,7 +108,8 @@ func descriptor() sdk.Descriptor {
 			{Key: cfgHookPath, Type: sdk.FieldString, Default: defaultHookPath, Description: "HTTP path that accepts Claude Code hook payloads"},
 			{Key: cfgCorrelationWait, Type: sdk.FieldDuration, Default: defaultCorrelationWait.String(), Description: "how long to hold a tool event waiting for its hook/OTEL counterpart before emitting"},
 			{Key: cfgSilenceThreshold, Type: sdk.FieldDuration, Default: defaultSilenceThreshold.String(), Description: "OTEL silence beyond which a still-active (hooking) session is flagged as a telemetry gap"},
-			{Key: cfgAllowPublicBind, Type: sdk.FieldBool, Default: "false", Description: "DANGEROUS: allow binding the OTLP/hook receivers to a non-loopback address. The cooperative ingest is UNAUTHENTICATED, so a non-loopback bind lets anyone reachable forge telemetry/edges; keep on loopback (the eBPF backstop captures off-host activity)"},
+			{Key: cfgAllowPublicBind, Type: sdk.FieldBool, Default: "false", Description: "DANGEROUS: allow binding the OTLP/hook receivers to a non-loopback address. Requires auth_token; keep on loopback when possible (the eBPF backstop captures off-host activity)"},
+			{Key: cfgAuthToken, Type: sdk.FieldString, Secret: true, Default: "", Description: "optional Bearer token required on inbound OTLP HTTP/gRPC and hook requests; required when binding off loopback"},
 			{Key: cfgContentCapture, Type: sdk.FieldString, Default: "", Description: "OBS-10: comma-separated allowlist of content categories the connector may RETAIN, mirroring Claude Code's OTEL_LOG_* flags (user_prompts, tool_details, tool_content, raw_api_bodies). Empty = structural-only (the default, safe posture): no prompt text, tool bodies or API bodies are retained even if Claude Code emits them. Extended-thinking is always redacted. Opting a category in only affects the tracing-beta span-event path"},
 			{Key: cfgEnforcement, Type: sdk.FieldString, Default: "", Description: "CLA-01: OPT-IN governed enforcement policy as JSON {\"rules\":[{\"tool\":\"Bash\",\"decision\":\"ask\",\"reason\":\"…\"},{\"resource_kind\":\"file\",\"mode\":\"write\",\"decision\":\"deny\"}]}. Empty = cooperative-only (hooks observed, never gated — the default, read-first posture). When set, the connector returns a Claude Code permissionDecision (deny/ask) on matching PreToolUse/PermissionRequest hooks and records each gate as a finding. An invalid policy fails at Open (never silently ungoverned)"},
 			{Key: cfgGateway, Type: sdk.FieldString, Default: "", Description: "CLA-11: the deployment SURFACE this Claude Code fleet runs on (direct|bedrock-mantle|bedrock-legacy|vertex|foundry|claude-platform-aws). Empty/direct = first-party API. Bedrock-served calls are also auto-detected from the model id (us./eu./apac./global.anthropic.* = bedrock-legacy CRIS, bare anthropic.* = bedrock-mantle); set this for Vertex/Foundry, which the model id cannot distinguish. The resolved surface tags every cost sample so FinOps/governance is never blind to the deployment"},
@@ -136,6 +139,7 @@ func loadConfig(cfg sdk.Config) (config, error) {
 		correlationWait:  cfg.GetDuration(cfgCorrelationWait, defaultCorrelationWait),
 		silenceThreshold: cfg.GetDuration(cfgSilenceThreshold, defaultSilenceThreshold),
 		allowPublicBind:  cfg.GetBool(cfgAllowPublicBind, false),
+		authToken:        strings.TrimSpace(cfg.Get(cfgAuthToken)),
 	}
 	if c.correlationWait <= 0 {
 		c.correlationWait = defaultCorrelationWait

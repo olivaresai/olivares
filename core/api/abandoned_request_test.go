@@ -595,3 +595,80 @@ func TestRefusalAtTheEntityDoorStaysARefusalWhenItsCallerLeaves(t *testing.T) {
 		t.Errorf("a refusal whose caller left after it returned = %d %s, want its 403", r.code, r.raw)
 	}
 }
+
+// allLevelLogs captures every log record at INFO and above so tests can verify that
+// abandoned entity reads do not emit misleading 503 entity_authorization_unavailable lines
+// even at INFO level.
+type allLevelLogs struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *allLevelLogs) Enabled(context.Context, slog.Level) bool { return true }
+func (l *allLevelLogs) WithAttrs([]slog.Attr) slog.Handler       { return l }
+func (l *allLevelLogs) WithGroup(string) slog.Handler            { return l }
+func (l *allLevelLogs) Handle(_ context.Context, r slog.Record) error {
+	line := r.Level.String() + " " + r.Message
+	r.Attrs(func(a slog.Attr) bool { line += " " + a.String(); return true })
+	l.mu.Lock()
+	l.lines = append(l.lines, line)
+	l.mu.Unlock()
+	return nil
+}
+
+func (l *allLevelLogs) take() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := l.lines
+	l.lines = nil
+	return out
+}
+
+// Regression test: when a caller leaves during an entity lineage read on a
+// concealing route, the engine answers 408 request_abandoned and must NOT log a spurious
+// 503 entity_authorization_unavailable record at any log level.
+func TestAbandonedEntityLineageDoesNotLog503Unavailable(t *testing.T) {
+	allLogs := new(allLevelLogs)
+	previous := slog.Default()
+	slog.SetDefault(slog.New(allLogs))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	lineage := new(lineageRead)
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.Logger = slog.New(allLogs)
+		o.CoreEntityResolver = lineage
+		o.PrincipalEvidenceProducer = presentEvidenceProducer{}
+	}, new(concealModule))
+	admin := h.adminLogin()
+	hdr := tenantHdr(h.createOrg(admin, "abandoned-entity-log"))
+	path := "/v1/m/govconceal/conceal/" + model.NewID().String()
+
+	stays := authtest.Staying(context.Background())
+	whole := h.serveWithin(stays, "GET", path, admin, nil, hdr)
+	stays.Close()
+	if whole.code != http.StatusOK {
+		t.Fatalf("%s = %d %s, want 200", path, whole.code, whole.raw)
+	}
+	allLogs.take()
+
+	abandoned := 0
+	for limit := int64(0); limit < stays.Reads(); limit++ {
+		leaves := authtest.NewLeaving(context.Background(), limit)
+		r := h.serveWithin(leaves, "GET", path, admin, nil, hdr)
+		lines := allLogs.take()
+		leaves.Close()
+		if r.code == http.StatusRequestTimeout && strings.Contains(r.raw, `"request_abandoned"`) {
+			abandoned++
+		} else if r.code != http.StatusOK {
+			t.Errorf("caller left after %d reads: %d %s, want 408 request_abandoned or 200", limit, r.code, r.raw)
+		}
+		for _, line := range lines {
+			if strings.Contains(line, "entity_authorization_unavailable") || strings.Contains(line, "status=503") {
+				t.Errorf("caller left after %d reads (answer %d): logged misleading 503 unavailability: %s", limit, r.code, line)
+			}
+		}
+	}
+	if abandoned == 0 {
+		t.Fatalf("no point of %d was answered 408 request_abandoned", stays.Reads())
+	}
+}

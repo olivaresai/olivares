@@ -357,10 +357,11 @@ func (notInEditionLimits) SpendLimitUpsert(context.Context, model.TenantID, core
 	return coreadmission.SpendLimit{}, false, coreadmission.ErrNotInEdition
 }
 
-// Every verb of the limits is Olivares AI Engineer (key usage): below it the route
-// gate refuses each with the edition's name.
+// Creating or updating a person's limit is Olivares AI Engineer (key usage), while
+// reading (GET/HEAD) and removing (DELETE) stored limits stay open below Engineer so a
+// lapsed license never strands stored limits.
 func TestPersonLimits_EveryVerbIsEngineer(t *testing.T) {
-	for _, op := range [][2]string{{http.MethodGet, "/v1/m/sessions/usage/limits"}, {http.MethodPut, "/v1/m/sessions/usage/limits"}, {http.MethodDelete, "/v1/m/sessions/usage/limits/{id}"}} {
+	for _, op := range [][2]string{{http.MethodPut, "/v1/m/sessions/usage/limits"}, {http.MethodPost, "/v1/m/sessions/usage/limits"}} {
 		err := api.EditionRouteRefusal(license.EditionCommunity, op[0], op[1])
 		var ed *api.EditionRequiredError
 		if !errors.As(err, &ed) || ed.Edition != license.EditionEngineer || ed.Capability != "usage" {
@@ -368,6 +369,11 @@ func TestPersonLimits_EveryVerbIsEngineer(t *testing.T) {
 		}
 		if err := api.EditionRouteRefusal(license.EditionEngineer, op[0], op[1]); err != nil {
 			t.Errorf("%s %s at Engineer = %v; want open", op[0], op[1], err)
+		}
+	}
+	for _, op := range [][2]string{{http.MethodGet, "/v1/m/sessions/usage/limits"}, {http.MethodHead, "/v1/m/sessions/usage/limits"}, {http.MethodDelete, "/v1/m/sessions/usage/limits/{id}"}} {
+		if err := api.EditionRouteRefusal(license.EditionCommunity, op[0], op[1]); err != nil {
+			t.Errorf("%s %s below Engineer = %v; want open for lapsed-license read/remove", op[0], op[1], err)
 		}
 	}
 }

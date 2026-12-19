@@ -896,10 +896,11 @@ func postgresMajorSupported(major int) bool {
 // DDL on a server of that major, projected the three relations back out of its catalog and
 // compared them WITH the predicate text — the layer production had been running on one major
 // only. What the entry does NOT mean is that any given run re-checked it: the matrix test SKIPS
-// when OLIVARES_TEST_POSTGRES_MAJOR_DSNS is unset. That variable IS exported now — pg-majors.yml
-// builds all four DSNs and hands them to every pass — so the sentence that said no workflow set it
-// is retired; what remains true is that the LOCAL gate does not, and until a green pg-majors run
-// exists on the exact SHA,
+// when OLIVARES_TEST_POSTGRES_MAJOR_DSNS is unset. That variable IS exported now — pg-majors.yml's
+// dedicated pg-major-matrix job builds all four DSNs and hands them to the cross-major matrix
+// tests (per-major legs run a single server and do not receive it) — so the sentence that said no
+// workflow set it is retired; what remains true is that the LOCAL gate does not, and until a green
+// pg-majors run exists on the exact SHA,
 // this list is a dated measurement that a reader must trust, and widening it without re-running
 // the matrix would be exactly the overclaim it was written to end. Measured 2026-07-30 on
 // 15.18, 16.14, 17.10 and 18.4, and re-measured 2026-07-31 on the same four:

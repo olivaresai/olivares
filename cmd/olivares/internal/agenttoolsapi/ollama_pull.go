@@ -151,8 +151,14 @@ func (m *Module) handleOllamaModelRemove(w http.ResponseWriter, r *http.Request,
 func (m *Module) ollamaDeleteModel(ctx context.Context, name string) (int, string) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	body, _ := json.Marshal(map[string]string{"model": name})
-	req, _ := http.NewRequestWithContext(ctx, "DELETE", m.ollamaEndpoint()+"/api/delete", bytes.NewReader(body))
+	body, err := json.Marshal(map[string]string{"model": name})
+	if err != nil {
+		return http.StatusBadGateway, "Ollama could not be reached to remove the model."
+	}
+	req, err := m.ollamaNewRequest(ctx, "DELETE", "/api/delete", bytes.NewReader(body))
+	if err != nil {
+		return http.StatusBadGateway, "Ollama could not be reached to remove the model."
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -218,8 +224,22 @@ func (m *Module) runOllamaPull(ctx context.Context, id model.ID, name string) {
 		}
 		m.mu.Unlock()
 	}
-	body, _ := json.Marshal(map[string]any{"model": name, "stream": true})
-	req, _ := http.NewRequestWithContext(ctx, "POST", m.ollamaEndpoint()+"/api/pull", bytes.NewReader(body))
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("agenttoolsapi: ollama pull panic", "pull_id", id, "model", name, "panic", rec)
+			finish("failed", "Ollama download failed unexpectedly.")
+		}
+	}()
+	body, err := json.Marshal(map[string]any{"model": name, "stream": true})
+	if err != nil {
+		finish("failed", "Ollama could not be reached for the download.")
+		return
+	}
+	req, err := m.ollamaNewRequest(ctx, "POST", "/api/pull", bytes.NewReader(body))
+	if err != nil {
+		finish("failed", "Ollama could not be reached for the download.")
+		return
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

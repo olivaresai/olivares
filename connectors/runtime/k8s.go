@@ -20,6 +20,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // subjectK8sCluster is the FindingReport SubjectKind for a Kubernetes API server
@@ -325,7 +326,7 @@ func k8sHTTPClient(caFile string, insecure bool, timeout time.Duration) (*http.C
 	}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: &http.Transport{TLSClientConfig: tlsCfg},
+		Transport: netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: tlsCfg}),
 	}, nil
 }
 

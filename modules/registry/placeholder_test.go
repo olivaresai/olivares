@@ -8,6 +8,7 @@ package registry
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/modulespec"
@@ -108,5 +109,35 @@ func TestCommunityPlaceholderRegistersTheWithheldModuleTables(t *testing.T) {
 		if len(kinds.owner) == 0 {
 			t.Errorf("%s: the placeholder registers no table", ns)
 		}
+	}
+}
+
+// Regression test for A3-007: untitled Business placeholders receive human-readable
+// fallback titles (never blank or leading-space descriptions), and an empty Edition
+// never causes a slice-bounds panic.
+func TestPlaceholderDescriptorFallbackTitleAndEmptyEdition(t *testing.T) {
+	for _, spec := range modulespec.All() {
+		if !slices.Contains(withheldNamespaces, spec.Namespace) {
+			continue
+		}
+		d := placeholderFor(spec).(sdk.Module).Descriptor()
+		if strings.TrimSpace(d.Title) == "" {
+			t.Errorf("%s: placeholder Title is empty", spec.Namespace)
+		}
+		if strings.HasPrefix(d.Description, " ") {
+			t.Errorf("%s: placeholder Description starts with a leading space: %q", spec.Namespace, d.Description)
+		}
+		if !strings.HasPrefix(d.Description, d.Title+" is part of Olivares AI ") {
+			t.Errorf("%s: placeholder Description = %q, want prefix %q", spec.Namespace, d.Description, d.Title+" is part of Olivares AI ")
+		}
+	}
+
+	// Empty Edition must not panic on slice indexing.
+	empty := (&placeholder{spec: modulespec.Spec{Name: "olivares.custom", Namespace: "custom"}}).Descriptor()
+	if empty.Title != "custom" {
+		t.Errorf("empty-title fallback = %q, want %q", empty.Title, "custom")
+	}
+	if empty.Description != "custom is part of Olivares AI. This build holds only its namespace." {
+		t.Errorf("empty-edition Description = %q", empty.Description)
 	}
 }

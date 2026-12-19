@@ -2844,7 +2844,9 @@ export function FirstHourSteps() {
     antigravity: useToolStatus('antigravity'),
     grok: useToolStatus('grok'),
     opencode: useToolStatus('opencode'),
-    'gemini-cli': useToolStatus('gemini-cli'),
+    // Gemini CLI is retired from First-Hour (Google's official tool is Antigravity);
+    // keep the key for Record<SignInTool> exhaustiveness without polling on mount.
+    'gemini-cli': useToolStatus('gemini-cli', false),
     cursor: useToolStatus('cursor'),
     'muse-code': useToolStatus('muse-code'),
     'kimi-code': useToolStatus('kimi-code'),

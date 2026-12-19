@@ -23,7 +23,7 @@ import (
 // (.github/ci/edition-paths.tsv, .github/ci/edition-export-debt.txt). This table does not import
 // them: a Community build answers each with its placeholder, the licensed build
 // with the module (constructors_enterprise.gen.go).
-var withheldNamespaces = []string{"accessmap", "capabilities", "adoption", "sourcescope", "catalog", "skills", "compliance", "deploy", "evals", "eventing", "finops", "health", "inventory", "knowledge", "models", "inferenceproxy", "notify", "observability", "orchestration", "posture", "recording", "redteam", "reporting", "sandbox", "security", "siemforward", "voice"}
+var withheldNamespaces = []string{"accessmap", "capabilities", "adoption", "sourcescope", "catalog", "skills", "compliance", "deploy", "evals", "eventing", "finops", "claude-policy", "health", "inventory", "knowledge", "models", "inferenceproxy", "notify", "observability", "orchestration", "posture", "recording", "redteam", "reporting", "sandbox", "security", "siemforward", "voice"}
 
 func newDefault(namespace string, built map[string]api.Module) (api.Module, error) {
 	switch namespace {
@@ -37,8 +37,6 @@ func newDefault(namespace string, built map[string]api.Module) (api.Module, erro
 		return gitpublish.New(gitpublish.Options{}), nil
 	case "governance":
 		return governance.New(), nil
-	case "claude-policy":
-		return governance.NewPolicyConsole(), nil
 	case "claude-agents":
 		return governance.NewAgentsConsole(), nil
 	case "identity":

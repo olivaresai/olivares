@@ -79,21 +79,24 @@ type finding struct {
 }
 
 func main() {
-	root := os.Getenv("CI_PORTS_ROOT")
+	os.Exit(run(os.Getenv("CI_PORTS_ROOT"), os.Stdout, os.Stderr))
+}
+
+func run(root string, stdout, stderr io.Writer) int {
 	if root == "" {
-		fmt.Fprintln(os.Stderr, "checkciports: CI_PORTS_ROOT is not set (scripts/check-ci-ports.sh sets it); refusing to guess which tree to inspect")
-		os.Exit(2)
+		fmt.Fprintln(stderr, "checkciports: CI_PORTS_ROOT is not set (scripts/check-ci-ports.sh sets it); refusing to guess which tree to inspect")
+		return 2
 	}
 
 	files, err := collect(root)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "checkciports: %v\n", err)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "checkciports: %v\n", err)
+		return 2
 	}
 	if len(files) == 0 {
 		// A gate pointed at the wrong directory must not pass vacuously.
-		fmt.Fprintf(os.Stderr, "checkciports: no workflow files under %s/.github/workflows — wrong CI_PORTS_ROOT? refusing to report a vacuous pass\n", root)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "checkciports: no workflow files under %s/.github/workflows — wrong CI_PORTS_ROOT? refusing to report a vacuous pass\n", root)
+		return 2
 	}
 
 	var findings []finding
@@ -111,12 +114,13 @@ func main() {
 			return findings[i].line < findings[j].line
 		})
 		for _, f := range findings {
-			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", f.file, f.line, f.msg)
+			fmt.Fprintf(stderr, "%s:%d: %s\n", f.file, f.line, f.msg)
 		}
-		fmt.Fprintf(os.Stderr, "checkciports: %d finding(s). Policy: no fixed host port and nothing beyond loopback in workflows — publish 127.0.0.1::<port> and resolve the ephemeral host port from job.services.<id>.ports in a step.\n", len(findings))
-		os.Exit(1)
+		fmt.Fprintf(stderr, "checkciports: %d finding(s). Policy: no fixed host port and nothing beyond loopback in workflows — publish 127.0.0.1::<port> and resolve the ephemeral host port from job.services.<id>.ports in a step.\n", len(findings))
+		return 1
 	}
-	fmt.Printf("checkciports: OK — %d file(s), %d port entries, all loopback ephemeral ports\n", len(files), entries)
+	fmt.Fprintf(stdout, "checkciports: OK — %d file(s), %d port entries, all loopback ephemeral ports\n", len(files), entries)
+	return 0
 }
 
 // collect returns every workflow file plus every action manifest, so a job-shaped

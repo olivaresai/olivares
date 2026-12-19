@@ -15,17 +15,21 @@ import { Input } from '@/components/ui/input'
 import { ApiError } from '@/lib/api/errors'
 import { totpApi, type TOTPEnrolmentDTO } from './api'
 
-/** The honest failure line: a 403 names the deployment's extra check for
- *  administrative actions, a 503 names the unwired sealer; anything else is the
- *  engine's own message, never invented. */
+/** The honest failure line: a 403 step_up_required names the deployment's extra check for
+ *  administrative actions, a 503 names the unwired sealer; other 403 refusals (role/policy
+ *  or edition) preserve the engine's own message or fall back to standard refusal copy. */
 export function totpErrorMessage(
   err: unknown,
   t: (k: string) => string,
 ): string {
-  if (err instanceof ApiError && err.status === 403)
+  if (err instanceof ApiError && err.isStepUpRequired)
     return t('identity:totp.stepUpRequired')
   if (err instanceof ApiError && err.status === 503)
     return t('identity:totp.sealerUnavailable')
+  if (err instanceof ApiError && err.isEditionRefusal)
+    return err.message || t('errors:notInEdition.generic')
+  if (err instanceof ApiError && err.isForbidden)
+    return err.message || t('errors:codes.forbidden')
   if (err instanceof Error && err.message) return err.message
   return t('common:status.error')
 }
@@ -50,7 +54,7 @@ export function TOTPSetup({
   beside?: ReactNode
   idPrefix?: string
 }) {
-  const { t } = useTranslation(['identity', 'common'])
+  const { t } = useTranslation(['identity', 'common', 'errors'])
   const [enrolment, setEnrolment] = useState<TOTPEnrolmentDTO | null>(null)
   const [code, setCode] = useState('')
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)

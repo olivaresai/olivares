@@ -205,7 +205,10 @@ func (s *Server) runApprovedRestore(ctx context.Context, jobID, bundlePath, pass
 	if svc.cfg.PostgresRestore == nil {
 		err = fmt.Errorf("engine PostgreSQL restore is unavailable; use olivares dr restore")
 	} else {
-		notes, err = svc.cfg.PostgresRestore(ctx, bundlePath, passphrase, *target)
+		// The restore runs the restore command in this process: its scratch folders go where
+		// this engine's do (dr.WithEngineScratch), beside the bundle in the backup directory, or
+		// in TMPDIR.
+		notes, err = svc.cfg.PostgresRestore(dr.WithEngineScratch(ctx, restoreScratchDir(bundlePath)), bundlePath, passphrase, *target)
 	}
 	svc.jobs.update(jobID, func(j *drJob) {
 		j.DoneAt = time.Now().UTC().Format(time.RFC3339)

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -269,9 +270,11 @@ func (p *egressProxy) handleForward(w http.ResponseWriter, r *http.Request) {
 	// URL — so the connection lands on exactly the IP matches() validated (no
 	// re-resolution). The Host header / authority are unchanged.
 	pinnedAddr := net.JoinHostPort(pinned.String(), strconv.Itoa(port))
+	guardedDial := airgap.GuardDialer(p.dialer.DialContext)
 	tr := &http.Transport{
+		Proxy: nil,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return p.dialer.DialContext(ctx, network, pinnedAddr)
+			return guardedDial(ctx, network, pinnedAddr)
 		},
 		DisableKeepAlives: true,
 	}

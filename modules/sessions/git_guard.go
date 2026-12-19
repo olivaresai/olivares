@@ -39,13 +39,19 @@ import (
 // with no mount namespace for the terminal gets the guard first on PATH only, and says so.
 
 // gitGuardDir is the guard's directory under the tools directory.
-const gitGuardDir = ".git-guard"
+const gitGuardDir = GitGuardDir
+
+// GitGuardDir is the guard's directory under the tools directory. A backup does not carry it:
+// the engine installs the guard again, from its own binary, before a terminal starts.
+const GitGuardDir = ".git-guard"
 
 // gitGuardFiles is the installed guard.
 type gitGuardFiles struct {
 	// dir is <tools>/.git-guard/<digest of the engine's binary>; bin/git is the guard and
 	// real-git the placeholder the real git is bound onto.
 	dir, guard, placeholder string
+	// installed is the guard's file as installed (present).
+	installed os.FileInfo
 	// execPath is the real Git's exec path, and gits every real git a person's git could
 	// run: the PATH's and the exec path's, resolved, one per file.
 	execPath string
@@ -64,7 +70,9 @@ var gitGuardOnce struct {
 }
 
 // gitGuardInstall installs the guard under the tools directory once per engine run: nil and
-// no error on a host with no git.
+// no error on a host with no git. A guard installed earlier in the run that is no longer there
+// as it was installed (its directory removed or replaced: a restore of the data directory, an
+// operator's cleanup) is installed again, so no terminal is given a guard that is not there.
 func (m *Module) gitGuardInstall() (*gitGuardFiles, error) {
 	root := m.managedToolRoot
 	if root == "" {
@@ -72,7 +80,7 @@ func (m *Module) gitGuardInstall() (*gitGuardFiles, error) {
 	}
 	gitGuardOnce.Lock()
 	defer gitGuardOnce.Unlock()
-	if gitGuardOnce.root == root && (gitGuardOnce.files != nil || gitGuardOnce.err != nil) {
+	if gitGuardOnce.root == root && (gitGuardOnce.err != nil || gitGuardOnce.files != nil && gitGuardOnce.files.present()) {
 		return gitGuardOnce.files, gitGuardOnce.err
 	}
 	files, err := installGitGuard(root)
@@ -171,6 +179,9 @@ func installGitGuard(root string) (*gitGuardFiles, error) {
 			return nil, err
 		}
 	}
+	if files.installed, err = os.Lstat(files.guard); err != nil {
+		return nil, err
+	}
 	// Older engines' guards: a terminal they serve holds its bind, not the path.
 	if entries, err := os.ReadDir(base); err == nil {
 		for _, e := range entries {
@@ -231,7 +242,28 @@ func writeGitGuard(base, dir, self string) error {
 	return os.Rename(stage, dir)
 }
 
+// present reports, without reading it again, whether the installed guard is still there: the
+// same file at its path, and its empty placeholder beside it.
+func (f *gitGuardFiles) present() bool {
+	guard, err := os.Lstat(f.guard)
+	return err == nil && os.SameFile(guard, f.installed) && gitGuardPlaceholderEmpty(f.placeholder)
+}
+
+// gitGuardPlaceholderEmpty reports whether the placeholder the real git is bound onto is an
+// empty regular file: unbound, the guard does not take it for git.
+func gitGuardPlaceholderEmpty(p string) bool {
+	info, err := os.Lstat(p)
+	return err == nil && info.Mode().IsRegular() && info.Size() == 0
+}
+
+// gitGuardComplete reports whether the guard at guard is this engine's own binary (digest),
+// with its dashed helpers and its empty placeholder. A guard restored from a backup taken
+// before backups left it out is used only when it is byte for byte this engine's binary;
+// another engine's is replaced, and removed with every other engine's guard directory.
 func gitGuardComplete(guard, digest string) bool {
+	if !gitGuardPlaceholderEmpty(filepath.Join(filepath.Dir(filepath.Dir(guard)), "real-git")) {
+		return false
+	}
 	if have, err := gitGuardDigest(guard); err != nil || have != digest {
 		return false
 	}

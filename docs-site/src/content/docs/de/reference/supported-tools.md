@@ -87,7 +87,7 @@ eigene Option, mit dem eigenen Netzwerk der Container-Laufzeit.
 | GLM Agent | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 | GitHub Copilot | Keine Bindung eines Anbieterschlüssels | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 
-Sitzungen mit Anbieterschlüssel aller acht oben gebundenen Werkzeuge (sowie des Legacy-Treibers `gemini-cli`) heften den Credential-Header (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key` sowie `?key=`-Abfrageprüfungen) an das Token der Sitzung, und der Proxy setzt den vom Server gehaltenen Schlüssel nur am gebundenen Endpunkt ein.
+Sitzungen mit Anbieterschlüssel aller acht oben gebundenen Werkzeuge heften den Credential-Header (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key` sowie `?key=`-Abfrageprüfungen) an das Token der Sitzung, und der Proxy setzt den vom Server gehaltenen Schlüssel nur am gebundenen Endpunkt ein.
 OpenCode lehnt einen Konto-Start ab, dessen Modell keine unterstützten Anbieter-Hosts erkennen lässt.
 Eine Sitzung lädt Abhängigkeiten und erreicht Git-Remotes über das Netzwerk Ihrer Organisation; das
 Veröffentlichen im Forge der Organisation mit deren Credential läuft über den serverseitigen

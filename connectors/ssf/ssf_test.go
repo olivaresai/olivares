@@ -8,9 +8,13 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -285,5 +289,213 @@ func TestRefusesUnverifiableReceiver(t *testing.T) {
 	}}); err == nil {
 		_ = s2.Close(context.Background())
 		t.Fatal("Open mounted a receiver with no audience binding")
+	}
+}
+
+func TestRejectReplayedSETWithoutExp(t *testing.T) {
+	signJWK, jwks := testKeys(t)
+	var nowMu sync.Mutex
+	curNow := fixedNow()
+
+	s := New()
+	s.now = func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+		"listen_addr": "127.0.0.1:0",
+		"audience":    testReceiver,
+		"issuer":      testIssuer,
+		"jwks":        jwks,
+	}}); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close(context.Background()) }()
+
+	tx := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: signJWK}
+	// Transmitter builds SETs without exp (RFC 8417 optional exp).
+	token, err := tx.RevokeSession(subjectID{Format: "opaque", ID: testAgentSub}, curNow, "jti-replay-1")
+	if err != nil {
+		t.Fatalf("build SET: %v", err)
+	}
+
+	if _, err := s.verifySET(context.Background(), token); err != nil {
+		t.Fatalf("first verifySET failed: %v", err)
+	}
+	if _, err := s.verifySET(context.Background(), token); err == nil || !strings.Contains(err.Error(), "replayed") {
+		t.Fatalf("expected immediate replay rejection, got %v", err)
+	}
+
+	// Even 48 hours later, a SET without exp must still be rejected while in the bounded cache.
+	nowMu.Lock()
+	curNow = curNow.Add(48 * time.Hour)
+	nowMu.Unlock()
+	if _, err := s.verifySET(context.Background(), token); err == nil || !strings.Contains(err.Error(), "replayed") {
+		t.Fatalf("expected delayed replay rejection without exp, got %v", err)
+	}
+}
+
+func TestRejectMissingJTIAndBoundedReplayCache(t *testing.T) {
+	signJWK, jwks := testKeys(t)
+	s := newReceiver(t, jwks, testReceiver, testIssuer)
+	defer func() { _ = s.Close(context.Background()) }()
+	s.replayCapacity = 3
+
+	// Missing jti must be rejected.
+	noJTI := signSET(t, signJWK, setToken{
+		Iss: testIssuer,
+		Aud: audience{testReceiver},
+		Iat: fixedUnixTime,
+		Events: map[string]json.RawMessage{
+			evtSessionRevoked: json.RawMessage(`{"subject":{"format":"opaque","id":"a"}}`),
+		},
+	})
+	if _, err := s.verifySET(context.Background(), noJTI); err == nil {
+		t.Fatal("expected SET without jti to be rejected")
+	}
+
+	tx := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: signJWK}
+	for i := 1; i <= 4; i++ {
+		tok, err := tx.RevokeSession(subjectID{ID: testAgentSub}, fixedNow(), fmt.Sprintf("jti-cap-%d", i))
+		if err != nil {
+			t.Fatalf("build SET %d: %v", i, err)
+		}
+		if _, err := s.verifySET(context.Background(), tok); err != nil {
+			t.Fatalf("verifySET %d: %v", i, err)
+		}
+	}
+	s.mu.Lock()
+	cacheLen := len(s.replaySeen)
+	s.mu.Unlock()
+	if cacheLen != 3 {
+		t.Fatalf("replay cache size = %d, want bounded 3", cacheLen)
+	}
+}
+
+func TestJWKSUnknownKidCooldownAndRotation(t *testing.T) {
+	priv1, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("genkey1: %v", err)
+	}
+	priv2, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("genkey2: %v", err)
+	}
+	jwk1 := jose.JSONWebKey{Key: priv1, KeyID: "k1", Algorithm: "RS256", Use: "sig"}
+	jwk2 := jose.JSONWebKey{Key: priv2, KeyID: "k2", Algorithm: "RS256", Use: "sig"}
+
+	var (
+		activeSetMu sync.Mutex
+		activeSet   = jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &priv1.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}}
+		fetches     atomic.Int32
+	)
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		activeSetMu.Lock()
+		ks := activeSet
+		activeSetMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(ks)
+	}))
+	defer jwksSrv.Close()
+
+	var nowMu sync.Mutex
+	curNow := fixedNow()
+
+	s := New()
+	s.now = func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+	s.jwksCooldown = 30 * time.Second
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+		"listen_addr": "127.0.0.1:0",
+		"audience":    testReceiver,
+		"issuer":      testIssuer,
+		"jwks_url":    jwksSrv.URL,
+	}}); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close(context.Background()) }()
+
+	// Initial valid SET with k1 triggers exactly 1 JWKS fetch.
+	tx1 := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: jwk1}
+	tok1, _ := tx1.RevokeSession(subjectID{ID: testAgentSub}, curNow, "jti-k1")
+	if _, err := s.verifySET(context.Background(), tok1); err != nil {
+		t.Fatalf("verifySET k1: %v", err)
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("fetches after k1 = %d, want 1", got)
+	}
+
+	// Flood of 10 unknown kids within cooldown must trigger ZERO additional JWKS fetches.
+	for i := range 10 {
+		unknownKey := jose.JSONWebKey{Key: priv2, KeyID: fmt.Sprintf("unknown-%d", i), Algorithm: "RS256", Use: "sig"}
+		txUnknown := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: unknownKey}
+		tok, _ := txUnknown.RevokeSession(subjectID{ID: testAgentSub}, curNow, fmt.Sprintf("jti-u-%d", i))
+		if _, err := s.verifySET(context.Background(), tok); err == nil {
+			t.Fatalf("unknown kid %d unexpectedly succeeded", i)
+		}
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("fetches during unknown-kid flood = %d, want 1 (rate-limited)", got)
+	}
+
+	// Rotate transmitter JWKS to include k2 and advance clock past cooldown.
+	activeSetMu.Lock()
+	activeSet = jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &priv2.PublicKey, KeyID: "k2", Algorithm: "RS256", Use: "sig"}}}
+	activeSetMu.Unlock()
+	nowMu.Lock()
+	curNow = curNow.Add(31 * time.Second)
+	nowMu.Unlock()
+
+	tx2 := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: jwk2}
+	tok2, _ := tx2.RevokeSession(subjectID{ID: testAgentSub}, curNow, "jti-k2")
+	if _, err := s.verifySET(context.Background(), tok2); err != nil {
+		t.Fatalf("verifySET after key rotation + cooldown: %v", err)
+	}
+	if got := fetches.Load(); got != 2 {
+		t.Fatalf("fetches after rotation = %d, want 2", got)
+	}
+}
+
+func TestJWKSFetchHonorsTimeout(t *testing.T) {
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-blockCh:
+		case <-r.Context().Done():
+		}
+	}))
+	defer slowSrv.Close()
+
+	signJWK, _ := testKeys(t)
+	s := New()
+	s.now = fixedNow
+	s.jwksTimeout = 100 * time.Millisecond
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+		"listen_addr": "127.0.0.1:0",
+		"audience":    testReceiver,
+		"issuer":      testIssuer,
+		"jwks_url":    slowSrv.URL,
+	}}); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close(context.Background()) }()
+
+	tx := Transmitter{Issuer: testIssuer, Audience: testReceiver, Key: signJWK}
+	tok, _ := tx.RevokeSession(subjectID{ID: testAgentSub}, fixedNow(), "jti-timeout")
+
+	start := time.Now()
+	_, err := s.verifySET(context.Background(), tok)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected JWKS timeout error")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("JWKS fetch took %v, expected prompt timeout (~100ms)", elapsed)
 	}
 }

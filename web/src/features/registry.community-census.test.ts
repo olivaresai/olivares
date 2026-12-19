@@ -4,6 +4,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import enCommon from '@/lib/i18n/locales/en/common.json'
+import enSettings from '@/lib/i18n/locales/en/settings.json'
+import { editionPageInfo, withheldEditionView } from './business-build'
 import census from './route-census.json'
 import { FEATURE_EXTENSIONS } from './extensions'
 import {
@@ -72,5 +75,70 @@ describe('edition placement of the console routes', () => {
     const retention = FEATURE_VIEWS.find((view) => view.path === '/retention')
     if (retention)
       expect(retention.permission).toBe('compliance:retention:read')
+  })
+
+  it('covers every route-census.json edition_path in EDITION_VIEW_LIST with matching edition, viewId, and localized capability', () => {
+    const editionPaths = Object.entries(
+      census.edition_paths as Readonly<Record<string, 'engineer' | 'business'>>,
+    )
+    expect(editionPaths.length).toBeGreaterThanOrEqual(38)
+    const capabilities = enCommon.edition.capabilities as Record<string, string>
+    const moduleNames = enSettings.modules.names as Record<string, string>
+
+    for (const [path, expectedEdition] of editionPaths) {
+      const info = editionPageInfo(path)
+      expect(info, `missing editionPageInfo for ${path}`).toBeDefined()
+      expect(info!.edition, `edition mismatch for ${path}`).toBe(
+        expectedEdition,
+      )
+      expect(
+        info!.viewId,
+        `missing EDITION_VIEW_LIST entry for ${path}`,
+      ).toBeTruthy()
+      const meta = withheldEditionView(info!.viewId!)
+      expect(
+        meta,
+        `withheldEditionView(${info!.viewId}) undefined`,
+      ).toBeDefined()
+      expect(meta!.path.toLowerCase()).toBe(path.toLowerCase())
+      expect(meta!.minEdition).toBe(expectedEdition)
+      const cap = meta!.capability ?? meta!.id
+      const hasLabel =
+        Object.hasOwn(capabilities, cap) || Object.hasOwn(moduleNames, cap)
+      expect(
+        hasLabel,
+        `capability "${cap}" for ${path} (${meta!.id}) lacks a localized label in common:edition.capabilities or settings:modules.names`,
+      ).toBe(true)
+    }
+  })
+
+  it('resolves all thirteen previously missing edition views by id and path', () => {
+    const expected: readonly [string, string, 'engineer' | 'business'][] = [
+      ['communications', '/communications', 'engineer'],
+      ['communicationsInbox', '/communications/inbox', 'engineer'],
+      ['communicationsNew', '/communications/new', 'engineer'],
+      ['communicationsHandoffs', '/communications/handoffs', 'engineer'],
+      [
+        'communicationsAdministration',
+        '/communications/administration',
+        'engineer',
+      ],
+      ['protocolBindings', '/communications/protocol-bindings', 'engineer'],
+      ['routinePolicies', '/routine-policies', 'engineer'],
+      ['sourceDiff', '/console/sources/diff', 'engineer'],
+      ['dashboards', '/dashboards', 'business'],
+      ['storedBudgets', '/stored-budgets', 'business'],
+      ['security', '/security', 'engineer'],
+      ['agentcoreExport', '/agentcore-export', 'business'],
+      ['workspace-templates', '/workspace-templates', 'engineer'],
+    ]
+    for (const [id, path, minEdition] of expected) {
+      const meta = withheldEditionView(id)
+      expect(meta, id).toMatchObject({ id, path, minEdition })
+      expect(editionPageInfo(path), path).toMatchObject({
+        edition: minEdition,
+        viewId: id,
+      })
+    }
   })
 })

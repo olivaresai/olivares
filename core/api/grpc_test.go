@@ -295,3 +295,147 @@ func TestGRPCServerInfoLicenseLabels(t *testing.T) {
 		t.Fatalf("license labels = (plan=%q, support=%q); want commercial/standard", info.GetLicensePlan(), info.GetLicenseSupportTier())
 	}
 }
+
+func TestGRPCCreateAgentWorkspaceConfinement(t *testing.T) {
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.Authorizer = auth.NewAuthorizer(nil, auth.WithScopedGrants(forbidsIndeterminateWrites{}))
+	})
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "workspace-create")
+	h.elevate(admin)
+
+	workspaces := make(map[string]string)
+	for _, name := range []string{"alpha", "beta"} {
+		r := h.do("POST", "/v1/workspaces", admin, map[string]any{"name": name, "slug": name}, tenantHdr(tenant))
+		if r.code != http.StatusCreated {
+			t.Fatalf("create workspace %s = %d %s", name, r.code, r.raw)
+		}
+		workspaces[name] = r.body["id"].(string)
+	}
+
+	// Confined admin in workspace alpha, plus a viewer in beta to verify placement.
+	tokens := make(map[string]string)
+	for _, spec := range []struct{ key, role, ws string }{
+		{"alpha-admin", auth.RoleAdmin, workspaces["alpha"]},
+		{"beta-viewer", auth.RoleViewer, workspaces["beta"]},
+		{"alpha-viewer", auth.RoleViewer, workspaces["alpha"]},
+	} {
+		email := spec.key + "@workspace.test"
+		r := h.do("POST", "/v1/users", admin, map[string]any{
+			"email": email, "password": "workspace-create-test1", "tenant": tenant.String(),
+			"role": spec.role, "workspace_id": spec.ws,
+		}, nil)
+		if r.code != http.StatusCreated {
+			t.Fatalf("create user %s = %d %s", spec.key, r.code, r.raw)
+		}
+		r = h.do("POST", "/v1/auth/login", "", map[string]any{"email": email, "password": "workspace-create-test1"}, nil)
+		if r.code != http.StatusOK {
+			t.Fatalf("login %s = %d %s", spec.key, r.code, r.raw)
+		}
+		tokens[spec.key] = r.body["token"].(string)
+	}
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := h.srv.NewGRPCServer()
+	go func() { _ = gs.Serve(lis) }()
+	defer gs.Stop()
+
+	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cl := apiv1.NewControlPlaneClient(conn)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	// 1. Confined admin creating in own workspace succeeds (matching REST 201) and lands in alpha.
+	alphaAdminCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+tokens["alpha-admin"])
+	restOwn := h.do("POST", "/v1/agents", tokens["alpha-admin"], map[string]any{
+		"name": "rest-alpha-agent", "kind": "test", "workspace_id": workspaces["alpha"],
+	}, tenantHdr(tenant))
+	if restOwn.code != http.StatusCreated {
+		t.Fatalf("REST confined create in own workspace = %d %s", restOwn.code, restOwn.raw)
+	}
+	grpcOwn, err := cl.CreateAgent(alphaAdminCtx, &apiv1.CreateAgentRequest{
+		Tenant: tenant.String(), Name: "grpc-alpha-agent", Kind: "test", WorkspaceId: workspaces["alpha"],
+	})
+	if err != nil || grpcOwn.GetId() == "" {
+		t.Fatalf("gRPC confined create in own workspace = (%v, %v), want success", grpcOwn, err)
+	}
+
+	// Verify the gRPC-created agent is visible in alpha and NOT in beta.
+	alphaViewCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+tokens["alpha-viewer"])
+	alphaList, err := cl.ListAgents(alphaViewCtx, &apiv1.ListAgentsRequest{Tenant: tenant.String()})
+	if err != nil {
+		t.Fatalf("list alpha: %v", err)
+	}
+	var alphaIDs []string
+	for _, a := range alphaList.GetAgents() {
+		alphaIDs = append(alphaIDs, a.GetId())
+	}
+	if !slices.Contains(alphaIDs, grpcOwn.GetId()) {
+		t.Fatalf("gRPC-created agent %s not visible in alpha workspace list %v", grpcOwn.GetId(), alphaIDs)
+	}
+	betaViewCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+tokens["beta-viewer"])
+	betaList, err := cl.ListAgents(betaViewCtx, &apiv1.ListAgentsRequest{Tenant: tenant.String()})
+	if err != nil {
+		t.Fatalf("list beta: %v", err)
+	}
+	for _, a := range betaList.GetAgents() {
+		if a.GetId() == grpcOwn.GetId() {
+			t.Fatalf("gRPC-created alpha agent %s leaked into beta workspace", grpcOwn.GetId())
+		}
+	}
+
+	// 2. Confined admin attempting to create in another workspace, omitting workspace_id,
+	// or passing an invalid/unknown workspace_id matches REST status codes.
+	for _, tc := range []struct {
+		name        string
+		workspaceID string
+		wantHTTP    int
+		wantGRPC    codes.Code
+	}{
+		{"other-workspace", workspaces["beta"], http.StatusForbidden, codes.PermissionDenied},
+		{"missing-workspace", "", http.StatusForbidden, codes.PermissionDenied},
+		{"invalid-workspace", "not-a-uuid", http.StatusBadRequest, codes.InvalidArgument},
+		{"unknown-workspace", "00000000-0000-0000-0000-000000000099", http.StatusForbidden, codes.PermissionDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{"name": "rest-" + tc.name, "kind": "test"}
+			if tc.workspaceID != "" {
+				body["workspace_id"] = tc.workspaceID
+			}
+			rest := h.do("POST", "/v1/agents", tokens["alpha-admin"], body, tenantHdr(tenant))
+			_, err := cl.CreateAgent(alphaAdminCtx, &apiv1.CreateAgentRequest{
+				Tenant: tenant.String(), Name: "grpc-" + tc.name, Kind: "test", WorkspaceId: tc.workspaceID,
+			})
+			if rest.code != tc.wantHTTP || status.Code(err) != tc.wantGRPC {
+				t.Fatalf("REST=%d (%s) gRPC=%v (%v), want %d/%v", rest.code, rest.raw, status.Code(err), err, tc.wantHTTP, tc.wantGRPC)
+			}
+		})
+	}
+
+	// 3. Tenant-wide admin can still create with or without workspace_id.
+	adminCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+admin)
+	agBeta, err := cl.CreateAgent(adminCtx, &apiv1.CreateAgentRequest{
+		Tenant: tenant.String(), Name: "admin-beta-agent", Kind: "test", WorkspaceId: workspaces["beta"],
+	})
+	if err != nil || agBeta.GetId() == "" {
+		t.Fatalf("tenant admin create in beta = (%v, %v), want success", agBeta, err)
+	}
+	betaList, err = cl.ListAgents(betaViewCtx, &apiv1.ListAgentsRequest{Tenant: tenant.String()})
+	if err != nil {
+		t.Fatalf("list beta after admin create: %v", err)
+	}
+	var betaIDs []string
+	for _, a := range betaList.GetAgents() {
+		betaIDs = append(betaIDs, a.GetId())
+	}
+	if !slices.Contains(betaIDs, agBeta.GetId()) {
+		t.Fatalf("tenant admin beta agent %s missing from beta list %v", agBeta.GetId(), betaIDs)
+	}
+}

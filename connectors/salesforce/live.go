@@ -5,12 +5,14 @@ package salesforce
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,6 +29,24 @@ var _ contentsource.LiveSource = (*Source)(nil)
 // are configured.
 const defaultSObjectTypes = "Account,Case,Knowledge__kav,ContentDocument"
 
+const (
+	salesforceAPIVersion = "v59.0"
+	sfListCursorPrefix   = "sflist:"
+	sfDeltaCursorPrefix  = "sfdelta:"
+)
+
+// validSObjectTypeRe strictly matches valid Salesforce SObject API names
+// (e.g. Account, Knowledge__kav, CustomObj__c) so SOQL FROM clauses cannot
+// be injected.
+var validSObjectTypeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,127}$`)
+
+func validateSObjectType(sobjectType string) error {
+	if !validSObjectTypeRe.MatchString(sobjectType) {
+		return fmt.Errorf("salesforce: invalid sobject_type %q", sobjectType)
+	}
+	return nil
+}
+
 // liveClient holds the runtime state for Salesforce REST API access.
 type liveClient struct {
 	http         *http.Client
@@ -38,13 +58,15 @@ type liveClient struct {
 	sobjectTypes []string
 }
 
-const salesforceAPIVersion = "v59.0"
-
 // newLiveClient constructs a liveClient from resolved configuration.
 func newLiveClient(cfg sdk.Config) (*liveClient, error) {
-	baseURL := strings.TrimSpace(cfg.Get("base_url"))
-	if baseURL == "" {
+	baseURLRaw := strings.TrimSpace(cfg.Get("base_url"))
+	if baseURLRaw == "" {
 		return nil, errors.New("salesforce: base_url is required for live mode")
+	}
+	baseURL, err := content.ValidateBaseURL(baseURLRaw)
+	if err != nil {
+		return nil, fmt.Errorf("salesforce: invalid base_url: %w", err)
 	}
 	sobjectTypesRaw := strings.TrimSpace(cfg.Get("sobject_types"))
 	if sobjectTypesRaw == "" {
@@ -53,93 +75,244 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	var sobjectTypes []string
 	for _, t := range strings.Split(sobjectTypesRaw, ",") {
 		t = strings.TrimSpace(t)
-		if t != "" {
-			sobjectTypes = append(sobjectTypes, t)
+		if t == "" {
+			continue
 		}
+		if err := validateSObjectType(t); err != nil {
+			return nil, err
+		}
+		sobjectTypes = append(sobjectTypes, t)
 	}
-	loginURL := strings.TrimSpace(cfg.Get("login_url"))
-	if loginURL == "" {
-		loginURL = "https://login.salesforce.com"
+	if len(sobjectTypes) == 0 {
+		return nil, errors.New("salesforce: at least one sobject_type is required for live mode")
+	}
+	loginURLRaw := strings.TrimSpace(cfg.Get("login_url"))
+	if loginURLRaw == "" {
+		loginURLRaw = "https://login.salesforce.com"
+	}
+	loginURL, err := content.ValidateBaseURL(loginURLRaw)
+	if err != nil {
+		return nil, fmt.Errorf("salesforce: invalid login_url: %w", err)
 	}
 	return &liveClient{
-		http:         &http.Client{},
-		baseURL:      strings.TrimRight(baseURL, "/"),
+		http:         content.NewLiveHTTPClient(0),
+		baseURL:      baseURL,
 		token:        strings.TrimSpace(cfg.Get("credential_ref")),
 		clientID:     strings.TrimSpace(cfg.Get("client_id")),
 		username:     strings.TrimSpace(cfg.Get("username")),
-		loginURL:     strings.TrimRight(loginURL, "/"),
+		loginURL:     loginURL,
 		sobjectTypes: sobjectTypes,
 	}, nil
 }
 
-// DeltaList queries each configured SObject type for records modified since
-// sinceToken (an RFC3339 high-water SystemModstamp). If sinceToken is empty,
-// all records are returned (full sync). ResumeToken is the latest changed
-// SystemModstamp from the results. Expired is always false (timestamps never
-// expire in Salesforce).
+type sfListCursor struct {
+	ObjectIdx int    `json:"i"`
+	NextURL   string `json:"u,omitempty"`
+}
+
+type sfDeltaCursor struct {
+	ObjectIdx int    `json:"i"`
+	NextURL   string `json:"u,omitempty"`
+	Since     string `json:"s,omitempty"`
+	HighWater string `json:"hw,omitempty"`
+}
+
+func encodeListCursor(c sfListCursor) string {
+	b, _ := json.Marshal(c)
+	return sfListCursorPrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeListCursor(raw string, numObjects int, baseURL string) (sfListCursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, sfListCursorPrefix))
+	if err != nil {
+		return sfListCursor{}, fmt.Errorf("salesforce: decode list cursor: %w", err)
+	}
+	var c sfListCursor
+	if err := json.Unmarshal(b, &c); err != nil {
+		return sfListCursor{}, fmt.Errorf("salesforce: parse list cursor: %w", err)
+	}
+	if c.ObjectIdx < 0 || c.ObjectIdx >= numObjects {
+		return sfListCursor{}, errors.New("salesforce: list cursor object index out of range")
+	}
+	if c.NextURL != "" {
+		validated, err := content.ValidateSameOriginURL(baseURL, c.NextURL)
+		if err != nil {
+			return sfListCursor{}, fmt.Errorf("salesforce: invalid cursor URL: %w", err)
+		}
+		c.NextURL = validated
+	}
+	return c, nil
+}
+
+func encodeDeltaCursor(c sfDeltaCursor) string {
+	b, _ := json.Marshal(c)
+	return sfDeltaCursorPrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeDeltaCursor(raw string, numObjects int, baseURL string) (sfDeltaCursor, error) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, sfDeltaCursorPrefix))
+	if err != nil {
+		return sfDeltaCursor{}, fmt.Errorf("salesforce: decode delta cursor: %w", err)
+	}
+	var c sfDeltaCursor
+	if err := json.Unmarshal(b, &c); err != nil {
+		return sfDeltaCursor{}, fmt.Errorf("salesforce: parse delta cursor: %w", err)
+	}
+	if c.ObjectIdx < 0 || c.ObjectIdx >= numObjects {
+		return sfDeltaCursor{}, errors.New("salesforce: delta cursor object index out of range")
+	}
+	if c.NextURL != "" {
+		validated, err := content.ValidateSameOriginURL(baseURL, c.NextURL)
+		if err != nil {
+			return sfDeltaCursor{}, fmt.Errorf("salesforce: invalid delta next URL: %w", err)
+		}
+		c.NextURL = validated
+	}
+	if c.Since != "" {
+		_, canonical, err := content.ValidateRFC3339(c.Since)
+		if err != nil {
+			return sfDeltaCursor{}, fmt.Errorf("salesforce: invalid delta cursor since: %w", err)
+		}
+		c.Since = canonical
+	}
+	if c.HighWater != "" {
+		_, canonical, err := content.ValidateRFC3339(c.HighWater)
+		if err != nil {
+			return sfDeltaCursor{}, fmt.Errorf("salesforce: invalid delta cursor high-water: %w", err)
+		}
+		c.HighWater = canonical
+	}
+	return c, nil
+}
+
+// DeltaList queries each configured SObject type page by page for records
+// modified since sinceToken (an RFC3339 high-water SystemModstamp, or an
+// intra-pass NextToken returned by an earlier DeltaList call). If sinceToken is
+// empty, all records are returned (full sync). NextToken drains intra-pass
+// pagination across pages and SObject types; ResumeToken is set only on the
+// final page of the pass. Expired is always false (timestamps never expire in
+// Salesforce).
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
 		return contentsource.DeltaPage{}, errors.New("salesforce: DeltaList requires live mode")
 	}
-
-	page := contentsource.DeltaPage{}
-	var latestModifiedAt time.Time
-
-	for _, sobjectType := range s.live.sobjectTypes {
-		soql := buildSOQL(sobjectType, sinceToken)
-		reqURL := fmt.Sprintf("%s/services/data/%s/query?q=%s", s.live.baseURL, salesforceAPIVersion, url.QueryEscape(soql))
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-		if err != nil {
-			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: build delta request: %w", err)
-		}
-		if s.live.token != "" {
-			req.Header.Set("Authorization", "Bearer "+s.live.token)
-		}
-		req.Header.Set("Accept", "application/json")
-
-		resp, err := s.live.http.Do(req)
-		if err != nil {
-			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: delta request for %s: %w", sobjectType, err)
-		}
-
-		body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
-		_ = resp.Body.Close()
-		if err != nil {
-			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: read delta body: %w", err)
-		}
-
-		if resp.StatusCode != http.StatusOK {
-			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: delta returned HTTP %d for %s", resp.StatusCode, sobjectType)
-		}
-
-		var qr sfQueryResult
-		if err := json.Unmarshal(body, &qr); err != nil {
-			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: parse delta response: %w", err)
-		}
-
-		for _, r := range qr.Records {
-			if strings.TrimSpace(r.ID) == "" {
-				continue
-			}
-			modifiedAt := parseTime(r.SystemModstamp)
-			if modifiedAt.After(latestModifiedAt) {
-				latestModifiedAt = modifiedAt
-			}
-			page.Changes = append(page.Changes, contentsource.DeltaEntry{
-				DocRef: contentsource.DocRef{
-					DocID:       content.Truncate(r.ID, content.MaxRefLen),
-					Title:       content.Truncate(r.Name, content.MaxTitleLen),
-					ContentType: "text/plain",
-					ModifiedAt:  modifiedAt,
-				},
-				ChangeKind: contentsource.ChangeContent,
-			})
-		}
+	if len(s.live.sobjectTypes) == 0 {
+		return contentsource.DeltaPage{}, nil
 	}
 
+	var (
+		objIdx           int
+		nextURL          string
+		canonicalSince   string
+		latestModifiedAt time.Time
+	)
+	trimmed := strings.TrimSpace(sinceToken)
+	switch {
+	case trimmed == "":
+	case strings.HasPrefix(trimmed, sfDeltaCursorPrefix):
+		cur, err := decodeDeltaCursor(trimmed, len(s.live.sobjectTypes), s.live.baseURL)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		objIdx = cur.ObjectIdx
+		nextURL = cur.NextURL
+		canonicalSince = cur.Since
+		if cur.HighWater != "" {
+			latestModifiedAt = parseTime(cur.HighWater)
+		}
+	default:
+		_, canonical, err := content.ValidateRFC3339(trimmed)
+		if err != nil {
+			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: invalid sinceToken: %w", err)
+		}
+		canonicalSince = canonical
+	}
+
+	sobjectType := s.live.sobjectTypes[objIdx]
+	reqURL := nextURL
+	if reqURL == "" {
+		soql, err := buildSOQL(sobjectType, canonicalSince)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
+		}
+		reqURL = fmt.Sprintf("%s/services/data/%s/query?q=%s", s.live.baseURL, salesforceAPIVersion, url.QueryEscape(soql))
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return contentsource.DeltaPage{}, fmt.Errorf("salesforce: build delta request: %w", err)
+	}
+	if s.live.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.live.token)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := s.live.http.Do(req)
+	if err != nil {
+		return contentsource.DeltaPage{}, fmt.Errorf("salesforce: delta request for %s: %w", sobjectType, err)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
+	_ = resp.Body.Close()
+	if err != nil {
+		return contentsource.DeltaPage{}, fmt.Errorf("salesforce: read delta body: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return contentsource.DeltaPage{}, fmt.Errorf("salesforce: delta returned HTTP %d for %s", resp.StatusCode, sobjectType)
+	}
+
+	var qr sfQueryResult
+	if err := json.Unmarshal(body, &qr); err != nil {
+		return contentsource.DeltaPage{}, fmt.Errorf("salesforce: parse delta response: %w", err)
+	}
+
+	page := contentsource.DeltaPage{}
+	for _, r := range qr.Records {
+		if strings.TrimSpace(r.ID) == "" {
+			continue
+		}
+		modifiedAt := parseTime(r.SystemModstamp)
+		if modifiedAt.After(latestModifiedAt) {
+			latestModifiedAt = modifiedAt
+		}
+		page.Changes = append(page.Changes, contentsource.DeltaEntry{
+			DocRef: contentsource.DocRef{
+				DocID:       content.Truncate(r.ID, content.MaxRefLen),
+				Title:       content.Truncate(r.Name, content.MaxTitleLen),
+				ContentType: "text/plain",
+				ModifiedAt:  modifiedAt,
+			},
+			ChangeKind: contentsource.ChangeContent,
+		})
+	}
+
+	hw := ""
 	if !latestModifiedAt.IsZero() {
-		page.ResumeToken = latestModifiedAt.UTC().Format(time.RFC3339)
+		hw = latestModifiedAt.UTC().Format(time.RFC3339)
+	}
+
+	nextRec := strings.TrimSpace(qr.NextRecordsURL)
+	switch {
+	case nextRec != "":
+		validatedNext, err := content.ValidateSameOriginURL(s.live.baseURL, nextRec)
+		if err != nil {
+			return contentsource.DeltaPage{}, fmt.Errorf("salesforce: unsafe nextRecordsUrl: %w", err)
+		}
+		page.NextToken = encodeDeltaCursor(sfDeltaCursor{
+			ObjectIdx: objIdx,
+			NextURL:   validatedNext,
+			Since:     canonicalSince,
+			HighWater: hw,
+		})
+	case objIdx+1 < len(s.live.sobjectTypes):
+		page.NextToken = encodeDeltaCursor(sfDeltaCursor{
+			ObjectIdx: objIdx + 1,
+			Since:     canonicalSince,
+			HighWater: hw,
+		})
+	default:
+		page.ResumeToken = hw
 	}
 
 	return page, nil
@@ -149,17 +322,42 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 	if s.live == nil {
 		return nil, "", errors.New("salesforce: List requires live mode")
 	}
+	if len(s.live.sobjectTypes) == 0 {
+		return nil, "", nil
+	}
 
-	reqURL := strings.TrimSpace(cursor)
+	var (
+		objIdx int
+		reqURL string
+	)
+	trimmed := strings.TrimSpace(cursor)
+	switch {
+	case trimmed == "":
+		objIdx = 0
+	case strings.HasPrefix(trimmed, sfListCursorPrefix):
+		cur, err := decodeListCursor(trimmed, len(s.live.sobjectTypes), s.live.baseURL)
+		if err != nil {
+			return nil, "", err
+		}
+		objIdx = cur.ObjectIdx
+		reqURL = cur.NextURL
+	default:
+		// Accept a direct same-origin/relative nextRecordsUrl cursor only after
+		// strict origin + HTTPS validation.
+		validated, err := content.ValidateSameOriginURL(s.live.baseURL, trimmed)
+		if err != nil {
+			return nil, "", fmt.Errorf("salesforce: invalid list cursor: %w", err)
+		}
+		reqURL = validated
+	}
+
 	if reqURL == "" {
-		sobjectType := "Account"
-		if len(s.live.sobjectTypes) > 0 {
-			sobjectType = s.live.sobjectTypes[0]
+		sobjectType := s.live.sobjectTypes[objIdx]
+		if err := validateSObjectType(sobjectType); err != nil {
+			return nil, "", err
 		}
 		soql := fmt.Sprintf("SELECT Id,Name,SystemModstamp FROM %s ORDER BY SystemModstamp ASC LIMIT 200", sobjectType)
 		reqURL = fmt.Sprintf("%s/services/data/%s/query?q=%s", s.live.baseURL, salesforceAPIVersion, url.QueryEscape(soql))
-	} else if strings.HasPrefix(reqURL, "/") {
-		reqURL = s.live.baseURL + reqURL
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -199,8 +397,25 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 			ModifiedAt:  parseTime(r.SystemModstamp),
 		})
 	}
-	next := strings.TrimSpace(qr.NextRecordsURL)
-	return refs, next, nil
+
+	var nextCursor string
+	nextRec := strings.TrimSpace(qr.NextRecordsURL)
+	switch {
+	case nextRec != "":
+		validatedNext, err := content.ValidateSameOriginURL(s.live.baseURL, nextRec)
+		if err != nil {
+			return nil, "", fmt.Errorf("salesforce: unsafe nextRecordsUrl: %w", err)
+		}
+		nextCursor = encodeListCursor(sfListCursor{
+			ObjectIdx: objIdx,
+			NextURL:   validatedNext,
+		})
+	case objIdx+1 < len(s.live.sobjectTypes):
+		nextCursor = encodeListCursor(sfListCursor{
+			ObjectIdx: objIdx + 1,
+		})
+	}
+	return refs, nextCursor, nil
 }
 
 func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Document, error) {
@@ -276,17 +491,24 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 }
 
 // buildSOQL constructs the SOQL query for incremental or full sync of a given
-// SObject type.
-func buildSOQL(sobjectType, sinceToken string) string {
+// SObject type after strictly validating both sobjectType and sinceToken.
+func buildSOQL(sobjectType, sinceToken string) (string, error) {
+	if err := validateSObjectType(sobjectType); err != nil {
+		return "", err
+	}
 	q := fmt.Sprintf(
 		"SELECT Id,Name,Description,SystemModstamp,OwnerId FROM %s",
 		sobjectType,
 	)
 	if sinceToken != "" {
-		q += fmt.Sprintf(" WHERE SystemModstamp > %s", sinceToken)
+		_, canonical, err := content.ValidateRFC3339(sinceToken)
+		if err != nil {
+			return "", fmt.Errorf("salesforce: invalid sinceToken: %w", err)
+		}
+		q += fmt.Sprintf(" WHERE SystemModstamp > %s", canonical)
 	}
 	q += " ORDER BY SystemModstamp ASC LIMIT 200"
-	return q
+	return q, nil
 }
 
 // validSalesforceID reports whether s looks like a valid Salesforce record ID

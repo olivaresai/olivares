@@ -96,25 +96,3 @@ func TestToolFingerprintNestedJSONKeyOrder(t *testing.T) {
 		t.Fatal("fingerprint must be insensitive to nested JSON key order")
 	}
 }
-
-// TestToolCallFingerprintStable: toolCallFingerprint is deterministic.
-func TestToolCallFingerprintStable(t *testing.T) {
-	fp1 := toolCallFingerprint("search", []byte(`{"q":"hello"}`))
-	fp2 := toolCallFingerprint("search", []byte(`{"q":"hello"}`))
-	if fp1 != fp2 {
-		t.Fatalf("toolCallFingerprint not stable: %s vs %s", fp1, fp2)
-	}
-	if len(fp1) != 64 {
-		t.Fatalf("expected 64-char hex, got %d: %s", len(fp1), fp1)
-	}
-}
-
-// TestToolCallFingerprintSensitiveToParams: different params produce different
-// call fingerprints.
-func TestToolCallFingerprintSensitiveToParams(t *testing.T) {
-	fp1 := toolCallFingerprint("search", []byte(`{"q":"safe"}`))
-	fp2 := toolCallFingerprint("search", []byte(`{"q":"injected"}`))
-	if fp1 == fp2 {
-		t.Fatal("toolCallFingerprint must differ for different params")
-	}
-}

@@ -791,6 +791,9 @@ func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, s
 	if in.AssuranceMapping != nil {
 		next.AssuranceMapping = in.AssuranceMapping
 	}
+	if next.Protocol != ProtocolSAML && next.AssuranceMapping != nil && next.AssuranceMapping.EIDASMinLoA != "" {
+		return FederationConfigView{}, ClientErrorf(ErrBadFederationConfig, "eidas_min_loa requires the saml protocol; clear assurance_mapping.eidas_min_loa before switching protocol")
+	}
 	next.SAMLMetadataURL = in.SAMLMetadataURL
 	next.SAMLEntityID = in.SAMLEntityID
 	next.SAMLACSURL = in.SAMLACSURL
@@ -1165,6 +1168,9 @@ func (s *FederationService) TestConfigIdP(ctx context.Context, scope model.Tenan
 	}
 	if in.AssuranceMapping != nil {
 		params.AssuranceMapping = in.AssuranceMapping
+	}
+	if params.Protocol != ProtocolSAML && params.AssuranceMapping != nil && params.AssuranceMapping.EIDASMinLoA != "" {
+		return ClientErrorf(ErrBadFederationConfig, "eidas_min_loa requires the saml protocol; clear assurance_mapping.eidas_min_loa before switching protocol")
 	}
 	params.OIDCClientSecret, err = s.resolveSecret(ctx, scope, in.OIDCClientSecret, existing.OIDCClientSecretSealed)
 	if err != nil {
@@ -1681,6 +1687,12 @@ func validateFederationInput(in FederationConfigInput) error {
 					return ClientErrorf(ErrBadFederationConfig, "assurance mapping needs exact nonempty values without wildcards or control characters")
 				}
 			}
+		}
+		if !model.IsValidEIDASMinLoA(in.AssuranceMapping.EIDASMinLoA) {
+			return ClientErrorf(ErrBadFederationConfig, "eidas_min_loa must be empty, %q, or %q", model.EIDASLoASubstantial, model.EIDASLoAHigh)
+		}
+		if in.AssuranceMapping.EIDASMinLoA != "" && in.Protocol != ProtocolSAML {
+			return ClientErrorf(ErrBadFederationConfig, "eidas_min_loa requires the saml protocol")
 		}
 	}
 	if in.DefaultRole != nil && *in.DefaultRole != "" && (!IsRole(*in.DefaultRole) || *in.DefaultRole == RoleOwner) {

@@ -32,13 +32,14 @@ LICENSED_HEADER = (
 
 
 def withheld_rows(rows):
-    """The rows whose package the Community export withholds, read from W1's two files.
+    """The rows whose constructor the Community export withholds, read from W1's two files.
 
     A module is withheld when its whole package folder is paid in .github/ci/edition-paths.tsv
     (or by its modules.json edition) and no path under it is left in
-    .github/ci/edition-export-debt.txt: the export then carries none of its files, so the
-    Community table may not import it. The exported tree holds neither file; there the
-    generated table records the set it was made with, and only that table is checked.
+    .github/ci/edition-export-debt.txt, or when a paid non-slot namespace in a shared package
+    (such as claude-policy in modules/governance) is placed above Community via
+    SHARED_NAMESPACES. The exported tree holds neither file; there the generated table records
+    the set it was made with, and only that table is checked.
     """
     if not (ROOT / ".github/ci/edition-paths.tsv").exists():
         if not (ROOT / ".olivares-public-export").exists():
@@ -49,7 +50,7 @@ def withheld_rows(rows):
         if not recorded:
             raise SystemExit(f"module spec: {COMMUNITY_TABLE} records no withheld set")
         names = set(json.loads("[" + recorded[1] + "]"))
-        return [row for row in rows if row["namespace"] in names], False
+        return [row for row in rows if row["namespace"] in names], False, set()
     loader = importlib.util.spec_from_file_location(
         "check_edition_export", ROOT / "scripts/check-edition-export.py")
     gate = importlib.util.module_from_spec(loader)
@@ -60,11 +61,19 @@ def withheld_rows(rows):
         raise SystemExit(f"module spec: edition policy unreadable: {exc}")
     owed = {line.split("\t")[1] for line in policy.debt if line.startswith("path\t")}
     withheld = []
+    withheld_folders = set()
     for row in rows:
         folder = f"modules/{row['package']}/"
         if policy.paid(folder) and not any(path.startswith(folder) for path in owed):
             withheld.append(row)
-    return withheld, True
+            withheld_folders.add(row["package"])
+        elif (
+            row["edition"] != "community"
+            and not row.get("edition_slot")
+            and gate.SHARED_NAMESPACES.get(row["namespace"]) in policy.paid_rows
+        ):
+            withheld.append(row)
+    return withheld, True, withheld_folders
 
 
 def constructor_case(row) -> str:
@@ -143,11 +152,11 @@ def check_refusals(rows):
                 raise SystemExit(f"module spec: {namespace} refusal has no {field}")
 
 
-def generate_constructors(rows, withheld):
+def generate_constructors(rows, withheld, withheld_folders=None):
     """The Community table and the licensed (enterprise) table of default constructors."""
     check_refusals(rows)
     names = {row["namespace"] for row in withheld}
-    packages = {row["package"] for row in withheld}
+    packages = withheld_folders if withheld_folders is not None else set()
     for row in rows:
         if row["namespace"] in names:
             # The placeholder holds the namespace for the route gate, or answers the refusal
@@ -262,8 +271,8 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     rows = json.loads((ROOT / "core/modulespec/modules.json").read_text())
-    withheld, licensed_here = withheld_rows(rows)
-    community, licensed = generate_constructors(rows, withheld)
+    withheld, licensed_here, withheld_folders = withheld_rows(rows)
+    community, licensed = generate_constructors(rows, withheld, withheld_folders)
     outputs = {
         ROOT / COMMUNITY_TABLE: community,
         ROOT / "web/src/features/module-spec.gen.ts": generate_console(rows),

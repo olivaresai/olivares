@@ -6,6 +6,8 @@
 
 package dr
 
+import "os"
+
 // probeRoom reads no filesystem off Linux: the restore checks no room there (the server's supported
 // systems are Linux; the CLI on other systems restores into a folder of its own).
 func probeRoom(string) (RoomFilesystem, int, bool) { return RoomFilesystem{}, 0, false }
@@ -14,3 +16,8 @@ func heldBy(string, uint64) (uint64, bool) { return 0, false }
 
 // CheckRestoreMounts reads no mount table off Linux.
 func CheckRestoreMounts([]RestoreDestination) error { return nil }
+
+// lockScratch takes no lock off Linux, and removeIfUnlocked removes nothing there.
+func lockScratch(string) *os.File { return nil }
+
+func removeIfUnlocked(string) {}

@@ -15,21 +15,33 @@
 #
 # CONTRACT (docs.github.com "Creating a composite action"): top-level name/description, typed
 # inputs, runs.using: "composite", every run step declares shell:, the bundled helper is
-# referenced through ${{ github.action_path }}. Trust model (native review 2026-09-14 16:05Z): the
-# cache keeps only the VERIFIED ARCHIVE keyed by the pinned sha256, re-hashed on every run; the
-# binary is extracted fresh into a job-private directory; publication is flock-serialized and
-# rename-only. Fail-closed: a checksum mismatch, a failed download or an unreachable binary is a
-# red with a reason; there is no `go install` fallback.
+# referenced through ${{ github.action_path }}.
+#
+# Trust model:
+#   * task & gitleaks (native review 2026-09-14 16:05Z): the cache keeps only the VERIFIED ARCHIVE
+#     keyed by the pinned sha256, re-hashed on every run; the binary is extracted fresh into a
+#     job-private directory; publication is flock-serialized and rename-only; fail-closed with no
+#     `go install` fallback.
+#   * go_tools (pinned allowlist of 7 Go tools): prefers host-provisioned read-only
+#     /srv/ci-tools/<tool>-<ver> (verifying companion .sha256 sidecar when present and refusing
+#     world-writable files); falls back to RUNNER_TOOL_CACHE only on trusted self-hosted runners
+#     with mandatory .sha256 sidecar verification (never silently trusting an unverified binary,
+#     and disabling RUNNER_TOOL_CACHE reuse on github-hosted runners); copies into a job-private
+#     directory under RUNNER_TEMP and proves execution with a non-mutating version check.
 #
 # Versions and checksums are PINNED via inputs; the checksums are the values published in each
 # release's checksums file (task_checksums.txt, gitleaks_<v>_checksums.txt) for linux amd64.
 name: "Olivares tool cache"
 description: >-
-  Install pinned go-task (and optionally gitleaks) from release tarballs verified against the
-  pinned SHA-256 on every run (archive cached per runner, binary extracted per job) and put them
-  on PATH. Fails closed on any checksum or reachability problem.
+  Install pinned go-task (and optionally gitleaks and allowlisted Go tools) with SHA-256
+  verification and job-private isolation, and put them on PATH. Fails closed on any checksum,
+  integrity, or reachability problem.
 
 inputs:
+  task:
+    description: "Set to \"false\" to skip installing go-task (e.g. when only go_tools are needed)."
+    required: false
+    default: "true"
   task_version:
     description: "go-task release version (without v)."
     required: false
@@ -50,11 +62,20 @@ inputs:
     description: "SHA-256 of gitleaks_<version>_linux_x64.tar.gz, from the release checksums file."
     required: false
     default: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  go_tools:
+    description: >-
+      Optional whitespace- or comma-separated list of pinned Go tools to resolve from
+      /srv/ci-tools/<tool>-<ver> or the verified self-hosted runner tool cache (falling back to
+      go install on a cold runner) and expose on PATH: golangci-lint, buf, protoc-gen-go,
+      protoc-gen-go-grpc, gosec, govulncheck, actionlint.
+    required: false
+    default: ""
 
 runs:
   using: "composite"
   steps:
     - name: install go-task (pinned release, cached per runner)
+      if: ${{ inputs.task == 'true' }}
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -69,16 +90,44 @@ runs:
         GITLEAKS_VERSION: ${{ inputs.gitleaks_version }}
         GITLEAKS_SHA256: ${{ inputs.gitleaks_sha256 }}
       run: bash "$ACTION_PATH/install.sh" gitleaks "$GITLEAKS_VERSION" "$GITLEAKS_SHA256"
+    - name: install pinned Go tools (cached per runner)
+      if: ${{ inputs.go_tools != '' }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GO_TOOLS: ${{ inputs.go_tools }}
+      run: |
+        set -euo pipefail
+        IFS=$' ,\t\n' read -r -a tools <<< "$GO_TOOLS"
+        for tool in "${tools[@]}"; do
+          [[ -n "$tool" ]] || continue
+          bash "$ACTION_PATH/install.sh" go-tool "$tool"
+        done
     - name: the tools are reachable from a later step, not only from the installer
       shell: bash
       env:
+        INSTALL_TASK: ${{ inputs.task }}
         INSTALL_GITLEAKS: ${{ inputs.gitleaks }}
+        INSTALL_GO_TOOLS: ${{ inputs.go_tools }}
       run: |
         # Installing is not reaching (measured 2026-08-18 on build-host). This runs as a
         # SEPARATE step so it sees the PATH the following job steps will see.
-        command -v task || { echo "::error::task is not on PATH after olivares-tool-cache (PATH=$PATH)"; exit 1; }
-        task --version
+        if [[ "$INSTALL_TASK" == "true" ]]; then
+          command -v task || { echo "::error::task is not on PATH after olivares-tool-cache (PATH=$PATH)"; exit 1; }
+          task --version
+        fi
         if [[ "$INSTALL_GITLEAKS" == "true" ]]; then
           command -v gitleaks || { echo "::error::gitleaks is not on PATH after olivares-tool-cache (PATH=$PATH)"; exit 1; }
           gitleaks version
+        fi
+        if [[ -n "$INSTALL_GO_TOOLS" ]]; then
+          IFS=$' ,\t\n' read -r -a tools <<< "$INSTALL_GO_TOOLS"
+          for tool in "${tools[@]}"; do
+            [[ -n "$tool" ]] || continue
+            command -v "$tool" || { echo "::error::${tool} is not on PATH after olivares-tool-cache (PATH=$PATH)"; exit 1; }
+            case "$tool" in
+              govulncheck|actionlint) "$tool" -version ;;
+              *) "$tool" --version ;;
+            esac
+          done
         fi

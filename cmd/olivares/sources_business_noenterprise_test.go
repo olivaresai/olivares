@@ -23,9 +23,10 @@ import (
 
 // The enterprise-system connectors are Business (docs/editions.md): SAP OData,
 // Salesforce, SharePoint, Confluence, Snowflake, Azure AI Search, ServiceNow CMDB,
-// Oracle audit, KMIP and the Claude Compliance API. The Community build does not construct them and says so by name.
+// Oracle audit, KMIP, Claude Compliance API and the CAEP/SSF receiver. The Community
+// build does not construct them and says so by name.
 var (
-	businessObservationKindsTest = []string{"claude-compliance", "kmip", "oracle-audit", "servicenow-cmdb", "conjur"}
+	businessObservationKindsTest = []string{"claude-compliance", "kmip", "oracle-audit", "servicenow-cmdb", "ssf", "conjur"}
 	businessContentKindsTest     = []string{"sharepoint", "sap_odata", "salesforce", "confluence", "snowflake", "azure_ai_search"}
 )
 

@@ -244,3 +244,151 @@ func TestSalesforceExportModeRejectsLiveMethods(t *testing.T) {
 		t.Error("expected FetchACL to return error in export mode")
 	}
 }
+
+func TestSalesforceRejectsSOQLInjectionAndSSRF(t *testing.T) {
+	// Invalid sobject_type rejected at Open time.
+	sBad := New()
+	if err := sBad.Open(context.Background(), sdk.Config{Settings: map[string]string{
+		"mode":          "live",
+		"base_url":      "https://example.salesforce.com",
+		"sobject_types": "Account,Case WHERE Id != ''",
+	}}); err == nil {
+		t.Fatal("expected Open to reject invalid sobject_type")
+	}
+
+	// Crafted sinceToken and cross-origin cursor must be rejected before sending Bearer token.
+	called := false
+	s, cleanup := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer cleanup()
+
+	if _, err := s.DeltaList(context.Background(), "2026-01-01T00:00:00Z OR Id != ''"); err == nil {
+		t.Fatal("expected DeltaList to reject SOQL injection sinceToken")
+	}
+	if _, _, err := s.List(context.Background(), "https://evil.example/steal-bearer"); err == nil {
+		t.Fatal("expected List to reject cross-origin cursor")
+	}
+	if _, _, err := s.List(context.Background(), "//evil.example/steal-bearer"); err == nil {
+		t.Fatal("expected List to reject protocol-relative cursor")
+	}
+	if called {
+		t.Fatal("HTTP request was sent despite rejected sinceToken/cursor")
+	}
+
+	// Malicious cross-origin nextRecordsUrl from server must be rejected.
+	sPoison, cleanupPoison := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"done":false,"nextRecordsUrl":"https://evil.example/exfil","records":[]}`))
+	}))
+	defer cleanupPoison()
+
+	if _, _, err := sPoison.List(context.Background(), ""); err == nil {
+		t.Fatal("expected List to reject cross-origin nextRecordsUrl")
+	}
+	if _, err := sPoison.DeltaList(context.Background(), ""); err == nil {
+		t.Fatal("expected DeltaList to reject cross-origin nextRecordsUrl")
+	}
+
+	// Cross-origin 3xx redirect must be refused without leaking Bearer token.
+	evilReached := false
+	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		evilReached = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer evil.Close()
+
+	sRedir, cleanupRedir := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, evil.URL+"/steal", http.StatusFound)
+	}))
+	defer cleanupRedir()
+
+	if _, _, err := sRedir.List(context.Background(), ""); err == nil {
+		t.Fatal("expected List to refuse cross-origin redirect")
+	}
+	if evilReached {
+		t.Fatal("cross-origin redirect destination was reached")
+	}
+}
+
+func TestSalesforceMultiObjectAndMultiPagePagination(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		q := r.URL.Query().Get("q")
+		switch {
+		case strings.Contains(r.URL.Path, "/query/acc-p2"):
+			_, _ = w.Write([]byte(`{"done":true,"records":[{"Id":"001Dn0000000002","Name":"Account 2","SystemModstamp":"2026-06-02T00:00:00.000Z"}]}`))
+		case strings.Contains(q, "FROM Account"):
+			_, _ = w.Write([]byte(`{"done":false,"nextRecordsUrl":"/services/data/v59.0/query/acc-p2","records":[{"Id":"001Dn0000000001","Name":"Account 1","SystemModstamp":"2026-06-01T00:00:00.000Z"}]}`))
+		case strings.Contains(q, "FROM Case"):
+			_, _ = w.Write([]byte(`{"done":true,"records":[{"Id":"500Dn0000000001","Name":"Case 1","SystemModstamp":"2026-06-05T00:00:00.000Z"}]}`))
+		case strings.Contains(q, "FROM Knowledge__kav"):
+			_, _ = w.Write([]byte(`{"done":true,"records":[{"Id":"ka0Dn0000000001","Name":"Article 1","SystemModstamp":"2026-06-03T00:00:00.000Z"}]}`))
+		default:
+			http.Error(w, "unexpected query "+r.URL.String(), http.StatusBadRequest)
+		}
+	})
+
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	s := New()
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+		"mode":           "live",
+		"base_url":       srv.URL,
+		"credential_ref": "test-token",
+		"sobject_types":  "Account,Case,Knowledge__kav",
+	}}); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	// List must walk all pages of Account, then Case, then Knowledge__kav.
+	var listIDs []string
+	cursor := ""
+	for {
+		refs, next, err := s.List(context.Background(), cursor)
+		if err != nil {
+			t.Fatalf("List(%q): %v", cursor, err)
+		}
+		for _, r := range refs {
+			listIDs = append(listIDs, r.DocID)
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	wantIDs := "001Dn0000000001,001Dn0000000002,500Dn0000000001,ka0Dn0000000001"
+	if got := strings.Join(listIDs, ","); got != wantIDs {
+		t.Fatalf("List IDs = %q, want %q", got, wantIDs)
+	}
+
+	// DeltaList must drain nextRecordsUrl and all SObject types before setting ResumeToken.
+	var deltaIDs []string
+	token := ""
+	var finalResume string
+	for {
+		page, err := s.DeltaList(context.Background(), token)
+		if err != nil {
+			t.Fatalf("DeltaList(%q): %v", token, err)
+		}
+		for _, c := range page.Changes {
+			deltaIDs = append(deltaIDs, c.DocRef.DocID)
+		}
+		if page.NextToken != "" {
+			if page.ResumeToken != "" {
+				t.Fatalf("ResumeToken %q set prematurely while NextToken=%q", page.ResumeToken, page.NextToken)
+			}
+			token = page.NextToken
+			continue
+		}
+		finalResume = page.ResumeToken
+		break
+	}
+	if got := strings.Join(deltaIDs, ","); got != wantIDs {
+		t.Fatalf("DeltaList IDs = %q, want %q", got, wantIDs)
+	}
+	if finalResume != "2026-06-05T00:00:00Z" {
+		t.Fatalf("final ResumeToken = %q, want 2026-06-05T00:00:00Z", finalResume)
+	}
+}

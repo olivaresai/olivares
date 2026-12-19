@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "为部门和组分配 DLP 规则集",
       "binding-end-dates": "来源绑定的结束日期",
       "access-requests": "访问请求",
-      "siem-push": "SIEM 推送"
+      "siem-push": "SIEM 推送",
+      "channels": "频道",
+      "routine-policies": "例行任务策略"
     }
   },
   "errors": {

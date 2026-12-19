@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "Assigning DLP rulesets to departments and groups",
       "binding-end-dates": "An end date on a source binding",
       "access-requests": "Access requests",
-      "siem-push": "SIEM push"
+      "siem-push": "SIEM push",
+      "channels": "Channels",
+      "routine-policies": "Routine policies"
     }
   },
   "errors": {

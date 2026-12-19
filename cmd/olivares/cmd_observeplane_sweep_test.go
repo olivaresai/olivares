@@ -105,6 +105,7 @@ func verEngineRoutes() []string {
 		"GET /v1/m/observability/traces/{id}",
 		"GET /v1/m/observability/traces/{id}/export",
 		"GET /v1/m/observability/attestation",
+		"GET /v1/m/observability/supply-chain",
 
 		"GET /v1/m/consoleviews/views",
 		"GET /v1/m/consoleviews/views/{id}",
@@ -183,6 +184,7 @@ func verLeaves(tmp string) []verLeaf {
 		{[]string{"health", "status"}, "GET /v1/m/health/status"},
 		{[]string{"health", "watch"}, "GET /v1/m/health/stream"},
 		{[]string{"observability", "attestation"}, "GET /v1/m/observability/attestation"},
+		{[]string{"observability", "supply-chain"}, "GET /v1/m/observability/supply-chain"},
 		{[]string{"observability", "ingestion-health"}, "GET /v1/m/observability/ingestion-health"},
 		{[]string{"observability", "traces", "export", "tr-1"}, "GET /v1/m/observability/traces/{id}/export"},
 		{[]string{"observability", "traces", "get", "tr-1"}, "GET /v1/m/observability/traces/{id}"},
@@ -267,7 +269,7 @@ func TestEveryLaneVerbLandsOnARealEngineRouteExactlyOnce(t *testing.T) {
 	}
 	leaves := verLeaves(tmp)
 	if len(leaves) != editionVerCount() {
-		t.Fatalf("the driving table has %d leaves, not the 73 the census counted", len(leaves))
+		t.Fatalf("the driving table has %d leaves, not the %d the census counted", len(leaves), editionVerCount())
 	}
 	routes := verEngineRoutes()
 	if thisEdition.name != "enterprise" {
@@ -276,7 +278,7 @@ func TestEveryLaneVerbLandsOnARealEngineRouteExactlyOnce(t *testing.T) {
 		})
 	}
 	if len(routes) != editionVerCount() {
-		t.Fatalf("the engine table has %d routes, not 73", len(verEngineRoutes()))
+		t.Fatalf("the engine table has %d routes, not %d", len(routes), editionVerCount())
 	}
 	// A command this build withholds holds no node: its leaves leave the bijection, and so do
 	// the routes of its namespace and every route only withheld leaves address (a group that

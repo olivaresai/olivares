@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 )
 
 // The license service's refresh-token contract once it keeps the predecessor and the successor wins
@@ -113,8 +114,7 @@ func (s *Service) refreshKeepingPredecessor(w http.ResponseWriter, r *http.Reque
 		case sameToken(rt, in.retired):
 			s.record(r.URL.Path, body)
 			in.retiredUses++
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid_credential", "reason": "invalid_credential",
-				"message": "activation credential is invalid"})
+			s.refuseRefresh(w, in.id, str(body, "fingerprint"), strings.TrimSpace(rt), "invalid_credential", "activation credential is invalid")
 			return
 		}
 	}

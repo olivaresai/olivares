@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -243,11 +244,55 @@ func containerIDFromMountinfo(path string) string {
 	return ""
 }
 
+// airgapEnvKey names the fail-closed zero-egress air-gap mode toggle.
+const airgapEnvKey = "OLIVARES_AIRGAP"
+
+// isAirgapMode reports whether air-gap mode is enabled in the environment.
+func isAirgapMode() bool {
+	raw := strings.TrimSpace(osGetenv(airgapEnvKey))
+	if raw == "" {
+		return false
+	}
+	on, err := strconv.ParseBool(raw)
+	return err == nil && on
+}
+
+// airgapEditionSwitchStep returns the offline edition-switch guidance for an air-gapped host.
+// It never directs the operator to online licensing endpoints or `olivares license connect start`.
+func airgapEditionSwitchStep(kind string) api.EditionSwitchDTO {
+	s := api.EditionSwitchDTO{Install: kind}
+	switch kind {
+	case installAppliance:
+		s.Command = "sudo olivares airgap import --bundle <kit.tar.zst> --switch-edition"
+		s.Then = "Air-gap mode is active. Import a signed Olivares AI Air-Gap Kit to stage the verified local RPM repository and run olivares-edition.service offline with zero outbound network access. Your data directory, configuration, and keys stay."
+	case installWSL:
+		s.Command = "wsl.exe -d Olivares -u root -- olivares airgap import --bundle <kit.tar.zst> --switch-edition"
+		s.Then = "Air-gap mode is active. Run this in Windows PowerShell with a signed Olivares AI Air-Gap Kit to switch the Olivares WSL 2 distribution offline. Your data directory, configuration, and keys stay."
+	case installPackage:
+		s.Command = "sudo olivares airgap import --bundle <kit.tar.zst> --switch-edition"
+		s.Then = "Air-gap mode is active. Import a signed Olivares AI Air-Gap Kit to verify and install the licensed package offline without contacting licenses.olivares.ai. Your data directory and configuration stay."
+	case installContainer, installKubernetes:
+		s.Command = "olivares airgap mirror --bundle <kit.tar.zst> --registry <private-registry>"
+		s.Then = "Air-gap mode is active. Mirror the signed Olivares AI Air-Gap Kit into your private container registry and deploy the licensed image by digest. Your data volume stays."
+	default:
+		s.Install = installBinary
+		s.Command = "olivares airgap import --bundle <kit.tar.zst> --apply"
+		s.Then = "Air-gap mode is active. Import a signed Olivares AI Air-Gap Kit to verify and apply the licensed binary offline, then restart the service. Your data stays where it is."
+	}
+	return s
+}
+
 // switchStepFor is the step for one installation: editionSwitchStep with the token or
 // connect note while the download has no credential. When that is because the connect state
 // is there but cannot be used (open to others, an unknown schema), it names that state too:
 // `license connect start` would meet the same refusal, and main surfaced it with its path.
 func switchStepFor(kind, dataDir string) api.EditionSwitchDTO {
+	if isAirgapMode() {
+		if kind == installUnknown {
+			return unknownInstallStep(dataDir, runningBinaryOwnership().Unknown)
+		}
+		return airgapEditionSwitchStep(kind)
+	}
 	if s, ok := keyActivationStep(kind, dataDir); ok {
 		return s
 	}

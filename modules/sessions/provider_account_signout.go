@@ -77,60 +77,106 @@ func (m *Module) SignOutProviderAccount(ctx context.Context, actor auth.Principa
 		out     ProviderAccount
 		running []string
 	)
-	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		running = nil
-		if err := lockOrchestrationProfile(ctx, sc, ref); err != nil {
-			return err
-		}
-		rec, err := findProfileRec(ctx, sc, ref)
-		if errors.Is(err, ErrProfileNotFound) {
-			return ErrAccountNotFound
-		}
-		if err != nil {
-			return err
-		}
-		a := accountFromRecord(rec)
-		switch {
-		case a.Name == "":
-			return ErrAccountNotFound
-		case a.State == ProfileRetired:
-			return conflictErr("this account is retired; its login is gone with it")
-		case a.HomeMode != AccountHomeManaged:
-			return conflictErr("this account's home is the operator's own directory; sign it out with the tool there")
-		case env == "" || a.EnvironmentRef != env:
-			return conflictErr("this account's home is on another node; sign it out there")
-		}
-		runs, err := sc.Ext(runKind)
-		if err != nil {
-			return err
-		}
-		events, err := sc.Ext(runEventKind)
-		if err != nil {
-			return err
-		}
-		var removal personRemoval
-		if err := eachRow(ctx, runs, []model.Filter{eq(colRunProfileID, ref)}, func(row model.Record) error {
-			process, err := m.removalProcessOf(ctx, sc, events, tenant, row, &removal)
-			if err == nil && process != runProcessSettled {
-				running = append(running, row.String(colRunRef))
+	// Emptying a managed account's home removes the provider-side state and conversation
+	// records it holds. Ask the legal holds under the store's disposition barrier before
+	// advancing the home generation or removing any directory.
+	err := m.underLegalHolds(ctx, tenant, "provider-signout", func(ctx context.Context) error {
+		// Validate the account's existence and sign-out preconditions before checking holds,
+		// so unknown/retired/foreign accounts still answer 404/409.
+		if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+			rec, err := findProfileRec(ctx, sc, ref)
+			if errors.Is(err, ErrProfileNotFound) {
+				return ErrAccountNotFound
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			a := accountFromRecord(rec)
+			switch {
+			case a.Name == "":
+				return ErrAccountNotFound
+			case a.State == ProfileRetired:
+				return conflictErr("this account is retired; its login is gone with it")
+			case a.HomeMode != AccountHomeManaged:
+				return conflictErr("this account's home is the operator's own directory; sign it out with the tool there")
+			case env == "" || a.EnvironmentRef != env:
+				return conflictErr("this account's home is on another node; sign it out there")
+			}
+			return nil
 		}); err != nil {
 			return err
 		}
-		if len(running) > 0 {
-			return errAccountSessionRunning
+		if err := m.guardProviderAccountHold(ctx, tenant, ref, "this provider account's home",
+			"a legal hold covers this account or a session on it; its home cannot be emptied until the hold is released"); err != nil {
+			return err
 		}
-		profiles, err := sc.Ext(providerProfileKind)
+		holdWindow("provider-signout", "destroy")
+		err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+			running = nil
+			if err := lockOrchestrationProfile(ctx, sc, ref); err != nil {
+				return err
+			}
+			rec, err := findProfileRec(ctx, sc, ref)
+			if errors.Is(err, ErrProfileNotFound) {
+				return ErrAccountNotFound
+			}
+			if err != nil {
+				return err
+			}
+			a := accountFromRecord(rec)
+			switch {
+			case a.Name == "":
+				return ErrAccountNotFound
+			case a.State == ProfileRetired:
+				return conflictErr("this account is retired; its login is gone with it")
+			case a.HomeMode != AccountHomeManaged:
+				return conflictErr("this account's home is the operator's own directory; sign it out with the tool there")
+			case env == "" || a.EnvironmentRef != env:
+				return conflictErr("this account's home is on another node; sign it out there")
+			}
+			runs, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			events, err := sc.Ext(runEventKind)
+			if err != nil {
+				return err
+			}
+			var removal personRemoval
+			if err := eachRow(ctx, runs, []model.Filter{eq(colRunProfileID, ref)}, func(row model.Record) error {
+				process, err := m.removalProcessOf(ctx, sc, events, tenant, row, &removal)
+				if err == nil && process != runProcessSettled {
+					running = append(running, row.String(colRunRef))
+				}
+				return err
+			}); err != nil {
+				return err
+			}
+			if len(running) > 0 {
+				return errAccountSessionRunning
+			}
+			profiles, err := sc.Ext(providerProfileKind)
+			if err != nil {
+				return err
+			}
+			rec[colPPHomeGeneration] = rec.Int(colPPHomeGeneration) + 1
+			if rec, err = profiles.Update(ctx, rec); err != nil {
+				return err
+			}
+			out = accountFromRecord(rec)
+			return appendAccountAudit(ctx, sc, actor, "signed_out", out)
+		})
 		if err != nil {
 			return err
 		}
-		rec[colPPHomeGeneration] = rec.Int(colPPHomeGeneration) + 1
-		if rec, err = profiles.Update(ctx, rec); err != nil {
-			return err
+		// After the record: a home that cannot be emptied fails the call, and the next sign-out
+		// empties it again.
+		m.stopAccountSignIns(tenant, ref)
+		if err := m.emptyAccountHome(out); err != nil {
+			m.warnf("sessions: a signed-out account's home could not be emptied", "account", ref, "err", redactErr(err))
+			return &runErr{http.StatusServiceUnavailable, "the account's login could not be removed from this node; sign it out again, and an administrator finds the cause in the server log"}
 		}
-		out = accountFromRecord(rec)
-		return appendAccountAudit(ctx, sc, actor, "signed_out", out)
+		return nil
 	})
 	if errors.Is(err, errAccountSessionRunning) {
 		m.stopSessionsOnSignedOutAccount(ctx, tenant, running, actor)
@@ -138,13 +184,6 @@ func (m *Module) SignOutProviderAccount(ctx context.Context, actor auth.Principa
 	}
 	if err != nil {
 		return ProviderAccount{}, err
-	}
-	// After the record: a home that cannot be emptied fails the call, and the next sign-out
-	// empties it again.
-	m.stopAccountSignIns(tenant, ref)
-	if err := m.emptyAccountHome(out); err != nil {
-		m.warnf("sessions: a signed-out account's home could not be emptied", "account", ref, "err", redactErr(err))
-		return ProviderAccount{}, &runErr{http.StatusServiceUnavailable, "the account's login could not be removed from this node; sign it out again, and an administrator finds the cause in the server log"}
 	}
 	return out, nil
 }

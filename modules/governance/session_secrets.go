@@ -446,17 +446,24 @@ func (m *Module) SessionSecretsGrantedTo(ctx context.Context, tenant model.Tenan
 	if m.data == nil {
 		return nil, errNoData
 	}
+	// The organization's registered secrets and their grants are tenant policy that
+	// lives in the organization's default workspace, not in a caller's confined
+	// department workspace. Read them with engine authority (matching grantedCandidates
+	// and requestDoor) so a confined department member or editor receives the secrets
+	// granted to their department or account at session launch and resume, while door
+	// still evaluates every forbid, deny overlay and expiry for p.
+	read := api.EngineAuthority(ctx)
 	var candidates []sessionSecret
-	if err := m.data.View(ctx, tenant, func(sc store.Scope) error {
+	if err := m.data.View(read, tenant, func(sc store.Scope) error {
 		var err error
-		candidates, err = sessionSecretCandidates(ctx, sc, rules, p, tenant)
+		candidates, err = sessionSecretCandidates(read, sc, rules, p, tenant)
 		return err
 	}); err != nil {
 		return nil, err
 	}
 	out := make([]SessionSecretGrant, 0, len(candidates))
 	for _, s := range candidates {
-		if sessionSecretHeld(ctx, door, p, tenant, s) {
+		if sessionSecretHeld(read, door, p, tenant, s) {
 			out = append(out, SessionSecretGrant{ID: s.ID.String(), Secret: s.Secret, Env: s.Env, Host: s.Host})
 		}
 	}

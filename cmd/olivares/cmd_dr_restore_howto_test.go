@@ -188,8 +188,8 @@ func TestDRRestoreHowToIsOneCommandInEveryLocale(t *testing.T) {
 			}
 		}
 		for _, page := range pages {
-			if body, err := os.ReadFile(page); err != nil || !strings.Contains(string(body), "`"+howToLockTable+"`") {
-				t.Errorf("%s does not give the PostgreSQL 18 lock table setting %q (%v)", page, howToLockTable, err)
+			if body, err := os.ReadFile(page); err != nil || !lockTableForEveryMajor(string(body)) {
+				t.Errorf("%s does not give the lock table setting %q for PostgreSQL 15, 16, 17 and 18 in one sentence (%v)", page, howToLockTable, err)
 			}
 			if got := howToBlock(t, page, c.verb, c.marker); strings.Join(flatWords(got), "\x00") != strings.Join(flatWords(want), "\x00") {
 				t.Errorf("%s: the %s %s is %q, the English how-to's is %q", page, c.marker, c.verb, got, want)
@@ -265,30 +265,52 @@ func howToPostgres(t *testing.T, verb string, f *pgSplitFixture, dataDir, bundle
 }
 
 // howToLockTable is the server setting the how-to has IT make before a PostgreSQL
-// 18 restore.
+// restore that replaces the new server's estate, on every supported major.
 const howToLockTable = "max_locks_per_transaction = 256"
+
+// The four majors in a row, as every language writes them, and where a sentence ends (the
+// dot of postgresql.conf does not end one).
+var (
+	everyMajorInARow = regexp.MustCompile(`15\D{1,8}16\D{1,8}17\D{1,8}18`)
+	sentenceEnd      = regexp.MustCompile(`[.:;] |[。：；]`)
+)
+
+// lockTableForEveryMajor reports whether page gives the lock table setting, and each
+// sentence that gives it names the four supported majors.
+func lockTableForEveryMajor(page string) bool {
+	found := false
+	for _, sentence := range sentenceEnd.Split(strings.Join(strings.Fields(page), " "), -1) {
+		if strings.Contains(sentence, "`"+howToLockTable+"`") {
+			if !everyMajorInARow.MatchString(sentence) {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+// howToLockTableEveryMajor is how the how-to says that setting is for every supported
+// major: the stock lock table no longer holds the replacement's one transaction on 15,
+// 16 or 17 either, now that the schema has grown.
+const howToLockTableEveryMajor = "On PostgreSQL 15, 16, 17 and 18, set `" + howToLockTable + "`"
 
 // TestDRPostgresHowToRunsAsWritten is journey 1 step 7 on PostgreSQL: the how-to's
 // backup, as written, on a postgres-prod estate (owner and application roles split,
 // the tenant inventory installed by setup), then its restore, as written, on a
 // second postgres-prod machine whose package already started a new, empty server.
 // The original administrator signs in to the restored estate. Each supported major
-// runs on a server as a distribution installs it (initdb's defaults, the lock table
-// included), which is what IT restores onto.
+// runs on a server as a distribution installs it (initdb's defaults), with the one
+// setting the how-to has IT make first: the stock lock table cannot hold the
+// replacement's one transaction on any supported major.
 func TestDRPostgresHowToRunsAsWritten(t *testing.T) {
+	if body, err := os.ReadFile(restoreHowTo); err != nil || !strings.Contains(strings.Join(strings.Fields(string(body)), " "), howToLockTableEveryMajor) {
+		t.Fatalf("the how-to does not tell IT %q before the restore (%v)", howToLockTableEveryMajor, err)
+	}
 	for _, major := range pitrMajors {
 		t.Run(fmt.Sprintf("PostgreSQL %d", major), func(t *testing.T) {
-			// On 18 the stock lock table cannot hold the replacement's one
-			// transaction; the how-to has IT raise it first, and so does the test.
-			conf := ""
-			if major >= 18 {
-				conf = howToLockTable
-				if body, err := os.ReadFile(restoreHowTo); err != nil || !strings.Contains(string(body), "`"+conf+"`") {
-					t.Fatalf("the how-to does not tell IT to set %q on PostgreSQL %d (%v)", conf, major, err)
-				}
-			}
 			bin := pitrBinDir(t, major)
-			server := startCluster(t, major, bin, filepath.Join(t.TempDir(), "server"), conf)
+			server := startCluster(t, major, bin, filepath.Join(t.TempDir(), "server"), howToLockTable)
 			server.useMajor()
 			t.Setenv(pgProbeDSN, server.superDSN())
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

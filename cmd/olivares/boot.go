@@ -28,6 +28,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/internal/githostdiff"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/api/ratelimit"
 	"github.com/olivaresai/olivares/core/api/ratelimit/pgstore"
@@ -304,7 +305,16 @@ type bootConfig struct {
 	// owns the schema and runs every migration, so the app role (DSN) can be a
 	// non-owner holding only DML grants — the least-privilege split deploy/postgres/
 	// 01-app-role.sql documents and `olivares db init` provisions.
-	OwnerDSN    string
+	OwnerDSN string
+	// DirectDSN (Postgres only) is the direct primary URL bypassing transaction
+	// poolers (such as PgBouncer) for session-locked leader election, migrations
+	// (when OwnerDSN is unset), DR coordination, and disposition barriers.
+	// Required when PGPoolMode is "transaction"; empty falls back to DSN in the
+	// default "session" mode.
+	DirectDSN string
+	// PGPoolMode (Postgres only) selects PostgreSQL pooling semantics: "session"
+	// (default) or "transaction" (PgBouncer transaction pooling).
+	PGPoolMode  string
 	LicenseFile string
 	TLSKey      string // the TLS private key serve reads (--tls-key); "" is <data>/tls.key (serverSecretFiles)
 	Version     string
@@ -1019,6 +1029,7 @@ type bootState struct {
 	dsn                         string
 	dsnRefs                     []string // the database references as configured, before file:/env: was resolved (serverSecretFiles)
 	maxConns                    int
+	pgPoolMode                  store.PGPoolMode
 	residencyReg                *residency.Registry
 	communicationBootState      //nolint:unused // used by cmd/olivares/communicationboot.go (//go:build enterprise)
 	freshDirectoryInitialized   bool
@@ -1313,6 +1324,13 @@ func (b *bootState) configure(ctx context.Context) (err error) {
 	// WARN; the loaders below re-record as they read.
 	resetUnsealedSecretConfigs()
 
+	pgPoolMode, directDSN, err := loadPGPoolConfig(b.cfg.PGPoolMode, b.cfg.DirectDSN, osGetenv, b.log)
+	if err != nil {
+		return err
+	}
+	b.pgPoolMode = pgPoolMode
+	b.cfg.DirectDSN = directDSN
+
 	// resolve any storeless secret reference (file:/env:) on the DSNs BEFORE
 	// the store opens, so the database password can live in a 0600 file or an env
 	// var instead of in cleartext in the systemd env file (`olivares setup` writes
@@ -1321,7 +1339,12 @@ func (b *bootState) configure(ctx context.Context) (err error) {
 	for _, r := range []struct {
 		label string
 		dst   *string
-	}{{"--dsn", &b.cfg.DSN}, {"--owner-dsn", &b.cfg.OwnerDSN}, {"--admin-dsn", &b.cfg.AdminDSN}} {
+	}{
+		{"--dsn", &b.cfg.DSN},
+		{"--owner-dsn", &b.cfg.OwnerDSN},
+		{"--admin-dsn", &b.cfg.AdminDSN},
+		{"--direct-dsn", &b.cfg.DirectDSN},
+	} {
 		b.dsnRefs = append(b.dsnRefs, *r.dst)
 		resolved, err := resolveDSNRef(ctx, r.label, *r.dst, osGetenv)
 		if err != nil {
@@ -1334,6 +1357,15 @@ func (b *bootState) configure(ctx context.Context) (err error) {
 	if b.cfg.Engine == string(store.EnginePostgres) {
 		b.eng = store.EnginePostgres
 	}
+	if err := (store.Config{
+		Engine:    b.eng,
+		DSN:       b.cfg.DSN,
+		DirectDSN: b.cfg.DirectDSN,
+		PoolMode:  b.pgPoolMode,
+	}).ValidatePGPoolConfig(); err != nil {
+		return err
+	}
+	logPGPoolMode(b.eng, b.pgPoolMode, b.log)
 	b.dsn = b.cfg.DSN
 	if b.eng == store.EngineSQLite && b.dsn == "" {
 		b.dsn = filepath.Join(b.cfg.DataDir, coreStoreFile)
@@ -1452,6 +1484,8 @@ func (b *bootState) loadSigningCustody(ctx context.Context) (err error) {
 		DSN:                 b.dsn,
 		AdminDSN:            b.cfg.AdminDSN,
 		OwnerDSN:            b.cfg.OwnerDSN,
+		DirectDSN:           b.cfg.DirectDSN,
+		PoolMode:            b.pgPoolMode,
 		MaxConns:            b.maxConns,
 		AllowPrivilegedRole: b.cfg.AllowPrivilegedDBRole,
 		AuditSpoolMaxBytes:  auditSpoolMaxBytes,
@@ -1724,7 +1758,7 @@ func (b *bootState) buildRuntime(ctx context.Context) (err error) {
 	if b.memoryKeyErr == nil {
 		memoryKnowledgeOpts = memoryPortabilityOptions(b.memoryKey.priv)
 	}
-	b.set, err = buildModules(&sessions.Dependencies{}, b.signer, b.catalogKey.priv, b.policyKey.priv, b.auditKey.priors, b.tracer.AnthropicHTTPClient(nil), b.tracer, b.srcCfg, b.editionConfig(), b.cfg.DataDir, b.log, memoryKnowledgeOpts...)
+	b.set, err = buildModules(&sessions.Dependencies{}, b.signer, b.catalogKey.priv, b.policyKey.priv, b.auditKey.priors, modelHTTPClient(b.tracer), b.tracer, b.srcCfg, b.editionConfig(), b.cfg.DataDir, b.log, memoryKnowledgeOpts...)
 	if err != nil {
 		return fmt.Errorf("load module operator config: %w", err)
 	}
@@ -2180,6 +2214,7 @@ func (b *bootState) bindIdentityAndLeadership(ctx context.Context) (err error) {
 		if err := b.composeCommunication(ctx); err != nil {
 			return err
 		}
+		b.warnCommunicationNotRequested()
 	}
 	// Only serve owns session runtimes. An offline command booted against the
 	// same SQLite file holds no runtime handle, so recovering there would mark
@@ -2530,6 +2565,35 @@ func (b *bootState) bindServices(ctx context.Context) (err error) {
 		// store's own durable leader fence. No private route calls StopManagedRun yet
 		// (W4); binding the ports makes the module's own admission answerable.
 		b.set.sessionDependencies.ManagedStopAuthority = sessions.NewManagedStopAuthority(b.authr, b.authz, b.st.Leader())
+		// K3: recurring session schedules run only on the active cluster leader under
+		// Engineer or higher, re-verifying the owner's live standing and reconstructing
+		// their principal at base assurance (AAL1, never escalating to AAL3 or admin).
+		b.set.sessionDependencies.ScheduleLeader = b.st.Leader()
+		b.set.sessionDependencies.ScheduleEdition = scheduleLiveEdition
+		b.set.sessionDependencies.BridgeEdition = scheduleLiveEdition
+		if host, herr := os.Hostname(); herr == nil && strings.TrimSpace(host) != "" {
+			b.set.sessionDependencies.ScheduleNodeID = strings.TrimSpace(host)
+		}
+		b.set.sessionDependencies.ScheduleOwnerResolver = func(ctx context.Context, tenant model.TenantID, ownerUserID model.ID) (auth.Principal, bool, error) {
+			standings, serr := b.standing.Standing(ctx, tenant, []model.ID{ownerUserID})
+			if serr != nil {
+				return auth.Principal{}, false, serr
+			}
+			st, ok := standings[ownerUserID]
+			if !ok || !st.Exists || !st.Member || st.Refusal() != nil || st.Retirement == model.RetirementRetired {
+				return auth.Principal{}, false, nil
+			}
+			people, perr := b.authr.TenantPeople(ctx, tenant, auth.AAL1)
+			if perr != nil {
+				return auth.Principal{}, false, perr
+			}
+			for _, person := range people {
+				if person.Principal.UserID == ownerUserID {
+					return person.Principal, true, nil
+				}
+			}
+			return auth.Principal{}, false, nil
+		}
 	}
 	// CM-10: a workflow run binds to the exact credential that starts it, and its
 	// reauthorization binds the successor, through the serving Authenticator. The
@@ -3042,7 +3106,15 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 			Logger:   b.log,
 			// Owner/app split: the bucket-table + take-function DDL needs
 			// CREATE on the schema, which the app role deliberately lacks.
-			DDLDSN: b.cfg.OwnerDSN,
+			// Under transaction pooling without a separate OwnerDSN, route
+			// the DDL session-level advisory lock through DirectDSN instead
+			// of the transaction pooler.
+			DDLDSN: (store.Config{
+				DSN:       b.dsn,
+				OwnerDSN:  b.cfg.OwnerDSN,
+				DirectDSN: b.cfg.DirectDSN,
+			}).MigrationDSN(),
+			PoolMode: b.pgPoolMode,
 		})
 		if perr != nil {
 			return fmt.Errorf("rate limit store: %w", perr)
@@ -3057,6 +3129,31 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		}
 	})
 
+	// Air-gap zero-egress fence: when enabled, install the fail-closed transport
+	// dial guard and hard-disable background online update and tool-release checks.
+	airgapMode := airgap.EnabledFrom(envconfig.Get)
+	if airgapMode {
+		airgap.SetActive(true)
+		allowCIDRs, cidrErr := airgap.AllowCIDRsFrom(envconfig.Get)
+		if cidrErr != nil {
+			return fmt.Errorf("air-gap allowlist configuration: %w", cidrErr)
+		}
+		airgap.GuardDefaultTransport(airgap.DialGuardConfig{
+			Subsystem:  "engine",
+			AllowCIDRs: allowCIDRs,
+			OnBlocked: func(ev airgap.BlockedEvent) {
+				b.log.Warn("airgap.egress.blocked",
+					"subsystem", ev.Subsystem,
+					"network", ev.Network,
+					"address", ev.Address,
+					"ip", ev.IP,
+					"reason", ev.Reason,
+				)
+			},
+		})
+		b.log.Info("air-gap zero-egress fence active", "allow_cidrs", len(allowCIDRs))
+	}
+
 	// OTA update indicator: OPT-IN. With OLIVARES_UPDATE_ENDPOINT set AND a
 	// release key embedded, run a cached background check the console reads via the
 	// health summary. Unset (air-gapped) ⇒ nil ⇒ the console shows no indicator, no
@@ -3065,7 +3162,7 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		updateStatusFn  func() updatecheck.Status
 		updateRefreshFn func(context.Context) updatecheck.Status
 	)
-	if ep := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_ENDPOINT")); b.cfg.ServeMode && ep != "" {
+	if ep := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_ENDPOINT")); b.cfg.ServeMode && ep != "" && !airgapMode {
 		ch := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_CHANNEL"))
 		if ch == "" {
 			ch = release.ChannelStable
@@ -3663,6 +3760,13 @@ func (b *bootState) bindJobs(ctx context.Context) (err error) {
 				b.log.Warn("access-expiry: could not register the pump on the scheduler; bindings still expire on every resolution, but scoped grants leave the Cedar projection only when the sweep is run", "err", err)
 			}
 		}},
+		{"", approvalSweepJobName, func() {
+			if pump := newApprovalSweepPump(osGetenv, b.st, b.set.gov, b.log); pump != nil {
+				if err := pump.register(b.rt); err != nil {
+					b.log.Warn("approval-escalation-sweep: could not register the pump on the scheduler; pending approvals will expire and escalate only when POST /v1/m/governance/approvals/sweep is called", "err", err)
+				}
+			}
+		}},
 		{"eventing", "eventing-dispatch", func() {
 			// the eventing dispatch pump (retry cadence, crash recovery,
 			// retention pruning), leader-gated per tick. nil = disabled (warned loudly).
@@ -3831,6 +3935,7 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 	// Engineer (assigned in Business, P11/P12): below it every key is its adder's
 	// own (P1), and adding or sharing one answers 403 edition_required naming Engineer.
 	b.set.sessionDependencies.OrganizationKeys = organizationKeysEdition
+	b.set.sessionDependencies.LimitResumeEdition = limitResumeEditionCheck
 	b.set.sessionDependencies.PreparedAccounts = preparedAccountsEdition
 	// A model call on a provider record's key, for a routing policy run or an Ask Olivares turn,
 	// is Engineer: the key opens only while the edition holds it.
@@ -4641,4 +4746,13 @@ func warnPasswordlessAccounts(ctx context.Context, authr *auth.Authenticator, lo
 			"user_id", u.ID.String(), "step", passwordRecoveryStep)
 	}
 	return nil
+}
+
+// scheduleLiveEdition returns the live license edition for K3 recurring session schedules,
+// defaulting closed to Community when no licensed edition port is bound.
+func scheduleLiveEdition() string {
+	if thisEdition.grantEdition != nil {
+		return thisEdition.grantEdition()
+	}
+	return license.EditionCommunity
 }

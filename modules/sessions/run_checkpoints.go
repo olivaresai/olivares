@@ -1397,14 +1397,43 @@ func (m *Module) rewind(ctx context.Context, mc api.ModuleContext, rec model.Rec
 		return runRewindDTO{}, &runErr{http.StatusUnprocessableEntity, "too many files differ to rewind here"}
 	}
 	restored := make([]string, 0, len(files))
+	absTargets := make([]string, 0, len(files))
 	for _, f := range files {
 		restored = append(restored, f.Path)
+		absTargets = append(absTargets, filepath.Join(g.dir, filepath.FromSlash(f.Path)))
 	}
-	if err := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "rewind", map[string]any{"seq": seq, "to": to}, nil, restored...); err != nil {
+	// Rewinding overwrites or removes files changed after the target turn. Ask the legal
+	// holds and folder retention policies under the store's disposition barrier before
+	// sealing the write or touching any file.
+	if err := m.underLegalHolds(ctx, mc.Tenant, "checkpoint-rewind", func(ctx context.Context) error {
+		if err := m.guardRunDestructionHold(ctx, mc.Tenant, ref, "the session's checkpoints and files",
+			"this session or its folder is under a legal hold; checkpoints cannot be rewound until the hold is released"); err != nil {
+			return err
+		}
+		if g.workspace != nil {
+			if err := m.guardFolderHold(ctx, mc.Tenant, g.workspace.ref); err != nil {
+				return err
+			}
+			if err := m.guardRecords(ctx, mc.Tenant, g.workspace, absTargets...); err != nil {
+				return err
+			}
+		} else {
+			for _, abs := range absTargets {
+				if err := m.guardPathRecordsHold(ctx, mc.Tenant, nil, abs); err != nil {
+					return err
+				}
+			}
+		}
+		holdWindow("checkpoint-rewind", "destroy")
+		if err := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "rewind", map[string]any{"seq": seq, "to": to}, nil, restored...); err != nil {
+			return err
+		}
+		if err := restoreCheckpoint(ctx, dir, repo, held.root, target, files); err != nil {
+			return &runErr{http.StatusInternalServerError, "the rewind did not finish: " + gitMessage(err.Error())}
+		}
+		return nil
+	}); err != nil {
 		return runRewindDTO{}, err
-	}
-	if err := restoreCheckpoint(ctx, dir, repo, held.root, target, files); err != nil {
-		return runRewindDTO{}, &runErr{http.StatusInternalServerError, "the rewind did not finish: " + gitMessage(err.Error())}
 	}
 	out := runRewindDTO{Seq: seq, To: to, Files: make([]rewindFile, 0, len(files))}
 	for _, f := range files {

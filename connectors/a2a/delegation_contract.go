@@ -23,6 +23,8 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 	jwt "github.com/go-jose/go-jose/v4/jwt"
+
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 var ErrAfterTransmit = errors.New("a2a: failure after the request was transmitted; delivery ambiguous")
@@ -626,7 +628,7 @@ func pushSSRFClient() *http.Client {
 			return nil
 		},
 	}
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DialContext: dialer.DialContext}}
+	return &http.Client{Timeout: 15 * time.Second, Transport: netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext})}
 }
 func pushReservedIP(ip net.IP) bool {
 	if ip.IsLoopback() {

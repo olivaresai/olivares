@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "Призначення наборів правил DLP відділам і групам",
       "binding-end-dates": "Дата завершення прив'язки джерела",
       "access-requests": "Запити на доступ",
-      "siem-push": "Надсилання в SIEM"
+      "siem-push": "Надсилання в SIEM",
+      "channels": "Канали",
+      "routine-policies": "Політики рутин"
     }
   },
   "errors": {

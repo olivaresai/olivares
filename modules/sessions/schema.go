@@ -302,12 +302,23 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 	if err := m.registerWorkspaceSchema(reg); err != nil {
 		return err
 	}
+	// T10: registered network folders (NFSv4 / SMB shares); registered in every edition
+	// so stored folders stay readable and removable below Engineer.
+	if err := m.registerNetfolderSchema(reg); err != nil {
+		return err
+	}
 	// Share links of a registered folder: the table exists in every edition, only
 	// Business writes it.
 	if err := m.registerPushSubscriptionSchema(reg); err != nil {
 		return err
 	}
 	if err := m.registerWorkspaceShareSchema(reg); err != nil {
+		return err
+	}
+	if err := m.registerScheduleSchema(reg); err != nil {
+		return err
+	}
+	if err := m.registerBridgeSchema(reg); err != nil {
 		return err
 	}
 	// K1: durable work across session lifetimes. Keep this last so its single
@@ -360,6 +371,11 @@ var (
 		model.Leaf("settings.secret_env[].grant", model.None("the id of a granted secret, which only the server sets on a run's binding; a template or a launch that carries it is refused: session_secret_values.go:73, session_secret_grants.go:128")),
 		model.Leaf("settings.secret_env[].host", model.None("the HTTPS address a granted secret declares, which only the server sets on a run's binding; a template or a launch that carries it is refused: session_secret_values.go:73, session_secret_grants.go:128")),
 		model.Leaf("settings.secret_env[].withheld", model.None("a fixed reason code for a grant's binding a launch does not deliver, which only the server sets; a template or a launch that carries it is refused: session_secret_values.go:73, session_secret_grants.go:128")),
+		model.Leaf("mission.default_prompt", model.None("default prompt prose instantiated into a scheduled run: session_template_body.go:101, mission_instantiate.go:251")),
+		model.Leaf("mission.suggested_cron", model.None("a five-field cron expression validated and copied to a schedule: session_template_body.go:112, mission_instantiate.go:265")),
+		model.Leaf("mission.suggested_timezone", model.None("an IANA timezone identifier validated and copied to a schedule: session_template_body.go:104, mission_instantiate.go:273")),
+		model.Leaf("mission.overlap_policy", model.None("a schedule overlap policy from a closed set: session_template_body.go:121, mission_instantiate.go:278")),
+		model.Leaf("mission.delivery_mode", model.None("a mission completion delivery mode from a closed set: session_template_body.go:136")),
 	)
 	pdeclNoneTemplateHook = model.None("a hook command a launch never runs: templateapply.go:163-175")
 )

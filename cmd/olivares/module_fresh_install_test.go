@@ -133,7 +133,7 @@ func TestALicenseAppliedToTheDefaultSelectionAddsTheEditionModules(t *testing.T)
 	if got := licensedModulesToAdd(changed, license.EditionEngineer); len(got) != 0 {
 		t.Fatalf("a selection the administrator changed was added to: %v", got)
 	}
-	trimmed := slices.DeleteFunc(slices.Clone(standard), func(n string) bool { return n == "skills" })
+	trimmed := slices.DeleteFunc(slices.Clone(standard), func(n string) bool { return n == "documents" })
 	if got := licensedModulesToAdd(trimmed, license.EditionEngineer); len(got) != 0 {
 		t.Fatalf("a selection the administrator trimmed was added to: %v", got)
 	}

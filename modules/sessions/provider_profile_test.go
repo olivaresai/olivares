@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -298,6 +299,31 @@ func TestProviderProfile_HomeValidation(t *testing.T) {
 		_, err := m.CreateProfile(ctx, tenant, tc.in)
 		if statusOf(err) != tc.want {
 			t.Errorf("%s: err=%v status=%d, want %d", tc.name, err, statusOf(err), tc.want)
+		}
+	}
+	if runtime.GOOS == "linux" {
+		// A directory this process holds open is reachable by number, whatever its name is.
+		held, err := os.Open(configA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		fd := "/proc/self/fd/" + strconv.Itoa(int(held.Fd()))
+		links := t.TempDir()
+		for name, target := range map[string]string{"hop": fd, "second": "hop", "up": "../../../../../../../../.." + fd, "process": "/proc/self", "memory": "/dev/shm"} {
+			if err := os.Symlink(target, filepath.Join(links, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, home := range []string{
+			fd, "/proc/self/fd/99999", "/proc/self/cwd", "/dev", "/sys/kernel",
+			filepath.Join(links, "hop"), filepath.Join(links, "second"), filepath.Join(links, "up"), filepath.Join(links, "process", "cwd"), filepath.Join(links, "memory"),
+		} {
+			for _, in := range []CreateProfileInput{{Driver: "claude", ConfigHome: home, UserHome: userA}, {Driver: "claude", ConfigHome: configA, UserHome: home}} {
+				if _, err := m.CreateProfile(ctx, tenant, in); statusOf(err) != http.StatusUnprocessableEntity || !strings.Contains(err.Error(), "/proc, /sys or /dev") {
+					t.Errorf("home %s: err=%v, want it refused", home, err)
+				}
+			}
 		}
 	}
 	missing := filepath.Join(t.TempDir(), "nope")

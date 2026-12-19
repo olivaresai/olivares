@@ -110,3 +110,23 @@ func TestLaunchTransportIsDeclaredForEveryKindAndOnlyThose(t *testing.T) {
 		t.Fatalf("LaunchTransport of an unknown kind = %q, want the empty transport", got)
 	}
 }
+
+// Regression test: Claude Code 2.1.339+ defers MCP tools behind ToolSearch
+// unless ENABLE_TOOL_SEARCH=false is present in the child environment. LaunchEnv and
+// HomeEnv must emit it for KindClaude and never for other runtimes.
+func TestLaunchEnv_ClaudeDisablesToolSearchForMCP(t *testing.T) {
+	if got := valueOf(LaunchEnv(KindClaude), ClaudeEnvEnableToolSearch); got != ClaudeDisableToolSearchValue {
+		t.Fatalf("LaunchEnv(KindClaude) %s = %q, want %q", ClaudeEnvEnableToolSearch, got, ClaudeDisableToolSearchValue)
+	}
+	if got := valueOf(HomeEnv(KindClaude, "/u/claude", "/c/claude"), ClaudeEnvEnableToolSearch); got != ClaudeDisableToolSearchValue {
+		t.Fatalf("HomeEnv(KindClaude) %s = %q, want %q", ClaudeEnvEnableToolSearch, got, ClaudeDisableToolSearchValue)
+	}
+	for _, kind := range []string{KindCodex, KindGrok} {
+		if got := valueOf(LaunchEnv(kind), ClaudeEnvEnableToolSearch); got != "" {
+			t.Errorf("LaunchEnv(%q) unexpectedly sets %s=%q", kind, ClaudeEnvEnableToolSearch, got)
+		}
+		if got := valueOf(HomeEnv(kind, "/u/other", "/c/other"), ClaudeEnvEnableToolSearch); got != "" {
+			t.Errorf("HomeEnv(%q) unexpectedly sets %s=%q", kind, ClaudeEnvEnableToolSearch, got)
+		}
+	}
+}

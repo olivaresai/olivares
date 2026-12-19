@@ -49,7 +49,8 @@ const EngineSchema = "public"
 // preimage); isolation is FORCE row-level security plus a per-tenant policy,
 // with the per-transaction app.tenant_id GUC as the binding.
 type postgresDialect struct {
-	appRole string
+	appRole  string
+	poolMode store.PGPoolMode
 }
 
 func (postgresDialect) Name() store.Engine { return store.EnginePostgres }
@@ -76,21 +77,87 @@ func (postgresDialect) ColumnType(k model.SQLKind, nullable bool) string {
 	return t
 }
 
-func (postgresDialect) BindTenant(ctx context.Context, tx *sql.Tx, tenant model.TenantID) error {
+func (d postgresDialect) BindTenant(ctx context.Context, tx *sql.Tx, tenant model.TenantID) error {
 	// true => set the GUC transaction-locally, so it auto-resets on commit or
-	// rollback and never leaks across pooled connections.
-	_, err := tx.ExecContext(ctx, "SELECT pg_catalog.set_config('app.tenant_id', $1, true)", tenant.String())
+	// rollback and never leaks across pooled connections. In transaction pool
+	// mode, search_path is re-pinned transaction-locally in the same round-trip
+	// so server-connection multiplexing never exposes an inherited search_path.
+	stmt, args, err := store.PGScopeBindSQL(d.poolMode, EngineSchema, tenant)
+	if err != nil {
+		return err
+	}
+	if d.poolMode.IsTransaction() {
+		var gotSearchPath, gotTenant string
+		if err := tx.QueryRowContext(ctx, stmt, args...).Scan(&gotSearchPath, &gotTenant); err != nil {
+			return err
+		}
+		if gotSearchPath != EngineSchema {
+			return fmt.Errorf("%w: transaction-local search_path reads back as %q after pinning to %q",
+				store.ErrEngineSchemaUnusable, gotSearchPath, EngineSchema)
+		}
+		if gotTenant != tenant.String() {
+			return fmt.Errorf("postgres: transaction-local app.tenant_id read back %q, want %q",
+				gotTenant, tenant.String())
+		}
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, stmt, args...)
 	return err
 }
 
-func (postgresDialect) ClearTenant(ctx context.Context, tx *sql.Tx) error {
+func (d postgresDialect) ClearTenant(ctx context.Context, tx *sql.Tx) error {
 	// Reset the GUC for the transaction. With it empty the FORCE'd policy matches
 	// no rows, which is fail-safe for the app role: tenant-bound System ops rebind
 	// per call, and a genuinely cross-tenant read (ListOrgs) runs on the dedicated
 	// BYPASSRLS admin pool when configured (Config.AdminDSN / openAdminPool), not on
 	// this RLS-scoped transaction (docs/SECURITY-HARDENING.md).
-	_, err := tx.ExecContext(ctx, "SELECT pg_catalog.set_config('app.tenant_id', '', true)")
+	stmt, args, err := store.PGScopeClearSQL(d.poolMode, EngineSchema)
+	if err != nil {
+		return err
+	}
+	if d.poolMode.IsTransaction() {
+		var gotSearchPath, gotTenant string
+		if err := tx.QueryRowContext(ctx, stmt, args...).Scan(&gotSearchPath, &gotTenant); err != nil {
+			return err
+		}
+		if gotSearchPath != EngineSchema {
+			return fmt.Errorf("%w: transaction-local search_path reads back as %q after pinning to %q",
+				store.ErrEngineSchemaUnusable, gotSearchPath, EngineSchema)
+		}
+		if gotTenant != "" {
+			return fmt.Errorf("postgres: transaction-local app.tenant_id read back %q after clear", gotTenant)
+		}
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, stmt)
 	return err
+}
+
+// NeedsTxSearchPathPin reports whether this dialect requires transaction-local
+// search_path re-pinning (true in PostgreSQL transaction pooling mode).
+func (d postgresDialect) NeedsTxSearchPathPin() bool {
+	return d.poolMode.IsTransaction()
+}
+
+// PinTxSearchPath re-pins search_path transaction-locally when running in
+// PostgreSQL transaction pooling mode. It is a no-op in session mode.
+func (d postgresDialect) PinTxSearchPath(ctx context.Context, tx *sql.Tx) error {
+	if !d.NeedsTxSearchPathPin() {
+		return nil
+	}
+	stmt, args, err := store.PGTxLocalSearchPathSQL(EngineSchema)
+	if err != nil {
+		return err
+	}
+	var gotSearchPath string
+	if err := tx.QueryRowContext(ctx, stmt, args...).Scan(&gotSearchPath); err != nil {
+		return fmt.Errorf("postgres: pin transaction-local search_path to %q: %w", EngineSchema, err)
+	}
+	if gotSearchPath != EngineSchema {
+		return fmt.Errorf("%w: transaction-local search_path reads back as %q after pinning to %q",
+			store.ErrEngineSchemaUnusable, gotSearchPath, EngineSchema)
+	}
+	return nil
 }
 
 func (postgresDialect) TenancyStmts() []string {

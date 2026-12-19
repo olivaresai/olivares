@@ -30,9 +30,10 @@ import (
 const containerRelayDomain = "olivares_container_relay_t"
 
 var (
-	selinuxEnforcePath   = "/sys/fs/selinux/enforce"
-	hostNonGlibcLinux    = detectNonGlibcLinux
-	probeCursorNodeFlags = defaultProbeCursorNodeFlags
+	selinuxEnforcePath      = "/sys/fs/selinux/enforce"
+	hostNonGlibcLinux       = detectNonGlibcLinux
+	probeCursorNodeFlags    = defaultProbeCursorNodeFlags
+	cursorNodeProbeExtraEnv func([]string) []string
 )
 
 // Close closes any held execution descriptor on r.
@@ -598,19 +599,7 @@ func defaultProbeCursorNodeFlags(nodeFD int, nodePath string, flags, env []strin
 	defer cancel()
 	probeArgs := append(slices.Clone(flags), "--version")
 	cmd := exec.CommandContext(ctx, nodePath, probeArgs...) // #nosec G204 -- verified managed Node binary under ManagedToolsRoot; no shell
-	var probeEnv []string
-	if envValue(env, "OLIVARES_TEST_ECHO_LAUNCHER") == "1" {
-		for _, entry := range env {
-			if strings.HasPrefix(entry, "OLIVARES_TEST_") {
-				probeEnv = append(probeEnv, entry)
-			}
-		}
-	}
-	probeEnv = append(probeEnv, "PATH="+copilotNPMPath)
-	if home, ok := safeEnvPath(envValue(env, "HOME")); ok {
-		probeEnv = append(probeEnv, "HOME="+home)
-	}
-	cmd.Env = probeEnv
+	cmd.Env = buildCursorNodeProbeEnv(env)
 	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err == nil {
 		defer devNull.Close()
@@ -621,6 +610,21 @@ func defaultProbeCursorNodeFlags(nodeFD int, nodePath string, flags, env []strin
 		cmd.Stderr = io.Discard
 	}
 	return cmd.Run() == nil
+}
+
+// buildCursorNodeProbeEnv constructs the minimal environment for probing Node CLI flags.
+// Production binaries never forward test environment variables; only the package's test
+// binary installs cursorNodeProbeExtraEnv to exercise the echo launcher.
+func buildCursorNodeProbeEnv(env []string) []string {
+	var probeEnv []string
+	if cursorNodeProbeExtraEnv != nil {
+		probeEnv = append(probeEnv, cursorNodeProbeExtraEnv(env)...)
+	}
+	probeEnv = append(probeEnv, "PATH="+copilotNPMPath)
+	if home, ok := safeEnvPath(envValue(env, "HOME")); ok {
+		probeEnv = append(probeEnv, "HOME="+home)
+	}
+	return probeEnv
 }
 
 type fdReaderAt int

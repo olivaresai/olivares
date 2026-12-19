@@ -341,10 +341,12 @@ factor is asked for its authenticator code; a script passes it, or one of the ac
 recovery codes, with `--totp-code-file` (`-` reads standard input).
 
 ```bash
-sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting --dlp off
 sudo olivares login
 olivares login --email it@example.com --password-file ./pw --totp-code-file -
 ```
+
+`--dlp off` registers the folder without content classification, which Olivares AI Community does not include. From Olivares AI Engineer up, you can leave the flag out and the content that is read gets labeled.
 
 ## 5. Your first source: pgAudit
 
@@ -508,7 +510,7 @@ Three flags matter to `--check` and to a `--target` run:
   [what the package does not do](#8-what-the-package-does-not-do). It is a systemd generator.
   On a package install it refuses: `/usr/bin/olivares` belongs to the package manager, so
   `--install-timer` exits 2 and writes no unit. Upgrade with the package manager (on the Olivares AI
-  appliance, `systemctl start olivares-appliance-update.service`).
+  appliance, `systemctl start olivares-appliance-update.service` for licensed builds — without a license it exits without updating; Community updates with `sudo dnf upgrade`).
 
 Note that the staging and the exec-probe happen **in the install directory, next to the
 target, not in `/tmp`**, so the `noexec` mount discussed [above](#executable-scratch-mount)

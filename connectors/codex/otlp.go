@@ -31,6 +31,8 @@ package codex
 
 import (
 	"context"
+	"crypto/subtle"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -44,6 +46,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/olivaresai/olivares/connectors/internal/otlptime"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Body limit. A receiver with no cap is a memory-exhaustion vector on a port that,
@@ -68,12 +71,49 @@ type otlpReceiver struct {
 	mu     sync.Mutex
 	events []otlpEvent
 	// retention cap: if nobody drains, the OLDEST are discarded and how many is counted.
-	max      int
-	dropped  int
-	now      func() time.Time
-	lis      net.Listener
-	srv      *http.Server
-	pathOnly string
+	max       int
+	dropped   int
+	now       func() time.Time
+	lis       net.Listener
+	srv       *http.Server
+	pathOnly  string
+	authToken string
+}
+
+// errOTLPAuthRequired is returned when an OTLP receiver is asked to bind a
+// non-loopback address without an inbound authentication token configured.
+var errOTLPAuthRequired = errors.New("codex: otlp receiver requires auth_token for non-loopback bind")
+
+// validateOTLPBind refuses a non-loopback bind address when authToken is empty,
+// while preserving zero-config loopback (127.0.0.1, ::1, localhost) defaults.
+func validateOTLPBind(addr, authToken string) error {
+	if strings.TrimSpace(authToken) != "" || netbind.IsLoopback(addr) {
+		return nil
+	}
+	return fmt.Errorf("%w: %q", errOTLPAuthRequired, addr)
+}
+
+func (r *otlpReceiver) setAuthToken(token string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.authToken = strings.TrimSpace(token)
+}
+
+func (r *otlpReceiver) currentAuthToken() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.authToken
+}
+
+func bearerTokenMatches(headerValue, want string) bool {
+	if want == "" {
+		return true
+	}
+	scheme, token, ok := strings.Cut(headerValue, " ")
+	if !ok || !strings.EqualFold(scheme, "bearer") {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1
 }
 
 func newOTLPReceiver(path string, limit int, now func() time.Time) *otlpReceiver {
@@ -93,6 +133,10 @@ func newOTLPReceiver(path string, limit int, now func() time.Time) *otlpReceiver
 // what the exporter expects; a 404 on the wrong path would make the agent retry forever
 // without anyone noticing.
 func (r *otlpReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if token := r.currentAuthToken(); token != "" && !bearerTokenMatches(req.Header.Get("Authorization"), token) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	if req.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -169,7 +213,14 @@ func (r *otlpReceiver) drain() ([]otlpEvent, int) {
 }
 
 // serve starts the server on the listener already admitted in Open.
+// Non-loopback listeners without an auth token fail closed.
 func (r *otlpReceiver) serve(lis net.Listener) {
+	if lis != nil && lis.Addr() != nil {
+		if err := validateOTLPBind(lis.Addr().String(), r.currentAuthToken()); err != nil {
+			_ = lis.Close()
+			return
+		}
+	}
 	r.lis = lis
 	mux := http.NewServeMux()
 	mux.Handle("/", r)

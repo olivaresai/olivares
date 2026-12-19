@@ -58,6 +58,12 @@ func (m *Module) handleSetRunPeers(w http.ResponseWriter, r *http.Request, mc ap
 	} else {
 		rule = *body.PeersRule
 	}
+	if rule == sameTemplatePeerRule {
+		if err := mc.GatedRouteEdition(http.MethodPost, "/v1/m/sessions/templates"); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
 	ref := chi.URLParam(r, "ref")
 	release, err := m.rt.lockRunContext(r.Context(), liveKey(mc.Tenant, ref))
 	if err != nil {
@@ -101,6 +107,14 @@ func (m *Module) handleSetRunPeers(w http.ResponseWriter, r *http.Request, mc ap
 			return
 		}
 		for _, sid := range peers {
+			// Naming another person's or unowned session as a peer is team coordination
+			// (rows K2/K3, Olivares AI Engineer); naming one's own sessions stays Community (S4).
+			if !sameLauncher(sender, selected[sid]) {
+				if err := mc.GatedRouteEdition(http.MethodPost, "/v1/m/sessions/channels"); err != nil {
+					writeRunErr(w, r, err)
+					return
+				}
+			}
 			// The chooser reaches the peer, and the link is one whose sends deliver
 			// (peerLinkDelivers): a link the send would always refuse is refused here.
 			if !m.sessionPeerReached(r.Context(), mc.Tenant, mc.Principal, selected[sid]) || !m.peerLinkDelivers(r.Context(), mc.Tenant, sender, selected[sid], mc.Principal) {

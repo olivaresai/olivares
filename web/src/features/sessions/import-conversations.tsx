@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useStepUpOwner, type StepUpAttempt } from '@/stores/step-up'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   Dialog,
   DialogContent,
@@ -171,17 +172,25 @@ export function ImportConversations({
               : t('import.failed')}
           </p>
         ) : null}
-        <Button
-          disabled={!selected || !folder.trim() || imported.isPending}
-          onClick={() =>
-            imported.mutate({
-              attempt: captureOwner().begin(),
-              tenant: activeTenant,
-            })
+        <DisabledReason
+          mode="native"
+          disabled={!selected || !folder.trim()}
+          reason={
+            !selected ? t('import.selectFirst') : t('import.folderRequired')
           }
         >
-          {t('import.title')}
-        </Button>
+          <Button
+            disabled={!selected || !folder.trim() || imported.isPending}
+            onClick={() =>
+              imported.mutate({
+                attempt: captureOwner().begin(),
+                tenant: activeTenant,
+              })
+            }
+          >
+            {t('import.title')}
+          </Button>
+        </DisabledReason>
       </DialogContent>
     </Dialog>
   )

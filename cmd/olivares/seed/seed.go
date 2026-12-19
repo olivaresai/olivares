@@ -229,14 +229,14 @@ type EvalRunSpec struct {
 // Evals returns one suite and two completed runs with a non-trivial score trend.
 func Evals() (EvalSuiteSpec, []EvalRunSpec) {
 	return EvalSuiteSpec{
-			Name: EvalSuiteName, Description: "Checks the synthetic reviewer against governance expectations.",
-			SubjectKind: "agent", Scorer: "exact",
-			Criterion:     "The reviewer should identify the highest-priority governance risk.",
-			PassThreshold: 0.8, RegressionThreshold: 0.1, SuiteVersion: 1,
-		}, []EvalRunSpec{
-			{SubjectRef: AgentReviewer, Status: "completed", Total: 10, Passed: 8, Failed: 2, Score: 0.76, PassRate: 0.8, AgeMinutes: 2 * 24 * 60},
-			{SubjectRef: AgentReviewer, Status: "completed", Total: 10, Passed: 9, Failed: 1, Score: 0.94, PassRate: 0.9, AgeMinutes: 15},
-		}
+		Name: EvalSuiteName, Description: "Checks the synthetic reviewer against governance expectations.",
+		SubjectKind: "agent", Scorer: "exact",
+		Criterion:     "The reviewer should identify the highest-priority governance risk.",
+		PassThreshold: 0.8, RegressionThreshold: 0.1, SuiteVersion: 1,
+	}, []EvalRunSpec{
+		{SubjectRef: AgentReviewer, Status: "completed", Total: 10, Passed: 8, Failed: 2, Score: 0.76, PassRate: 0.8, AgeMinutes: 2 * 24 * 60},
+		{SubjectRef: AgentReviewer, Status: "completed", Total: 10, Passed: 9, Failed: 1, Score: 0.94, PassRate: 0.9, AgeMinutes: 15},
+	}
 }
 
 // TeamSession is one session of the demo team as a connector observed it: the

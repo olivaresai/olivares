@@ -282,56 +282,146 @@ func (rs *ResourceServer) decideToolCall(ctx context.Context, req rsRequest, tok
 		forward: forward, restored: restored, ticket: ticket}, nil
 }
 
+func (rs *ResourceServer) pinToolName(toolName string) string {
+	if rs.pinKey != nil {
+		return rs.pinKey(toolName)
+	}
+	return toolName
+}
+
+// storedPin is where the pin an organization stored for an upstream tool was found.
+type storedPin struct {
+	stored     bool
+	tool       string // the key to verify with
+	legacyTool string // the bare name, when it is another key
+}
+
+// storedPin looks for a stored pin under the scoped key first and falls back to the legacy
+// bare name, so pre-1.0.4 stored pins remain enforced until lifted.
+func (rs *ResourceServer) storedPin(ctx context.Context, tool string) (pin storedPin, err error) {
+	kept, ok := rs.pinVerifier.(StoredToolPins)
+	if !ok {
+		return pin, nil
+	}
+	pin.tool = rs.pinToolName(tool)
+	if pin.tool != tool {
+		pin.legacyTool = tool
+	}
+	pin.stored, err = kept.PinStored(ctx, rs.tenant, pin.tool)
+	if err != nil || pin.stored || pin.legacyTool == "" {
+		return pin, err
+	}
+	if pin.stored, err = kept.PinStored(ctx, rs.tenant, tool); pin.stored {
+		pin.tool, pin.legacyTool = tool, ""
+	}
+	return pin, err
+}
+
 // verifyPin is the pin gate: a tool whose definition changed since the
 // operator approved it is a rug-pull signal (MCP04). Deny-closed on mismatch or
-// error. The gate is additive: when PinVerifier is nil (community build) it is
-// skipped and tools/call proceeds exactly as before.
+// error. Unlicensed builds wire a StoredToolPins verifier that enforces only
+// previously stored pins; when PinVerifier is nil the gate is skipped.
 func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon canonicalToolCallParams) (pinBinding, *refusal) {
 	if rs.pinVerifier == nil {
 		return pinBinding{State: "unwired"}, nil
+	}
+	pinTool := rs.pinToolName(c.tool)
+	legacyTool := ""
+	if pinTool != c.tool {
+		legacyTool = c.tool
 	}
 	unavailable := func() *refusal {
 		return rs.deny(c, "pin verification error (fail-closed)", "MCP04", http.StatusForbidden, rpcAccessDenied, "tool pin verification unavailable")
 	}
 	// A verifier that only keeps pins an organization stored under another build pins
-	// nothing itself: where none is stored, nothing was verified.
-	if kept, ok := rs.pinVerifier.(StoredToolPins); ok {
-		stored, err := kept.PinStored(ctx, rs.tenant, c.tool)
+	// nothing itself: where none is stored (or stored pins have been lifted), nothing
+	// was verified.
+	if isStoredOnlyPinVerifier(rs.pinVerifier) {
+		pin, err := rs.storedPin(ctx, c.tool)
 		if err != nil {
 			return pinBinding{}, unavailable()
 		}
-		if !stored {
+		if !pin.stored {
 			return pinBinding{State: "unwired"}, nil
 		}
+		pinTool, legacyTool = pin.tool, pin.legacyTool
 	}
-	changed := func(reason string) *refusal {
+	changed := func(reason string, kind ToolPinRefusalKind, observedFP string) *refusal {
 		message := "tool definition changed since approval (rug-pull detected)"
-		if m, ok := rs.pinVerifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
-			message = m.PinRefusalMessage()
+		auditReason := "pin mismatch: " + reason
+		switch kind {
+		case PinRefusalUnreadable:
+			message = "stored tool pin is unreadable; remove or re-approve the pin"
+			if m, ok := rs.pinVerifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
+				message = "This tool's stored pin is unreadable, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
+			}
+		case PinRefusalPendingApproval, PinRefusalLegacyApprovalRequired:
+			message = "tool pin is waiting for operator approval"
+			if observedFP != "" {
+				auditReason = auditReason + " (observed_fingerprint=" + observedFP + ")"
+			}
+		case PinRefusalStoredLegacy:
+			message = "This tool's pin was stored by an earlier version of Olivares AI, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
+		case PinRefusalStoredPending:
+			message = "This tool is waiting for pin approval recorded under Olivares AI Business, and this build cannot approve it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
+		default:
+			if m, ok := rs.pinVerifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
+				message = m.PinRefusalMessage()
+			}
 		}
-		return rs.deny(c, "pin mismatch: "+reason, "MCP04", http.StatusForbidden, rpcAccessDenied, message)
+		return rs.deny(c, auditReason, "MCP04", http.StatusForbidden, rpcAccessDenied, message)
 	}
-	// The call-time fingerprint binds the tool name and the CANONICAL governed
-	// params (the same bytes the digest binds and the upstream receives).
-	// The enterprise verifier stores the full definition fingerprint at
-	// introspection time (ToolFingerprint) and can compare against it; the
-	// call-time hash tells the verifier WHICH call triggered the check. The
-	// call-time hash is NOT bound into the EffectDigest (it is a hash of params
-	// the digest already binds); the APPROVED pin identity is, through the
-	// returned binding and toolCallPolicyDigest in handleToolsCall.
-	fp := toolCallFingerprint(c.tool, canon.Forward)
+	// Verify against the tool's observed DEFINITION fingerprint (ToolPinFingerprint),
+	// never a hash of call arguments. When no observation is cached (fresh start,
+	// post-promotion reload, or a client that called without listing), fetch
+	// tools/list from upstream first; on failure refuse fail-closed with its own
+	// reason without calling the verifier (so no drift is stored and nothing is
+	// pinned).
+	obs, rejReason, observed := rs.lookupObservedTool(c.tool)
+	if !observed && rejReason == "" {
+		if err := rs.fetchToolsListForPin(ctx, c); err != nil {
+			return pinBinding{}, rs.deny(c, "tool definition unavailable: "+err.Error(), "MCP04",
+				http.StatusForbidden, rpcAccessDenied, "tool definition unavailable (could not read tools/list from upstream)")
+		}
+		obs, rejReason, observed = rs.lookupObservedTool(c.tool)
+	}
+	if rejReason != "" {
+		return pinBinding{}, rs.deny(c, "ambiguous tool definition: "+rejReason, "MCP04",
+			http.StatusForbidden, rpcAccessDenied, "tool definition rejected ("+rejReason+")")
+	}
+	if !observed {
+		return pinBinding{}, rs.deny(c, "tool definition not advertised by upstream tools/list", "MCP04",
+			http.StatusForbidden, rpcAccessDenied, "tool definition not advertised by upstream tools/list")
+	}
+	fp := obs.pinFP
+	if tv, ok := rs.pinVerifier.(ToolPinTypedVerifier); ok && tv != nil {
+		dec, verr := tv.VerifyToolPin(ctx, rs.tenant, pinTool, legacyTool, fp)
+		if verr != nil {
+			return pinBinding{}, unavailable()
+		}
+		if !dec.Allowed {
+			return pinBinding{}, changed(dec.Reason, dec.RefusalKind, fp)
+		}
+		if !dec.Attested {
+			return pinBinding{State: "verified"}, nil
+		}
+		if strings.TrimSpace(dec.Pin.Fingerprint) == "" || strings.TrimSpace(dec.Pin.Version) == "" {
+			return pinBinding{}, rs.deny(c, "pin attestation incomplete (fail-closed)", "MCP04", http.StatusForbidden, rpcAccessDenied, "tool pin attestation unavailable")
+		}
+		return pinBinding{State: "attested", Fingerprint: dec.Pin.Fingerprint, Version: dec.Pin.Version}, nil
+	}
 	if attestor, ok := rs.pinVerifier.(ToolPinVerifyAttestor); ok && attestor != nil {
 		// Round-3: the ATOMIC decision+attestation — both produced under
 		// ONE pin-store snapshot, so the identity bound into the evidence is
 		// exactly the identity that authorized (the removed two-step
 		// ApprovedPin/Pins() bridge was a TOCTOU: a re-pin between Verify and a
 		// separate attestation read bound an identity that never authorized).
-		va, verr := attestor.VerifyAndAttest(ctx, rs.tenant, c.tool, fp)
+		va, verr := attestor.VerifyAndAttest(ctx, rs.tenant, pinTool, fp)
 		if verr != nil {
 			return pinBinding{}, unavailable()
 		}
 		if !va.Allowed {
-			return pinBinding{}, changed(va.Reason)
+			return pinBinding{}, changed(va.Reason, PinRefusalMismatch, fp)
 		}
 		if !va.Attested {
 			return pinBinding{State: "verified"}, nil // no pin at decision time (first-use TOFU)
@@ -343,12 +433,12 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 		}
 		return pinBinding{State: "attested", Fingerprint: va.Pin.Fingerprint, Version: va.Pin.Version}, nil
 	}
-	allowed, pinReason, perr := rs.pinVerifier.Verify(ctx, rs.tenant, c.tool, fp)
+	allowed, pinReason, perr := rs.pinVerifier.Verify(ctx, rs.tenant, pinTool, fp)
 	if perr != nil {
 		return pinBinding{}, unavailable()
 	}
 	if !allowed {
-		return pinBinding{}, changed(pinReason)
+		return pinBinding{}, changed(pinReason, PinRefusalMismatch, fp)
 	}
 	// No atomic attestation capability: bind posture with EXPLICIT-ABSENT
 	// identity markers. Honest absence — never a separate re-read that could

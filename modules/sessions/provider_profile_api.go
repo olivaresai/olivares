@@ -354,6 +354,12 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
+	if strings.TrimSpace(body.MaxDataClass) != "" || setsSessionWorkGrant(body.SessionWorkGrant) {
+		if err := m.businessEdition(mc, "prepared-providers", "Governed provider profiles"); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
 	if body.MaxDataClass != "" && !m.mayAdministerProfiles(r.Context(), mc) {
 		writeJSON(w, http.StatusForbidden, errorBody("profile administration is required to approve a data class"))
 		return
@@ -363,6 +369,15 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
+	}
+	if orgRecord, oerr := m.isOrganizationRecord(r.Context(), mc.Tenant, body.ProviderRecordRef); oerr != nil {
+		writeRunErr(w, r, oerr)
+		return
+	} else if orgRecord {
+		if err := m.sharedProvidersEdition(); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
 	}
 	// On the caller's own key the profile is theirs: the tool question is the
 	// one their own account asks (requireOwnTool), not an organization login's assignment.
@@ -575,6 +590,12 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
+	if (body.MaxDataClass != nil && strings.TrimSpace(*body.MaxDataClass) != "") || setsSessionWorkGrant(body.SessionWorkGrant) {
+		if err := m.businessEdition(mc, "prepared-providers", "Governed provider profiles"); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
 	if body.MaxDataClass != nil && !m.mayAdministerProfiles(r.Context(), mc) {
 		writeJSON(w, http.StatusForbidden, errorBody("profile administration is required to approve a data class"))
 		return
@@ -604,6 +625,24 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		writeRunErr(w, r, err)
 		return
 	}
+	clearingMaxDataClass := body.MaxDataClass != nil && strings.TrimSpace(*body.MaxDataClass) == ""
+	clearingWorkGrant := len(body.SessionWorkGrant) > 0 && sessionWorkGrantClears(body.SessionWorkGrant)
+	pureTeardown := (body.State == nil || *body.State == ProfileDisabled) &&
+		(body.MaxDataClass == nil || clearingMaxDataClass) &&
+		(len(body.SessionWorkGrant) == 0 || clearingWorkGrant) &&
+		(body.State != nil || clearingMaxDataClass || clearingWorkGrant) &&
+		body.DisplayName == nil && body.AuthSource == nil &&
+		body.ProviderRecordRef == nil && body.SessionTools == nil && body.SessionPermissionMode == nil &&
+		body.SessionPrograms == nil && body.SessionRegistries == nil &&
+		body.SessionEgressHosts == nil && body.AutoCompactWindow == nil && body.BinaryPath == nil &&
+		body.LaunchArgs == nil && body.LaunchEnv == nil && body.IdleCompactMinutes == nil &&
+		body.DefaultModel == nil && body.DefaultEffort == nil
+	if found && (current.OwnerRef == "" || current.SharedProvider) && !pureTeardown {
+		if err := m.sharedProvidersEdition(); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
 	if found && current.OwnerRef == "" && body.changesWhereWorkGoes() && !m.mayChangeUnownedProfiles(r.Context(), mc) {
 		// Launching on a profile is not changing it: its key, sign-in, program, arguments,
 		// environment, reach and permissions decide where every session on it sends the key
@@ -612,6 +651,15 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		return
 	}
 	if body.ProviderRecordRef != nil {
+		if orgRecord, oerr := m.isOrganizationRecord(r.Context(), mc.Tenant, *body.ProviderRecordRef); oerr != nil {
+			writeRunErr(w, r, oerr)
+			return
+		} else if orgRecord {
+			if err := m.sharedProvidersEdition(); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
+		}
 		if !found {
 			current, err = m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 		}

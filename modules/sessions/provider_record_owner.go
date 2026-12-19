@@ -7,6 +7,7 @@ package sessions
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -248,6 +249,44 @@ func (m *Module) keyOwnerFor(ctx context.Context, mc api.ModuleContext, organiza
 		return "", errKeyNeedsAPerson
 	}
 	return mc.Principal.UserID.String(), nil
+}
+
+// sharedProvidersEdition enforces Olivares AI Engineer (row P5) for
+// shared/organization provider records, accounts and profiles when the engine wires
+// OrganizationKeys.
+func (m *Module) sharedProvidersEdition() error {
+	if m.rt.OrganizationKeys != nil {
+		return m.rt.OrganizationKeys()
+	}
+	return nil
+}
+
+// isOrganizationRecord reports whether ref names an existing provider record
+// nobody owns (neither a person's own key nor an adopted personal account key).
+func (m *Module) isOrganizationRecord(ctx context.Context, tenant model.TenantID, ref string) (bool, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || !validProviderRecordRef(ref) {
+		return false, nil
+	}
+	rec, err := m.GetProviderRecord(ctx, tenant, ref)
+	if errors.Is(err, ErrProviderRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return rec.OwnerAccountRef == "" && rec.OwnerRef == "", nil
+}
+
+// businessEdition enforces Olivares AI Business for paid choices inside shared
+// sessions routes, renaming the refusal to capability and title while preserving
+// instance activation and renewal lease state.
+func (m *Module) businessEdition(mc api.ModuleContext, capability, title string) error {
+	err := mc.GatedRouteEdition(http.MethodPost, "/v1/agent-groups")
+	if err == nil {
+		return nil
+	}
+	return api.EditionRefusalNaming(err, capability, title)
 }
 
 // mayHoldOrganizationKeys answers whether the caller may add or share an organization key:

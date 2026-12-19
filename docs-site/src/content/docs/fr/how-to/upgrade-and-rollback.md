@@ -177,7 +177,7 @@ C'est opt-in : rien ne se planifie tout seul.
 
 Sur une installation par paquet, la commande refuse : `/usr/bin/olivares` appartient au
 gestionnaire de paquets, donc elle se termine avec 2, n'écrit aucune unité et nomme la voie : le
-gestionnaire de paquets de l'hôte et, sur l'appliance Olivares AI, `systemctl start olivares-appliance-update.service`. Avec
+gestionnaire de paquets de l'hôte et, sur l'appliance Olivares AI, `systemctl start olivares-appliance-update.service` (voie sous licence ; sans licence elle se termine sans mise à jour, et Community se met à jour avec `sudo dnf upgrade`). Avec
 `--enterprise --connect`, elle nomme aussi `olivares license connect refresh`. La vérification
 se fait sur le chemin : un binaire que `install.sh --bindir /usr/bin` y a placé est donc refusé aussi.
 

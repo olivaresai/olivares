@@ -156,11 +156,15 @@ func restoreConsolePostgres(ctx context.Context, live bootConfig, bundle, passph
 	if maintenance == "" {
 		return "", fmt.Errorf("scratch_dsn_ref is required")
 	}
-	work, err := os.MkdirTemp("", "dr-console-pg-")
+	// A private copy of the bundle and its extraction, in the engine's backup directory (or its
+	// TMPDIR), which core/api put in ctx: never a /tmp held in memory, and refused before anything
+	// is written when there is no room. The restore below makes its own folder there too.
+	scr, err := drScratch(ctx, "olivares-dr-console-pg-", 2*drFileBytes(bundle), "")
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.RemoveAll(work) }()
+	defer scr.Remove()
+	work := scr.Dir
 	privateBundle := filepath.Join(work, "input.drbundle")
 	if err := dr.CopyFile(bundle, privateBundle); err != nil {
 		return "", err
@@ -205,8 +209,10 @@ func restoreConsolePostgres(ctx context.Context, live bootConfig, bundle, passph
 	if err != nil {
 		return "", err
 	}
-	// Run the existing restore workflow in process, with resolved DSNs bound once.
-	// It supplies pg_restore's transaction, authority repair, keys, files and ledger verification.
+	// Run the existing restore workflow in process, with resolved direct target
+	// DSNs bound once (DR restore and pg_restore require direct primary DSNs,
+	// never a transaction pooler). It supplies pg_restore's transaction,
+	// authority repair, keys, files and ledger verification.
 	cmd := drRestoreCmd()
 	var receipt bytes.Buffer
 	cmd.SetOut(&receipt)

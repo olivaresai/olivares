@@ -85,6 +85,7 @@ var topLevelNextCommands = map[string]string{
 	"accessmap":      "olivares accessmap graph",
 	"adoption":       "olivares adoption summary",
 	"admin":          "olivares superadmin status",
+	"airgap":         "olivares airgap status",
 	"agent":          "olivares session ls",
 	"session":        "olivares session ls",
 	"tool":           "olivares tool ls",

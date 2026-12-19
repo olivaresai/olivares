@@ -164,8 +164,7 @@ ChatGPT; с любой другой моделью, или без модели �
 токена, только на собственный адрес провайдера. Токен, скопированный из сессии, не
 получает ответа от провайдера. Прокси другой сессии его отклоняет, и после конца
 сессии ни один прокси его не хранит. Это работает для Claude Code с ключом
-Anthropic, Codex с ключом OpenAI или совместимым с OpenAI, Antigravity (и устаревшего
-драйвера `gemini-cli`) с ключом Gemini, OpenCode с ключом Anthropic, OpenAI, xAI или
+Anthropic, Codex с ключом OpenAI или совместимым с OpenAI, Antigravity с ключом Gemini, OpenCode с ключом Anthropic, OpenAI, xAI или
 совместимым с OpenAI, Qwen Code с ключом OpenAI или совместимым с OpenAI, Mistral Vibe с
 ключом, совместимым с OpenAI, а также Kimi Code и GLM Agent с ключом Anthropic или
 совместимым с OpenAI. Для

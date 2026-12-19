@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // verifiedToolReleases is this process's memory of the tool releases a full check
@@ -236,6 +238,9 @@ func newAgentToolPlanCmd() *cobra.Command {
 			"  olivares agent tool plan --version 2.1.261 --platform linux-arm64 --out claude-2.1.261.plan.json",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if handled, err := maybePlanAgentToolFromMirror(cmd, &target); handled {
+				return err
+			}
 			eng := toolInstallEngine(cmd.Context())
 			capab, err := eng.Capability(target.driver)
 			if err != nil {
@@ -309,6 +314,11 @@ func newAgentToolInstallCmd() *cobra.Command {
 			"  olivares agent tool install --version stable --root /srv/olivares/tools --yes -o json",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if planFile == "" {
+				if handled, err := maybeInstallAgentToolFromMirror(cmd, &target); handled {
+					return err
+				}
+			}
 			eng := toolInstallEngine(cmd.Context())
 			if planFile != "" {
 				schema, err := peekJSONSchema(planFile)
@@ -378,6 +388,174 @@ func newAgentToolInstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&planFile, "plan", "", "execute this plan file written by 'plan --out'; it is the approval, so no prompt is shown")
 	addYesFlag(cmd, &yes)
 	return cmd
+}
+
+func mirrorPlatformOSArch(platformFlag string) (targetOS, targetArch string) {
+	targetOS = runtime.GOOS
+	targetArch = runtime.GOARCH
+	raw := strings.TrimSpace(platformFlag)
+	if raw == "" {
+		return targetOS, targetArch
+	}
+	if p, err := toolinstall.ParsePlatform(raw); err == nil {
+		if p.OS != "" {
+			targetOS = p.OS
+		}
+		switch p.Arch {
+		case "x64", "amd64":
+			targetArch = "amd64"
+		case "arm64":
+			targetArch = "arm64"
+		default:
+			if p.Arch != "" {
+				targetArch = p.Arch
+			}
+		}
+	}
+	return targetOS, targetArch
+}
+
+func mirrorRequestedVersion(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || v == "latest" || v == "stable" {
+		return ""
+	}
+	return v
+}
+
+func mirrorDataDirForTarget(target *agentToolTarget) string {
+	if dir, err := defaultDataDir(); err == nil && strings.TrimSpace(dir) != "" {
+		return dir
+	}
+	if strings.TrimSpace(target.root) != "" {
+		return filepath.Dir(filepath.Clean(target.root))
+	}
+	return ""
+}
+
+// maybePlanAgentToolFromMirror handles `olivares agent tool plan` offline when
+// OLIVARES_TOOL_MIRROR_DIR or OLIVARES_AIRGAP=1 is active, failing closed if the
+// requested tool is absent in air-gap mode without dialing any vendor origin.
+func maybePlanAgentToolFromMirror(cmd *cobra.Command, target *agentToolTarget) (bool, error) {
+	dataDir := mirrorDataDirForTarget(target)
+	mirrorDir, airgap := sessions.ResolveToolMirrorDir(dataDir, osGetenv)
+	if mirrorDir == "" && !airgap {
+		return false, nil
+	}
+	if mirrorDir == "" {
+		return true, exitcode.New(exitcode.Server, fmt.Errorf("%w: set %s or stage an air-gap kit under %s",
+			sessions.ErrToolMirrorAirgapBlocked, sessions.EnvToolMirrorDir, sessions.DefaultAirgapToolsRelDir))
+	}
+	mirror, err := sessions.LoadLocalToolMirror(mirrorDir)
+	if err != nil {
+		if airgap {
+			return true, exitcode.New(exitcode.Server, fmt.Errorf("%w: %w", sessions.ErrToolMirrorAirgapBlocked, err))
+		}
+		return true, exitcode.New(exitcode.Server, err)
+	}
+	targetOS, targetArch := mirrorPlatformOSArch(target.platform)
+	entry, err := mirror.Lookup(target.driver, mirrorRequestedVersion(target.version), targetOS, targetArch)
+	if err != nil {
+		if airgap {
+			return true, exitcode.New(exitcode.Server, fmt.Errorf("%w: %w", sessions.ErrToolMirrorAirgapBlocked, err))
+		}
+		return true, exitcode.New(exitcode.Indeterminate, err)
+	}
+	if _, err := mirror.VerifyArchive(entry); err != nil {
+		return true, exitcode.New(exitcode.Err, err)
+	}
+	root, err := resolveAgentToolRoot(target.root)
+	if err != nil {
+		return true, err
+	}
+	destDir := filepath.Join(root, target.driver, entry.Version+"-"+targetOS+"-"+targetArch)
+	result := struct {
+		Action    string                   `json:"action"`
+		Source    string                   `json:"source"`
+		MirrorDir string                   `json:"mirror_dir"`
+		DestDir   string                   `json:"dest_dir"`
+		Entry     sessions.ToolMirrorEntry `json:"entry"`
+	}{
+		Action:    "install",
+		Source:    "local-mirror",
+		MirrorDir: mirror.Root(),
+		DestDir:   destDir,
+		Entry:     entry,
+	}
+	return true, renderOut(cmd, func(w io.Writer) error {
+		_, err := fmt.Fprintf(w, "mirror plan: %s %s (%s/%s) from %s -> %s (sha256 %s)\n",
+			entry.ToolID, entry.Version, entry.OS, entry.Arch, mirror.Root(), destDir, entry.SHA256)
+		return err
+	}, result)
+}
+
+// maybeInstallAgentToolFromMirror handles `olivares agent tool install` offline
+// when OLIVARES_TOOL_MIRROR_DIR or OLIVARES_AIRGAP=1 is active, verifying SHA-256
+// and extracting atomically from the local mirror with zero internet egress.
+func maybeInstallAgentToolFromMirror(cmd *cobra.Command, target *agentToolTarget) (bool, error) {
+	dataDir := mirrorDataDirForTarget(target)
+	mirrorDir, airgap := sessions.ResolveToolMirrorDir(dataDir, osGetenv)
+	if mirrorDir == "" && !airgap {
+		return false, nil
+	}
+	root, err := resolveAgentToolRoot(target.root)
+	if err != nil {
+		return true, err
+	}
+	targetOS, targetArch := mirrorPlatformOSArch(target.platform)
+	reqVer := mirrorRequestedVersion(target.version)
+
+	// Pre-resolve version so the destination directory uses the exact resolved semver
+	// when the caller asked for latest/stable.
+	destVer := reqVer
+	if mirrorDir != "" && destVer == "" {
+		if mirror, loadErr := sessions.LoadLocalToolMirror(mirrorDir); loadErr == nil {
+			if entry, lookErr := mirror.Lookup(target.driver, "", targetOS, targetArch); lookErr == nil {
+				destVer = entry.Version
+			}
+		}
+	}
+	if destVer == "" {
+		destVer = "mirror"
+	}
+	destDir := filepath.Join(root, target.driver, destVer+"-"+targetOS+"-"+targetArch)
+
+	res, err := sessions.ResolveOrInstallFromMirror(sessions.ToolMirrorInstallRequest{
+		ToolID:     target.driver,
+		Version:    reqVer,
+		TargetOS:   targetOS,
+		TargetArch: targetArch,
+		DataDir:    dataDir,
+		DestDir:    destDir,
+		Getenv:     osGetenv,
+	})
+	if err != nil {
+		if errors.Is(err, sessions.ErrToolMirrorAirgapBlocked) {
+			return true, exitcode.New(exitcode.Server, err)
+		}
+		if errors.Is(err, sessions.ErrToolMirrorNotFound) {
+			return true, exitcode.New(exitcode.Indeterminate, err)
+		}
+		return true, exitcode.New(exitcode.Err, err)
+	}
+	result := struct {
+		Action     string                   `json:"action"`
+		Source     string                   `json:"source"`
+		MirrorDir  string                   `json:"mirror_dir"`
+		BinaryPath string                   `json:"binary_path"`
+		Entry      sessions.ToolMirrorEntry `json:"entry"`
+	}{
+		Action:     "install",
+		Source:     "local-mirror",
+		MirrorDir:  res.MirrorDir,
+		BinaryPath: res.BinaryPath,
+		Entry:      res.Entry,
+	}
+	return true, renderOut(cmd, func(w io.Writer) error {
+		_, err := fmt.Fprintf(w, "installed from local mirror: %s %s (%s/%s) -> %s\n",
+			res.Entry.ToolID, res.Entry.Version, res.Entry.OS, res.Entry.Arch, res.BinaryPath)
+		return err
+	}, result)
 }
 
 // confirmToolInstall asks before downloading and executing a vendor binary,

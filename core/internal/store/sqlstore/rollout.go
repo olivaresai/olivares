@@ -168,7 +168,7 @@ func classifyRolloutControls(
 		return fmt.Errorf("sqlstore: rollout schema: %w", err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	sel := dia.Rebind(rolloutSelect + " WHERE control_key = ?")
+	sel := dia.Rebind(rolloutSelectSQL(dia) + " WHERE control_key = ?")
 	ins := dia.Rebind("INSERT INTO " + dialect.ControlRolloutStateTable +
 		" (control_key, classified_mode, current_mode, enforcement_committed, generation," +
 		" classified_at, witness_kind, witness_detail) VALUES (?, ?, ?, 0, 1, ?, ?, ?)")
@@ -657,9 +657,27 @@ func moduleTableTracked(ctx context.Context, q dialect.Querier, dia dialect.Dial
 // forwards to the modules that own staged controls.
 var _ store.RolloutStater = (*sqlStore)(nil)
 
-const rolloutSelect = "SELECT control_key, classified_mode, current_mode, enforcement_committed," +
-	" generation, classified_at, witness_kind, witness_detail, decided_at, decided_by, decided_reason" +
-	" FROM " + dialect.ControlRolloutStateTable
+func rolloutSelectSQL(dia dialect.Dialect) string {
+	return "SELECT control_key, classified_mode, current_mode, enforcement_committed," +
+		" generation, classified_at, witness_kind, witness_detail, decided_at, decided_by, decided_reason" +
+		" FROM " + engineQualifiedTable(dia, dialect.ControlRolloutStateTable)
+}
+
+func readRolloutState(ctx context.Context, db *sql.DB, dia dialect.Dialect, key string) (store.RolloutState, error) {
+	q := dia.Rebind(rolloutSelectSQL(dia) + " WHERE control_key = ?")
+	if needsTxSearchPathPin(dia) {
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return store.RolloutState{}, fmt.Errorf("sqlstore: read rollout state: %w", viewBeginErr(ctx, err))
+		}
+		defer tx.Rollback() //nolint:errcheck // read-only transaction
+		if err := pinTxSearchPath(ctx, tx, dia); err != nil {
+			return store.RolloutState{}, fmt.Errorf("sqlstore: read rollout state: %w", viewBeginErr(ctx, err))
+		}
+		return scanRolloutState(tx.QueryRowContext(ctx, q, key))
+	}
+	return scanRolloutState(db.QueryRowContext(ctx, q, key))
+}
 
 // RolloutState reads a control's durable state.
 //
@@ -671,7 +689,7 @@ const rolloutSelect = "SELECT control_key, classified_mode, current_mode, enforc
 // the honest answer is "this plane cannot say", and the one reading that must never
 // be produced is "then everything is allowed".
 func (s *sqlStore) RolloutState(ctx context.Context, key string) (store.RolloutState, error) {
-	return scanRolloutState(s.db.QueryRowContext(ctx, s.dia.Rebind(rolloutSelect+" WHERE control_key = ?"), key))
+	return readRolloutState(ctx, s.db, s.dia, key)
 }
 
 func scanRolloutState(row *sql.Row) (store.RolloutState, error) {
@@ -716,8 +734,24 @@ func scanRolloutState(row *sql.Row) (store.RolloutState, error) {
 // RolloutHistory returns the append-only decision history, oldest first.
 func (s *sqlStore) RolloutHistory(ctx context.Context, key string) ([]store.RolloutTransitionRecord, error) {
 	q := s.dia.Rebind("SELECT control_key, generation, from_mode, to_mode, committed, decided_at, decided_by, decided_reason, evidence" +
-		" FROM " + dialect.ControlRolloutTransitionTable + " WHERE control_key = ? ORDER BY generation")
-	rows, err := s.db.QueryContext(ctx, q, key)
+		" FROM " + engineQualifiedTable(s.dia, dialect.ControlRolloutTransitionTable) + " WHERE control_key = ? ORDER BY generation")
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if needsTxSearchPathPin(s.dia) {
+		tx, berr := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if berr != nil {
+			return nil, fmt.Errorf("sqlstore: read rollout history: %w", viewBeginErr(ctx, berr))
+		}
+		defer tx.Rollback() //nolint:errcheck // read-only transaction
+		if perr := pinTxSearchPath(ctx, tx, s.dia); perr != nil {
+			return nil, fmt.Errorf("sqlstore: read rollout history: %w", viewBeginErr(ctx, perr))
+		}
+		rows, err = tx.QueryContext(ctx, q, key)
+	} else {
+		rows, err = s.db.QueryContext(ctx, q, key)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("sqlstore: read rollout history: %w", err)
 	}
@@ -787,8 +821,11 @@ func (s *sqlStore) SetRolloutMode(ctx context.Context, t store.RolloutTransition
 		return store.RolloutState{}, fmt.Errorf("sqlstore: rollout transition: begin: %w", viewBeginErr(ctx, err))
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := pinTxSearchPath(ctx, tx, s.dia); err != nil {
+		return store.RolloutState{}, fmt.Errorf("sqlstore: rollout transition: pin search_path: %w", viewBeginErr(ctx, err))
+	}
 
-	sel := s.dia.Rebind(rolloutSelect + " WHERE control_key = ?")
+	sel := s.dia.Rebind(rolloutSelectSQL(s.dia) + " WHERE control_key = ?")
 	cur, err := scanRolloutState(tx.QueryRowContext(ctx, sel, t.Key))
 	if err != nil {
 		return store.RolloutState{}, err

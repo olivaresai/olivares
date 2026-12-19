@@ -55,6 +55,24 @@ export const KNOWN_DISCLAIMERS: Readonly<Record<string, string>> = {
     'aimsPack',
   'Technical control-status mapping derived from observed platform evidence. NOT a certification and NOT legal advice.':
     'report',
+  // prettier-ignore
+  'ICT third-party provider concentration-risk view derived strictly from live control-plane telemetry (configured providers, models, sessions, departments/workspaces, MCP servers, and stored DORA Registers of Information). It is decision support for Regulation (EU) 2022/2554 Art. 29 oversight; it does NOT include off-platform contractual spend or legal substitutability determinations and is NOT a compliance certification.':
+    'doraConcentration',
+  // prettier-ignore
+  'EU AI Act Art. 4 AI literacy and policy-acknowledgment evidence export (Regulation (EU) 2024/1689 as amended by Regulation (EU) 2026/1744). Derived from committed tenant AI-use policy acceptances, active user roster coverage, and recorded operator training attestations. Technical evidence and decision support only — not legal advice or regulatory certification.':
+    'euAiActLiteracy',
+  // prettier-ignore
+  'EU AI Act Art. 26 Deployer & Annex IV technical-documentation evidence bundle (Regulation (EU) 2024/1689 as amended by Regulation (EU) 2026/1744). Assembled from committed control-plane records and operator-supplied context. Sections the platform cannot observe are explicitly marked operator_input_required. Technical evidence and decision support only — not a conformity assessment or certification.':
+    'euAiActDeployer',
+  // prettier-ignore
+  'GDPR Article 30 Record of Processing Activities (Regulation (EU) 2016/679) derived from live tenant, workspace, provider, model, connector, retention, and legal-hold metadata merged with optional operator legal input. Fields marked operator_input_required cannot be observed by the control plane and must be completed by the controller or Data Protection Officer. This export is decision support and technical evidence, not legal advice or regulatory certification.':
+    'gdprRopa',
+  // prettier-ignore
+  'GDPR Article 35 Data Protection Impact Assessment evidence dossier (Regulation (EU) 2016/679) combining live technical safeguards with operator-supplied legal assessments. Every human legal judgment omitted from input is explicitly marked operator_input_required. This dossier is decision support, not legal advice or supervisory approval.':
+    'gdprDpia',
+  // prettier-ignore
+  'GDPR Articles 15 and 20 Data Subject Access and Portability export (Regulation (EU) 2016/679). Third-party personal data and secret/credential material have been strictly excluded or redacted in accordance with Article 15(4) and accounted for in redaction_report. Review this bundle before disclosure to the data subject.':
+    'gdprDsar',
 }
 
 /** The catalog key for an engine disclaimer, or null when we do not know it. */

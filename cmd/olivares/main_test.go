@@ -75,6 +75,9 @@ func TestMain(m *testing.M) {
 		os.Exit(runMain())
 	}
 	if os.Getenv("OLIVARES_CLI_TRAMPOLINE") == "1" {
+		if ed := os.Getenv("OLIVARES_TEST_EDITION"); ed != "" {
+			thisEdition.name = ed
+		}
 		os.Exit(runMain())
 	}
 	if beforeTests != nil {

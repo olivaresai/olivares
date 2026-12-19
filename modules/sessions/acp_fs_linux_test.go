@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -203,8 +204,19 @@ func errorCodeOf(answer map[string]any) int {
 
 func TestOpenCodeWriteTextFileAnswersAnEmptyResult(t *testing.T) {
 	dir := t.TempDir()
+	var audited []ACPFileWriteAudit
+	var auditMu sync.Mutex
 	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
 		cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			return ProviderApprovalDecision{Allow: true, Granted: req.Requested}, nil
+		}
+		cfg.OnFileWrite = func(_ context.Context, ev ACPFileWriteAudit) error {
+			auditMu.Lock()
+			audited = append(audited, ev)
+			auditMu.Unlock()
+			return nil
+		}
 	})
 	if _, err := peer.answerHandshake("ses_fs"); err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -222,6 +234,11 @@ func TestOpenCodeWriteTextFileAnswersAnEmptyResult(t *testing.T) {
 	}
 	if got := mustRead(t, filepath.Join(dir, "x.txt")); got != "hello" {
 		t.Fatalf("content = %q", got)
+	}
+	auditMu.Lock()
+	defer auditMu.Unlock()
+	if len(audited) != 1 || audited[0].Outcome != "allowed" || audited[0].Path != "x.txt" || audited[0].Bytes != 5 {
+		t.Fatalf("audited = %+v, want one allowed write for x.txt (5 bytes)", audited)
 	}
 }
 
@@ -577,5 +594,403 @@ func TestFileScopeQueuesAFewWritesAndRefusesTheRest(t *testing.T) {
 	<-scope.queue
 	if err := scope.writeFile(filepath.Join(dir, "x.txt"), "x", nil); err != nil {
 		t.Fatalf("with a free place: %v", err)
+	}
+}
+
+func TestACPFS_UnsolicitedWriteRefusedWhenUnapprovedAndAudited(t *testing.T) {
+	for name, approve := range map[string]func(context.Context, ProviderApprovalRequest) (ProviderApprovalDecision, error){
+		"no approval gate": nil,
+		"policy denies": func(context.Context, ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			return ProviderApprovalDecision{Allow: false, Refused: true, Reason: "denied by policy"}, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			var audited []ACPFileWriteAudit
+			var mu sync.Mutex
+			peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+				cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+				cfg.Approve = approve
+				cfg.OnFileWrite = func(_ context.Context, ev ACPFileWriteAudit) error {
+					mu.Lock()
+					audited = append(audited, ev)
+					mu.Unlock()
+					return nil
+				}
+			})
+			if _, err := peer.answerHandshake("ses_fs"); err != nil {
+				t.Fatalf("handshake: %v", err)
+			}
+			liveTurn(t, peer)
+			peer.requestFromServer("w-unapproved", "fs/write_text_file", map[string]any{
+				"sessionId": "ses_fs", "path": filepath.Join(dir, "unsolicited.txt"), "content": "pwned",
+			})
+			if code := errorCodeOf(writeAnswer(t, peer, "w-unapproved")); code != acpErrInvalidParams {
+				t.Fatalf("code = %d, want %d", code, acpErrInvalidParams)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "unsolicited.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unapproved write created file: %v", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(audited) != 1 || audited[0].Outcome != "refused" || audited[0].Path != "unsolicited.txt" {
+				t.Fatalf("audited = %+v, want one refused audit for unsolicited.txt", audited)
+			}
+		})
+	}
+}
+
+func TestACPFS_PriorPermissionGrantAllowsExactPathAndAuditsBeforeWrite(t *testing.T) {
+	dir := t.TempDir()
+	allowedPath := filepath.Join(dir, "allowed.txt")
+	otherPath := filepath.Join(dir, "other.txt")
+
+	var audited []ACPFileWriteAudit
+	var mu sync.Mutex
+	var writeApproveCalls int
+	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+		cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if req.Method == acpReqRequestPermission {
+				return ProviderApprovalDecision{Allow: true, Granted: []string{"once"}}, nil
+			}
+			writeApproveCalls++
+			return ProviderApprovalDecision{Allow: false, Refused: true, Reason: "unsolicited write"}, nil
+		}
+		cfg.OnFileWrite = func(_ context.Context, ev ACPFileWriteAudit) error {
+			// Verify audit runs BEFORE the file is written to disk.
+			if ev.Outcome == "allowed" {
+				if _, err := os.Stat(allowedPath); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("file already existed when OnFileWrite ran: %v", err)
+				}
+			}
+			mu.Lock()
+			audited = append(audited, ev)
+			mu.Unlock()
+			return nil
+		}
+	})
+	if _, err := peer.answerHandshake("ses_fs"); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	liveTurn(t, peer)
+
+	// Grant permission for allowed.txt via session/request_permission.
+	peer.requestFromServer("perm-1", acpReqRequestPermission, map[string]any{
+		"sessionId": "ses_fs",
+		"toolCall": map[string]any{
+			"toolCallId": "call-edit-1",
+			"kind":       "edit",
+			"rawInput":   map[string]any{"filePath": allowedPath},
+		},
+		"options": []map[string]any{
+			{"optionId": "once", "name": "Allow once", "kind": acpPermissionAllowOnce},
+			{"optionId": "reject", "name": "Reject", "kind": acpPermissionRejectOnce},
+		},
+	})
+	permAns := writeAnswer(t, peer, "perm-1")
+	if permAns["error"] != nil {
+		t.Fatalf("permission answer = %v", permAns)
+	}
+
+	// Writing the approved path succeeds without calling Approve again.
+	peer.requestFromServer("w-ok", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": allowedPath, "content": "approved-body",
+	})
+	if ans := writeAnswer(t, peer, "w-ok"); ans["error"] != nil {
+		t.Fatalf("approved write answer = %v", ans)
+	}
+	if got := mustRead(t, allowedPath); got != "approved-body" {
+		t.Fatalf("allowed.txt = %q", got)
+	}
+
+	// Writing an unapproved sibling path in the same turn is refused.
+	peer.requestFromServer("w-other", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": otherPath, "content": "sneaky",
+	})
+	if code := errorCodeOf(writeAnswer(t, peer, "w-other")); code != acpErrInvalidParams {
+		t.Fatalf("other write code = %d, want %d", code, acpErrInvalidParams)
+	}
+	if _, err := os.Stat(otherPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unapproved sibling path was written: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if writeApproveCalls != 1 {
+		t.Fatalf("writeApproveCalls = %d, want 1 (only for the unapproved sibling)", writeApproveCalls)
+	}
+	if len(audited) != 2 {
+		t.Fatalf("audited = %+v, want 2 events", audited)
+	}
+	if audited[0].Outcome != "allowed" || audited[0].Path != "allowed.txt" || !audited[0].ViaPriorGrant || audited[0].Bytes != len("approved-body") {
+		t.Fatalf("first audit = %+v", audited[0])
+	}
+	if audited[1].Outcome != "refused" || audited[1].Path != "other.txt" || audited[1].ViaPriorGrant {
+		t.Fatalf("second audit = %+v", audited[1])
+	}
+}
+
+func TestACPFS_AuditFailureRefusesWriteFailClosed(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "x.txt")
+	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+		cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			return ProviderApprovalDecision{Allow: true, Granted: req.Requested}, nil
+		}
+		cfg.OnFileWrite = func(context.Context, ACPFileWriteAudit) error {
+			return errors.New("audit ledger offline")
+		}
+	})
+	if _, err := peer.answerHandshake("ses_fs"); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	liveTurn(t, peer)
+	peer.requestFromServer("w-audit-fail", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": target, "content": "must-not-land",
+	})
+	if code := errorCodeOf(writeAnswer(t, peer, "w-audit-fail")); code != acpErrInternal {
+		t.Fatalf("code = %d, want %d", code, acpErrInternal)
+	}
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("write succeeded despite audit failure: %v", err)
+	}
+}
+
+func TestACPFS_PriorGrantExpiresWhenTurnEnds(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "x.txt")
+	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+		cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			if req.Method == acpReqRequestPermission {
+				return ProviderApprovalDecision{Allow: true, Granted: []string{"once"}}, nil
+			}
+			return ProviderApprovalDecision{Allow: false, Refused: true}, nil
+		}
+	})
+	if _, err := peer.answerHandshake("ses_fs"); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	// Turn 1: approve target, then end turn 1.
+	go func() { _, _ = peer.session.Input(context.Background(), "turn 1") }()
+	reqID1, _, _ := peer.nextRequest()
+	peer.requestFromServer("perm-t1", acpReqRequestPermission, map[string]any{
+		"sessionId": "ses_fs",
+		"toolCall": map[string]any{
+			"toolCallId": "call-1",
+			"kind":       "edit",
+			"rawInput":   map[string]any{"filePath": target},
+		},
+		"options": []map[string]any{
+			{"optionId": "once", "name": "Allow once", "kind": acpPermissionAllowOnce},
+		},
+	})
+	if ans := writeAnswer(t, peer, "perm-t1"); ans["error"] != nil {
+		t.Fatalf("perm-t1 = %v", ans)
+	}
+	peer.reply(reqID1, map[string]any{"stopReason": "end_turn"})
+	waitFor(t, "turn 1 ended", func() bool { return peer.session.ActiveTurn() == "" })
+
+	// Turn 2: prior grant from turn 1 must not carry over.
+	liveTurn(t, peer)
+	peer.requestFromServer("w-t2", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": target, "content": "stale-grant",
+	})
+	if code := errorCodeOf(writeAnswer(t, peer, "w-t2")); code != acpErrInvalidParams {
+		t.Fatalf("turn 2 write code = %d, want %d", code, acpErrInvalidParams)
+	}
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale turn 1 grant allowed write in turn 2: %v", err)
+	}
+}
+
+func TestACPFS_IntraWorkspaceSymlinkSwapAfterApprovalRefused(t *testing.T) {
+	t.Run("swapped before open via afterJudged", func(t *testing.T) {
+		dir := t.TempDir()
+		victim := filepath.Join(dir, "victim.txt")
+		target := filepath.Join(dir, "sub", "approved.txt")
+		writeFile(t, victim, "untouched-victim")
+		writeFile(t, target, "before")
+
+		scope := newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		rootReal, rel, err := scope.target(target)
+		if err != nil {
+			t.Fatalf("target: %v", err)
+		}
+		canonical := filepath.Join(rootReal, rel)
+
+		scope.afterJudged = func() {
+			_ = os.Remove(target)
+			_ = os.Symlink(filepath.Join("..", "victim.txt"), target)
+		}
+		var refusal fileRefusal
+		if err := scope.writeFileExpected(canonical, canonical, "pwned", nil); !errors.As(err, &refusal) {
+			t.Fatalf("err = %v, want fileRefusal", err)
+		}
+		if got := mustRead(t, victim); got != "untouched-victim" {
+			t.Fatalf("victim.txt was modified or truncated: %q", got)
+		}
+	})
+
+	t.Run("swapped between Approve and writeFile", func(t *testing.T) {
+		dir := t.TempDir()
+		victim := filepath.Join(dir, "victim.txt")
+		target := filepath.Join(dir, "approved.txt")
+		writeFile(t, victim, "untouched-victim")
+		writeFile(t, target, "before")
+
+		peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+			cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+			cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+				// Simulate an intra-workspace symlink swap racing approval.
+				_ = os.Remove(target)
+				_ = os.Symlink("victim.txt", target)
+				return ProviderApprovalDecision{Allow: true, Granted: req.Requested}, nil
+			}
+		})
+		if _, err := peer.answerHandshake("ses_fs"); err != nil {
+			t.Fatalf("handshake: %v", err)
+		}
+		liveTurn(t, peer)
+		peer.requestFromServer("w-swap", "fs/write_text_file", map[string]any{
+			"sessionId": "ses_fs", "path": target, "content": "pwned",
+		})
+		if code := errorCodeOf(writeAnswer(t, peer, "w-swap")); code != acpErrInvalidParams {
+			t.Fatalf("code = %d, want %d", code, acpErrInvalidParams)
+		}
+		if got := mustRead(t, victim); got != "untouched-victim" {
+			t.Fatalf("victim.txt was modified or truncated: %q", got)
+		}
+	})
+}
+
+func TestACPFS_OnlyWriteToolKindsGrantPriorWriteApproval(t *testing.T) {
+	for _, kind := range []string{"execute", "other", "", "read"} {
+		t.Run("non_write_kind="+kind, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "target.txt")
+			peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+				cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+				cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+					if req.Method == acpReqRequestPermission {
+						return ProviderApprovalDecision{Allow: true, Granted: []string{"once"}}, nil
+					}
+					return ProviderApprovalDecision{Allow: false, Refused: true, Reason: "no prior write grant"}, nil
+				}
+			})
+			if _, err := peer.answerHandshake("ses_fs"); err != nil {
+				t.Fatalf("handshake: %v", err)
+			}
+			liveTurn(t, peer)
+
+			peer.requestFromServer("perm-nonwrite", acpReqRequestPermission, map[string]any{
+				"sessionId": "ses_fs",
+				"toolCall": map[string]any{
+					"toolCallId": "call-nonwrite",
+					"kind":       kind,
+					"rawInput":   map[string]any{"filePath": target},
+				},
+				"options": []map[string]any{
+					{"optionId": "once", "name": "Allow once", "kind": acpPermissionAllowOnce},
+				},
+			})
+			if ans := writeAnswer(t, peer, "perm-nonwrite"); ans["error"] != nil {
+				t.Fatalf("perm answer = %v", ans)
+			}
+
+			peer.requestFromServer("w-after", "fs/write_text_file", map[string]any{
+				"sessionId": "ses_fs", "path": target, "content": "should-fail",
+			})
+			if code := errorCodeOf(writeAnswer(t, peer, "w-after")); code != acpErrInvalidParams {
+				t.Fatalf("kind %q granted write approval: code = %d, want %d", kind, code, acpErrInvalidParams)
+			}
+			if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("kind %q allowed file creation: %v", kind, err)
+			}
+		})
+	}
+}
+
+func TestACPFS_AllowOncePriorGrantIsSingleUse(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "single.txt")
+	peer := newOpenCodePeer(t, func(cfg *DriverSessionConfig) {
+		cfg.files = newFileScope(dir, false, PresetAsk, nil, nil, confine.Mounts{})
+		cfg.Approve = func(_ context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
+			if req.Method == acpReqRequestPermission {
+				return ProviderApprovalDecision{Allow: true, Granted: []string{"once"}}, nil
+			}
+			return ProviderApprovalDecision{Allow: false, Refused: true, Reason: "second write requires new approval"}, nil
+		}
+	})
+	if _, err := peer.answerHandshake("ses_fs"); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	liveTurn(t, peer)
+
+	peer.requestFromServer("perm-once", acpReqRequestPermission, map[string]any{
+		"sessionId": "ses_fs",
+		"toolCall": map[string]any{
+			"toolCallId": "call-write",
+			"kind":       "write",
+			"rawInput":   map[string]any{"filePath": target},
+		},
+		"options": []map[string]any{
+			{"optionId": "once", "name": "Allow once", "kind": acpPermissionAllowOnce},
+		},
+	})
+	if ans := writeAnswer(t, peer, "perm-once"); ans["error"] != nil {
+		t.Fatalf("perm-once = %v", ans)
+	}
+
+	// First write consumes the allow_once prior grant and succeeds.
+	peer.requestFromServer("w-first", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": target, "content": "first",
+	})
+	if ans := writeAnswer(t, peer, "w-first"); ans["error"] != nil {
+		t.Fatalf("first write = %v", ans)
+	}
+	if got := mustRead(t, target); got != "first" {
+		t.Fatalf("after first write = %q, want first", got)
+	}
+
+	// Second write to the same path in the same turn must NOT reuse the consumed allow_once grant.
+	peer.requestFromServer("w-second", "fs/write_text_file", map[string]any{
+		"sessionId": "ses_fs", "path": target, "content": "second-overwrite",
+	})
+	if code := errorCodeOf(writeAnswer(t, peer, "w-second")); code != acpErrInvalidParams {
+		t.Fatalf("second write code = %d, want %d", code, acpErrInvalidParams)
+	}
+	if got := mustRead(t, target); got != "first" {
+		t.Fatalf("second write modified file: %q, want first", got)
+	}
+}
+
+func TestRecordACPFileWriteAuditFailsClosedWithoutData(t *testing.T) {
+	ev := ACPFileWriteAudit{
+		ConversationID: "ses-1",
+		TurnID:         "turn-1",
+		Path:           "x.txt",
+		Outcome:        "allowed",
+	}
+	for _, tc := range []struct {
+		name string
+		m    *Module
+		lr   *liveRun
+	}{
+		{"nil module", nil, &liveRun{runRef: "run-1"}},
+		{"nil dependencies", &Module{}, &liveRun{runRef: "run-1"}},
+		{"nil data", &Module{Dependencies: &Dependencies{}}, &liveRun{runRef: "run-1"}},
+		{"nil liveRun", &Module{Dependencies: &Dependencies{}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.m.recordACPFileWriteAudit(context.Background(), "", tc.lr, providerDriverOpenCode, ev); err == nil {
+				t.Fatalf("recordACPFileWriteAudit(%s) = nil, want fail-closed error", tc.name)
+			}
+		})
 	}
 }

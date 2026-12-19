@@ -88,6 +88,9 @@ type RoomFilesystem struct {
 	Avail       uint64
 	FreeEntries uint64
 	HasEntries  bool
+	// Memory says the filesystem is held in memory (tmpfs, ramfs): what is written there takes
+	// the host's memory.
+	Memory bool
 }
 
 // roomProbe is the filesystem of path (or of the nearest folder above it that exists), and, for a

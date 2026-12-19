@@ -152,7 +152,7 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 
 在软件包安装上，该命令会拒绝：`/usr/bin/olivares` 归软件包管理器所有，因此它以退出码 2 结束，
 不写入任何 unit，并指出升级途径：主机的软件包管理器；在 Olivares AI 设备上则是
-`systemctl start olivares-appliance-update.service`。带 `--enterprise --connect` 时还会指出
+`systemctl start olivares-appliance-update.service`（仅限授权版本；无许可证时会直接退出而不更新，Community 请使用 `sudo dnf upgrade` 更新）。带 `--enterprise --connect` 时还会指出
 `olivares license connect refresh`。检查按路径进行，因此由 `install.sh --bindir /usr/bin` 放在那里的
 二进制文件同样会被拒绝。
 

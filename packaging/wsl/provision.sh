@@ -40,6 +40,50 @@ ROOT="${OLIVARES_WSL_ROOT:-}"
 err() { printf 'olivares wsl: error: %s\n' "$*" >&2; exit 1; }
 say() { printf 'olivares wsl: %s\n' "$*"; }
 
+# Compare two release versions [EPOCH:]MAJOR.MINOR[.PATCH][~rc.N|-rc.N][-DEB_REV]
+# (Debian order: epoch first, then upstream version with a candidate before its release).
+# Prints -1, 0, or 1; exits non-zero if either does not match the scheme.
+compare_version() {
+  awk -v a="$1" -v b="$2" '
+    function parse(v, out,    epoch, rc, base, n, parts) {
+      gsub(/^[ \t]+|[ \t]+$/, "", v)
+      epoch = 0
+      if (v ~ /^[0-9]+:/) {
+        epoch = v
+        sub(/:.*$/, "", epoch)
+        epoch = epoch + 0
+        sub(/^[0-9]+:/, "", v)
+      }
+      if (v ~ /-[0-9A-Za-z.+~]+$/ && v !~ /-rc\.[0-9]+$/) {
+        sub(/-[^-]+$/, "", v)
+      }
+      if (v !~ /^[0-9]+\.[0-9]+(\.[0-9]+)?([~-]rc\.[0-9]+)?$/) return 0
+      rc = 2147483647
+      base = v
+      if (v ~ /[~-]rc\.[0-9]+$/) {
+        sub(/^.*[~-]rc\./, "", v)
+        rc = v + 0
+        sub(/[~-]rc\.[0-9]+$/, "", base)
+      }
+      n = split(base, parts, ".")
+      out[1] = epoch
+      out[2] = parts[1] + 0
+      out[3] = parts[2] + 0
+      out[4] = (n >= 3 ? parts[3] + 0 : 0)
+      out[5] = rc
+      return 1
+    }
+    BEGIN {
+      if (!parse(a, ka) || !parse(b, kb)) exit 2
+      for (i = 1; i <= 5; i++) {
+        if (ka[i] < kb[i]) { print -1; exit 0 }
+        if (ka[i] > kb[i]) { print 1; exit 0 }
+      }
+      print 0
+    }
+  '
+}
+
 version=""
 public_url=""
 listen=all
@@ -75,6 +119,14 @@ installed="$(dpkg-query -W -f='${Version}' olivares 2>/dev/null || true)"
 if [ "$installed" = "$version" ]; then
   say "olivares $version is already installed: not downloading it again"
 else
+  if [ -n "$installed" ]; then
+    cmp_rc="$(compare_version "$installed" "$version")" ||
+      err "cannot compare installed olivares version '$installed' with requested '$version': refusing to proceed"
+    if [ "$cmp_rc" = "1" ]; then
+      err "installed olivares $installed is newer than requested $version: refusing downgrade (install $installed or newer)"
+    fi
+    say "upgrading olivares $installed -> $version (data preserved)"
+  fi
   say "installing the system packages the server needs (systemd, curl, CA certificates)"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q >/dev/null || err "apt-get update failed: is the network up inside WSL?"

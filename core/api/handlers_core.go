@@ -497,6 +497,11 @@ func (s *Server) grantWorkspace(w http.ResponseWriter, r *http.Request, tenant m
 	if workspaceID == "" {
 		return "", true
 	}
+	// Department-confined memberships (workspace_id != "") require Olivares AI Business.
+	if err := s.departmentsEditionRefusal(); err != nil {
+		s.writeError(w, r, err)
+		return "", false
+	}
 	bad := false
 	if verr := s.st.View(r.Context(), tenant, func(sc store.Scope) error {
 		if _, gerr := sc.Workspaces().Get(r.Context(), model.ID(workspaceID)); gerr != nil {

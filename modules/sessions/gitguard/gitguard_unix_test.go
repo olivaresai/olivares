@@ -193,8 +193,8 @@ func TestParseGitInvocationAndEnterRepoCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(strictCands) != 1 || strictCands[0] != "/srv/a/sub/target" {
-		t.Fatalf("strict enterRepoCandidates = %v, want [/srv/a/sub/target]", strictCands)
+	if len(strictCands) != 1 || strictCands[0] != "/srv/a/sub/target/" {
+		t.Fatalf("strict enterRepoCandidates = %v, want [/srv/a/sub/target/]", strictCands)
 	}
 
 	// enterRepoCandidates must NOT collapse symlink/.. lexically.

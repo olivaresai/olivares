@@ -5,11 +5,13 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -1242,4 +1244,111 @@ func TestGrantedSecretOnEveryLaunchPathIsAStandInOrASentence(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Regression test: whenever a granted secret is withheld at launch or fails
+// upstream TLS verification at runtime, the engine emits structured non-secret warnings and
+// records a secret_refused ledger entry without ever leaking the secret value or stand-in.
+func TestGrantedSecretWithholdingAndTLSErrorEmitDiagnostics(t *testing.T) {
+	ctx := context.Background()
+	h := newDoorHarness(t, ":memory:")
+	var logs bytes.Buffer
+	h.m.log = slog.New(slog.NewTextHandler(&logs, nil))
+
+	baseRef := SecretEnvRef{Env: "FACTURAS_TOKEN", Secret: "env/facturas", Grant: facturas.ID, Host: facturas.Host}
+
+	// 1. Withholding when no caller is available to re-check the grant (nobody_to_ask).
+	nobodyRef := baseRef
+	nobodyRef.Withheld = secretWithheldNobodyToAsk
+	pNobody := &CreateRunParams{
+		ProviderHome:     &ProviderHomeSnapshot{Driver: providerDriverClaude},
+		grantedSecretEnv: []SecretEnvRef{nobodyRef},
+	}
+	if err := h.m.settleGrantedSecrets(ctx, h.tenant, "run-diag-nobody", pNobody, Credential{}); err != nil {
+		t.Fatalf("nobody_to_ask settle: %v", err)
+	}
+	if pNobody.secretDoors != nil || pNobody.grantedSecretEnv[0].Withheld != secretWithheldNobodyToAsk {
+		t.Fatalf("nobody_to_ask settled to %+v / doors=%v", pNobody.grantedSecretEnv[0], pNobody.secretDoors)
+	}
+	if !strings.Contains(logs.String(), "reason=nobody_to_ask") || !strings.Contains(logs.String(), "secret=env/facturas") {
+		t.Fatalf("nobody_to_ask warning missing from logs: %s", logs.String())
+	}
+	logs.Reset()
+
+	// 2. Withholding on remote node (another_node).
+	pRemote := &CreateRunParams{
+		ProviderHome:     &ProviderHomeSnapshot{Driver: providerDriverClaude},
+		RunOn:            "remote-node",
+		grantedSecretEnv: []SecretEnvRef{baseRef},
+	}
+	if err := h.m.settleGrantedSecrets(ctx, h.tenant, "run-diag-remote", pRemote, Credential{}); err != nil {
+		t.Fatalf("another_node settle: %v", err)
+	}
+	if pRemote.secretDoors != nil || pRemote.grantedSecretEnv[0].Withheld != secretWithheldAnotherNode {
+		t.Fatalf("another_node settled to %+v / doors=%v", pRemote.grantedSecretEnv[0], pRemote.secretDoors)
+	}
+	if !strings.Contains(logs.String(), "reason=another_node") || !strings.Contains(logs.String(), "secret=env/facturas") {
+		t.Fatalf("another_node warning missing from logs: %s", logs.String())
+	}
+	logs.Reset()
+
+	// 3. Withholding when no session proxy is active (no_session_proxy).
+	pNoProxy := &CreateRunParams{
+		ProviderHome:     &ProviderHomeSnapshot{Driver: providerDriverClaude},
+		Isolation:        IsolationContainer,
+		Transport:        TransportRemoteControl,
+		grantedSecretEnv: []SecretEnvRef{baseRef},
+	}
+	if err := h.m.settleGrantedSecrets(ctx, h.tenant, "run-diag-noproxy", pNoProxy, Credential{}); err != nil {
+		t.Fatalf("no_session_proxy settle: %v", err)
+	}
+	if pNoProxy.secretDoors != nil || pNoProxy.grantedSecretEnv[0].Withheld != secretWithheldNoProxy {
+		t.Fatalf("no_session_proxy settled to %+v / doors=%v", pNoProxy.grantedSecretEnv[0], pNoProxy.secretDoors)
+	}
+	if !strings.Contains(logs.String(), "reason=no_session_proxy") || !strings.Contains(logs.String(), "secret=env/facturas") {
+		t.Fatalf("no_session_proxy warning missing from logs: %s", logs.String())
+	}
+	logs.Reset()
+
+	// 4. Withholding on a proxied launch when the secret's address is refused (address).
+	badHost := facturas
+	badHost.Host = "https://127.0.0.1:8443"
+	h.grants.set(h.ivan, badHost)
+	if _, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.launchAs(h.ivan)); err != nil {
+		t.Fatalf("launch with refused address: %v", err)
+	}
+	requireNoStandIn(t, "refused address", h.fr.lastSpec(), "FACTURAS_TOKEN")
+	if !strings.Contains(logs.String(), "reason=address") || !strings.Contains(logs.String(), "secret=env/facturas") {
+		t.Fatalf("address refusal warning missing from logs: %s", logs.String())
+	}
+	logs.Reset()
+
+	// 5. Runtime upstream TLS failure via SecretDoor.OnTLSError emits one structured warning
+	// and one secret_refused ledger entry, never leaking secret value or stand-in.
+	h.grants.set(h.ivan, facturas)
+	dto, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.launchAs(h.ivan))
+	if err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	spec := h.fr.lastSpec()
+	standIn := requireStandIn(t, "tls-diag", spec, "FACTURAS_TOKEN")
+	door := doorOf(spec)
+	if door == nil || door.OnTLSError == nil {
+		t.Fatal("secret door missing OnTLSError diagnostic callback")
+	}
+	// Trigger twice to verify once-per-(secret,reason) deduplication.
+	door.OnTLSError("facturas.example", "unknown certificate authority")
+	door.OnTLSError("facturas.example", "unknown certificate authority")
+
+	logged := logs.String()
+	if !strings.Contains(logged, "sessions: granted secret withheld from request") || !strings.Contains(logged, "unknown certificate authority") {
+		t.Fatalf("TLS error warning missing from logs: %s", logged)
+	}
+	if form := holdsValue(logged, grantedCanary); form != "" || strings.Contains(logged, standIn) {
+		t.Fatalf("logs leaked secret value or stand-in: %s", logged)
+	}
+	refused := eventsOf(t, h.m, h.tenant, dto.RunRef, "secret_refused")
+	if len(refused) != 1 || !strings.Contains(refused[0], "unknown certificate authority") {
+		t.Fatalf("secret_refused ledger entries = %v, want 1 entry naming unknown certificate authority", refused)
+	}
 }

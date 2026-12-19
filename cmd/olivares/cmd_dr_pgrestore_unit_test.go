@@ -72,6 +72,14 @@ func TestRunPgRestoreIntoArgumentsAndLockHint(t *testing.T) {
 			if got := strings.Contains(err.Error(), "raise max_locks_per_transaction"); got != tc.wantHint {
 				t.Errorf("lock hint present = %v, want %v: %v", got, tc.wantHint, err)
 			}
+			if tc.wantHint {
+				// The remedy is complete in the message: the value, the file and the restart.
+				for _, step := range []string{"max_locks_per_transaction = 256", "postgresql.conf", "run SHOW config_file as a PostgreSQL superuser on the database server", "restart PostgreSQL", "and run the same restore again"} {
+					if !strings.Contains(err.Error(), step) {
+						t.Errorf("the lock hint does not give %q: %v", step, err)
+					}
+				}
+			}
 			if !strings.Contains(err.Error(), "nothing was dropped") {
 				t.Errorf("the failure must say the transaction left everything in place: %v", err)
 			}
@@ -579,6 +587,22 @@ exit 0
 	err = runPgRestoreInto(context.Background(), directInDoubtBin, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", false)
 	if err == nil || !errors.Is(err, errPgRestoreOutcomeUnknown) || strings.Contains(err.Error(), "NONE of the backup's objects or rows were written") {
 		t.Fatalf("direct pg_restore commit-in-doubt must report UNKNOWN rather than NONE: %v", err)
+	}
+
+	// Out of locks and the connection lost: the restore may have committed, so the remedy
+	// never says to run it again before the target has been inspected.
+	lockInDoubtBin, _ := fakePgRestore(t, "HINT: You might need to increase max_locks_per_transaction.\nserver closed the connection unexpectedly")
+	err = runPgRestoreInto(context.Background(), lockInDoubtBin, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", true)
+	if err == nil || !errors.Is(err, errPgRestoreOutcomeUnknown) {
+		t.Fatalf("out of locks with the connection lost must report UNKNOWN: %v", err)
+	}
+	for _, want := range []string{"max_locks_per_transaction = 256", "restart PostgreSQL", "Run the restore again only after the inspection shows that it did not commit"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the remedy of an unknown outcome does not say %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "run the same restore again") {
+		t.Errorf("an unknown outcome must not tell the operator to run the restore again: %v", err)
 	}
 
 	// If pg_restore prints its entire script INCLUDING COMMIT; and then exits 1,

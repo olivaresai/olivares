@@ -7,7 +7,9 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -73,6 +75,11 @@ func (m *Module) validateWorkspaceReadOnlyFoldersServerData(tenant model.TenantI
 		if t := m.serverDataTouched(tenant, in.canonical, personal); t.touches() {
 			return m.serverDataRefusalAtRegistration(in.typed, t)
 		}
+		if fsName, isKernel, kerr := pathKernelVirtualFS(in.canonical); isKernel {
+			return m.serverDataRefusalAtRegistration(in.typed, folderTouch{fsName, touchIs, touchKernelFS})
+		} else if kerr != nil && !errors.Is(kerr, fs.ErrPermission) {
+			m.warnf("sessions: could not verify read-only folder filesystem type; allowing registration", "path", in.canonical, "err", redactErr(kerr))
+		}
 	}
 	return nil
 }
@@ -115,7 +122,14 @@ func (m *Module) readOnlyFolderUseRefusal(ctx context.Context, tenant model.Tena
 		}
 		personal := cleanPersonal != "" && within(cleanPersonal, candidate)
 		if t := m.serverDataTouched(tenant, candidate, personal); t.touches() {
-			return serverDataRefusalAtUse(clean, t)
+			return readOnlyFolderRefusalAtUse(clean, t)
+		}
+		if fsName, isKernel, kerr := pathKernelVirtualFSWithTimeout(ctx, candidate); isKernel {
+			return readOnlyFolderRefusalAtUse(clean, folderTouch{fsName, touchIs, touchKernelFS})
+		} else if errors.Is(kerr, errRootNotResponding) {
+			m.warnf("sessions: read-only folder filesystem type not checked (folder not responding)", "path", clean)
+		} else if kerr != nil && !errors.Is(kerr, fs.ErrNotExist) && !errors.Is(kerr, fs.ErrPermission) && !errors.Is(kerr, context.Canceled) && !errors.Is(kerr, context.DeadlineExceeded) {
+			m.warnUndecidedFSOnce(clean, "sessions: could not verify read-only folder filesystem type; allowing use", "path", clean, "err", redactErr(kerr))
 		}
 		if t := readOnlyFolderOverlap(registered, tenant, id, owner, candidate); t.touches() {
 			return serverDataRefusalAtUse(clean, t)

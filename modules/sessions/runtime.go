@@ -58,6 +58,8 @@ type runtimeState struct {
 
 	launchObserver        runtimeLaunchObserverState
 	factsCache            runFactsCache
+	queuedAuthMu          sync.Mutex
+	queuedRefs            map[string]auth.PrincipalRef
 	skillsMu              sync.Mutex
 	skillDeliveries       map[string]*sessionSkillDelivery
 	sessionSkills         SessionSkillsSource
@@ -74,6 +76,7 @@ type runtimeState struct {
 	// personalMu keeps one person's first two requests from registering it twice.
 	personalFilesRoot string
 	personalMu        sync.Mutex
+	undecidedFSWarned sync.Map
 	// attachmentRoot is where images attached to a message are kept (run_attachment.go).
 	// Empty refuses attaching with a 503.
 	attachmentRoot string
@@ -1098,7 +1101,11 @@ func launchIntentFor(ctx context.Context, action LaunchAction, runRef string, p 
 	if !p.runDeadline.IsZero() {
 		intent.RunDeadlineAt = model.NewTimestamp(p.runDeadline).String()
 	}
-	intent.LauncherPrincipal, _ = api.RequestPrincipal(ctx)
+	if launcher, ok := api.RequestPrincipal(ctx); ok {
+		intent.LauncherPrincipal = launcher
+	} else if launcher, ok := engineResumeFrom(ctx); ok {
+		intent.LauncherPrincipal = launcher
+	}
 	// The authenticated identity wins; the actor-derived form stays for
 	// in-process callers that name an agent actor directly and never had a
 	// separate AgentRef to give.
@@ -1595,7 +1602,11 @@ func (m *Module) createRunInternal(
 	// and its run belong to the department, the one place they work. A work item
 	// or an orchestration grant names its own workspace, which already held to theirs.
 	if identityWorkspace.IsZero() && work == nil {
-		if caller, ok := api.RequestPrincipal(ctx); ok {
+		caller, ok := api.RequestPrincipal(ctx)
+		if !ok {
+			caller, ok = engineResumeFrom(ctx)
+		}
+		if ok {
 			if department, confined := caller.ConfinedWorkspaceIn(tenant); confined {
 				identityWorkspace = department
 			}
@@ -3525,76 +3536,92 @@ func (m *Module) cleanupRunWith(ctx context.Context, tenant model.TenantID, runR
 	if err := m.refuseUncollectedProcess(tenant, runRef, state, "cleanup"); err != nil {
 		return runDTO{}, err
 	}
-	// After collection is confirmed, decide the worktree before revocation:
-	// refuse to destroy work until the caller confirms discarding it.
-	worktreeDetail, err := m.releaseRunWorktree(ctx, tenant, rec, runRef, opts.DiscardWorktree)
-	if err != nil {
-		return runDTO{}, err
-	}
-	if err := m.revokeStoredRuntimeCredentials(ctx, tenant, rec); err != nil {
-		return runDTO{}, err
-	}
-	m.rt.dropLive(tenant, runRef) // free the ring (the process is already gone)
-	detail := "session released (on-disk transcript purge deferred)"
-	// The ledger states WHICH of the outcomes happened. "Removed" used to be
-	// reported for a directory that was already gone and for a link that was
-	// unlinked while its target survived; a release is evidence, and evidence that
-	// says the same thing about three different events is worth nothing.
-	switch res := m.removeOwnRunWorkspaceDir(ctx, tenant, rec); res.outcome {
-	case purgeRemoved:
-		detail = "session released (its own workspace directory removed; provider transcript purge deferred)"
-	case purgeNothingThere:
-		detail = "session released (no directory of its own was there to remove; provider transcript purge deferred)"
-	case purgeKept:
-		// The bytes are somebody's registered workspace now — the directory itself
-		// or something inside it — or this node could not prove it may remove them.
-		// Naming the registration, and distinguishing "somebody owns this" from
-		// "this node could not finish asking", is the difference between a ledger an
-		// operator can act on and one that just stops mentioning the directory.
-		switch res.kept {
-		case keptRegisteredAtThePath:
-			detail = "session released (its workspace directory kept: workspace " + res.heldBy +
-				" is registered at that path; provider transcript purge deferred)"
-		case keptRegisteredInside:
-			detail = "session released (its workspace directory kept: workspace " + res.heldBy +
-				" is registered inside it; provider transcript purge deferred)"
-		case keptRegistryUnreadable:
-			detail = "session released (nothing was removed: this node could not read the workspace " +
-				"registry, so what is registered there is unknown; provider transcript purge deferred)"
-		case keptRegistryUnbounded:
-			detail = "session released (nothing was removed: this tenant has more registered " +
-				"workspaces than a release reads, so none registered inside that directory could be " +
-				"ruled out; provider transcript purge deferred)"
-		default:
-			detail = "session released (nothing was removed: this node could not prove the directory " +
-				"is one it created; provider transcript purge deferred)"
+	// A legal hold over the session, its launcher, its agent, its registered folder or the
+	// tenant keeps its worktree, workspace directory, checkpoints and resume linkage. It is
+	// asked under the store's disposition barrier before anything is revoked or removed.
+	var updated model.Record
+	err = m.underLegalHolds(ctx, tenant, "session-cleanup", func(ctx context.Context) error {
+		if err := m.guardRunDestructionHold(ctx, tenant, runRef, "the session's stored material",
+			"this session's stored material is under a legal hold; it cannot be released until the hold is released"); err != nil {
+			return err
 		}
-	}
-	if worktreeDetail != "" {
-		detail += "; " + worktreeDetail
-	}
-	updated, err := m.transition(ctx, tenant, runRef, transitionInput{
-		event: "cleaned", toState: stateCleaned,
-		detail: detail,
-		actor:  actor, actorKind: actorKind,
-		mutate: func(rec model.Record) { rec[colClaudeSessionID] = nil },
+		holdWindow("session-cleanup", "destroy")
+		// After collection is confirmed, decide the worktree before revocation:
+		// refuse to destroy work until the caller confirms discarding it.
+		worktreeDetail, err := m.releaseRunWorktree(ctx, tenant, rec, runRef, opts.DiscardWorktree)
+		if err != nil {
+			return err
+		}
+		if err := m.revokeStoredRuntimeCredentials(ctx, tenant, rec); err != nil {
+			return err
+		}
+		m.rt.dropLive(tenant, runRef) // free the ring (the process is already gone)
+		detail := "session released (on-disk transcript purge deferred)"
+		// The ledger states WHICH of the outcomes happened. "Removed" used to be
+		// reported for a directory that was already gone and for a link that was
+		// unlinked while its target survived; a release is evidence, and evidence that
+		// says the same thing about three different events is worth nothing.
+		switch res := m.removeOwnRunWorkspaceDir(ctx, tenant, rec); res.outcome {
+		case purgeRemoved:
+			detail = "session released (its own workspace directory removed; provider transcript purge deferred)"
+		case purgeNothingThere:
+			detail = "session released (no directory of its own was there to remove; provider transcript purge deferred)"
+		case purgeKept:
+			// The bytes are somebody's registered workspace now — the directory itself
+			// or something inside it — or this node could not prove it may remove them.
+			// Naming the registration, and distinguishing "somebody owns this" from
+			// "this node could not finish asking", is the difference between a ledger an
+			// operator can act on and one that just stops mentioning the directory.
+			switch res.kept {
+			case keptRegisteredAtThePath:
+				detail = "session released (its workspace directory kept: workspace " + res.heldBy +
+					" is registered at that path; provider transcript purge deferred)"
+			case keptRegisteredInside:
+				detail = "session released (its workspace directory kept: workspace " + res.heldBy +
+					" is registered inside it; provider transcript purge deferred)"
+			case keptRegistryUnreadable:
+				detail = "session released (nothing was removed: this node could not read the workspace " +
+					"registry, so what is registered there is unknown; provider transcript purge deferred)"
+			case keptRegistryUnbounded:
+				detail = "session released (nothing was removed: this tenant has more registered " +
+					"workspaces than a release reads, so none registered inside that directory could be " +
+					"ruled out; provider transcript purge deferred)"
+			default:
+				detail = "session released (nothing was removed: this node could not prove the directory " +
+					"is one it created; provider transcript purge deferred)"
+			}
+		}
+		if worktreeDetail != "" {
+			detail += "; " + worktreeDetail
+		}
+		updated, err = m.transition(ctx, tenant, runRef, transitionInput{
+			event: "cleaned", toState: stateCleaned,
+			detail: detail,
+			actor:  actor, actorKind: actorKind,
+			mutate: func(rec model.Record) { rec[colClaudeSessionID] = nil },
+		})
+		if err != nil {
+			return err
+		}
+		// A released session leaves every pinned group and drops every snooze
+		// and done mark. The release has committed, so a failure here must not
+		// be reported as a failed release: the read paths refuse to mark a cleaned run
+		// anyway (decorateRunPin, decorateRunMark), which makes a row left behind
+		// invisible, not wrong.
+		// Detached from the caller's cancellation, and bounded: the tenant's holds wait for this destruction.
+		dropCtx, cancelDrop := context.WithTimeout(context.WithoutCancel(ctx), detachedStoreWriteBound)
+		defer cancelDrop()
+		if err := m.Data.Mutate(dropCtx, tenant, func(sc store.Scope) error {
+			return dropPersonalRunState(dropCtx, sc, runRef)
+		}); err != nil {
+			m.warnf("sessions: the pins and marks of a released session were not removed", "run_ref", runRef, "error", err)
+		}
+		m.removeCheckpoints(tenant, runRef) // copies of its files (run_checkpoints.go)
+		return nil
 	})
 	if err != nil {
 		return runDTO{}, err
 	}
-	// A released session leaves every pinned group and drops every snooze
-	// and done mark. The release has committed, so a failure here must not
-	// be reported as a failed release: the read paths refuse to mark a cleaned run
-	// anyway (decorateRunPin, decorateRunMark), which makes a row left behind
-	// invisible, not wrong.
-	// Detached from the caller's cancellation: the release is done either way.
-	dropCtx := context.WithoutCancel(ctx)
-	if err := m.Data.Mutate(dropCtx, tenant, func(sc store.Scope) error {
-		return dropPersonalRunState(dropCtx, sc, runRef)
-	}); err != nil {
-		m.warnf("sessions: the pins and marks of a released session were not removed", "run_ref", runRef, "error", err)
-	}
-	m.removeCheckpoints(tenant, runRef) // copies of its files (run_checkpoints.go)
 	return m.toRunDTO(updated), nil
 }
 

@@ -136,6 +136,15 @@ type Module struct {
 	managedStopAdmissionTimeout time.Duration
 	// holdGate is the legal-hold gate for folder edits (workspace_records.go); nil = no holds.
 	holdGate HoldGate
+	// scheduler drives K3 recurring session schedules (schedule_worker.go).
+	scheduler *ScheduleWorker
+
+	// netfolderHost is the optional host mount helper seam for network folders (netfolder_api.go).
+	// When nil, POST refuses requests that need a host mount or carry smb_password and only
+	// registers folders declared with host_already_mounted=true.
+	netfolderHost NetfolderHost
+	// netfolderMountRoot overrides defaultNetfolderMountRoot when configured (e.g. in tests).
+	netfolderMountRoot string
 
 	mu     sync.Mutex
 	cancel func()
@@ -250,7 +259,7 @@ func (m *Module) Start(ctx context.Context) error {
 		m.log.Warn("sessions: started without a data handle; live operation will not persist")
 	}
 	m.startStopSweep()
-	m.nameRefusedFolders(ctx)
+	go m.nameRefusedFolders(ctx)
 	// Before the engine's own recovery reads a run as one it died with and resumes it.
 	m.stopRestoredRuns(ctx)
 	m.stopOrphanedRuns(ctx)
@@ -298,6 +307,9 @@ func (m *Module) RecoverWaitingLaunchesForAllTenants(ctx context.Context) {
 	}
 	m.resumeEngineStoppedRuns(tenants)
 	m.startLimitResumeWorker(tenants)
+	if m.Data != nil {
+		_ = m.ScheduleWorker().Start(ctx)
+	}
 }
 
 // Stop unsubscribes, terminates every supervised Claude Code process (their
@@ -312,7 +324,11 @@ func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
+	sched := m.scheduler
 	m.mu.Unlock()
+	if sched != nil {
+		_ = sched.Stop(ctx)
+	}
 	if cancel != nil {
 		cancel()
 	}

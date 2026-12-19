@@ -32,10 +32,13 @@ param(
   # The name or address other machines type. Empty: this PC's full name as Windows resolves it.
   # Passkeys need a DNS name; an explicit IP address works for password sign-in only.
   [string]$PublicHost = '',
-  [string]$Name = 'Olivares',
+  [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')][string]$Name = 'Olivares',
   [string]$Dir = '',
   [switch]$NoAutostart,
-  [switch]$NoBrowser
+  [switch]$NoBrowser,
+  [switch]$Silent,
+  [switch]$Uninstall,
+  [switch]$KeepData
 )
 
 $OlivaresRepo = 'olivaresai/olivares'
@@ -295,6 +298,88 @@ function Test-OlivaresOwned([bool]$HasMarker, [string]$BasePath, [string]$Locati
   return [string]::Equals((& $norm $BasePath), (& $norm $Location), [StringComparison]::OrdinalIgnoreCase)
 }
 
+# Validate the WSL distribution name before using it in paths or recursive deletes.
+function Assert-OlivaresName([string]$DistroName) {
+  if (-not $DistroName -or $DistroName -eq '.' -or $DistroName -eq '..' -or $DistroName -match '[/\\]' -or $DistroName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
+    Stop-OlivaresInstall "-Name must start with a letter or digit and contain only letters, digits, '.', '_', or '-' (1-64 chars): '$DistroName'"
+  }
+}
+
+# Per-distro kept-data directory and disk path so uninstalls never overwrite another distro's disk.
+function Get-OlivaresKeptDirPath([string]$OlivaresDir, [string]$DistroName) {
+  Assert-OlivaresName $DistroName
+  return (Join-Path (Join-Path $OlivaresDir 'Kept data') $DistroName)
+}
+
+function Get-OlivaresKeptDiskPath([string]$OlivaresDir, [string]$DistroName) {
+  return (Join-Path (Get-OlivaresKeptDirPath $OlivaresDir $DistroName) 'ext4.vhdx')
+}
+
+# Move a distribution's ext4.vhdx into its kept-data slot without overwriting an existing backup.
+function Move-OlivaresKeptDisk([string]$SourceDisk, [string]$DestDisk) {
+  if (-not $SourceDisk -or -not (Test-Path -LiteralPath $SourceDisk)) {
+    Stop-OlivaresInstall "cannot keep data: disk not found at '$SourceDisk' (refusing to unregister)"
+  }
+  if (Test-Path -LiteralPath $DestDisk) {
+    Stop-OlivaresInstall "kept data already exists at ${DestDisk}: remove or move it before running -Uninstall -KeepData"
+  }
+  $destDir = Split-Path -Parent $DestDisk
+  New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+  Move-Item -LiteralPath $SourceDisk -Destination $DestDisk
+}
+
+# Fail closed before deleting a distribution folder if any .vhdx still exists inside it.
+function Assert-OlivaresNoVhdx([string]$DirPath) {
+  if (-not $DirPath -or -not (Test-Path -LiteralPath $DirPath)) { return }
+  $remaining = @(Get-ChildItem -LiteralPath $DirPath -Recurse -Filter '*.vhdx' -File -ErrorAction SilentlyContinue)
+  if ($remaining.Count -gt 0) {
+    Stop-OlivaresInstall "refusing to delete $DirPath because it still contains a virtual disk ($($remaining[0].FullName))"
+  }
+}
+
+# The .wslconfig text produced by applying this command's mirrored-mode transform to $BeforeText.
+function Get-OlivaresExpectedWslConfig([string]$BeforeText) {
+  $mode = Set-OlivaresMirroredMode $BeforeText
+  $loopback = Set-OlivaresHostLoopback $mode.Text
+  return $loopback.Text
+}
+
+# The .wslconfig this command writes when the user had none: removed again on uninstall.
+function Get-OlivaresOwnWslConfig {
+  return (Get-OlivaresExpectedWslConfig '')
+}
+
+# Restore .wslconfig from backup only if it still equals our exact transform of the backup.
+function Restore-OlivaresWslConfig([string]$ConfigPath) {
+  $backup = "$ConfigPath.before-olivares"
+  if (Test-Path -LiteralPath $backup) {
+    $beforeText = [IO.File]::ReadAllText($backup)
+    $expected = Get-OlivaresExpectedWslConfig $beforeText
+    if ((Test-Path -LiteralPath $ConfigPath) -and ([IO.File]::ReadAllText($ConfigPath) -eq $expected)) {
+      Move-Item -LiteralPath $backup -Destination $ConfigPath -Force
+      return 'restored'
+    }
+    Write-OlivaresStep "leaving $ConfigPath untouched because it changed after install (backup kept at $backup)"
+    return 'kept'
+  } elseif ((Test-Path -LiteralPath $ConfigPath) -and ([IO.File]::ReadAllText($ConfigPath) -eq (Get-OlivaresOwnWslConfig))) {
+    Remove-Item -LiteralPath $ConfigPath -Force
+    return 'removed'
+  }
+  return 'unchanged'
+}
+
+# Validate flag combinations before touching the machine.
+function Assert-OlivaresOptions([bool]$UninstallMode, [bool]$KeepDataFlag) {
+  if ($KeepDataFlag -and -not $UninstallMode) {
+    Stop-OlivaresInstall '-KeepData can only be used with -Uninstall'
+  }
+}
+
+# Whether to open the console in the browser at the end of an install.
+function Test-OlivaresOpenBrowser([bool]$NoBrowserFlag, [bool]$SilentFlag) {
+  return (-not $NoBrowserFlag) -and (-not $SilentFlag)
+}
+
 # Where the server listens: loopback only for -Network None, every interface for the LAN modes.
 function Get-OlivaresListenMode([string]$NetworkMode) {
   if ($NetworkMode -eq 'None') { return 'local' }
@@ -346,6 +431,50 @@ ROOT="${OLIVARES_WSL_ROOT:-}"
 err() { printf 'olivares wsl: error: %s\n' "$*" >&2; exit 1; }
 say() { printf 'olivares wsl: %s\n' "$*"; }
 
+# Compare two release versions [EPOCH:]MAJOR.MINOR[.PATCH][~rc.N|-rc.N][-DEB_REV]
+# (Debian order: epoch first, then upstream version with a candidate before its release).
+# Prints -1, 0, or 1; exits non-zero if either does not match the scheme.
+compare_version() {
+  awk -v a="$1" -v b="$2" '
+    function parse(v, out,    epoch, rc, base, n, parts) {
+      gsub(/^[ \t]+|[ \t]+$/, "", v)
+      epoch = 0
+      if (v ~ /^[0-9]+:/) {
+        epoch = v
+        sub(/:.*$/, "", epoch)
+        epoch = epoch + 0
+        sub(/^[0-9]+:/, "", v)
+      }
+      if (v ~ /-[0-9A-Za-z.+~]+$/ && v !~ /-rc\.[0-9]+$/) {
+        sub(/-[^-]+$/, "", v)
+      }
+      if (v !~ /^[0-9]+\.[0-9]+(\.[0-9]+)?([~-]rc\.[0-9]+)?$/) return 0
+      rc = 2147483647
+      base = v
+      if (v ~ /[~-]rc\.[0-9]+$/) {
+        sub(/^.*[~-]rc\./, "", v)
+        rc = v + 0
+        sub(/[~-]rc\.[0-9]+$/, "", base)
+      }
+      n = split(base, parts, ".")
+      out[1] = epoch
+      out[2] = parts[1] + 0
+      out[3] = parts[2] + 0
+      out[4] = (n >= 3 ? parts[3] + 0 : 0)
+      out[5] = rc
+      return 1
+    }
+    BEGIN {
+      if (!parse(a, ka) || !parse(b, kb)) exit 2
+      for (i = 1; i <= 5; i++) {
+        if (ka[i] < kb[i]) { print -1; exit 0 }
+        if (ka[i] > kb[i]) { print 1; exit 0 }
+      }
+      print 0
+    }
+  '
+}
+
 version=""
 public_url=""
 listen=all
@@ -381,6 +510,14 @@ installed="$(dpkg-query -W -f='${Version}' olivares 2>/dev/null || true)"
 if [ "$installed" = "$version" ]; then
   say "olivares $version is already installed: not downloading it again"
 else
+  if [ -n "$installed" ]; then
+    cmp_rc="$(compare_version "$installed" "$version")" ||
+      err "cannot compare installed olivares version '$installed' with requested '$version': refusing to proceed"
+    if [ "$cmp_rc" = "1" ]; then
+      err "installed olivares $installed is newer than requested $version: refusing downgrade (install $installed or newer)"
+    fi
+    say "upgrading olivares $installed -> $version (data preserved)"
+  fi
   say "installing the system packages the server needs (systemd, curl, CA certificates)"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q >/dev/null || err "apt-get update failed: is the network up inside WSL?"
@@ -562,6 +699,7 @@ function Install-Olivares {
   if ($Network -eq 'Mirrored' -and $build -lt 22621) {
     Stop-OlivaresInstall "mirrored networking needs Windows 11 22H2 (build 22621) or later; this is build $build. Run again with -Network PortProxy"
   }
+  Assert-OlivaresName $Name
   $olivaresDir = if ($Dir) { $Dir } else { Join-Path $env:LOCALAPPDATA 'Olivares' }
   $release = $Version
   if (-not $release) {
@@ -662,14 +800,27 @@ function Install-Olivares {
       }
       Write-OlivaresStep "distribution $Name exists: keeping it and its data"
     } else {
-      $image = Get-OlivaresDebianImage (Invoke-WebRequest -UseBasicParsing $WslManifestUrl).Content $arch
-      $file = Join-Path $tmp 'debian.tar.gz'
-      Write-OlivaresStep "downloading Microsoft's Debian WSL image"
-      Save-OlivaresDebianImage $image $file
       $location = Join-Path $olivaresDir $Name
-      New-Item -ItemType Directory -Force -Path $location | Out-Null
-      & wsl.exe --import $Name $location $file --version 2
-      if ($LASTEXITCODE -ne 0) { Stop-OlivaresInstall "wsl --import of $Name failed (see the message above)" }
+      $keptDisk = Get-OlivaresKeptDiskPath $olivaresDir $Name
+      if (Test-Path -LiteralPath $keptDisk) {
+        Write-OlivaresStep 'reattaching the Olivares AI data kept by the earlier uninstall'
+        New-Item -ItemType Directory -Force -Path $location | Out-Null
+        $disk = Join-Path $location 'ext4.vhdx'
+        Move-Item -LiteralPath $keptDisk -Destination $disk -Force
+        & wsl.exe --import-in-place $Name $disk
+        if ($LASTEXITCODE -ne 0) {
+          Move-Item -LiteralPath $disk -Destination $keptDisk -Force
+          Stop-OlivaresInstall "wsl --import-in-place of $Name failed (see the message above)"
+        }
+      } else {
+        $image = Get-OlivaresDebianImage (Invoke-WebRequest -UseBasicParsing $WslManifestUrl).Content $arch
+        $file = Join-Path $tmp 'debian.tar.gz'
+        Write-OlivaresStep "downloading Microsoft's Debian WSL image"
+        Save-OlivaresDebianImage $image $file
+        New-Item -ItemType Directory -Force -Path $location | Out-Null
+        & wsl.exe --import $Name $location $file --version 2
+        if ($LASTEXITCODE -ne 0) { Stop-OlivaresInstall "wsl --import of $Name failed (see the message above)" }
+      }
     }
 
     # --- 5. the recipe, inside the distribution, as root --------------------------------
@@ -747,9 +898,94 @@ foreach (`$p in 8443, 8444) {
   } else {
     Write-OlivaresStep "console on this PC: $consoleUrl/ (password sign-in)   from other machines: $publicUrl/ (CA page: $publicUrl/trust)"
   }
-  Write-OlivaresStep "manage it: wsl -d $Name -u root -- systemctl status olivares   remove it: see INSTALL.md, Windows"
-  if (-not $NoBrowser) { Start-Process $consoleUrl }
+  Write-OlivaresStep "manage it: wsl -d $Name -u root -- systemctl status olivares   remove it: rerun with -Uninstall (add -KeepData to keep server data)"
+  if (Test-OlivaresOpenBrowser $NoBrowser $Silent) { Start-Process $consoleUrl }
+}
+
+function Uninstall-Olivares {
+  Set-StrictMode -Version 3
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  $env:WSL_UTF8 = '1'
+
+  if ([Environment]::OSVersion.Platform -ne 'Win32NT') { Stop-OlivaresInstall 'this command is for Windows; on Linux use install.sh (see INSTALL.md)' }
+  $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+  if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Stop-OlivaresInstall 'removing Olivares AI needs administrator rights: open PowerShell with "Run as administrator" and run the command again'
+  }
+  Assert-OlivaresName $Name
+  $olivaresDir = if ($Dir) { $Dir } else { Join-Path $env:LOCALAPPDATA 'Olivares' }
+  $location = Join-Path $olivaresDir $Name
+  $keptRoot = Join-Path $olivaresDir 'Kept data'
+  $keptDir = Get-OlivaresKeptDirPath $olivaresDir $Name
+  $keptDisk = Get-OlivaresKeptDiskPath $olivaresDir $Name
+  $task = "Olivares AI ($Name)"
+
+  Write-OlivaresStep "removing Olivares AI (distribution $Name, keep data: $([bool]$KeepData))"
+  Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName "$task port proxy" -Confirm:$false -ErrorAction SilentlyContinue
+
+  if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
+    Get-NetFirewallHyperVRule -Name 'Olivares-AI' -ErrorAction SilentlyContinue | Remove-NetFirewallHyperVRule
+  }
+  Get-NetFirewallRule -DisplayName 'Olivares AI (WSL 2 port proxy)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  foreach ($p in $OlivaresPorts) {
+    Invoke-OlivaresQuiet netsh.exe @('interface', 'portproxy', 'delete', 'v4tov4', 'listenaddress=0.0.0.0', "listenport=$p") | Out-Null
+  }
+
+  if ((Invoke-OlivaresQuiet wsl.exe @('--version')) -eq 0 -and (Get-OlivaresDistributions) -contains $Name) {
+    $hasMarker = (Invoke-OlivaresQuiet wsl.exe @('-d', $Name, '-u', 'root', '--exec', '/bin/cat', '/etc/olivares/wsl-distribution')) -eq 0
+    $basePath = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction SilentlyContinue |
+      Get-ItemProperty | Where-Object { $_.PSObject.Properties.Name -contains 'DistributionName' -and $_.DistributionName -eq $Name } |
+      ForEach-Object { [string]$_.BasePath }) | Select-Object -First 1
+    if (-not (Test-OlivaresOwned $hasMarker $basePath $location)) {
+      Stop-OlivaresInstall "a WSL distribution named $Name exists and was not made by this command: refusing to remove it"
+    }
+    Invoke-OlivaresQuiet wsl.exe @('--terminate', $Name) | Out-Null
+    if ($KeepData) {
+      $disk = Join-Path $location 'ext4.vhdx'
+      if (-not (Test-Path -LiteralPath $disk) -and $basePath) {
+        $normBase = ($basePath -replace '^\\\\\?\\', '').TrimEnd('\', '/')
+        $disk = Join-Path $normBase 'ext4.vhdx'
+      }
+      if (Test-Path -LiteralPath $disk) {
+        if (Test-Path -LiteralPath $keptDisk) {
+          Stop-OlivaresInstall "kept data already exists at ${keptDisk}: remove or move it before running -Uninstall -KeepData for $Name"
+        }
+        Invoke-OlivaresQuiet wsl.exe @('--shutdown') | Out-Null
+        Move-OlivaresKeptDisk $disk $keptDisk
+        Write-OlivaresStep "your Olivares AI data is kept in $keptDisk; running install.ps1 again reattaches it"
+      } else {
+        Stop-OlivaresInstall "cannot keep data for ${Name}: ext4.vhdx was not found in $location (refusing to unregister $Name)"
+      }
+    }
+    $r = Invoke-OlivaresShown wsl.exe @('--unregister', $Name)
+    if ($r.Code -ne 0 -and -not $KeepData) {
+      Stop-OlivaresInstall "wsl --unregister of $Name failed: $($r.Text)"
+    }
+  }
+
+  Remove-Item -LiteralPath (Join-Path $olivaresDir 'portproxy.ps1') -Force -ErrorAction SilentlyContinue
+  Assert-OlivaresNoVhdx $location
+  Remove-Item -LiteralPath $location -Recurse -Force -ErrorAction SilentlyContinue
+  if (-not $KeepData) {
+    Remove-Item -LiteralPath $keptDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Test-Path -LiteralPath $keptRoot) -and @(Get-ChildItem -LiteralPath $keptRoot -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+      Remove-Item -LiteralPath $keptRoot -Force -ErrorAction SilentlyContinue
+    }
+    if ((Test-Path -LiteralPath $olivaresDir) -and @(Get-ChildItem -LiteralPath $olivaresDir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+      Remove-Item -LiteralPath $olivaresDir -Force -ErrorAction SilentlyContinue
+    }
+  }
+
+  $cfg = Join-Path $env:USERPROFILE '.wslconfig'
+  Restore-OlivaresWslConfig $cfg | Out-Null
+
+  Write-OlivaresStep 'Olivares AI is removed. WSL itself stays: other programs may use it.'
 }
 
 # scripts/test-install-ps1.ps1 loads the functions above without running anything.
-if ($env:OLIVARES_INSTALL_PS1_LIBRARY -ne '1') { Install-Olivares }
+if ($env:OLIVARES_INSTALL_PS1_LIBRARY -ne '1') {
+  Assert-OlivaresOptions $Uninstall $KeepData
+  if ($Uninstall) { Uninstall-Olivares } else { Install-Olivares }
+}

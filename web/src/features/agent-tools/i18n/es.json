@@ -186,7 +186,8 @@
     "menu": "Opciones de {{name}}",
     "update": "Actualizar",
     "updateTo": "Actualizar a {{version}}",
-    "details": "Detalles de la instalación"
+    "details": "Detalles de la instalación",
+    "updateUnavailable": "Las actualizaciones no están disponibles en este momento."
   },
   "details": {
     "title": "{{name}}: detalles de la instalación",

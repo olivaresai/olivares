@@ -88,6 +88,19 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	// non-loopback bind unless the operator explicitly accepts the risk. The
 	// non-cooperative eBPF backstop is the supported way to capture off-host
 	// activity (docs/SECURITY-HARDENING.md, §6).
+	if !s.cfg.enableGRPC && !s.cfg.enableHTTP {
+		return fmt.Errorf("claude: both OTLP/gRPC and OTLP/HTTP are disabled; nothing to receive")
+	}
+	if s.cfg.enableGRPC {
+		if err := validateOTLPBind(s.cfg.grpcAddr, s.cfg.authToken); err != nil {
+			return fmt.Errorf("claude: bind OTLP/gRPC %s: %w", s.cfg.grpcAddr, err)
+		}
+	}
+	if s.cfg.enableHTTP {
+		if err := validateOTLPBind(s.cfg.httpAddr, s.cfg.authToken); err != nil {
+			return fmt.Errorf("claude: bind OTLP/HTTP %s: %w", s.cfg.httpAddr, err)
+		}
+	}
 	// One admission point for every socket this product opens.
 	if s.cfg.enableGRPC {
 		lis, err := netbind.Listen(context.Background(), "tcp", s.cfg.grpcAddr, s.bindPolicy("OTLP/gRPC receiver"))
@@ -103,9 +116,6 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 			return fmt.Errorf("claude: bind OTLP/HTTP %s: %w", s.cfg.httpAddr, err)
 		}
 		s.httpLis = lis
-	}
-	if !s.cfg.enableGRPC && !s.cfg.enableHTTP {
-		return fmt.Errorf("claude: both OTLP/gRPC and OTLP/HTTP are disabled; nothing to receive")
 	}
 	return nil
 }
@@ -180,6 +190,7 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 		labelKeys:     s.cfg.resourceLabels,
 		now:           now,
 	}
+	rcv.setAuthToken(s.cfg.authToken)
 
 	var servers sync.WaitGroup
 	grpcSrv, httpSrv, httpLis := s.takeServers(rcv)

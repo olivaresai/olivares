@@ -83,7 +83,7 @@ func NewGCP(cfg GCPConfig) (*GCP, error) {
 	}
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = defaultKMSHTTPClient()
 	}
 	base := cfg.BaseURL
 	if base == "" {

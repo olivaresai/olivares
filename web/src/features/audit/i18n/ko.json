@@ -26,7 +26,8 @@
     "verified": "체인 검증 완료",
     "invalid": "체인 또는 체크포인트 검증 실패",
     "localCheck": "이 서버의 키로 체인 연결과 서명된 체크포인트를 확인합니다.",
-    "cliHint": "이벤트 서명을 포함한 전체 오프라인 검증을 수행하려면 다음을 실행하세요:"
+    "cliHint": "이벤트 서명을 포함한 전체 오프라인 검증을 수행하려면 다음을 실행하세요:",
+    "selectOrganization": "감사 체인을 검증할 조직을 선택하세요."
   },
   "notice": {
     "signedAt": "체인 검증됨 · {{time}} 체크포인트로 항목 {{seq}}까지 증명됨",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "프로바이더 키 추가됨",
     "sessions_provider_record_repoint": "프로바이더 키 주소 변경됨",
     "sessions_provider_record_change_refused": "프로바이더 키 변경 거부됨",
+    "sessions_run_acp_file_write": "세션이 ACP를 통해 파일 작성함",
     "sessions_run_activity": "세션 활동 조회됨",
     "sessions_run_activity_agent": "세션의 에이전트 활동 조회됨",
     "sessions_run_agent_start": "다른 세션이 세션을 시작함",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "폴더 제한 해제됨",
     "sessions_providers_assigned": "프로바이더 할당 규칙 기록됨",
     "sessions_providers_lifted": "프로바이더 할당 규칙 해제됨",
-    "sessions_restrictions_lifted": "저장된 제어 해제됨"
+    "sessions_restrictions_lifted": "저장된 제어 해제됨",
+    "sessions_run_queue_dispatch_denied": "대기열의 세션 메시지 전달이 거부됨",
+    "governance_approval_workspace_drift_blocked": "작업 공간 변경으로 승인이 차단됨",
+    "governance_approval_workspace_drift_verified": "승인용 작업 공간 스냅샷이 확인됨",
+    "sessions_proxy_policy_block": "콘텐츠 정책에 의해 세션 외부 통신이 차단됨",
+    "sessions_proxy_policy_inspect": "콘텐츠 정책에 의해 세션 외부 통신이 검사됨",
+    "sessions_proxy_policy_observe": "콘텐츠 정책에 의해 세션 외부 통신이 관찰됨",
+    "sessions_proxy_policy_redact": "콘텐츠 정책에 의해 세션 외부 통신이 마스킹됨",
+    "governance_approval_escalation_blocked": "승인 에스컬레이션이 차단됨",
+    "governance_approval_escalation_routed": "승인 에스컬레이션이 전달됨"
   },
   "targets": {
     "core_policy": "정책"

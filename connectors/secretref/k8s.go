@@ -15,6 +15,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
 	"github.com/olivaresai/olivares/connectors/internal/tlsx"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // k8sReader resolves `k8s-secret:<namespace>/<name>/<key>` against the Kubernetes
@@ -71,7 +72,7 @@ func newK8sReader(getenv func(string) string, doer httpx.Doer) (Reader, bool) {
 		}
 		r.doer = &http.Client{
 			Timeout:   defaultTimeout,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+			Transport: netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}),
 		}
 	}
 	return r, true

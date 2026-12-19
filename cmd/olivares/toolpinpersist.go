@@ -5,9 +5,70 @@
 package main
 
 import (
+	"strings"
+
+	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
+
+// toolPinSchemePrefixV1 marks a stored fingerprint as a v1 canonical tool-definition
+// digest (mcpc.ToolPinFingerprint). Encoding and decoding happen only at this persistence
+// boundary:
+//   - "def-v1:<fp>" (non-empty <fp>) -> definition pin (PinStateDefinition)
+//   - "pending:"                     -> unpinned tool awaiting approval (PinStatePendingApproval)
+//   - bare 64-char hex               -> legacy pre-fix call-hash pin (PinStateLegacy)
+//   - any other value/prefix         -> unreadable (PinStateUnreadable, refused closed)
+const (
+	toolPinSchemePrefixV1 = "def-v1:"
+	toolPinPendingMarker  = "pending:"
+)
+
+func isHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func encodeStoredToolPinFingerprint(fp, pinState string) string {
+	switch pinState {
+	case mcpc.PinStatePendingApproval:
+		return toolPinPendingMarker
+	case mcpc.PinStateLegacy, mcpc.PinStateLegacyRepinOnUse, mcpc.PinStateLegacyApprovalRequired, mcpc.PinStateUnreadable:
+		return fp
+	default:
+		if fp == "" {
+			return ""
+		}
+		if strings.HasPrefix(fp, toolPinSchemePrefixV1) {
+			return fp
+		}
+		return toolPinSchemePrefixV1 + fp
+	}
+}
+
+func decodeStoredToolPinFingerprint(stored string) (fp, pinState string) {
+	if stored == toolPinPendingMarker {
+		return "", mcpc.PinStatePendingApproval
+	}
+	if rest, ok := strings.CutPrefix(stored, toolPinSchemePrefixV1); ok {
+		if rest != "" {
+			return rest, mcpc.PinStateDefinition
+		}
+		return stored, mcpc.PinStateUnreadable
+	}
+	if isHex64(stored) {
+		return stored, mcpc.PinStateLegacy
+	}
+	return stored, mcpc.PinStateUnreadable
+}
 
 // durable tool pins. The enterprise verifier keeps pins in memory, which
 // meant a restart cleared every pin and the next tools/list re-legitimated a

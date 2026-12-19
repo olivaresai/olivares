@@ -349,6 +349,8 @@ jobs:
         # needs a disposable runner (sudo dpkg, a global service); shared self-hosted runners skip it
         if: runner.environment == 'github-hosted'
         timeout-minutes: 10
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Both native package managers run on this disposable systemd host.
@@ -421,10 +423,14 @@ jobs:
             # sha256 check below still decide what is trusted.
             fetch_asset() {
               local api="https://api.github.com/repos/olivaresai/olivares/releases/tags/$baseline" url
+              local -a auth=()
+              if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+                auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+              fi
               curl -fSL --retry 3 --max-time 90 "$base/$1" -o "$proof/$1" && return
               echo "pr-ci: $base/$1 failed; fetching the same asset through $api" >&2
-              url="$(curl -fsSL --retry 3 --max-time 90 "$api" | jq -er --arg name "$1" '.assets[] | select(.name == $name) | .url')" &&
-                curl -fSL --retry 3 --max-time 90 -H 'Accept: application/octet-stream' "$url" -o "$proof/$1"
+              url="$(curl -fsSL --retry 3 --max-time 90 "${auth[@]}" "$api" | jq -er --arg name "$1" '.assets[] | select(.name == $name) | .url')" &&
+                curl -fSL --retry 3 --max-time 90 "${auth[@]}" -H 'Accept: application/octet-stream' "$url" -o "$proof/$1"
             }
             for asset in checksums.txt checksums.txt.sig checksums.txt.pem; do
               fetch_asset "$asset"
@@ -1254,7 +1260,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           go install github.com/bufbuild/buf/cmd/buf@v1.50.0
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1

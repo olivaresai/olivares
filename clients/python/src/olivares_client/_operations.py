@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "775ebc7a00f32ea30636e994f01facb8f8115b255bcd3173093fa3f59ddf5d18"
+SPEC_HASH = "b93c45ee16967808370b15d3f5bca957b77f55c19b983966c358a526f44e469b"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -3195,6 +3195,13 @@ class OperationsMixin:
         """
         return self._do("GET", "/v1/m/observability/attestation", "/v1/m/observability/attestation", query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_observability_supply_chain(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/observability/supply-chain — Returns binary provenance, build dependency SBOM digest, and security advisory posture (open in every edition), enriched with Olivares AI Business AI BOM and MCP tool-pin integrity counts when entitled.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/observability/supply-chain", "/v1/m/observability/supply-chain", query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_conversation_candidates(self, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/conversation-candidates — Reads existing native conversations without starting tools or writing their stores.
 
@@ -3313,6 +3320,27 @@ class OperationsMixin:
         Stability: beta.
         """
         return self._do("GET", "/v1/m/sessions/live/{ref}/timeline", "/v1/m/sessions/live/" + quote(str(ref), safe="") + "/timeline", query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_network_folders(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/network-folders — Lists stored network folders registered in the caller's tenant.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/network-folders", "/v1/m/sessions/network-folders", query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_network_folders_by_name(self, name, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/network-folders/{name} — Returns one registered network folder by name in the caller's tenant.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/network-folders/{name}", "/v1/m/sessions/network-folders/" + quote(str(name), safe=""), query=query, headers=headers, tenant=tenant)
+
+    def delete_v1_m_sessions_network_folders_by_name(self, name, *, tenant=None, headers=None, **query):
+        """DELETE /v1/m/sessions/network-folders/{name} — Removes a registered network folder record by name in the caller's tenant.
+
+        Stability: beta.
+        """
+        return self._do("DELETE", "/v1/m/sessions/network-folders/{name}", "/v1/m/sessions/network-folders/" + quote(str(name), safe=""), query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_personal_folders_settings(self, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/personal-folders-settings — Reads or changes whether this organization gives each person a personal folder, My files; changing it takes folder administration and is audited.

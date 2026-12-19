@@ -5,7 +5,29 @@
 import { defineCollection } from 'astro:content'
 import { docsLoader } from '@astrojs/starlight/loaders'
 import { docsSchema } from '@astrojs/starlight/schema'
+import { PUBLISHED_LOCALES } from './site-locales.mjs'
+
+// Non-English entries never read raw `entry.body` at render time (only English
+// pages feed `llms-full.txt`). Omitting duplicate raw Markdown bodies on the
+// localized pages trims ~84 MiB from `data-store.json`, keeping the serialized
+// store well below V8's 512 MiB string ceiling.
+const LOCALE_PREFIX = new RegExp(`^(?:${PUBLISHED_LOCALES.join('|')})/`)
+const baseDocsLoader = docsLoader()
+const docsCollectionLoader: typeof baseDocsLoader = {
+  ...baseDocsLoader,
+  load(context) {
+    const origSet = context.store.set.bind(context.store)
+    context.store.set = (entry) => {
+      if (LOCALE_PREFIX.test(entry.id) && entry.body !== undefined) {
+        const { body: _unused, ...rest } = entry
+        return origSet(rest)
+      }
+      return origSet(entry)
+    }
+    return baseDocsLoader.load(context)
+  },
+}
 
 export const collections = {
-  docs: defineCollection({ loader: docsLoader(), schema: docsSchema() }),
+  docs: defineCollection({ loader: docsCollectionLoader, schema: docsSchema() }),
 }

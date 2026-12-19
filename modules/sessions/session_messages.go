@@ -401,29 +401,46 @@ func (m *Module) runMessages(ctx context.Context, tenant model.TenantID, runRef 
 	case providerDriverAntigravity:
 		out.Driver = providerDriverAntigravity
 	}
+	var reader io.Reader
+	fromLiveRing := false
+	liveRingGapped := false
 	switch {
-	case errors.Is(err, errNoClaudeSessionID):
-		out.Transcript = activityTranscriptPending
-		return out, nil
-	case errors.Is(err, errClaudeTranscriptMissing):
-		// A running tool may not have written it yet; a stopped one should have.
-		out.Transcript = activityTranscriptMissing
-		if activityRunState(rec.String(colState)) && live {
-			out.Transcript = activityTranscriptPending
+	case errors.Is(err, errNoClaudeSessionID), errors.Is(err, errClaudeTranscriptMissing):
+		if live && tr.ring != nil && out.Driver == providerDriverClaude && activityRunState(rec.String(colState)) {
+			if buf, gapped, ok := claudeLiveRingJSONL(tr.ring); ok {
+				reader = buf
+				fromLiveRing = true
+				liveRingGapped = gapped
+			}
 		}
-		return out, nil
+		if reader == nil {
+			if errors.Is(err, errNoClaudeSessionID) {
+				out.Transcript = activityTranscriptPending
+				return out, nil
+			}
+			// A running tool may not have written it yet; a stopped one should have.
+			out.Transcript = activityTranscriptMissing
+			if activityRunState(rec.String(colState)) && live {
+				out.Transcript = activityTranscriptPending
+			}
+			return out, nil
+		}
 	case err != nil:
 		return messagesDTO{}, err
+	default:
+		defer tr.Close()
+		reader = io.LimitReader(tr.f, tr.info.Size())
 	}
-	defer tr.Close()
 
 	var one *messageDTO
 	var more bool
+	seenAny := false
 	// ponytail: each read scans the whole transcript to count and to find the page;
 	// keep an index per run and read only the bytes appended since when a read of the
 	// longest transcripts is measured too slow.
-	out.Unreadable, err = scanMessages(ctx, io.LimitReader(tr.f, tr.info.Size()), out.Driver,
+	out.Unreadable, err = scanMessages(ctx, reader, out.Driver,
 		rec.String(colClaudeSessionID), redact, func(msg scannedMessage) {
+			seenAny = true
 			if q.id != 0 {
 				out.Total++
 				switch {
@@ -463,6 +480,17 @@ func (m *Module) runMessages(ctx context.Context, tenant model.TenantID, runRef 
 				}
 			}
 		})
+	if fromLiveRing && err == nil {
+		if !seenAny {
+			// The live ring has no user or assistant messages yet (e.g., only the init
+			// frame): preserve the pending transcript posture.
+			out.Transcript, out.Items, out.Total, out.Unreadable = activityTranscriptPending, []messageDTO{}, 0, 0
+			return out, nil
+		}
+		if liveRingGapped {
+			out.Transcript = activityTranscriptPartial
+		}
+	}
 	switch {
 	case errors.Is(err, errMessagesPending):
 		// The activity's rule: a tool that is not running will not write it now.

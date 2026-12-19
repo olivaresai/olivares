@@ -119,7 +119,7 @@ type drCoordination struct {
 // boot open for the length of a restore, which is precisely what the durable
 // control exists to avoid.
 func openDRCoordinationShared(ctx context.Context, cfg store.Config) (*drCoordination, error) {
-	return openDRCoordination(ctx, cfg.DSN, false, cfg)
+	return openDRCoordination(ctx, cfg.DirectControlDSN(), false, cfg)
 }
 
 // openDRCoordinationExclusive is what an operation that CHANGES the destination

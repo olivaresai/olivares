@@ -39,6 +39,7 @@ resetFileModules({ preserveSetup: true })
 
 let domCleanup: (() => void) | undefined
 let resetQueryManagers: (() => void) | undefined
+let clearBroadcastChannels: (() => void) | undefined
 
 if (typeof window !== 'undefined') {
   ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -130,6 +131,44 @@ if (typeof window !== 'undefined') {
     disconnect() {}
   }
 
+  // Node's global BroadcastChannel (node:worker_threads) delivers across every Vitest
+  // worker thread in the process. Concurrent test files that mount <Providers> both open
+  // BroadcastChannel('olivares.principal') via syncPrincipalAcrossTabs(), so one worker's
+  // session clear/rotation ends another worker's session mid-test. Replace it per file
+  // with an in-memory worker-local channel; tests that need custom scheduling (such as
+  // cross-tab-principal.test.tsx) still override BroadcastChannel via vi.stubGlobal.
+  const openChannels = new Set<LocalBroadcastChannel>()
+  class LocalBroadcastChannel extends EventTarget {
+    readonly name: string
+    onmessage: ((event: MessageEvent) => void) | null = null
+    onmessageerror: ((event: MessageEvent) => void) | null = null
+    constructor(name: string) {
+      super()
+      this.name = String(name)
+      openChannels.add(this)
+    }
+    postMessage(data: unknown): void {
+      if (!openChannels.has(this)) return
+      for (const other of openChannels) {
+        if (other === this || other.name !== this.name) continue
+        const copy = structuredClone(data)
+        queueMicrotask(() => {
+          if (!openChannels.has(other)) return
+          const event = new MessageEvent('message', { data: copy })
+          other.onmessage?.(event)
+          other.dispatchEvent(event)
+        })
+      }
+    }
+    close(): void {
+      openChannels.delete(this)
+    }
+  }
+  clearBroadcastChannels = () => openChannels.clear()
+  ;(globalThis as Record<string, unknown>).BroadcastChannel =
+    LocalBroadcastChannel
+  win.BroadcastChannel = LocalBroadcastChannel
+
   // Sigma.js subclasses WebGL2RenderingContext at module-load time to feature-detect
   // the GL context. jsdom has no WebGL, so the symbol is undefined and merely
   // IMPORTING sigma throws a ReferenceError. We stub the constructors so the module
@@ -179,6 +218,7 @@ if (typeof window !== 'undefined') {
 
 afterAll(() => {
   domCleanup?.()
+  clearBroadcastChannels?.()
   detachClipboardStub()
   resetQueryManagers?.()
   // Restore spies before real timers so a spy over a fake timer never restores the fake one.

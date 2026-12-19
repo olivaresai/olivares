@@ -197,6 +197,11 @@ type Options struct {
 	// the staging rehearsal caught in the leader elector. Empty = run the
 	// DDL on dsn (single-role deployments, unchanged behavior).
 	DDLDSN string
+	// PoolMode selects PostgreSQL pooling semantics for the DML pool (empty
+	// defaults to store.PGPoolModeSession). In transaction pooling mode, DML
+	// connections default to unnamed statements so PgBouncer server-connection
+	// reassignments do not collide on cached prepared statements.
+	PoolMode store.PGPoolMode
 }
 
 // Store implements ratelimit.Store over a dedicated Postgres pool (reusing the
@@ -241,12 +246,19 @@ func Open(ctx context.Context, dsn string, opts Options) (*Store, error) {
 	if maxConns <= 0 {
 		maxConns = defaultMaxConns
 	}
-	db, err := pgpin.Open(dsn, engineSchema, maxConns)
+	if !opts.PoolMode.Valid() {
+		return nil, fmt.Errorf("ratelimit pgstore: %w: got %q", store.ErrInvalidPGPoolMode, opts.PoolMode)
+	}
+	ddlDSN := strings.TrimSpace(opts.DDLDSN)
+	if opts.PoolMode.IsTransaction() && ddlDSN == "" {
+		return nil, fmt.Errorf("ratelimit pgstore: %w: DDLDSN (OLIVARES_PG_DIRECT_DSN or OwnerDSN) is required in transaction pooling mode so schema DDL and session advisory locks never traverse a transaction pooler",
+			store.ErrPGDirectDSNRequired)
+	}
+	db, err := pgpin.OpenForPoolMode(dsn, engineSchema, maxConns, opts.PoolMode)
 	if err != nil {
 		return nil, fmt.Errorf("ratelimit pgstore: open: %w", err)
 	}
 	db.SetMaxIdleConns(maxConns)
-	ddlDSN := opts.DDLDSN
 	if ddlDSN == "" {
 		ddlDSN = dsn
 	}

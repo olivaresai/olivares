@@ -4,11 +4,13 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 )
@@ -84,6 +86,82 @@ func ToolFingerprint(t Tool) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ToolPinFingerprint computes the canonical SHA-256 digest of a raw JSON tool
+// entry for MCP tool pinning (stored under the def-v1: scheme). It covers every
+// top-level member forwarded to the client — name, title, description,
+// inputSchema, outputSchema, all annotations (including unknown keys), _meta,
+// execution, and any unknown top-level member — excluding only "icons" (display
+// metadata that never reaches the model). Object keys are sorted recursively
+// and whitespace is stripped. A member that repeats a key is hashed as sent: some
+// clients keep the last value and others merge them, so dropping one would hide a
+// change. A number is hashed as written (1.0 and 1 differ): a float64 cannot tell two long
+// ones apart. ToolFingerprint is kept separate for internal catalog findings.
+func ToolPinFingerprint(raw json.RawMessage) string {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		h := sha256.New()
+		h.Write([]byte("toolpin-def-v1\n"))
+		h.Write(canonicalPinJSON(raw))
+		return hex.EncodeToString(h.Sum(nil))
+	}
+	delete(obj, "icons")
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	h.Write([]byte("toolpin-def-v1\n"))
+	h.Write([]byte{'{'})
+	for i, k := range keys {
+		if i > 0 {
+			h.Write([]byte{','})
+		}
+		kb, _ := json.Marshal(k)
+		h.Write(kb)
+		h.Write([]byte{':'})
+		if repeatsKey(json.NewDecoder(bytes.NewReader(obj[k]))) {
+			h.Write(obj[k])
+		} else {
+			h.Write(canonicalPinJSON(obj[k]))
+		}
+	}
+	h.Write([]byte{'}'})
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// repeatsKey reports whether an object anywhere in the next value of dec has the same
+// key twice.
+func repeatsKey(dec *json.Decoder) bool {
+	tok, err := dec.Token()
+	if err != nil {
+		return false
+	}
+	delim, nested := tok.(json.Delim)
+	if !nested {
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if delim == '{' {
+			key, err := dec.Token()
+			if err != nil {
+				return false
+			}
+			name, _ := key.(string)
+			if seen[name] {
+				return true
+			}
+			seen[name] = true
+		}
+		if repeatsKey(dec) {
+			return true
+		}
+	}
+	_, _ = dec.Token() // the closing delimiter
+	return false
+}
+
 // canonicalJSON normalizes a raw JSON value for stable hashing: roundtrip
 // through any so that Go's json.Marshal map-key sort (alphabetical, stable
 // since Go 1.12) applies recursively to every nested object. Nil/empty input
@@ -95,6 +173,21 @@ func canonicalJSON(raw json.RawMessage) []byte {
 	}
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
+		return raw // unparseable: hash as-is (deterministic per input)
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+// canonicalPinJSON is canonicalJSON with every number kept as written.
+func canonicalPinJSON(raw json.RawMessage) []byte {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
 		return raw // unparseable: hash as-is (deterministic per input)
 	}
 	out, err := json.Marshal(v)
@@ -139,8 +232,9 @@ func canonicalAnnotations(a *ToolAnnotations) []byte {
 // fingerprint matches a previously approved pin BEFORE a tools/call is
 // forwarded. Deny-closed: a mismatch (or an error) blocks the call. The
 // enterprise implementation stores pins, compares fingerprints, and re-pins
-// on operator approval. The community build wires nil (no pin verification,
-// tools/call proceeds as before — the gate is additive).
+// on operator approval. Unlicensed builds wire a StoredToolPins verifier that
+// only enforces pins previously stored by a licensed build; nil disables pin
+// verification altogether (tools/call proceeds without a pin check).
 //
 // Honesty: pin verification covers only what the PEP introspects. A server
 // that serves different definitions per-caller or outside the PEP is not
@@ -165,9 +259,61 @@ type ToolPinRefusalMessenger interface {
 	PinRefusalMessage() string
 }
 
+// ToolPinRefusalKind classifies why a pin verifier refused a call so the
+// gateway chooses the client-facing refusal message without substring search.
+type ToolPinRefusalKind string
+
+const (
+	PinRefusalNone                   ToolPinRefusalKind = ""
+	PinRefusalMismatch               ToolPinRefusalKind = "mismatch"
+	PinRefusalPendingApproval        ToolPinRefusalKind = "pending_approval"
+	PinRefusalLegacyApprovalRequired ToolPinRefusalKind = "legacy_approval_required"
+	PinRefusalUnreadable             ToolPinRefusalKind = "unreadable"
+	PinRefusalStoredLegacy           ToolPinRefusalKind = "stored_legacy"
+	PinRefusalStoredPending          ToolPinRefusalKind = "stored_pending"
+)
+
+// ToolPinDecision is the typed decision returned by ToolPinTypedVerifier.
+type ToolPinDecision struct {
+	Allowed     bool
+	Reason      string
+	RefusalKind ToolPinRefusalKind
+	Attested    bool
+	Pin         ToolPinAttestation
+}
+
+// ToolPinTypedVerifier is an optional ToolPinVerifier capability that accepts
+// both the primary scoped key (toolName) and an optional legacy bare tool name
+// (legacyTool, for pre-1.0.4 bare-name rows) and returns a typed refusal kind.
+type ToolPinTypedVerifier interface {
+	VerifyToolPin(ctx context.Context, server, toolName, legacyTool, fingerprint string) (ToolPinDecision, error)
+}
+
+// ToolPinListAction classifies what tools/list filtering should do for one tool entry.
+type ToolPinListAction string
+
+const (
+	PinListKeep           ToolPinListAction = "keep"
+	PinListDropDrifted    ToolPinListAction = "changed_definition"
+	PinListDropUnreadable ToolPinListAction = "unreadable_pin"
+	PinListDropLoadError  ToolPinListAction = "load_error"
+)
+
+// ToolPinStatusChecker is an optional capability used while filtering tools/list
+// so a tool whose active approved definition pin no longer matches (or is unreadable)
+// is hidden before its changed description reaches the model. When dropping a tool
+// for a mismatch against an approved pin, implementations record the drift durably
+// (deduplicated) so operators can see and approve it even if no client calls the
+// hidden tool. Implementations must never auto-pin from tools/list, and must return
+// PinListKeep for in-flight or divergent operator writes (the call gate refuses those).
+type ToolPinStatusChecker interface {
+	CheckToolPinForList(ctx context.Context, server, toolName, fingerprint string) (action ToolPinListAction, newlyRecorded bool, err error)
+}
+
 // StoredToolPins is optional on a ToolPinVerifier that pins nothing itself and only keeps the
 // pins an organization stored under a build that pins: PinStored says whether toolName has
 // one, so a call of a tool with none is recorded as unverified, as without a verifier.
+// The gateway leaves a tool out of tools/list when its definition is not the pinned one.
 type StoredToolPins interface {
 	PinStored(ctx context.Context, server, toolName string) (bool, error)
 }
@@ -265,16 +411,40 @@ type PinSnapshot struct {
 	// silently overwritten. The engine-side persistence sources it from the store's
 	// injected `version` base column (a module descriptor may not declare one: it is
 	// reserved), where a freshly created row starts at 1.
-	Version          int64
-	DriftFingerprint string    // "" when the tool currently matches its pin
+	Version int64
+	// PinState classifies the stored fingerprint scheme of a durable pin row.
+	// Empty is equivalent to PinStateDefinition for in-memory or test verifiers.
+	PinState string
+	// DriftFingerprint is "" when the tool currently matches its pin.
+	DriftFingerprint string
 	DriftAt          time.Time // zero when no drift is recorded
+}
+
+// Stored pin fingerprint states published on PinSnapshot and GET /toolpins.
+const (
+	PinStateDefinition             = "definition"
+	PinStatePendingApproval        = "pending_approval"
+	PinStateLegacy                 = "legacy"
+	PinStateLegacyRepinOnUse       = "legacy_repin_on_use"
+	PinStateLegacyApprovalRequired = "legacy_approval_required"
+	PinStateUnreadable             = "unreadable"
+)
+
+// ToolPinEpochProvider is an optional ToolPinVerifier capability that reports a
+// monotonically increasing generation counter incremented whenever the store
+// reloads pins from durable storage (boot, HA promotion) or applies a pin
+// change. ResourceServer invalidates its per-process observed-tool cache when
+// the generation advances so a promoted node always re-fetches upstream
+// definitions before deciding.
+type ToolPinEpochProvider interface {
+	PinReloadGeneration() uint64
 }
 
 // ToolPinAdmin is the optional operator surface a pin verifier may implement
 // : list current pins (drift included) and actuate the two operator
 // verbs — approve (RecordPin) and revoke (Unpin). The console/CLI admin route
-// type-asserts the verifier to this; a community build has no verifier and the
-// surface answers "enterprise pending" honestly.
+// type-asserts the verifier to this; an unlicensed build wires StoredToolPins
+// (not ToolPinAdmin) so the surface answers unavailable honestly.
 type ToolPinAdmin interface {
 	// Pins returns the durable form of every pin, current drift included.
 	Pins() []PinSnapshot
@@ -303,8 +473,8 @@ type ToolPinAdmin interface {
 // process: without it a restart clears every pin and the next tools/list
 // re-legitimates a rug-pull via TOFU. The engine provides the storage (the
 // data belongs to the tenant); the enterprise verifier remains the only
-// component that ENFORCES pins — a community build stores nothing because its
-// verifier is nil, so the licensing posture is unchanged.
+// component that creates and manages pins — an unlicensed build wires a
+// read-only StoredToolPins verifier and stores nothing new.
 //
 // Write-through contract: an operator RecordPin must fail loudly when the
 // write fails (the approval did not durably happen); the verify-path auto-pin
@@ -317,14 +487,4 @@ type ToolPinPersistence interface {
 	UpsertPin(ctx context.Context, snap PinSnapshot) error
 	// DeletePin removes the pin for (server, tool); absent is not an error.
 	DeletePin(ctx context.Context, server, tool string) error
-}
-
-// toolCallFingerprint computes a lightweight fingerprint for a tools/call
-// request from the tool name and the raw request params. This is the
-// call-time signal passed to the PinVerifier.Verify; the full definition
-// fingerprint (ToolFingerprint) is computed at introspection time and stored
-// as the pin by the enterprise implementation.
-func toolCallFingerprint(toolName string, params []byte) string {
-	h := sha256.Sum256(append([]byte("toolcall-v1\n"+toolName+"\n"), params...))
-	return hex.EncodeToString(h[:])
 }

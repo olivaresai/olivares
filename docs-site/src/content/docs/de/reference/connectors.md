@@ -387,7 +387,7 @@ Findings sichtbar machen; sie mutieren niemals das Estate.
 | `argocd` / `flux` / `crossplane` | GitOps / Control-Plane-CRDs → Sync-, Health-, Drift-, Composition-Posture |
 | `kerberos` | KDC-Auth-Telemetrie → Kerberoasting-Findings |
 | `aaa` | RADIUS / TACACS+ AAA-Beobachtungen |
-| `ssf` | Shared-Signals / CAEP-Receiver (Agent-Kill-Switch) |
+| `ssf` | Shared-Signals / CAEP-Receiver (Agent-Kill-Switch; Olivares AI Business) |
 | `edugain` / `openidfed` | Federation-Aggregat / OpenID-Federation-Trust-Chains → Federation-Posture |
 | `managed-settings` | Claude `managed-settings`-Policy → permitted Kanten + Drift-Findings |
 | `envoy-ai-gateway` | Export der **deklarierten Konfiguration** von Envoy AI Gateway → Gateway-Posture + Drift zwischen Gateway- und Olivares-Policy (das Config-Geschwister des `ai-gateway`-Usage-Streams) |

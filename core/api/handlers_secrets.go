@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api/ratelimit"
-	"github.com/olivaresai/olivares/core/model"
-
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // Runtime secret-store endpoints: the console/CLI authoring surface for the
@@ -275,6 +275,46 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request, mc Mo
 	writeJSON(w, http.StatusOK, out)
 }
 
+// secretPutEditionRefusal enforces the live edition gate on tenant-scoped secret writes
+// (rows X4, R14, X7, X9). Global secrets (X2) and a person's own personal vault
+// items (X3) stay Community; reads (list, reveal, totp) and deletes stay open under Rule 2.5.
+//
+// When neither editionRouteGate nor grantEdition is wired (bare api.Server unit tests),
+// no edition check runs, matching GatedRouteEdition and module_selection.
+func (s *Server) secretPutEditionRefusal(p auth.Principal, scope model.TenantID, name string) error {
+	if scope == auth.GlobalSecretScope || (s.editionRouteGate == nil && s.grantEdition == nil) {
+		return nil
+	}
+	trimmed := strings.TrimSpace(name)
+	var minEdition, gateMethod, gatePattern, capability, title string
+	switch {
+	case strings.HasPrefix(trimmed, "env/"):
+		minEdition, gateMethod, gatePattern = license.EditionEngineer, http.MethodPut, "/v1/m/governance/session-secrets"
+		capability, title = "session-secrets", "Granting a secret that agents use"
+	case strings.HasPrefix(trimmed, "mcp/"):
+		minEdition, gateMethod, gatePattern = license.EditionEngineer, http.MethodPost, "/v1/console/mcp-gateway/servers"
+		capability, title = "mcp-gateway", "MCP server management"
+	case strings.HasPrefix(trimmed, "credential/"):
+		minEdition, gateMethod, gatePattern = license.EditionBusiness, http.MethodPut, "/v1/console/sso"
+		capability, title = "ent:session-credentials", "Managed session credentials"
+	case strings.HasPrefix(trimmed, auth.PersonalVaultPrefix) && !ownsVaultItem(p, trimmed):
+		minEdition, gateMethod, gatePattern = license.EditionBusiness, http.MethodPut, "/v1/console/sso"
+		capability, title = "shared-vaults", "Shared vaults"
+	default:
+		return nil
+	}
+	if s.editionRouteGate != nil {
+		if err := s.editionRouteGate(gateMethod, gatePattern); err != nil {
+			return EditionRefusalNaming(err, capability, title)
+		}
+		return nil
+	}
+	if license.EditionCovers(s.grantEdition(), minEdition) {
+		return nil
+	}
+	return NewEditionRequired(minEdition, capability, title)
+}
+
 func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	scope := mc.Tenant
@@ -295,13 +335,18 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request, mc Modu
 	}
 	// Sessions read env/ secrets only in the tenant scope. Keep legacy global
 	// values readable and deletable, but refuse misleading writes here.
-	if scope == auth.GlobalSecretScope && strings.HasPrefix(strings.TrimSpace(in.Name), "env/") {
+	trimmed := strings.TrimSpace(in.Name)
+	if scope == auth.GlobalSecretScope && strings.HasPrefix(trimmed, "env/") {
 		s.badRequest(w, r, "an env/ secret is a session secret and belongs in the organization's store: in Administration › Secrets, use New secret in the Secret store whose names begin with env/")
+		return
+	}
+	if err := s.secretPutEditionRefusal(p, scope, trimmed); err != nil {
+		writeEditionRouteRefusal(w, err)
 		return
 	}
 	var view auth.SecretView
 	var err error
-	vault := scope != auth.GlobalSecretScope && strings.HasPrefix(in.Name, auth.PersonalVaultPrefix)
+	vault := scope != auth.GlobalSecretScope && strings.HasPrefix(trimmed, auth.PersonalVaultPrefix)
 	if vault && in.Value != "" {
 		// A personal vault item is a document, validated before it is sealed; its kind
 		// becomes the entry's hint.
@@ -310,7 +355,7 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request, mc Modu
 			s.writeError(w, r, perr)
 			return
 		}
-		view, err = svc.PutVault(r.Context(), p, scope, in.Name, item, in.Description)
+		view, err = svc.PutVault(r.Context(), p, scope, trimmed, item, in.Description)
 	} else {
 		// An edit with no value keeps the sealed item, and its description is still bounded.
 		if vault {
@@ -319,11 +364,11 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request, mc Modu
 				return
 			}
 		}
-		if trimmed := strings.TrimSpace(in.Name); scope != auth.GlobalSecretScope && (trimmed == "env/" || strings.HasPrefix(trimmed, "env/env/")) {
+		if scope != auth.GlobalSecretScope && (trimmed == "env/" || strings.HasPrefix(trimmed, "env/env/")) {
 			s.badRequest(w, r, "session secret names begin with one env/ prefix, such as env/API_TOKEN")
 			return
 		}
-		view, err = svc.Put(r.Context(), p, scope, in.Name, in.Value, in.Description)
+		view, err = svc.Put(r.Context(), p, scope, trimmed, in.Value, in.Description)
 	}
 	if err != nil {
 		s.writeError(w, r, err)

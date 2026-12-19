@@ -944,10 +944,15 @@ describe('the closed rows of a higher edition', () => {
         'alerting',
         'inferenceProxy',
       ])
+      const isWithheld = (id: string) =>
+        withheld.has(id) || real.viewById(id)?.minEdition !== undefined
       return {
         ...real,
         viewById: (id: string) =>
-          withheld.has(id) ? undefined : real.viewById(id),
+          isWithheld(id) ? undefined : real.viewById(id),
+        navViewById: (id: string) =>
+          isWithheld(id) ? undefined : real.navViewById(id),
+        navViews: () => real.navViews().filter((v) => !isWithheld(v.id)),
       }
     })
     try {
@@ -958,11 +963,22 @@ describe('the closed rows of a higher edition', () => {
           .find((r) => r.minEdition === 'engineer')
       expect(engineerRow('sessions')).toMatchObject({
         path: '/sessions/cockpit',
-        views: ['sessionsInWork', 'work', 'sandbox', 'voice'],
+        views: [
+          'sessionsInWork',
+          'work',
+          'communications',
+          'communicationsInbox',
+          'communicationsNew',
+          'communicationsHandoffs',
+          'communicationsAdministration',
+          'sandbox',
+          'voice',
+          'sourceDiff',
+        ],
       })
       expect(engineerRow('workspaceDashboard')).toMatchObject({
         path: '/inventory',
-        views: ['inventory'],
+        views: ['inventory', 'workspace-templates'],
       })
       expect(engineerRow('agent-tools')).toMatchObject({
         path: '/models',
@@ -970,7 +986,7 @@ describe('the closed rows of a higher edition', () => {
       })
       expect(engineerRow('permissions')).toMatchObject({
         path: '/claude-policy',
-        views: ['claudePolicy'],
+        views: ['claudePolicy', 'routinePolicies'],
       })
       expect(engineerRow('audit')).toMatchObject({
         path: '/access-map',

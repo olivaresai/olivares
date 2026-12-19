@@ -188,12 +188,18 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
     expect(unnamed).toEqual([])
   })
 
-  // The views no spec title places, whose entry carries the placement itself: Retention is
-  // Business and reads below, but its module, compliance, keeps its
-  // own refusal and has no title, so PLACED_MODULES does not name it.
+  // The views no spec title places, whose entry carries the placement itself: Retention and
+  // Stored budgets are Business and read below, while their modules (compliance, finops) keep
+  // their own refusals and have no title, so PLACED_MODULES does not name them. Source diff
+  // (P6, Engineer) and Executive dashboards (Business) span multiple modules.
   const OWN_PLACEMENT: Readonly<
-    Record<string, { edition: 'business'; readsBelow: boolean }>
-  > = { retention: { edition: 'business', readsBelow: true } }
+    Record<string, { edition: 'engineer' | 'business'; readsBelow?: boolean }>
+  > = {
+    retention: { edition: 'business', readsBelow: true },
+    storedBudgets: { edition: 'business', readsBelow: true },
+    sourceDiff: { edition: 'engineer' },
+    dashboards: { edition: 'business' },
+  }
 
   // The route gate places a module above Community (core/modulespec `edition`,
   // `reads_below`); the console's view of it takes the same placement, never its own copy.

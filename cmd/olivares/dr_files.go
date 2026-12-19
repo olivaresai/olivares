@@ -46,6 +46,16 @@ var drDataTreesLeftOut = []struct{ name, reason string }{
 	{"ollama", "model files that download again"},
 }
 
+// drGitGuardReason is why a backup leaves the Git guard (sessions.GitGuardDir) out of the
+// installed tools: it is a copy of the engine's own binary, hundreds of megabytes, which the
+// engine that serves the restored data directory installs again from its own binary before a
+// person's terminal starts, and refuses the terminal when it cannot.
+const drGitGuardReason = "the Git guard, a copy of the engine's own program that the engine installs again before a terminal starts; a backup does not carry it"
+
+// drToolsSkip are the folders of the installed tools a backup does not carry; a test empties it
+// to take a backup as 1.0.0 to 1.0.3 took it, with the guard.
+var drToolsSkip = map[string]string{sessions.GitGuardDir: drGitGuardReason}
+
 // drSkippedTreeReasons say what each other folder of the data directory holds, for the
 // backup that does not carry it (drSkippedDataTrees).
 var drSkippedTreeReasons = map[string]string{
@@ -135,7 +145,11 @@ func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([
 	var sources []dr.TreeSource
 	var left []dr.NotIncluded
 	for _, name := range drDataTrees {
-		sources = append(sources, dr.TreeSource{Kind: dr.TreeKindData, Name: name, Path: filepath.Join(abs, name)})
+		src := dr.TreeSource{Kind: dr.TreeKindData, Name: name, Path: filepath.Join(abs, name)}
+		if name == "tools" {
+			src.Skip = drToolsSkip
+		}
+		sources = append(sources, src)
 	}
 	for _, l := range drDataTreesLeftOut {
 		if _, err := os.Stat(filepath.Join(abs, l.name)); err == nil {
@@ -165,6 +179,10 @@ func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([
 		}
 		if drFolderRootMoved(f.RootPath) {
 			left = append(left, dr.NotIncluded{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath, Reason: drFolderRootMovedReason})
+			continue
+		}
+		if reason := sessions.BackupFolderRefusal(f.RootPath); reason != "" {
+			left = append(left, dr.NotIncluded{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath, Reason: reason})
 			continue
 		}
 		sources = append(sources, dr.TreeSource{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath})

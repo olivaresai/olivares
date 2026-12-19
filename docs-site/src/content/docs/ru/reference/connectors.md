@@ -400,7 +400,7 @@ Self-hosted inference всегда в области действия, поэт�
 | `argocd` / `flux` / `crossplane` | GitOps / CRD control plane → состояние синхронизации, здоровья, дрейфа, композиции |
 | `kerberos` | Телеметрия аутентификации KDC → находки Kerberoasting |
 | `aaa` | Наблюдения RADIUS / TACACS+ AAA |
-| `ssf` | Приёмник Shared-Signals / CAEP (kill-switch агента) |
+| `ssf` | Приёмник Shared-Signals / CAEP (kill-switch агента; Olivares AI Business) |
 | `edugain` / `openidfed` | Агрегат федерации / цепочки доверия OpenID-Federation → состояние федерации |
 | `managed-settings` | Политика Claude `managed-settings` → разрешённые рёбра + находки дрейфа |
 | `envoy-ai-gateway` | Экспорт **объявленной конфигурации** Envoy AI Gateway → состояние gateway + дрейф политики gateway-vs-Olivares (конфигурационный сосед потока usage `ai-gateway`) |

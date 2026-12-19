@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -59,6 +60,62 @@ type SecretDoor struct {
 	// answered with instead: the grant ended, the store cannot open the value. The proxy
 	// clears its copy of the value when the request ends.
 	Use func(context.Context) (value []byte, refusal string)
+	// OnTLSError is notified when an upstream HTTPS request to Address fails TLS
+	// certificate verification against the server's trust store. It receives only the
+	// destination host and a safe static verification reason — never a secret value or
+	// stand-in — so the engine can log and record why the secret was not delivered.
+	OnTLSError func(host, detail string)
+}
+
+// isUntrustedCertError reports whether err is a TLS certificate verification failure
+// against the server's trust store.
+func isUntrustedCertError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var unverified *tls.CertificateVerificationError
+	var unknownAuth x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	var certInvalid x509.CertificateInvalidError
+	var sysRoots x509.SystemRootsError
+	return errors.As(err, &unverified) ||
+		errors.As(err, &unknownAuth) ||
+		errors.As(err, &hostErr) ||
+		errors.As(err, &certInvalid) ||
+		errors.As(err, &sysRoots)
+}
+
+// untrustedCertDetail classifies a TLS verification error into a safe, non-secret
+// diagnostic label for structured engine logs and run ledger entries.
+func untrustedCertDetail(err error) string {
+	var unknownAuth x509.UnknownAuthorityError
+	if errors.As(err, &unknownAuth) {
+		return "unknown certificate authority"
+	}
+	var hostErr x509.HostnameError
+	if errors.As(err, &hostErr) {
+		return "certificate hostname mismatch"
+	}
+	var certInvalid x509.CertificateInvalidError
+	if errors.As(err, &certInvalid) {
+		return "certificate invalid or expired"
+	}
+	var sysRoots x509.SystemRootsError
+	if errors.As(err, &sysRoots) {
+		return "system root certificates unavailable"
+	}
+	return "certificate verification failed"
+}
+
+// untrustedCertMessage is the user- and agent-facing sentence returned when the server
+// refuses to forward a request because the upstream TLS certificate is not trusted.
+func untrustedCertMessage(host string) string {
+	target := host
+	if target == "" {
+		target = "the destination"
+	}
+	return "session request denied: the server does not trust the certificate of " + target +
+		", so it sent nothing there. An administrator adds the authority that signed that certificate to the server's trust store and restarts Olivares AI.\n"
 }
 
 // secretEntry is a door with its address read once.
@@ -258,11 +315,26 @@ func (p *proxy) serveSecret(w http.ResponseWriter, r *http.Request, d destinatio
 	// operating system trusts. When it does not hold, no byte of the request was sent, and
 	// the answer says so instead of the transport's own words.
 	untrusted := &atomic.Bool{}
+	reported := &atomic.Bool{}
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
 		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
-			var unverified *tls.CertificateVerificationError
-			if errors.As(err, &unverified) {
+			if isUntrustedCertError(err) {
 				untrusted.Store(true)
+				if reported.CompareAndSwap(false, true) {
+					detail := untrustedCertDetail(err)
+					seenDoor := make([]bool, len(doors))
+					for _, s := range inHeaders {
+						if !seenDoor[s.door] {
+							seenDoor[s.door] = true
+							if fn := doors[s.door].OnTLSError; fn != nil {
+								fn(d.host, detail)
+							}
+						}
+					}
+					if p.onTLSError != nil {
+						p.onTLSError(d.host, detail)
+					}
+				}
 			}
 		},
 	}))
@@ -270,6 +342,73 @@ func (p *proxy) serveSecret(w http.ResponseWriter, r *http.Request, d destinatio
 	forward.ServeHTTP(answer, r)
 	answer.finish()
 	return true
+}
+
+// serveSecretDestinationUpstream forwards a request to a secret's registered HTTPS address
+// that did not carry a stand-in header, while still surfacing explicit 502 and engine
+// diagnostics if the upstream TLS certificate is not trusted by the server.
+func (p *proxy) serveSecretDestinationUpstream(upstream http.Handler, w http.ResponseWriter, r *http.Request, d destination) {
+	untrusted := &atomic.Bool{}
+	reported := &atomic.Bool{}
+	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if isUntrustedCertError(err) {
+				untrusted.Store(true)
+				if reported.CompareAndSwap(false, true) {
+					detail := untrustedCertDetail(err)
+					if p.guard != nil {
+						for _, door := range p.guard.doors() {
+							if door.host == d.host && door.port == d.port && door.OnTLSError != nil {
+								door.OnTLSError(d.host, detail)
+							}
+						}
+					}
+					if p.onTLSError != nil {
+						p.onTLSError(d.host, detail)
+					}
+				}
+			}
+		},
+	}))
+	answer := &untrustedTLSWriter{streamingWriter: streamingWriter{w}, host: d.host, untrusted: untrusted}
+	serveUpstream(upstream, answer, r)
+}
+
+// untrustedTLSWriter replaces an upstream TLS verification failure with a clear 502
+// trust-store explanation while streaming all other responses unchanged.
+type untrustedTLSWriter struct {
+	streamingWriter
+	host                 string
+	untrusted            *atomic.Bool
+	wroteHeader, refused bool
+}
+
+func (w *untrustedTLSWriter) WriteHeader(status int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	if !w.untrusted.Load() {
+		w.streamingWriter.WriteHeader(status)
+		return
+	}
+	w.refused = true
+	header := w.Header()
+	clear(header)
+	header.Set("Content-Type", "text/plain; charset=utf-8")
+	header.Set("X-Content-Type-Options", "nosniff")
+	w.streamingWriter.WriteHeader(http.StatusBadGateway)
+	_, _ = io.WriteString(w.ResponseWriter, untrustedCertMessage(w.host))
+}
+
+func (w *untrustedTLSWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.refused {
+		return len(b), nil
+	}
+	return w.streamingWriter.Write(b)
 }
 
 // secretAnswerWriter hands the session the answer of a secret's address with the stand-in in
@@ -298,8 +437,7 @@ func (w *secretAnswerWriter) WriteHeader(status int) {
 	header := w.Header()
 	message := ""
 	if w.untrusted.Load() {
-		message = "session request denied: the server does not trust the certificate of " + w.host +
-			", so it sent nothing there. An administrator adds the authority that signed that certificate to the server's trust store and restarts Olivares AI.\n"
+		message = untrustedCertMessage(w.host)
 	} else {
 		for name, answered := range header {
 			// Go has already rewritten each header name to its canonical letter case.

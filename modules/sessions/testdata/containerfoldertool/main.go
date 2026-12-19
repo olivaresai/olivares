@@ -36,10 +36,14 @@ const (
 func originOnce(raw string) int {
 	status := "error"
 	if target, err := engineLoopback(raw); err == nil {
-		if resp, err := http.Post(target.String(), "application/json", nil); err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			_ = resp.Body.Close()
-			status = fmt.Sprint(resp.StatusCode)
+		if req, err := http.NewRequest(http.MethodPost, target.String(), nil); err == nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer run-origin-test-bearer")
+			if resp, err := http.DefaultClient.Do(req); err == nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+				status = fmt.Sprint(resp.StatusCode)
+			}
 		}
 	}
 	fmt.Println("status=" + status)

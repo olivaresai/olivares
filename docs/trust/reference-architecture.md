@@ -27,8 +27,8 @@ mirror or `--bundle` installs from a carried bundle.
 
 ```
 ┌─ Zone A — Agent estate (least trusted) ────────────────────────────────┐
-│  AI agents · MCP servers · dev endpoints (Claude Code, Cursor, Gemini  │
-│  CLI) · model providers in use · cloud accounts                        │
+│  AI agents · MCP servers · dev endpoints (Claude Code, Cursor,         │
+│  Antigravity) · model providers in use · cloud accounts                │
 │                                                                        │
 │    collectors / connectors  (read-first, least-privilege, push-only:   │
 │    NO inbound listener; eBPF sensor isolates CAP_BPF/CAP_PERFMON       │

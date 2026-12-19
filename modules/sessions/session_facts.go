@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -258,8 +259,19 @@ func (m *Module) attachRunFacts(ctx context.Context, sc store.Scope, tenant mode
 	look.records, look.recordsErr = m.factProviderRecords(ctx, sc, look.profiles)
 	look.workspaces, look.workspacesErr = m.factWorkspaces(ctx, sc, recs)
 	ledger, ledgerErr := m.factLedger(ctx, sc.Audit(), tenant, recs, runsByColumn(sc))
-	if err := errors.Join(look.profilesErr, look.recordsErr, look.workspacesErr, ledgerErr); err != nil {
-		m.warnf("sessions: part of the session facts could not be read; each says why", "tenant", tenant.String(), "err", err)
+	// Under a confined caller's Scope, tenant-scoped profiles/records return
+	// ErrWorkspaceLineageRequired and the confined AuditLog wrapper does not expose
+	// store.CanonicalWalker; attachSourcedFacts re-reads those exact facts for the
+	// caller's already-authorized runs with api.EngineAuthority(ctx) after this
+	// transaction closes, so skip warning here for those expected confinement gaps.
+	logErr := errors.Join(
+		ignoreConfinedFactErr(look.profilesErr, store.ErrWorkspaceLineageRequired),
+		ignoreConfinedFactErr(look.recordsErr, store.ErrWorkspaceLineageRequired),
+		look.workspacesErr,
+		ignoreConfinedFactErr(ledgerErr, errLedgerMetaUnreadable),
+	)
+	if logErr != nil {
+		m.warnf("sessions: part of the session facts could not be read; each says why", "tenant", tenant.String(), "err", logErr)
 	}
 	for i := range items {
 		rec, dto := recs[i], &items[i]
@@ -269,13 +281,24 @@ func (m *Module) attachRunFacts(ctx context.Context, sc store.Scope, tenant mode
 	}
 }
 
+func ignoreConfinedFactErr(err, sentinel error) error {
+	if errors.Is(err, sentinel) {
+		return nil
+	}
+	return err
+}
+
 // attachSourcedFacts fills the facts read from outside the module (acts_for, cost,
 // approvals) AFTER the read's transaction has ended: each source opens a transaction of
 // its own, and inside the read's one it would wait on it (SQLite has one connection).
+// For a workspace-confined caller whose earlier transaction could not read tenant-scoped
+// provider profiles/records or the raw CanonicalWalker audit ledger, this also resolves
+// runs_as, reaches and proof for ONLY the already-authorized recs using engine authority.
 func (m *Module) attachSourcedFacts(ctx context.Context, tenant model.TenantID, items []runDTO, recs []model.Record) {
 	if len(items) == 0 {
 		return
 	}
+	m.attachConfinedEngineFacts(ctx, tenant, items, recs)
 	users, usersErr := m.factUserNames(ctx, tenant, recs)
 	approved, approvedErr := m.factApproved(ctx, tenant, recs)
 	budgets, budgetsErr := m.factBudgets(ctx, tenant, recs)
@@ -287,6 +310,63 @@ func (m *Module) attachSourcedFacts(ctx context.Context, tenant model.TenantID, 
 		dto.ActsFor = m.factActsFor(rec, users, usersErr)
 		dto.Cost = factCost(dto, budgets[rec.String(colRunRef)], budgetsErr)
 		dto.Approvals = m.factApprovals(rec, approved, approvedErr)
+	}
+}
+
+// attachConfinedEngineFacts backfills runs_as, reaches and proof when attachRunFacts ran
+// under a workspace-confined Scope that cannot list tenant-scoped profiles/records or
+// assert store.CanonicalWalker on sc.Audit(). It reads ONLY the profiles, records and
+// ledger counts for the already-authorized recs.
+func (m *Module) attachConfinedEngineFacts(ctx context.Context, tenant model.TenantID, items []runDTO, recs []model.Record) {
+	if m.Data == nil {
+		return
+	}
+	needProfiles := false
+	needLedger := false
+	for i := range items {
+		dto, rec := &items[i], recs[i]
+		if rec.String(colRunProfileID) != "" && dto.RunsAs != nil &&
+			(dto.RunsAs.Reason == "the provider profile could not be read" || dto.RunsAs.Reason == "the provider profile no longer exists") {
+			needProfiles = true
+		}
+		if dto.Proof != nil && dto.Proof.Reason == factReasonNoLedger {
+			needLedger = true
+		}
+	}
+	if !needProfiles && !needLedger {
+		return
+	}
+	engineCtx := api.EngineAuthority(ctx)
+	var look factLookups
+	var ledger ledgerFacts
+	var ledgerErr error
+	if err := m.runtimeData(engineCtx).View(engineCtx, tenant, func(sc store.Scope) error {
+		look.gateway = m.rt.baseURL
+		if needProfiles {
+			look.profiles, look.profilesErr = m.factProfiles(engineCtx, sc, recs)
+			look.records, look.recordsErr = m.factProviderRecords(engineCtx, sc, look.profiles)
+			look.workspaces, look.workspacesErr = m.factWorkspaces(engineCtx, sc, recs)
+		}
+		if needLedger {
+			ledger, ledgerErr = m.factLedger(engineCtx, sc.Audit(), tenant, recs, runsByColumn(sc))
+		}
+		return nil
+	}); err != nil {
+		m.warnf("sessions: part of the session facts could not be read; each says why", "tenant", tenant.String(), "err", err)
+		return
+	}
+	if err := errors.Join(look.profilesErr, look.recordsErr, look.workspacesErr, ledgerErr); err != nil {
+		m.warnf("sessions: part of the session facts could not be read; each says why", "tenant", tenant.String(), "err", err)
+	}
+	for i := range items {
+		rec, dto := recs[i], &items[i]
+		if needProfiles && rec.String(colRunProfileID) != "" {
+			dto.RunsAs = factRunsAs(dto.ProviderDriver, rec, look)
+			dto.Reaches = factReaches(rec, look)
+		}
+		if needLedger {
+			dto.Proof = factProof(rec, ledger)
+		}
 	}
 }
 

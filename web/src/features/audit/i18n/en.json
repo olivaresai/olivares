@@ -26,7 +26,8 @@
     "verified": "Chain verified",
     "invalid": "Chain or checkpoint verification failed",
     "localCheck": "Checks chain links and signed checkpoints using this server’s key.",
-    "cliHint": "For a full offline check, including event signatures, run:"
+    "cliHint": "For a full offline check, including event signatures, run:",
+    "selectOrganization": "Select an organization to verify its audit chain."
   },
   "notice": {
     "signedAt": "Chain verified · attested through entry {{seq}} by the checkpoint of {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Provider key added",
     "sessions_provider_record_repoint": "Provider key address changed",
     "sessions_provider_record_change_refused": "Provider key change refused",
+    "sessions_run_acp_file_write": "Session wrote a file via ACP",
     "sessions_run_activity": "Session activity viewed",
     "sessions_run_activity_agent": "Agent activity of a session viewed",
     "sessions_run_agent_start": "Session started by another session",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Folder restriction lifted",
     "sessions_providers_assigned": "Provider assignment rule recorded",
     "sessions_providers_lifted": "Provider assignment rule lifted",
-    "sessions_restrictions_lifted": "Stored restriction lifted"
+    "sessions_restrictions_lifted": "Stored restriction lifted",
+    "sessions_run_queue_dispatch_denied": "Queued session message dispatch refused",
+    "governance_approval_workspace_drift_blocked": "Approval blocked due to workspace drift",
+    "governance_approval_workspace_drift_verified": "Approval workspace snapshot verified",
+    "sessions_proxy_policy_block": "Session egress blocked by content policy",
+    "sessions_proxy_policy_inspect": "Session egress inspected by content policy",
+    "sessions_proxy_policy_observe": "Session egress observed by content policy",
+    "sessions_proxy_policy_redact": "Session egress redacted by content policy",
+    "governance_approval_escalation_blocked": "Approval escalation blocked",
+    "governance_approval_escalation_routed": "Approval escalation routed"
   },
   "targets": {
     "core_policy": "Policy"

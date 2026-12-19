@@ -58,6 +58,11 @@ fi
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 
 cleanup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ -n "${DATA:-}" ] && [ -f "$DATA/engine.log" ]; then
+    echo "==> e2e-session-conversation failed (rc=$rc); engine log tail:" >&2
+    tail -n 80 "$DATA/engine.log" >&2 || true
+  fi
   [ -n "${PID:-}" ] && kill "$PID" 2>/dev/null || true
   [ -n "${PID:-}" ] && wait "$PID" 2>/dev/null || true
   rm -rf "${DATA:-}" ${EXEC_TMP:+"$EXEC_TMP"}

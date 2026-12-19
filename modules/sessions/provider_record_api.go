@@ -274,14 +274,9 @@ func (m *Module) handlePatchProviderRecord(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusForbidden, errorBody("disabling or enabling a provider needs "+string(permProviderAdmin)))
 		return
 	}
-	if body.BaseURL != nil || body.APIKey != nil {
-		// Replacing the key or the address changes what every bound session sends, so it
-		// asks for the same step-up as adding the provider; a rename does not (Root 01:0xZ).
-		if err := providerStepUp(r, mc.Principal); err != nil {
-			writeRunErr(w, r, err)
-			return
-		}
-	}
+	pureDisable := body.State != nil && *body.State == ProviderRecordDisabled &&
+		body.DisplayName == nil && body.BaseURL == nil && body.APIKey == nil &&
+		body.DefaultModel == nil && body.Shared == nil
 	ref, err := m.addressedRecord(r.Context(), mc, asked)
 	if err != nil {
 		writeRunErr(w, r, err)
@@ -291,9 +286,17 @@ func (m *Module) handlePatchProviderRecord(w http.ResponseWriter, r *http.Reques
 		// Another person's own key, or one the caller may not use: answered below exactly as a
 		// key that does not exist, and recorded when it does.
 		m.recordChangeRefused(r.Context(), mc, asked, body.fields())
-	} else if err := m.mayChangeRecord(r.Context(), mc, ref); err != nil {
+	} else if err := m.mayChangeRecord(r.Context(), mc, ref, pureDisable); err != nil {
 		refuse(err)
 		return
+	}
+	if body.BaseURL != nil || body.APIKey != nil {
+		// Replacing the key or the address changes what every bound session sends, so it
+		// asks for the same step-up as adding the provider; a rename does not (Root 01:0xZ).
+		if err := providerStepUp(r, mc.Principal); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
 	}
 	rec, err := m.PatchProviderRecord(r.Context(), mc.Tenant, ref, ProviderRecordPatch{
 		DisplayName: body.DisplayName, BaseURL: body.BaseURL, APIKey: body.APIKey,
@@ -312,13 +315,22 @@ var errChangeNeedsKeyAdmin = forbiddenErr("changing a key you do not own needs "
 
 // mayChangeRecord is the owner rule of a write on a record the caller may address: its owner
 // (addressedRecord let only them through) changes a person's own key; a key nobody owns is
-// changed by its administrators alone.
-func (m *Module) mayChangeRecord(ctx context.Context, mc api.ModuleContext, ref string) error {
+// changed by its administrators alone, and requires Olivares AI Engineer (P5) for every change
+// other than pure disabling (Rule 2.5 teardown).
+func (m *Module) mayChangeRecord(ctx context.Context, mc api.ModuleContext, ref string, pureDisable bool) error {
 	account, person, err := m.recordOwners(ctx, mc.Tenant, ref)
 	if err != nil {
 		return err
 	}
-	if account != "" || person != "" || m.mayAdministerProviders(ctx, mc) {
+	if account != "" || person != "" {
+		return nil
+	}
+	if !pureDisable {
+		if err := m.sharedProvidersEdition(); err != nil {
+			return err
+		}
+	}
+	if m.mayAdministerProviders(ctx, mc) {
 		return nil
 	}
 	return errChangeNeedsKeyAdmin
@@ -356,6 +368,12 @@ func (m *Module) handleTestProviderRecord(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
+	}
+	if account, person, oerr := m.recordOwners(r.Context(), mc.Tenant, ref); oerr == nil && account == "" && person == "" {
+		if err := m.sharedProvidersEdition(); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
 	}
 	rec, err := m.testProviderRecordWithReach(r.Context(), mc.Tenant, ref, func(rec ProviderRecord) ProviderReach {
 		return m.providerReachFor(r.Context(), mc, rec)

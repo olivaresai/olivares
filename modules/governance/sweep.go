@@ -61,6 +61,25 @@ type pendingFinding struct {
 // revisited. Findings and expiration resolutions are emitted only after each
 // batch commits.
 func (m *Module) handleSweep(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if m.escalationRouting.Evaluator != nil {
+		opts := m.escalationRouting
+		opts.IncludeAuxiliarySweeps = true
+		rep, err := m.sweepApprovalsWithRouting(r.Context(), mc.Tenant, mc, opts)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, sweepReport{
+			Scanned:           rep.Scanned,
+			Escalated:         rep.Escalated,
+			Expired:           rep.Expired,
+			More:              rep.More,
+			BreakGlassExpired: rep.BreakGlassExpired,
+			GrantsExpired:     rep.GrantsExpired,
+			GrantReminders:    rep.GrantReminders,
+		})
+		return
+	}
 	var report sweepReport
 	cursor := ""
 	for it := 0; it < maxSweepIterations; it++ {
@@ -94,36 +113,37 @@ func (m *Module) handleSweep(w http.ResponseWriter, r *http.Request, mc api.Modu
 					return err
 				}
 				batchN++
-				didEscalate, didExpire := false, false
-				if esc, ok := tsValue(rec, colEscalateAt); ok && !now.Before(esc) && rec.String(colEscalatedAt) == "" {
-					rec[colEscalatedAt] = now.String()
-					didEscalate = true
-				}
+				// Expiry strictly takes precedence over escalation.
 				if exp, ok := tsValue(rec, colExpiresAt); ok && !now.Before(exp) {
 					rec[colStatus] = statusExpired
 					rec[colDecidedAt] = now.String()
-					didExpire = true
-				}
-				if !didEscalate && !didExpire {
-					continue
-				}
-				updated, err := repo.Update(r.Context(), rec)
-				if err != nil {
-					if isConflict(err) {
-						continue // raced with a decision/cancel; a later sweep revisits it
+					updated, err := repo.Update(r.Context(), rec)
+					if err != nil {
+						if isConflict(err) {
+							continue // raced with a decision/cancel; a later sweep revisits it
+						}
+						return err
 					}
-					return err
-				}
-				id := updated.String(model.ColID)
-				action := updated.String(colAction)
-				if didEscalate {
-					batch = append(batch, pendingFinding{kind: findingEscalated, approval: id, action: action, severity: sdkmodel.SeverityHigh})
-					escN++
-				}
-				if didExpire {
+					id := updated.String(model.ColID)
+					action := updated.String(colAction)
 					batch = append(batch, pendingFinding{kind: findingExpired, approval: id, action: action, severity: sdkmodel.SeverityMedium})
 					resolutions = append(resolutions, toApprovalDTO(updated, now, liveRiskTier(pols, updated)))
 					expN++
+					continue
+				}
+				if esc, ok := tsValue(rec, colEscalateAt); ok && !now.Before(esc) && rec.String(colEscalatedAt) == "" {
+					rec[colEscalatedAt] = now.String()
+					updated, err := repo.Update(r.Context(), rec)
+					if err != nil {
+						if isConflict(err) {
+							continue // raced with a decision/cancel; a later sweep revisits it
+						}
+						return err
+					}
+					id := updated.String(model.ColID)
+					action := updated.String(colAction)
+					batch = append(batch, pendingFinding{kind: findingEscalated, approval: id, action: action, severity: sdkmodel.SeverityHigh})
+					escN++
 				}
 			}
 			nextCur, more = page.Cursor, page.HasMore

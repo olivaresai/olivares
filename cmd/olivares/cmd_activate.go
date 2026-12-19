@@ -64,6 +64,30 @@ func licensePortalURL(base string) string {
 	return strings.TrimRight(base, "/") + "/portal/licenses"
 }
 
+// activationLimitHolder formats the already-sanitized active server metadata from an
+// activation_limit ServiceError, falling back to "another server" when absent.
+func activationLimitHolder(err error) string {
+	var se *activation.ServiceError
+	if !errors.As(err, &se) || se.ActiveServer == nil {
+		return "another server"
+	}
+	who := se.ActiveServer.Name
+	if who == "" {
+		who = "another server"
+	}
+	var meta []string
+	if se.ActiveServer.BoundAt != "" {
+		meta = append(meta, "bound "+se.ActiveServer.BoundAt)
+	}
+	if se.ActiveServer.LastSeen != "" {
+		meta = append(meta, "last seen "+se.ActiveServer.LastSeen)
+	}
+	if len(meta) == 0 {
+		return who
+	}
+	return who + " (" + strings.Join(meta, ", ") + ")"
+}
+
 // editionTitle returns the human-readable product edition name.
 func editionTitle(e string) string {
 	switch strings.ToLower(strings.TrimSpace(e)) {
@@ -345,7 +369,7 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 		case errors.Is(err, activation.ErrInvalidKey):
 			return sentence(exitcode.Usage, "The license service refused the key (invalid_key): that activation key was not recognized or is no longer active. %s Check your license email or %s.", unchanged("Nothing was changed."), licensePortalURL(base))
 		case errors.Is(err, activation.ErrActivationLimit):
-			return sentence(exitcode.Usage, "The license service refused the activation (activation_limit): this license is already active on another server. Deactivate the other server (`sudo olivares deactivate`) or re-run with `--transfer` (at most 3 transfers per 30 days). %s", unchanged("Nothing was changed."))
+			return sentence(exitcode.Usage, "The license service refused the activation (activation_limit): this license is already active on %s. Deactivate the other server (`sudo olivares deactivate`), release it in your customer portal at %s, or re-run with `--transfer` (at most 3 transfers per 30 days). %s", activationLimitHolder(err), licensePortalURL(base), unchanged("Nothing was changed."))
 		case errors.Is(err, activation.ErrTransferLimit):
 			return sentence(exitcode.Usage, "The license service refused the transfer (transfer_limit): 3 transfers per 30 days. Deactivate the previous server or contact support. %s", unchanged("Nothing was changed."))
 		case errors.Is(err, activation.ErrBadRequest):

@@ -140,7 +140,12 @@ func newHarnessConfigured(t *testing.T, bus eventbus.Bus, wrap func(api.SessionR
 		}
 	}
 
-	st, err := coreengine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, rt.RegisterSchema)
+	st, err := coreengine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, func(reg store.ExtensionRegistry) error {
+		if err := rt.RegisterSchema(reg); err != nil {
+			return err
+		}
+		return registerToolPinSchema(reg)
+	})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

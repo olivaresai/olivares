@@ -16,6 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // Dependencies is the engine's single sessions dependency set. The engine owns
@@ -189,6 +190,12 @@ type Dependencies struct {
 	// organization keys, and every key a person adds is their own (P1). Nil asks nothing.
 	OrganizationKeys func() error
 
+	// LimitResumeEdition is the edition's answer to continuing a session after its usage limit
+	// resets (row U3, Olivares AI Engineer): scheduling at_reset, turning automatic
+	// resume on, and the background auto-resume sweep. Nil falls back to the route gate when
+	// served.
+	LimitResumeEdition func() error
+
 	// ProviderInference is the edition's answer to an engine-internal model call on a provider
 	// record's key: a routing policy run and an Ask Olivares turn (Olivares AI
 	// Engineer), asked each time a key is opened for one (OpenProviderKey). Unlike the other
@@ -283,6 +290,16 @@ type Dependencies struct {
 	// decide.
 	SourceAccess SourceAccess
 
+	// EgressContentPolicies resolves optional per-session DLP and prompt-injection
+	// inspection hooks for the session's egress proxy (egress_dlp.go). Optional: nil
+	// keeps Community sessions unchanged with zero inspection overhead.
+	EgressContentPolicies EgressContentPolicySource
+
+	// EgressContentEdition reports whether the active edition permits per-session egress
+	// content inspection (Olivares AI Engineer and above). Returning a non-nil error keeps
+	// inspection disabled so lower editions stay zero-overhead pass-through.
+	EgressContentEdition func() error
+
 	// Standards answers which department a caller belongs to and which session templates are
 	// assigned to a department as its instructions and its default template
 	// (department_standards.go). Optional: a build without it launches every session exactly
@@ -297,6 +314,61 @@ type Dependencies struct {
 	// recovered run and its continuation then say that the request was cut. nil leaves
 	// those requests to expire, as before.
 	CutSessionApprovals func(context.Context, model.TenantID, []string, string, string) (int, error)
+
+	// ScheduleLeader optionally gates recurring session schedules on cluster leadership.
+	// Nil falls back to ManagedStopAuthority.elector when set, or single-node active.
+	ScheduleLeader store.LeaderElector
+	// ScheduleEdition optionally returns the live license edition for recurring schedules.
+	// Below Engineer, the worker never fires schedules.
+	ScheduleEdition func() string
+	// ScheduleOwnerResolver optionally verifies live owner standing and reconstructs the
+	// owner's current Principal before firing a recurring schedule.
+	ScheduleOwnerResolver func(ctx context.Context, tenant model.TenantID, ownerUserID model.ID) (auth.Principal, bool, error)
+	// ScheduleRunController optionally overrides active-run lookup, cancel, and launch for
+	// recurring schedules (used by tests; production defaults to Module's standard run path).
+	ScheduleRunController ScheduleRunController
+	// SchedulePollInterval optionally overrides the recurring-schedule tick interval (default 15s).
+	SchedulePollInterval time.Duration
+	// ScheduleNodeID optionally sets the node label stamped on claimed schedule leases.
+	ScheduleNodeID string
+	// ScheduleBudgetChecker optionally checks pre-fire Engineer quota (U3) or Business
+	// budget (U5) before launching a scheduled session. Errors fail closed.
+	ScheduleBudgetChecker ScheduleBudgetChecker
+	// ScheduleSecurityBreaker optionally consults the commercial runtime circuit breaker
+	// (R27) before launching a scheduled session. Open or unreadable state fails closed.
+	ScheduleSecurityBreaker ScheduleSecurityBreaker
+	// ScheduleMaxFiresPerDay optionally overrides the rolling 24h fire cap per schedule (default 24).
+	ScheduleMaxFiresPerDay int
+	// ScheduleMaxConcurrentOwner optionally overrides the per-owner concurrent scheduled run cap (default 3).
+	ScheduleMaxConcurrentOwner int
+	// ScheduleMaxConcurrentTenant optionally overrides the per-tenant concurrent scheduled run cap (default 16).
+	ScheduleMaxConcurrentTenant int
+	// ScheduleCompletionDeliverer optionally delivers minimal-data completion summaries for
+	// scheduled runs to their configured K3 delivery_channel_id.
+	ScheduleCompletionDeliverer ScheduleCompletionDeliverer
+	// ScheduleConsoleBaseURL optionally sets the console base URL used in completion deep-links.
+	ScheduleConsoleBaseURL string
+
+	// BridgeEdition optionally returns the live license edition for bidirectional thread
+	// bridges (K3 + R18/R19). Below Engineer, inbound delivery and mutating bridge writes
+	// refuse fail-closed with 403 edition_required naming Olivares AI Engineer.
+	BridgeEdition func() string
+	// BridgeOwnerResolver optionally verifies live user standing and reconstructs the
+	// mapped user's Principal for inbound thread bridge messages. Nil falls back to
+	// ScheduleOwnerResolver when set, or fails closed.
+	BridgeOwnerResolver func(ctx context.Context, tenant model.TenantID, userID model.ID) (auth.Principal, bool, error)
+	// BridgeContentInspector optionally plugs in Business content-firewall inspection
+	// (R27, enterprise/contentfirewall) on inbound thread messages.
+	BridgeContentInspector BridgeContentInspector
+	// BridgeSteeringGate optionally plugs in Business cross-user session-steering
+	// authorization (O1, enterprise/sessionsteering) for shared thread bridges.
+	BridgeSteeringGate BridgeSteeringGate
+	// BridgeTurnInjector optionally overrides how accepted inbound thread messages are
+	// delivered into the bound session run (tests inject a recorder).
+	BridgeTurnInjector BridgeTurnInjector
+	// BridgeOutboundClient optionally overrides the HTTP client used for outbound bridge
+	// replies. Production defaults to core/egress.GuardedClient(false, 10*time.Second).
+	BridgeOutboundClient *http.Client
 }
 
 // normalize canonicalizes absent interface ports, including typed nils. It does
@@ -449,6 +521,7 @@ func (m *Module) dependencyChecks() []dependencyCheck {
 		{"SeatAssignments", d.SeatAssignments, "the upgrade of a subscription seat shared between people", false},
 		{"ModelAccess", d.ModelAccess, "model assignments", false},
 		{"SourceAccess", d.SourceAccess, "source bindings on a session's model, provider and MCP servers", false},
+		{"EgressContentPolicies", d.EgressContentPolicies, "per-session proxy DLP and prompt-injection inspection", false},
 		{"Standards", d.Standards, "department instructions and default templates", false},
 	}
 	if d.ManagedStopAuthority != nil {

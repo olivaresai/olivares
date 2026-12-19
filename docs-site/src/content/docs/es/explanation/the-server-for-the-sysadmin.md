@@ -167,7 +167,7 @@ token, solo en la dirección propia del proveedor. Un token copiado fuera de la
 sesión no recibe respuesta del proveedor. El proxy de otra sesión lo rechaza, y
 ningún proxy lo conserva cuando termina la sesión. Esto funciona con Claude Code
 con una clave de Anthropic, Codex con una clave de OpenAI o compatible con OpenAI,
-Antigravity (y el controlador heredado `gemini-cli`) con una clave de Gemini, OpenCode con
+Antigravity con una clave de Gemini, OpenCode con
 una clave de Anthropic, OpenAI, xAI o compatible con OpenAI, Qwen Code con una clave de
 OpenAI o compatible con OpenAI, Mistral Vibe con una clave compatible con OpenAI, y Kimi
 Code o GLM Agent con una clave de Anthropic o compatible con OpenAI. Para cualquier otra herramienta o tipo de clave, la

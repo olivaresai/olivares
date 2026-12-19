@@ -92,9 +92,9 @@ Every path maps 1:1 to a documented server read endpoint:
 | `GET /api/olivares/access-edges`               | `GET /v1/access-edges`                    |
 | `GET /api/olivares/inventory/summary`          | `GET /v1/m/inventory/summary`             |
 | `GET /api/olivares/inventory/entities`         | `GET /v1/m/inventory/entities`            |
-| `GET /api/olivares/sessions/live`              | `GET /v1/m/sessions/live`                 |
-| `GET /api/olivares/sessions/live/:ref`         | `GET /v1/m/sessions/live/{ref}`           |
-| `GET /api/olivares/sessions/live/:ref/timeline`| `GET /v1/m/sessions/live/{ref}/timeline`  |
+| `GET /api/olivares/sessions/live`                          | `GET /v1/m/sessions/live`                         |
+| `GET /api/olivares/sessions/live/by-id/:live_ref`          | `GET /v1/m/sessions/live/by-id/{live_ref}`        |
+| `GET /api/olivares/sessions/live/by-id/:live_ref/timeline` | `GET /v1/m/sessions/live/by-id/{live_ref}/timeline` |
 | `GET /api/olivares/access-map/graph`           | `GET /v1/m/accessmap/graph`               |
 | `GET /api/olivares/access-map/neighbors`       | `GET /v1/m/accessmap/neighbors`           |
 | `GET /api/olivares/access-map/drift`           | `GET /v1/m/accessmap/drift`               |

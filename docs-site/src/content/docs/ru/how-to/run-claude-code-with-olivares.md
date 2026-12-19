@@ -177,7 +177,7 @@ export OLIVARES_TOKEN=<your-api-token>
 export OLIVARES_TENANT=<your-tenant-id>
 
 # 1) register the shared workspace (the session's working dir; jailed file API on top)
-olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw
+olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw --dlp off
 
 # 2) launch a governed session over the stream-json transport
 olivares agent session create --transport stream-json \
@@ -189,6 +189,8 @@ olivares agent session attach <run-ref>
 olivares agent session input  <run-ref> --line '{"type":"user","message":{"role":"user","content":"…"}}'
 olivares agent session stop   <run-ref>
 ```
+
+`--dlp off` регистрирует папку без классификации содержимого, которой нет в Olivares AI Community. Начиная с Olivares AI Engineer этот параметр можно не указывать: тогда читаемое содержимое получает метки.
 
 Каждый переход (`created → launched → … → stopped`) **закрепляется в подписанном аудит-журнале**
 (`olivares agent session events <run-ref>`); файловый API рабочей области

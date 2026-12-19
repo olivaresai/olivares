@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/content"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -139,14 +140,18 @@ func (s *Source) listTeamRepos(ctx context.Context, teamSlug string) ([]teamRepo
 // apiGet performs an authenticated GET, decoding the JSON response into dst.
 // It returns the URL of the next page (from the Link header) or "" if none.
 func (s *Source) apiGet(ctx context.Context, url string, dst interface{}) (string, error) {
+	tok, err := s.bearerToken(ctx)
+	if err != nil {
+		return "", err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+s.token)
+	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 
-	resp, err := s.client.Do(req)
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -163,7 +168,7 @@ func (s *Source) apiGet(ctx context.Context, url string, dst interface{}) (strin
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		body := redact.ReadHTTPError(resp.Body, 1024, req, s.token)
+		body := redact.ReadHTTPError(resp.Body, 1024, req, tok)
 		return "", fmt.Errorf("GitHub API %s: %d %s", url, resp.StatusCode, body)
 	}
 
@@ -171,7 +176,15 @@ func (s *Source) apiGet(ctx context.Context, url string, dst interface{}) (strin
 		return "", fmt.Errorf("decode: %w", err)
 	}
 
-	return parseLinkNext(resp.Header.Get("Link")), nil
+	next := parseLinkNext(resp.Header.Get("Link"))
+	if next != "" && s.apiBase != "" {
+		validated, err := content.ValidateSameOriginURL(s.apiBase, next)
+		if err != nil {
+			return "", fmt.Errorf("github: unsafe Link next URL: %w", err)
+		}
+		return validated, nil
+	}
+	return next, nil
 }
 
 // linkNextRe extracts the URL for rel="next" from a GitHub Link header.

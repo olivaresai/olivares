@@ -152,7 +152,7 @@ next: olivares tool login claude
 
 `-o json` gives one object per tool with `driver`, `installed` and `signed_in`. A name
 the engine cannot install exits **1** and lists the ones it can (`claude codex cursor
-gemini-cli grok ollama opencode`). The download runs on the engine's host, so that host
+antigravity grok ollama opencode`). The download runs on the engine's host, so that host
 needs to reach the vendor's release site.
 
 ### Sign a tool in
@@ -160,7 +160,7 @@ needs to reach the vendor's release site.
 **Console:** AI tools, the tool's sign-in control.
 
 `tool login` runs the tool's own sign-in on the engine's host. For Claude Code and
-Gemini CLI, open the link and paste back the code the page shows; for Codex, Grok Build
+Antigravity, open the link and paste back the code or redirect URL the page shows; for Codex, Grok Build
 and OpenCode's ChatGPT method, open the link and enter the code printed here. The login
 is stored where the tool keeps it, not by Olivares AI.
 
@@ -515,6 +515,10 @@ need to:
 olivares session start /srv/projects/platform-api --name platform-api-1 --tool claude --permission read-only --dlp deny --model opus
 ```
 
+`--dlp label` and `--dlp deny` turn on content classification, which is part of Olivares AI
+Engineer and Olivares AI Business. On Olivares AI Community, leave the flag out: the folder is
+registered without it.
+
 Watch it, feed it, stop it, remove it. `rm` runs the cleanup of a stopped session for you:
 
 ```sh
@@ -547,8 +551,9 @@ the tool's own login, once it is signed in.
 olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 olivares provider test prv_123
 
-# 2. Register the host directory the session is allowed to see.
-olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
+# 2. Register the host directory the session is allowed to see. Community has no content
+#    classification, so it needs --dlp off; from Engineer up, label and deny work too.
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent workspace ls -o json
 
 # 3. Optional: register a profile bound to that provider.

@@ -138,7 +138,7 @@ mutable tag.
   no token, no install id, no Olivares AI version. The hosts are the vendors' own:
   `downloads.claude.ai` (Claude Code), `x.ai` (Grok Build), `cursor.com` (Cursor CLI), and
   `api.github.com` and `github.com` for the tools published as GitHub releases (Codex,
-  OpenCode, Gemini CLI, Ollama), which redirect Codex's and Ollama's reads to
+  OpenCode, Ollama), which redirect Codex's and Ollama's reads to
   `release-assets.githubusercontent.com`. Antigravity is not asked: its version is the one
   the server's own release carries from the ACP Registry, so it moves when the server is
   updated. The source address and

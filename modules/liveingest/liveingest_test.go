@@ -5,7 +5,10 @@
 package liveingest
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -213,5 +216,143 @@ func TestOnlyToolArgsSurfaces(t *testing.T) {
 	publishEdge(bus, tenant, toolEdge("sess-1", resKindHTTP, "https://api.example.com/v1/resource", "WebFetch"))
 	if !waitFor(func() bool { return c.observedCount() == 1 }) {
 		t.Fatalf("a resource-bearing tool argument should produce exactly 1 observed-text event, got %d", c.observedCount())
+	}
+}
+
+type stubHost struct {
+	logger    *slog.Logger
+	published []event.Event
+	canceled  int
+}
+
+func (h *stubHost) Publish(_ context.Context, e event.Event) error {
+	h.published = append(h.published, e)
+	return nil
+}
+
+func (h *stubHost) Subscribe(_ []event.Type, _ event.Handler) (func(), error) {
+	return func() { h.canceled++ }, nil
+}
+
+func (h *stubHost) Logger() *slog.Logger { return h.logger }
+func (h *stubHost) Config() sdk.Config   { return sdk.Config{} }
+
+func TestStartPostureLogs(t *testing.T) {
+	ctx := context.Background()
+
+	// Nil logger on a zero-value module must be safe.
+	var zero Module
+	if err := zero.Start(ctx); err != nil {
+		t.Fatalf("zero.Start() = %v, want nil", err)
+	}
+
+	tests := []struct {
+		name        string
+		inspectRefs bool
+		wantSubstrs []string
+	}{
+		{
+			name:        "deny-closed default",
+			inspectRefs: false,
+			wantSubstrs: []string{
+				"Observed-text producer OFF (deny-closed default)",
+				"in-process voice telemetry probe is dormant",
+				"module:voice publishes voice.telemetry.observed directly",
+			},
+		},
+		{
+			name:        "observed-ref inspection enabled",
+			inspectRefs: true,
+			wantSubstrs: []string{
+				"Observed-text producer ON",
+				"in-process voice telemetry probe is dormant",
+				"module:voice publishes voice.telemetry.observed directly",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			host := &stubHost{
+				logger: slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})),
+			}
+			m := New(WithObservedRefInspection(tc.inspectRefs))
+			if err := m.Init(ctx, host); err != nil {
+				t.Fatalf("Init() = %v", err)
+			}
+			if err := m.Start(ctx); err != nil {
+				t.Fatalf("Start() = %v", err)
+			}
+			logs := buf.String()
+			for _, want := range tc.wantSubstrs {
+				if !strings.Contains(logs, want) {
+					t.Errorf("Start() logs missing %q:\n%s", want, logs)
+				}
+			}
+			if err := m.Stop(ctx); err != nil {
+				t.Fatalf("Stop() = %v", err)
+			}
+		})
+	}
+}
+
+func TestModuleMetadataAndStopIdempotency(t *testing.T) {
+	ctx := context.Background()
+	host := &stubHost{}
+	m := New(WithObservedRefInspection(true))
+
+	desc := m.Descriptor()
+	if desc.Name != Name || desc.APIVersion != sdk.APIVersion || desc.Type != sdk.TypeModule {
+		t.Fatalf("unexpected descriptor: %+v", desc)
+	}
+	if got := m.APINamespace(); got != Namespace {
+		t.Fatalf("APINamespace() = %q, want %q", got, Namespace)
+	}
+	if perms := m.Permissions(); len(perms) != 0 {
+		t.Fatalf("Permissions() = %v, want empty", perms)
+	}
+	m.APIRoutes(nil)
+
+	if err := m.Init(ctx, host); err != nil {
+		t.Fatalf("Init() = %v", err)
+	}
+	if err := m.Stop(ctx); err != nil {
+		t.Fatalf("first Stop() = %v", err)
+	}
+	if err := m.Stop(ctx); err != nil {
+		t.Fatalf("second Stop() = %v", err)
+	}
+	if host.canceled != 1 {
+		t.Fatalf("subscription cancel called %d times, want 1", host.canceled)
+	}
+}
+
+func TestUseLeadershipGatesOnEdge(t *testing.T) {
+	ctx := context.Background()
+	host := &stubHost{}
+	m := New(WithObservedRefInspection(true))
+	if err := m.Init(ctx, host); err != nil {
+		t.Fatalf("Init() = %v", err)
+	}
+
+	ev := event.FromObservation("tenant-1", "connector:test", toolEdge("sess-1", resKindHTTP, "https://api.example.com/v1/resource", "WebFetch"))
+
+	// Standby node must not derive or publish guardrail.observed.
+	m.UseLeadership(func() bool { return false })
+	if err := m.onEdge(ctx, ev); err != nil {
+		t.Fatalf("standby onEdge() = %v", err)
+	}
+	if len(host.published) != 0 {
+		t.Fatalf("standby published %d events, want 0", len(host.published))
+	}
+
+	// Leader node derives and publishes.
+	m.UseLeadership(func() bool { return true })
+	if err := m.onEdge(ctx, ev); err != nil {
+		t.Fatalf("leader onEdge() = %v", err)
+	}
+	if len(host.published) != 1 {
+		t.Fatalf("leader published %d events, want 1", len(host.published))
 	}
 }

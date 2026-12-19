@@ -71,14 +71,31 @@ describe("a folder's own remote", () => {
     const user = userEvent.setup()
     show()
     const dialog = await screen.findByRole('dialog')
+    const initialSave = await within(dialog).findByRole('button', {
+      name: 'Save',
+    })
+    expect(initialSave).toBeDisabled()
+    expect(initialSave).toHaveAccessibleDescription(
+      'Enter a repository URL and a token to save the remote.',
+    )
     await user.type(
       await within(dialog).findByLabelText('Repository'),
       'https://git.brezo.test/team/books.git',
     )
+    const missingTokenSave = within(dialog).getByRole('button', {
+      name: 'Save',
+    })
+    expect(missingTokenSave).toBeDisabled()
+    expect(missingTokenSave).toHaveAccessibleDescription(
+      'Enter a token to save the remote.',
+    )
     const token = within(dialog).getByLabelText('Token')
     expect(token).toHaveAttribute('type', 'password')
     await user.type(token, 'glpat-secret')
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    const readySave = within(dialog).getByRole('button', { name: 'Save' })
+    expect(readySave).toBeEnabled()
+    expect(readySave).not.toHaveAttribute('aria-describedby')
+    await user.click(readySave)
     await waitFor(() =>
       expect(agentOpsApi.setWorkspaceRemote).toHaveBeenCalledWith(
         'ws-books',

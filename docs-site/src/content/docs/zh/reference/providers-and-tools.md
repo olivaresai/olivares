@@ -15,7 +15,7 @@ olivares provider add --preset deepseek-anthropic < key.txt
 
 该命令会注册密钥，用一次模型列表调用来测试它（不消耗任何额度），并打印结果。在控制台中，打开
 **工具**，找到 **API 密钥**，选择**添加 API 密钥**，选择厂商并粘贴密钥。然后把提供商绑定到某个
-配置档，并按[添加提供商并启动 Claude Code、Codex、Gemini CLI 或 OpenCode](/zh/how-to/add-a-provider/)
+配置档，并按[添加提供商并启动 Claude Code、Codex、Antigravity 或 OpenCode](/zh/how-to/add-a-provider/)
 中的说明启动会话。
 
 ## 预设
@@ -52,5 +52,5 @@ DeepSeek 的 OpenAI 风格端点（预设 `deepseek`）用于受治理的推理�
 没有列出它。
 
 不在表中的厂商仍然可以通过 `--kind` 和 `--base-url` 使用；各类型由哪些工具读取，见
-[添加提供商并启动 Claude Code、Codex、Gemini CLI 或 OpenCode](/zh/how-to/add-a-provider/)。
+[添加提供商并启动 Claude Code、Codex、Antigravity 或 OpenCode](/zh/how-to/add-a-provider/)。
 工具运行起来之后能做什么，见[支持的工具与集成深度](/zh/reference/supported-tools/)。

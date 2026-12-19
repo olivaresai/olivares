@@ -172,7 +172,7 @@ opt-in: nothing schedules itself.
 
 On a package install the command refuses: `/usr/bin/olivares` belongs to the package manager, so it
 exits 2, writes no unit and names the route: the host's package manager, and on the Olivares AI
-appliance `systemctl start olivares-appliance-update.service`. With `--enterprise --connect` it also names
+appliance `systemctl start olivares-appliance-update.service` (licensed route; without a license it exits without updating, and Community updates with `sudo dnf upgrade`). With `--enterprise --connect` it also names
 `olivares license connect refresh`. The check is by path, so a binary that `install.sh --bindir /usr/bin`
 placed there is refused too.
 

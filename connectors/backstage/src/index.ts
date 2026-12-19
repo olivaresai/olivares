@@ -7,6 +7,7 @@
 export { catalogModuleOlivares as default } from './module';
 export { catalogModuleOlivares } from './module';
 export {
+  DEFAULT_TIMEOUT_MS,
   OlivaresEntityProvider,
   mapEstateToEntities,
 } from './OlivaresEntityProvider';

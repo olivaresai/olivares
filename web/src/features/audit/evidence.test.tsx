@@ -26,6 +26,7 @@ const report = {
 }
 beforeEach(() => {
   vi.restoreAllMocks()
+  auth.activeTenant = 'tenant-a'
   auth.isSuperadmin = true
   vi.spyOn(auditApi, 'verify').mockResolvedValue(report)
   vi.spyOn(auditApi, 'pubkey').mockResolvedValue({
@@ -97,6 +98,22 @@ describe('Community verification', () => {
     expect(screen.getByText('Chain broken at seq 8')).toBeVisible()
     expect(screen.queryByText('Chain verified')).toBeNull()
   })
+  it('explains why Verify chain is disabled without an active organization and clears the reason once set', () => {
+    auth.activeTenant = ''
+    const { rerender } = renderIntel(<EvidenceControls filters={{}} />)
+    const disabledVerify = screen.getByRole('button', { name: 'Verify chain' })
+    expect(disabledVerify).toBeDisabled()
+    expect(disabledVerify).toHaveAccessibleDescription(
+      'Select an organization to verify its audit chain.',
+    )
+
+    auth.activeTenant = 'tenant-a'
+    rerender(<EvidenceControls filters={{}} />)
+    const enabledVerify = screen.getByRole('button', { name: 'Verify chain' })
+    expect(enabledVerify).toBeEnabled()
+    expect(enabledVerify).not.toHaveAttribute('aria-describedby')
+  })
+
   it('lets an operator retry an unavailable verification', async () => {
     vi.mocked(auditApi.verify).mockRejectedValueOnce(new Error('Unavailable'))
     renderIntel(<EvidenceControls filters={{}} />)

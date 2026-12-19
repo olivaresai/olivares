@@ -193,15 +193,36 @@ func (m *Module) GiveUpRunMask(ctx context.Context, tenant model.TenantID, run s
 		report.Complete = len(listed) == 0
 		return report, nil
 	}
-	for _, dir := range dirs {
-		m.maskLeftToolFiles(dir)
-		// The account and the values it kept go; what the mask could not prove stays listed.
-		if err := os.Remove(filepath.Join(dir, toolFilesManifestName)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return report, err
+	// Giving up a run's mask runs one final in-place mask pass and removes the run's
+	// pending manifest directory. Ask the legal holds under the store's disposition barrier
+	// before modifying any tool file or deleting the manifest.
+	if err := m.underLegalHolds(ctx, tenant, "tool-files-giveup", func(ctx context.Context) error {
+		if runDirName(run) {
+			if herr := m.guardRunOrSessionHold(ctx, tenant, run, "the tool's files",
+				"this session is under a legal hold; its tool files cannot be masked or given up until the hold is released"); herr != nil {
+				return herr
+			}
+		} else {
+			targetPaths := append(slices.Clone(report.Paths), listed...)
+			if herr := m.guardSharedHomesHold(ctx, tenant, run, targetPaths, "the tool's files",
+				"a legal hold covers this provider home, user or session; pending tool-file masks cannot be given up until the hold is released"); herr != nil {
+				return herr
+			}
 		}
-		if pendingMaskName(run) {
-			_ = os.RemoveAll(dir)
+		holdWindow("tool-files-giveup", "destroy")
+		for _, dir := range dirs {
+			m.maskLeftToolFilesInBarrier(dir)
+			// The account and the values it kept go; what the mask could not prove stays listed.
+			if err := os.Remove(filepath.Join(dir, toolFilesManifestName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if pendingMaskName(run) {
+				_ = os.RemoveAll(dir)
+			}
 		}
+		return nil
+	}); err != nil {
+		return report, err
 	}
 	report.Removed = len(dirs) > 0
 	if report.Listed, err = m.listedFor(ctx, tenant, run); err != nil {

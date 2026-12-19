@@ -6,13 +6,34 @@ package activation
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/core/license"
 )
+
+// refreshIntervalJitter spreads a server's next renewal uniformly across ±10% of d
+// (10h48m..13h12m for the default 12h cadence) to prevent fleet thundering-herd spikes.
+var refreshIntervalJitter = defaultRefreshIntervalJitter
+
+func defaultRefreshIntervalJitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return d
+	}
+	span := d / 5 // ±10% = total width 20%
+	if span <= 0 {
+		return d
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(span)+1))
+	if err != nil {
+		return d
+	}
+	return d - span/2 + time.Duration(n.Int64())
+}
 
 // maxHeld bounds the renewals kept for a clock behind the service's. A newer answer drops every
 // held one that starts at or after its own start, so only those that bridge to it stay: with a
@@ -254,11 +275,13 @@ func accept(tx *Tx, keys []ed25519.PublicKey, ans Answer, expect *RefreshState, 
 
 	// The next renewal by this server's clock: the service asks for it refresh_after - issued_at after
 	// it signed, both at its own clock. A clock ahead of the service's would otherwise find every
-	// refresh_after in its past and ask at every pass; one behind would ask late.
-	refreshAfter := now.Add(12 * time.Hour)
+	// refresh_after in its past and ask at every pass; one behind would ask late. Uniform ±10%
+	// jitter spreads fleet renewals across [0.9d, 1.1d] to avoid synchronized rate-limit bursts.
+	interval := 12 * time.Hour
 	if !ans.RefreshAfter.IsZero() && ans.RefreshAfter.After(lic.IssuedAt()) {
-		refreshAfter = now.Add(ans.RefreshAfter.Sub(lic.IssuedAt())).UTC()
+		interval = ans.RefreshAfter.Sub(lic.IssuedAt())
 	}
+	refreshAfter := now.Add(refreshIntervalJitter(interval)).UTC()
 	if !ans.NoLaterThan.IsZero() && refreshAfter.After(ans.NoLaterThan) {
 		refreshAfter = ans.NoLaterThan.UTC()
 	}

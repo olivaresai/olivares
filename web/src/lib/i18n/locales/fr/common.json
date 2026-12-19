@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "Attribuer des ensembles de règles DLP aux départements et groupes",
       "binding-end-dates": "Une date de fin sur une liaison de source",
       "access-requests": "Demandes d'accès",
-      "siem-push": "Envoi vers un SIEM"
+      "siem-push": "Envoi vers un SIEM",
+      "channels": "Canaux",
+      "routine-policies": "Politiques de routines"
     }
   },
   "errors": {

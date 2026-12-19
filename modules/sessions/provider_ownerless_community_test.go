@@ -25,14 +25,11 @@ func TestCommunityMemberIsToldWhyAKeyWithNoOwnerIsNotTheirs(t *testing.T) {
 		return api.EditionRouteRefusal(license.EditionCommunity, http.MethodPost, "/v1/m/sessions/provider-accounts")
 	}
 	ownerless := mustCreateRecord(t, f.m, f.tenant, anthropicInput("Key from before owners"))
-	made := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.marta, map[string]any{
-		"driver": "claude", "auth_source": AuthSourceManagedInjection, "provider_record_ref": ownerless.Ref,
-	}, f.hdr)
-	if made.code != http.StatusCreated {
-		t.Fatalf("the administrator's profile on the key = %d %s", made.code, made.raw)
-	}
+	made := mustCreateProfile(t, f.m, f.tenant, CreateProfileInput{
+		Driver: "claude", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: ownerless.Ref,
+	})
 	for what, body := range map[string]map[string]any{
-		"naming the profile on it":                     {"provider_profile_ref": made.body["profile_ref"]},
+		"naming the profile on it":                     {"provider_profile_ref": made.Ref},
 		"with no account named (the server's default)": {},
 	} {
 		before := launchCount(f.runner)
@@ -59,17 +56,14 @@ func TestAnUnreadableAssignmentIsNeverAnEditionRefusal(t *testing.T) {
 		return api.EditionRouteRefusal(license.EditionCommunity, http.MethodPost, "/v1/m/sessions/provider-accounts")
 	}
 	ownerless := mustCreateRecord(t, f.m, f.tenant, anthropicInput("Key from before owners"))
-	made := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.marta, map[string]any{
-		"driver": "claude", "auth_source": AuthSourceManagedInjection, "provider_record_ref": ownerless.Ref,
-	}, f.hdr)
-	if made.code != http.StatusCreated {
-		t.Fatalf("the administrator's profile on the key = %d %s", made.code, made.raw)
-	}
+	made := mustCreateProfile(t, f.m, f.tenant, CreateProfileInput{
+		Driver: "claude", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: ownerless.Ref,
+	})
 	access := &fakeProfileAccess{}
 	access.setErr(errors.New("assignment store unavailable"))
 	f.m.rt.ProfileAccess = access
 	before := launchCount(f.runner)
-	got := f.launch(f.ivan, map[string]any{"provider_profile_ref": made.body["profile_ref"]})
+	got := f.launch(f.ivan, map[string]any{"provider_profile_ref": made.Ref})
 	if got.code != http.StatusServiceUnavailable || strings.Contains(got.raw, "edition_required") || launchCount(f.runner) != before {
 		t.Fatalf("a start whose assignment cannot be read = %d %s, want 503, no edition refusal, nothing started", got.code, got.raw)
 	}
@@ -84,12 +78,9 @@ func TestAListAnswersAnUnreadableAssignmentInsteadOfLeavingTheProfileOut(t *test
 		return api.EditionRouteRefusal(license.EditionCommunity, http.MethodPost, "/v1/m/sessions/provider-accounts")
 	}
 	ownerless := mustCreateRecord(t, f.m, f.tenant, anthropicInput("Key from before owners"))
-	made := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.marta, map[string]any{
-		"driver": "claude", "auth_source": AuthSourceManagedInjection, "provider_record_ref": ownerless.Ref,
-	}, f.hdr)
-	if made.code != http.StatusCreated {
-		t.Fatalf("the administrator's profile on the key = %d %s", made.code, made.raw)
-	}
+	_ = mustCreateProfile(t, f.m, f.tenant, CreateProfileInput{
+		Driver: "claude", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: ownerless.Ref,
+	})
 	access := &fakeProfileAccess{}
 	access.setErr(errors.New("assignment store unavailable"))
 	f.m.rt.ProfileAccess = access

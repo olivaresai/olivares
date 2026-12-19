@@ -6,11 +6,14 @@ package governance_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
@@ -548,5 +551,91 @@ func TestConfinedAdministratorDoesNotGrantSecrets(t *testing.T) {
 	}
 	if list := items(f.do("GET", secretsPath, confined, nil)); len(list) != 0 {
 		t.Errorf("a confined administrator lists %+v, want nothing", list)
+	}
+}
+
+// confinedSecretProbeModule mounts a single read route so a test can invoke
+// SessionSecretsGrantedTo with the real workspace-confined HTTP request context that
+// POST /v1/m/sessions/runs passes on Business department launches.
+type confinedSecretProbeModule struct {
+	gov *governance.Module
+}
+
+func (p *confinedSecretProbeModule) APINamespace() string { return "secretprobe" }
+
+func (p *confinedSecretProbeModule) Permissions() []auth.Permission {
+	return []auth.Permission{"secretprobe:grant:read"}
+}
+
+func (p *confinedSecretProbeModule) APIRoutes(reg api.RouteRegistrar) {
+	reg.Handle(http.MethodGet, "/probe", "secretprobe:grant:read", func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+		authz := auth.NewAuthorizer(p.gov.RequestEvaluator(), auth.WithScopedGrants(p.gov.ScopedGrants()))
+		door := func(ctx context.Context, q auth.Request) (bool, auth.DecisionExplanation) {
+			decision, why := authz.AuthorizeExplanation(ctx, q)
+			return decision.Allow, why
+		}
+		granted, err := p.gov.SessionSecretsGrantedTo(r.Context(), mc.Tenant, mc.Principal, door)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		names := make([]string, 0, len(granted))
+		for _, g := range granted {
+			names = append(names, g.Secret)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"secrets": names})
+	})
+}
+
+// Regression test: a person placed in a Business department launches a session
+// inside a workspace-confined HTTP request context. SessionSecretsGrantedTo MUST lift its
+// read of organization-level secret anchors to EngineAuthority so department-granted secrets
+// are handed to the launch, while secrets granted to another department or nobody stay absent.
+func TestSessionSecretsGrantedToUnderConfinedRequestContext(t *testing.T) {
+	probe := &confinedSecretProbeModule{}
+	h := newHarnessWith(t, harnessOpts{
+		grantEdition: func() string { return license.EditionBusiness },
+		extraModules: []api.Module{probe},
+	})
+	probe.gov = h.gov
+	root := h.adminLogin()
+	tenant := h.createOrg(root, "confined-dept-secret")
+	_, admin := h.roleUser(root, tenant, "marta@confined-dept.test", auth.RoleAdmin)
+	f := secretFixture{h: h, tenant: tenant, root: root, admin: admin}
+
+	billing := f.register("billing", "BILLING_TOKEN")
+	_ = f.register("payroll", "PAYROLL_TOKEN")
+
+	finance := h.createWorkspace(tenant, "finance")
+	sales := h.createWorkspace(tenant, "sales")
+	_, samToken := h.confinedUser(root, tenant, "sam@confined-dept.test", auth.RoleViewer, finance)
+	_, luisToken := h.confinedUser(root, tenant, "luis@confined-dept.test", auth.RoleViewer, sales)
+
+	if r := f.grant(billing, "department", finance.String()); r.code != http.StatusOK {
+		t.Fatalf("grant env/billing to finance department = %d %s", r.code, r.raw)
+	}
+
+	probeSecrets := func(token string) []string {
+		t.Helper()
+		r := f.do(http.MethodGet, "/v1/m/secretprobe/probe", token, nil)
+		if r.code != http.StatusOK {
+			t.Fatalf("GET /v1/m/secretprobe/probe = %d %s", r.code, r.raw)
+		}
+		raw, _ := r.body["secrets"].([]any)
+		out := make([]string, 0, len(raw))
+		for _, v := range raw {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+
+	if got := probeSecrets(samToken); !slices.Equal(got, []string{"env/billing"}) {
+		t.Fatalf("confined department member inside HTTP request context received %v, want [env/billing]", got)
+	}
+	if got := probeSecrets(luisToken); len(got) != 0 {
+		t.Fatalf("member of another department inside HTTP request context received %v, want none", got)
 	}
 }

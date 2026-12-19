@@ -75,9 +75,17 @@ func (m *Module) handlePatchProviderAccountMetadata(w http.ResponseWriter, r *ht
 	}
 	// A person's own account is named and labeled by its owner: an administrator, who
 	// sees it as metadata, does not rename it (dev row 2).
-	if prof, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref")); err == nil && ownerRefuses(prof, mc.Principal) != nil {
-		writeRunErr(w, r, errOwnAccountMetadata)
-		return
+	if prof, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref")); err == nil {
+		if ownerRefuses(prof, mc.Principal) != nil {
+			writeRunErr(w, r, errOwnAccountMetadata)
+			return
+		}
+		if prof.OwnerRef == "" || prof.SharedProvider {
+			if err := m.sharedProvidersEdition(); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
+		}
 	}
 	account, err := m.PatchProviderAccountMetadata(r.Context(), mc.Principal, mc.Tenant, chi.URLParam(r, "ref"), ProviderAccountMetadataPatch{Name: name, DisplayName: displayName, Accent: accent})
 	if err != nil {
@@ -199,6 +207,12 @@ func (m *Module) handleAdoptProviderAccount(w http.ResponseWriter, r *http.Reque
 	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
 		writeRunErr(w, r, err)
 		return
+	}
+	if prof, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref")); err == nil && (prof.OwnerRef == "" || prof.SharedProvider) {
+		if err := m.sharedProvidersEdition(); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
 	}
 	account, err := m.AdoptProviderAccount(r.Context(), mc.Principal, mc.Tenant, chi.URLParam(r, "ref"), body.Name)
 	if err != nil {

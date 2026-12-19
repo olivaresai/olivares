@@ -117,7 +117,10 @@
       "gitea": "Gitea",
       "forgejo": "Forgejo",
       "git": "Autre serveur Git (push seulement)"
-    }
+    },
+    "missingBoth": "Saisissez une adresse de dépôt et un jeton pour enregistrer le dépôt distant.",
+    "missingRemote": "Saisissez une adresse de dépôt pour enregistrer le dépôt distant.",
+    "missingCredential": "Saisissez un jeton pour enregistrer le dépôt distant."
   },
   "serverFolders": {
     "addTitle": "Ajouter un dossier de ce serveur",

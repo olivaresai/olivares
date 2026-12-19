@@ -85,7 +85,11 @@ func main() {
 			fatalf("cannot locate the repository root: %v", err)
 		}
 	}
+	os.Exit(run(root, os.Stdout, os.Stderr))
+}
 
+func run(root string, stdout, stderr io.Writer) int {
+	findings = nil
 	checkGoReleaser(root)
 	checked := checkWorkflows(root)
 
@@ -102,21 +106,22 @@ func main() {
 				rel = f.file
 			}
 			if f.line > 0 {
-				fmt.Fprintf(os.Stderr, "::error::cosign-wiring: %s:%d — %s\n", rel, f.line, f.msg)
+				fmt.Fprintf(stderr, "::error::cosign-wiring: %s:%d — %s\n", rel, f.line, f.msg)
 			} else {
-				fmt.Fprintf(os.Stderr, "::error::cosign-wiring: %s — %s\n", rel, f.msg)
+				fmt.Fprintf(stderr, "::error::cosign-wiring: %s — %s\n", rel, f.msg)
 			}
 		}
-		fmt.Fprintf(os.Stderr, "\ncosign-wiring: %d problem(s). Everything that runs cosign must run it as:\n", len(findings))
-		fmt.Fprintf(os.Stderr, "    bash %s <subcommand> …\n", launcher)
-		fmt.Fprintf(os.Stderr, "which re-authenticates the binary's bytes immediately before the call. Using the\n")
-		fmt.Fprintf(os.Stderr, "verified PATHNAME directly is also a bypass: a path is not an executable identity.\n")
-		os.Exit(1)
+		fmt.Fprintf(stderr, "\ncosign-wiring: %d problem(s). Everything that runs cosign must run it as:\n", len(findings))
+		fmt.Fprintf(stderr, "    bash %s <subcommand> …\n", launcher)
+		fmt.Fprintf(stderr, "which re-authenticates the binary's bytes immediately before the call. Using the\n")
+		fmt.Fprintf(stderr, "verified PATHNAME directly is also a bypass: a path is not an executable identity.\n")
+		return 1
 	}
 
-	fmt.Printf("cosign-wiring: OK (3 GoReleaser signing items and %d workflow(s) all execute cosign\n", checked)
-	fmt.Printf("cosign-wiring: through %s, and every installer site has a\n", launcher)
-	fmt.Printf("cosign-wiring: matching assertion under the same condition)\n")
+	fmt.Fprintf(stdout, "cosign-wiring: OK (3 GoReleaser signing items and %d workflow(s) all execute cosign\n", checked)
+	fmt.Fprintf(stdout, "cosign-wiring: through %s, and every installer site has a\n", launcher)
+	fmt.Fprintf(stdout, "cosign-wiring: matching assertion under the same condition)\n")
+	return 0
 }
 
 // checkGoReleaser requires the cmd/args PAIR inside each signing item.

@@ -385,8 +385,11 @@ func (m *Module) recordProcessNotFound(ctx context.Context, sc store.Scope, row 
 // (agenttools gives its pipes a 5 second WaitDelay) and writes into its home after the
 // removal. A home that cannot be removed fails the step, so the pass is retried and the
 // record never reads as retired while the login is still on disk.
-func (m *Module) endRemovedPerson(ctx context.Context, req auth.RetirementRequest, removal personRemoval) error {
-	var errs []error
+func (m *Module) endRemovedPerson(ctx context.Context, req auth.RetirementRequest, removal personRemoval) ([]auth.RetirementStoreState, error) {
+	var (
+		errs   []error
+		stores []auth.RetirementStoreState
+	)
 	for _, end := range removal.accounts {
 		m.stopAccountSignIns(req.Tenant, end.account.Ref)
 	}
@@ -412,11 +415,6 @@ func (m *Module) endRemovedPerson(ctx context.Context, req auth.RetirementReques
 		}
 	}
 	m.stopRemovedPersonRuns(ctx, req, removal.runs)
-	// Their terminals have ended: the home they ran under goes, and so do the homes of
-	// their terminals opened from their own sessions.
-	if err := m.removePersonHomes(req.Tenant, req.User, removal.runs); err != nil {
-		errs = append(errs, err)
-	}
 	// A run's process that outlived its engine: its run held this pass, and the next one
 	// finds it gone.
 	for _, id := range removal.lost {
@@ -424,25 +422,66 @@ func (m *Module) endRemovedPerson(ctx context.Context, req auth.RetirementReques
 			errs = append(errs, err)
 		}
 	}
+	// Their terminals have ended: removing the person's homes and their own managed account
+	// homes destroys stored material, so it runs under the store's disposition barrier. A
+	// legal hold covering the person, their sessions, their accounts or the tenant keeps the
+	// homes intact and reports legal_hold on the retirement outcome.
+	hasAccountHome := false
 	for _, end := range removal.accounts {
-		if !end.removeHome {
-			continue
-		}
-		removed, err := m.removeAccountHome(end.account)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		if removed {
-			// The ledger says the login is gone, and whose it was, by the account's
-			// reference: no path and no secret is in this one.
-			if err := m.Data.Mutate(ctx, req.Tenant, func(sc store.Scope) error {
-				return appendAccountAuditBy(ctx, sc, model.ActorSystem, model.ActorSystem, "home_removed", end.account, map[string]any{"cause": "owner_removed", "owner_id": req.User.String()})
-			}); err != nil {
-				errs = append(errs, fmt.Errorf("sessions: record the removal of the home of account %s: %w", end.account.Ref, err))
-			}
+		if end.removeHome {
+			hasAccountHome = true
+			break
 		}
 	}
-	return errors.Join(errs...)
+	if m.accountsRoot != "" || hasAccountHome {
+		herr := m.underLegalHolds(ctx, req.Tenant, "retire-homes", func(ctx context.Context) error {
+			if err := m.guardPersonHomesHold(ctx, req.Tenant, req.User, removal.runs, removal.accounts); err != nil {
+				return err
+			}
+			holdWindow("retire-homes", "destroy")
+			var homeErrs []error
+			if err := m.removePersonHomes(req.Tenant, req.User, removal.runs); err != nil {
+				homeErrs = append(homeErrs, err)
+			}
+			for _, end := range removal.accounts {
+				if !end.removeHome {
+					continue
+				}
+				removed, err := m.removeAccountHome(end.account)
+				if err != nil {
+					homeErrs = append(homeErrs, err)
+				}
+				if removed {
+					// The ledger says the login is gone, and whose it was, by the account's
+					// reference: no path and no secret is in this one.
+					if err := m.Data.Mutate(ctx, req.Tenant, func(sc store.Scope) error {
+						return appendAccountAuditBy(ctx, sc, model.ActorSystem, model.ActorSystem, "home_removed", end.account, map[string]any{"cause": "owner_removed", "owner_id": req.User.String()})
+					}); err != nil {
+						homeErrs = append(homeErrs, fmt.Errorf("sessions: record the removal of the home of account %s: %w", end.account.Ref, err))
+					}
+				}
+			}
+			return errors.Join(homeErrs...)
+		})
+		switch {
+		case isLegalHoldErr(herr):
+			stores = append(stores, auth.RetirementStoreState{
+				Store:     "sessions.homes",
+				State:     "legal_hold",
+				Retention: "a legal hold covers this person or one of their sessions; their homes are kept until the hold is released",
+			})
+		case isLegalHoldUnavailableErr(herr):
+			stores = append(stores, auth.RetirementStoreState{
+				Store:     "sessions.homes",
+				State:     "unreadable",
+				Retention: "legal-hold check unavailable; homes are kept",
+			})
+			errs = append(errs, herr)
+		case herr != nil:
+			errs = append(errs, herr)
+		}
+	}
+	return stores, errors.Join(errs...)
 }
 
 // stopRemovedPersonRuns stops each of the person's runs that is live on this node, through the

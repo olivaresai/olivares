@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -124,7 +125,10 @@ func (a *Authenticator) ConfigurePublisher(ctx context.Context, actor Principal,
 		if settings == nil {
 			settings = map[string]any{}
 		}
-		reg := decodePublisherRegistry(settings)
+		reg, err := decodePublisherRegistry(settings)
+		if err != nil {
+			return err
+		}
 		replaced := false
 		for i, p := range reg.Publishers {
 			if p.ID == pub.ID {
@@ -136,7 +140,11 @@ func (a *Authenticator) ConfigurePublisher(ctx context.Context, actor Principal,
 		if !replaced {
 			reg.Publishers = append(reg.Publishers, pub)
 		}
-		settings[orgSettingPublishers] = encodeRegistry(reg)
+		encoded, err := encodeRegistry(reg)
+		if err != nil {
+			return err
+		}
+		settings[orgSettingPublishers] = encoded
 		if _, err := sc.SetOrgSettings(ctx, settings, org.Version); err != nil {
 			return err
 		}
@@ -163,7 +171,10 @@ func (a *Authenticator) PublisherFor(ctx context.Context, tenant model.TenantID,
 		if err != nil {
 			return err
 		}
-		reg := decodePublisherRegistry(org.Settings)
+		reg, err := decodePublisherRegistry(org.Settings)
+		if err != nil {
+			return err
+		}
 		for _, p := range reg.Publishers {
 			if p.ID == publisherID {
 				pub = p
@@ -196,7 +207,10 @@ func (a *Authenticator) RemovePublisher(ctx context.Context, actor Principal, te
 		if settings == nil {
 			return ErrSETPublisherNotFound
 		}
-		reg := decodePublisherRegistry(settings)
+		reg, err := decodePublisherRegistry(settings)
+		if err != nil {
+			return err
+		}
 		idx := -1
 		for i, p := range reg.Publishers {
 			if p.ID == publisherID {
@@ -208,7 +222,11 @@ func (a *Authenticator) RemovePublisher(ctx context.Context, actor Principal, te
 			return ErrSETPublisherNotFound
 		}
 		reg.Publishers = append(reg.Publishers[:idx], reg.Publishers[idx+1:]...)
-		settings[orgSettingPublishers] = encodeRegistry(reg)
+		encoded, err := encodeRegistry(reg)
+		if err != nil {
+			return err
+		}
+		settings[orgSettingPublishers] = encoded
 		if _, err := sc.SetOrgSettings(ctx, settings, org.Version); err != nil {
 			return err
 		}
@@ -266,28 +284,35 @@ func claimSETJTI(ctx context.Context, as store.AuthScope, now model.Timestamp, p
 }
 
 // decodePublisherRegistry decodes the registry from the tenant's org settings.
-func decodePublisherRegistry(settings map[string]any) SETPublisherRegistry {
+func decodePublisherRegistry(settings map[string]any) (SETPublisherRegistry, error) {
 	if settings == nil {
-		return SETPublisherRegistry{}
+		return SETPublisherRegistry{}, nil
 	}
 	raw, ok := settings[orgSettingPublishers]
-	if !ok {
-		return SETPublisherRegistry{}
+	if !ok || raw == nil {
+		return SETPublisherRegistry{}, nil
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return SETPublisherRegistry{}
+		return SETPublisherRegistry{}, fmt.Errorf("auth: marshal stored SET publisher registry: %w", err)
 	}
 	var reg SETPublisherRegistry
-	_ = json.Unmarshal(b, &reg)
-	return reg
+	if err := json.Unmarshal(b, &reg); err != nil {
+		return SETPublisherRegistry{}, fmt.Errorf("auth: decode SET publisher registry: %w", err)
+	}
+	return reg, nil
 }
 
 // encodeRegistry serializes the registry to a free-form map for storage in
 // Org.Settings (which takes map[string]any).
-func encodeRegistry(reg SETPublisherRegistry) any {
-	b, _ := json.Marshal(reg)
+func encodeRegistry(reg SETPublisherRegistry) (any, error) {
+	b, err := json.Marshal(reg)
+	if err != nil {
+		return nil, fmt.Errorf("auth: marshal SET publisher registry: %w", err)
+	}
 	var m any
-	_ = json.Unmarshal(b, &m)
-	return m
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("auth: decode encoded SET publisher registry: %w", err)
+	}
+	return m, nil
 }

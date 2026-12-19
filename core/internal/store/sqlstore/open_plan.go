@@ -231,7 +231,7 @@ func (b *storePreparation) verifyReadiness(ctx context.Context) error {
 		b.posture,
 		b.reg.schemaInvariants(b.cfg.Engine),
 		b.reg.invariantBoundaryTables(b.cfg.Engine),
-		b.ownerDB != b.db,
+		b.roles.OwnerConfigured,
 	); err != nil {
 		return err
 	}
@@ -272,7 +272,9 @@ func (b *storePreparation) verifyReadiness(ctx context.Context) error {
 		if b.posture.Superuser {
 			slog.Warn("append-only ACL enforcement is INEFFECTIVE for this connection: the application role is a PostgreSQL superuser, which bypasses table ACLs entirely, so the engine can neither revoke nor verify the append-only boundary. Point --dsn at a NOSUPERUSER role to get it back",
 				"role", b.posture.Role)
-		} else if err := verifyAppendOnlyACL(ctx, b.db, b.dia, append(b.reg.appendOnlyTables(), dialect.AuditTreeTable)); err != nil {
+		} else if err := withPinnedReadOnlyQuerier(ctx, b.db, b.dia, func(q dialect.Querier) error {
+			return verifyAppendOnlyACL(ctx, q, b.dia, append(b.reg.appendOnlyTables(), dialect.AuditTreeTable))
+		}); err != nil {
 			return err
 		}
 		// And the guard control plane's own posture, which is STRICTER and therefore cannot be
@@ -291,7 +293,9 @@ func (b *storePreparation) verifyReadiness(ctx context.Context) error {
 			if herr != nil {
 				return herr
 			}
-			if err := verifyGuardMetadataACL(ctx, b.db, b.dia, hardened); err != nil {
+			if err := withPinnedReadOnlyQuerier(ctx, b.db, b.dia, func(q dialect.Querier) error {
+				return verifyGuardMetadataACL(ctx, q, b.dia, hardened)
+			}); err != nil {
 				return err
 			}
 		}
@@ -357,8 +361,10 @@ func (b *storePreparation) verifyReadiness(ctx context.Context) error {
 	// — the failure would surface at the first tenant query instead. Probe the app
 	// role's privileges now and refuse to start with a precise message (docs/SECURITY-HARDENING.md:
 	// never a silent gap). No-op in the single-role path (ownerDB == db).
-	if b.ownerDB != b.db {
-		if err := checkAppTablePrivileges(ctx, b.db, b.reg.mutableTenantTables()); err != nil {
+	if b.roles.OwnerConfigured {
+		if err := withPinnedReadOnlyQuerier(ctx, b.db, b.dia, func(q dialect.Querier) error {
+			return checkAppTablePrivileges(ctx, q, b.reg.mutableTenantTables())
+		}); err != nil {
 			return err
 		}
 	}
@@ -426,7 +432,7 @@ func (b *storePreparation) publishStore(ctx context.Context) error {
 		requestMaxConns:          b.cfg.MaxConns,
 	}
 	if b.cfg.Engine == store.EnginePostgres {
-		built.dispositionDSN = b.cfg.DSN
+		built.dispositionDSN = b.cfg.DirectControlDSN()
 	}
 	b.result = built
 	return nil

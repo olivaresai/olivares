@@ -45,7 +45,7 @@ func (s complianceSet) forProfile(moduleProfile) complianceSet { return s }
 func (complianceSet) useData(api.ModuleData) {}
 
 // newComplianceModules constructs nothing in a Community build.
-func newComplianceModules(*approvalBridge, *accountEraserAdapter, *erasureTombstoneLog, claudeEraserConfig, claudeFilesConfig, *slog.Logger) (complianceSet, []api.Module) {
+func newComplianceModules(*approvalBridge, holdChecker, *accountEraserAdapter, *erasureTombstoneLog, claudeEraserConfig, claudeFilesConfig, *slog.Logger) (complianceSet, []api.Module) {
 	return complianceSet{}, nil
 }
 

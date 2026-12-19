@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,8 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
@@ -1142,22 +1145,316 @@ func terminalPayloadHash(in terminalLineInput) [32]byte {
 	return sum
 }
 
+const (
+	terminalRedactedCLI   = "[REDACTED:cli-secret]"
+	terminalRedactedURL   = "[REDACTED:url-userinfo]"
+	terminalRedactedQuery = "[REDACTED:url-query-secret]"
+	terminalRedactedAuth  = "[REDACTED:authorization]"
+	terminalRedactedBear  = "[REDACTED:bearer-token]"
+)
+
+var (
+	// terminalCleanMarkerRe matches an already-emitted sensitivity redaction marker so
+	// repeated passes never relabel or corrupt a scrubbed command line.
+	terminalCleanMarkerRe = regexp.MustCompile(`^\[REDACTED:[a-z0-9-]+\]$`)
+
+	// terminalAuthHeaderRe matches HTTP Authorization headers (including Basic, Bearer,
+	// Token, Digest, ApiKey, or raw values) while keeping the header/scheme label visible.
+	terminalAuthHeaderRe = regexp.MustCompile(`(?i)\b(authorization\s*[:=]\s*(?:(?:basic|token|digest|apikey|api-key)\s+)?)([^\s"'&;,]+)`)
+
+	// terminalBearerRe matches Bearer tokens in free text or headers (4+ chars, catching
+	// shorter tokens than the 12-char threshold in core/sensitivity).
+	terminalBearerRe = regexp.MustCompile(`(?i)\b(bearer\s+)([^\s"'&;,]{4,})`)
+
+	// terminalHTTPUserinfoRe matches any userinfo in an http:// or https:// URL authority
+	// (including single-token PATs like https://token@github.com/org/repo.git), while
+	// leaving non-HTTP passwordless authorities like ssh://git@host untouched.
+	terminalHTTPUserinfoRe = regexp.MustCompile(`(?i)(https?://)([^\s/?#@"']+)@`)
+
+	// terminalSchemeUserPassRe matches scheme://user:pass@host across all URL schemes.
+	terminalSchemeUserPassRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://)([^\s/?#@"']*:[^\s/?#@"']*)@`)
+)
+
+// shellToken is one raw slice of a terminal command line preserving exact offsets so
+// whitespace, operators and quoting outside redacted secrets survive intact.
+type shellToken struct {
+	start, end int
+	operator   bool
+}
+
+// scanShellTokens splits a shell command line into tokens and operators while keeping
+// quoted segments intact (so --password "my secret" or API_KEY="a b" stays one token).
+func scanShellTokens(line string) []shellToken {
+	var tokens []shellToken
+	n := len(line)
+	i := 0
+	for i < n {
+		for i < n && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		// Shell control / redirection operators terminate the current simple-command argument.
+		switch line[i] {
+		case '|', '&', ';', '(', ')', '<', '>':
+			start := i
+			i++
+			if i < n && ((line[start] == '|' && line[i] == '|') ||
+				(line[start] == '&' && line[i] == '&') ||
+				(line[start] == '>' && line[i] == '>') ||
+				(line[start] == '<' && line[i] == '<')) {
+				i++
+			}
+			tokens = append(tokens, shellToken{start: start, end: i, operator: true})
+			continue
+		}
+		start := i
+		var quote byte
+		for i < n {
+			c := line[i]
+			if quote != 0 {
+				if quote == '"' && c == '\\' && i+1 < n {
+					i += 2
+					continue
+				}
+				if c == quote {
+					quote = 0
+				}
+				i++
+				continue
+			}
+			if c == ' ' || c == '\t' || c == '|' || c == '&' || c == ';' || c == '(' || c == ')' || c == '<' || c == '>' {
+				break
+			}
+			if c == '\\' && i+1 < n {
+				i += 2
+				continue
+			}
+			if c == '\'' || c == '"' {
+				quote = c
+			}
+			i++
+		}
+		tokens = append(tokens, shellToken{start: start, end: i})
+	}
+	return tokens
+}
+
+func stripOuterShellQuotes(s string) string {
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+func isValidShellAssignName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		ok := b == '_' || b == '-' || b == '.' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func isTerminalCredentialFlag(tok string) bool {
+	if !strings.HasPrefix(tok, "-") || strings.Contains(tok, "=") {
+		return false
+	}
+	trimmed := strings.TrimLeft(tok, "-")
+	// Require at least 3 characters so single-letter flags like -p (mkdir -p, ssh -p)
+	// are never misclassified as password flags.
+	return len(trimmed) >= 3 && secret.IsCredentialName(tok)
+}
+
+func isUserFlag(tok string) bool {
+	return tok == "-u" || tok == "--user"
+}
+
+// scrubTokenURLAndHeaders redacts URL userinfo, credential-named query parameters, and
+// Authorization/Bearer headers inside a single token while keeping non-secret structure.
+func scrubTokenURLAndHeaders(tok string) string {
+	out := tok
+	out = terminalSchemeUserPassRe.ReplaceAllStringFunc(out, func(m string) string {
+		sub := terminalSchemeUserPassRe.FindStringSubmatch(m)
+		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(sub[2]) {
+			return m
+		}
+		return sub[1] + terminalRedactedURL + "@"
+	})
+	out = terminalHTTPUserinfoRe.ReplaceAllStringFunc(out, func(m string) string {
+		sub := terminalHTTPUserinfoRe.FindStringSubmatch(m)
+		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(sub[2]) {
+			return m
+		}
+		return sub[1] + terminalRedactedURL + "@"
+	})
+	// Redact credential-named URL query parameters (e.g., ?api_key=xyz&page=2) while
+	// keeping non-credential query parameters observable.
+	for searchFrom := 0; searchFrom < len(out); {
+		relScheme := strings.Index(out[searchFrom:], "://")
+		if relScheme < 0 {
+			break
+		}
+		schemeIdx := searchFrom + relScheme
+		urlEnd := len(out)
+		for j := schemeIdx + 3; j < len(out); j++ {
+			if out[j] == '"' || out[j] == '\'' || out[j] == ' ' || out[j] == '\t' {
+				urlEnd = j
+				break
+			}
+		}
+		if qRel := strings.IndexByte(out[schemeIdx:urlEnd], '?'); qRel >= 0 {
+			qStart := schemeIdx + qRel + 1
+			qEnd := urlEnd
+			if fragRel := strings.IndexByte(out[qStart:urlEnd], '#'); fragRel >= 0 {
+				qEnd = qStart + fragRel
+			}
+			query := out[qStart:qEnd]
+			parts := strings.Split(query, "&")
+			changed := false
+			for idx, part := range parts {
+				k, v, hasEq := strings.Cut(part, "=")
+				if !hasEq || v == "" || terminalCleanMarkerRe.MatchString(v) {
+					continue
+				}
+				if secret.IsCredentialName(k) {
+					parts[idx] = k + "=" + terminalRedactedQuery
+					changed = true
+				}
+			}
+			if changed {
+				joined := strings.Join(parts, "&")
+				out = out[:qStart] + joined + out[qEnd:]
+				urlEnd += len(joined) - len(query)
+			}
+		}
+		searchFrom = urlEnd
+	}
+	out = terminalBearerRe.ReplaceAllStringFunc(out, func(m string) string {
+		sub := terminalBearerRe.FindStringSubmatch(m)
+		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(sub[2]) {
+			return m
+		}
+		return sub[1] + terminalRedactedBear
+	})
+	out = terminalAuthHeaderRe.ReplaceAllStringFunc(out, func(m string) string {
+		sub := terminalAuthHeaderRe.FindStringSubmatch(m)
+		if len(sub) != 3 || terminalCleanMarkerRe.MatchString(sub[2]) || strings.EqualFold(sub[2], "bearer") {
+			return m
+		}
+		return sub[1] + terminalRedactedAuth
+	})
+	return out
+}
+
+// scrubTerminalCommandLine removes secrets from a terminal command line before it is
+// hashed and sealed in the immutable audit ledger, while preserving command structure
+// and non-secret observability (binary, subcommands, paths, non-secret flags, hosts).
+func scrubTerminalCommandLine(line string) string {
+	if line == "" {
+		return ""
+	}
+	tokens := scanShellTokens(line)
+	if len(tokens) == 0 {
+		scrubbed, _ := sensitivity.RedactCredentials(line)
+		return scrubbed
+	}
+	var out strings.Builder
+	out.Grow(len(line))
+	last := 0
+	var prev string
+	for _, tok := range tokens {
+		out.WriteString(line[last:tok.start])
+		raw := line[tok.start:tok.end]
+		if tok.operator {
+			out.WriteString(raw)
+			prev = ""
+			last = tok.end
+			continue
+		}
+		replaced := raw
+		switch {
+		case prev != "" && isTerminalCredentialFlag(prev) && !strings.HasPrefix(raw, "-"):
+			if !terminalCleanMarkerRe.MatchString(stripOuterShellQuotes(raw)) {
+				replaced = terminalRedactedCLI
+			}
+			prev = ""
+		case prev != "" && isUserFlag(prev) && !strings.HasPrefix(raw, "-"):
+			unquoted := stripOuterShellQuotes(raw)
+			if strings.Contains(unquoted, ":") && !terminalCleanMarkerRe.MatchString(unquoted) {
+				replaced = terminalRedactedCLI
+			} else {
+				replaced = scrubTokenURLAndHeaders(raw)
+			}
+			prev = ""
+		case strings.HasPrefix(raw, "-u") && len(raw) > 2 && !strings.Contains(raw, "=") && !strings.Contains(raw, "://") && strings.Contains(stripOuterShellQuotes(raw[2:]), ":"):
+			if !terminalCleanMarkerRe.MatchString(stripOuterShellQuotes(raw[2:])) {
+				replaced = "-u" + terminalRedactedCLI
+			}
+			prev = ""
+		case strings.HasPrefix(raw, "--user="):
+			val := raw[len("--user="):]
+			unquoted := stripOuterShellQuotes(val)
+			if strings.Contains(unquoted, ":") && !terminalCleanMarkerRe.MatchString(unquoted) {
+				replaced = "--user=" + terminalRedactedCLI
+			} else {
+				replaced = scrubTokenURLAndHeaders(raw)
+			}
+			prev = ""
+		default:
+			if eq := strings.IndexByte(raw, '='); eq > 0 {
+				name, val := raw[:eq], raw[eq+1:]
+				unquotedVal := stripOuterShellQuotes(val)
+				if isValidShellAssignName(name) && secret.IsCredentialName(name) && unquotedVal != "" && !terminalCleanMarkerRe.MatchString(unquotedVal) {
+					replaced = name + "=" + terminalRedactedCLI
+				} else {
+					replaced = scrubTokenURLAndHeaders(raw)
+				}
+			} else {
+				replaced = scrubTokenURLAndHeaders(raw)
+			}
+			prev = raw
+		}
+		out.WriteString(replaced)
+		last = tok.end
+	}
+	out.WriteString(line[last:])
+	scrubbed, _ := sensitivity.RedactCredentials(out.String())
+	return scrubbed
+}
+
 // sealTerminal appends one terminal event to the audit ledger in its own transaction.
 //
-// ponytail: a command line is recorded exactly as typed, because the record is the point;
-// a secret written into a command (export TOKEN=...) is in the ledger, which only people
-// who may read the audit read. A prompt that hides what is typed is withheld instead.
-// Upgrade trigger: a secret-pattern scrubber shared by every audit writer.
+// Command lines are scrubbed for secrets (API keys, Bearer/Authorization tokens, inline
+// ENV=secret assignments, URL credentials, and credential CLI flags) before hashing and
+// sealing so raw credentials never enter the immutable audit ledger. A prompt that hides
+// what is typed is withheld completely instead.
 func (m *Module) sealTerminal(ctx context.Context, t *terminal, op string, in terminalLineInput, extra map[string]any) error {
 	if m.Data == nil {
 		return errors.New("sessions: no data handle for the audit ledger")
 	}
 	in.ref, in.terminal = t.folderRef, t.id
+	redacted := false
+	if op == "command" && !in.hidden && in.line != "" {
+		if scrubbed := scrubTerminalCommandLine(in.line); scrubbed != in.line {
+			in.line = scrubbed
+			redacted = true
+		}
+	}
 	hash := terminalPayloadHash(in)
 	meta := map[string]any{"workspace_ref": t.folderRef, "terminal": t.id, "op": op}
 	if op == "command" {
 		meta["hidden"] = in.hidden
 		meta["edited"] = in.edited
+		if redacted {
+			meta["redacted"] = true
+		}
 		if !in.hidden {
 			// Bound the displayed excerpt, never the payload commitment above.
 			meta["line"] = in.line

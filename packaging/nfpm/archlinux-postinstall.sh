@@ -75,6 +75,30 @@ if ! getent passwd olivares >/dev/null 2>&1; then
   user_created=true
 fi
 
+# BEGIN subordinate IDs
+# System users get no subordinate IDs from useradd on Arch Linux either. The
+# account's rootless Podman (sandboxes, container sessions) needs a range in each file
+# to unpack an image's files owned by other users; retain administrator assignments on
+# upgrade. Allocate beyond all existing ranges, never a fixed range that might belong to
+# another user.
+if ! command -v usermod >/dev/null 2>&1; then
+  refuse accounts-tools-missing "usermod is not installed, so the subordinate ids of the service account olivares cannot be allocated; install shadow, then install this package again"
+fi
+for olv_id_kind in uids gids; do
+  case "$olv_id_kind" in uids) olv_id_file=/etc/subuid ;; gids) olv_id_file=/etc/subgid ;; esac
+  if [ ! -e "$olv_id_file" ]; then
+    install -m 0644 /dev/null "$olv_id_file" ||
+      refuse accounts-subids-not-allocated "cannot create $olv_id_file"
+  fi
+  if ! grep -q '^olivares:' "$olv_id_file"; then
+    olv_id_start=$(awk -F: 'BEGIN { n=100000 } NF==3 && $2+$3>n { n=$2+$3 } END { printf "%.0f", n }' "$olv_id_file")
+    case "$olv_id_start" in '' | *[!0-9]*) olv_id_start=100000 ;; esac
+    usermod "--add-sub$olv_id_kind" "$olv_id_start-$((olv_id_start + 65535))" olivares ||
+      refuse accounts-subids-not-allocated "usermod --add-sub$olv_id_kind $olv_id_start-$((olv_id_start + 65535)) olivares failed"
+  fi
+done
+# END subordinate IDs
+
 mkdir -p /var/lib/olivares
 chmod 0750 /var/lib/olivares
 olivares_uid=$(id -u olivares) || {

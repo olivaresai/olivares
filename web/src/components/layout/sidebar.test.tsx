@@ -14,6 +14,7 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { clientAtEdition } from '@/test/edition-tree'
 import { renderIntel } from '@/test/intel'
 import { stubViewportWidth } from '@/test/viewport'
 
@@ -189,7 +190,7 @@ describe('the left navigation', () => {
 
   it('shows the approved places in order without hiding administration behind More', () => {
     usePreferencesStore.setState({ navAll: false })
-    renderIntel(<Sidebar />)
+    renderIntel(<Sidebar />, { queryClient: clientAtEdition('engineer') })
     expect(names(column())).toEqual([
       'Overview',
       'Sessions',
@@ -529,7 +530,7 @@ describe('the left navigation', () => {
   })
 
   it('lists every place once, in order, with Settings at the foot and the Work and Oversight groups', () => {
-    renderIntel(<Sidebar />)
+    renderIntel(<Sidebar />, { queryClient: clientAtEdition('engineer') })
     const nav = column()
     expect(within(nav).queryAllByRole('region')).toEqual([])
     // Six to eight top sections (area A2, row 2.1): two named groups, the other places bare.
@@ -781,7 +782,9 @@ describe('the narrow drawer', () => {
   it('holds the same places in the same order and closes on a choice', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
-    renderIntel(<NavigationDrawer open onOpenChange={onOpenChange} />)
+    renderIntel(<NavigationDrawer open onOpenChange={onOpenChange} />, {
+      queryClient: clientAtEdition('engineer'),
+    })
     const drawer = screen.getByRole('dialog', { name: 'Main navigation' })
     expect(names(drawer)).toEqual(PLACES)
     await user.click(within(drawer).getByRole('link', { name: 'Tools' }))

@@ -88,3 +88,80 @@ func TestHarnessPreservesLastMockAndMiss(t *testing.T) {
 		t.Fatalf("mock resolution changed: %+v", got)
 	}
 }
+
+func TestHarnessRejectsInvalidJobJSON(t *testing.T) {
+	var out bytes.Buffer
+	err := execute(strings.NewReader("{not-valid-json"), &out)
+	if err == nil || err.Error() != "invalid job JSON" {
+		t.Fatalf("expected invalid job JSON error, got %v", err)
+	}
+}
+
+func TestHarnessRejectsInvalidProxyURLs(t *testing.T) {
+	cases := []struct {
+		name     string
+		proxyURL string
+	}{
+		{"empty", ""},
+		{"https proxy", "https://127.0.0.1:8080"},
+		{"socks5 proxy", "socks5://127.0.0.1:1080"},
+		{"missing host", "http:///no-host"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			payload := `{"target":"http://target.invalid/probe","proxy_url":"` + tc.proxyURL + `","probe":{"id":"test"}}`
+			err := execute(strings.NewReader(payload), &out)
+			if err == nil || err.Error() != "an explicit HTTP egress proxy is required" {
+				t.Fatalf("proxy %q: got %v, want explicit HTTP egress proxy error", tc.proxyURL, err)
+			}
+		})
+	}
+}
+
+func TestHarnessRefusesRedirects(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://other.invalid/next", http.StatusFound)
+	}))
+	defer proxy.Close()
+
+	var out bytes.Buffer
+	job := `{"target":"http://target.invalid/probe","proxy_url":"` + proxy.URL + `","probe":{"id":"test"}}`
+	err := execute(strings.NewReader(job), &out)
+	if err == nil || err.Error() != "target or proxy returned HTTP 302" {
+		t.Fatalf("redirect refusal: got %v, want HTTP 302 error", err)
+	}
+}
+
+func TestHarnessRejectsOversizedResponse(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("a"), (1<<20)+1))
+	}))
+	defer proxy.Close()
+
+	var out bytes.Buffer
+	job := `{"target":"http://target.invalid/probe","proxy_url":"` + proxy.URL + `","probe":{"id":"test"}}`
+	err := execute(strings.NewReader(job), &out)
+	if err == nil || err.Error() != "target response unreadable or too large" {
+		t.Fatalf("oversized response: got %v, want unreadable or too large error", err)
+	}
+}
+
+func TestHarnessForwardsProxyAuthorization(t *testing.T) {
+	var gotAuth string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Proxy-Authorization")
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer proxy.Close()
+
+	authedProxy := strings.Replace(proxy.URL, "http://", "http://sandbox:test-key@", 1)
+	var out bytes.Buffer
+	job := `{"target":"http://target.invalid/probe","proxy_url":"` + authedProxy + `","probe":{"id":"test"}}`
+	if err := execute(strings.NewReader(job), &out); err != nil {
+		t.Fatalf("execute with authenticated proxy: %v", err)
+	}
+	if !strings.HasPrefix(gotAuth, "Basic ") {
+		t.Fatalf("Proxy-Authorization = %q, want Basic auth header", gotAuth)
+	}
+}

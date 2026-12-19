@@ -3,4 +3,4 @@
 // a broken module elsewhere cannot stop it from looking.
 module github.com/olivaresai/olivares/scripts/check-error-mappers
 
-go 1.26.12
+go 1.27.5

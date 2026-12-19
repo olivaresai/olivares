@@ -26,7 +26,8 @@
     "verified": "Ланцюжок перевірено",
     "invalid": "Перевірка ланцюжка або контрольної точки не пройдена",
     "localCheck": "Перевіряє зв’язки ланцюжка та підписані контрольні точки ключем цього сервера.",
-    "cliHint": "Для повної автономної перевірки, включно з підписами подій, виконайте:"
+    "cliHint": "Для повної автономної перевірки, включно з підписами подій, виконайте:",
+    "selectOrganization": "Виберіть організацію, щоб перевірити її ланцюг аудиту."
   },
   "notice": {
     "signedAt": "Ланцюжок перевірено · засвідчено до запису {{seq}} контрольною точкою від {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Ключ постачальника додано",
     "sessions_provider_record_repoint": "Адресу ключа постачальника змінено",
     "sessions_provider_record_change_refused": "Зміну ключа постачальника відхилено",
+    "sessions_run_acp_file_write": "Сесія записала файл через ACP",
     "sessions_run_activity": "Переглянуто активність сесії",
     "sessions_run_activity_agent": "Переглянуто активність агента сесії",
     "sessions_run_agent_start": "Сесію запущено іншою сесією",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Обмеження тек знято",
     "sessions_providers_assigned": "Правило призначення постачальників записано",
     "sessions_providers_lifted": "Правило призначення постачальників знято",
-    "sessions_restrictions_lifted": "Збережене обмеження знято"
+    "sessions_restrictions_lifted": "Збережене обмеження знято",
+    "sessions_run_queue_dispatch_denied": "Надсилання повідомлення сесії з черги відхилено",
+    "governance_approval_workspace_drift_blocked": "Погодження заблоковано через зміну робочої області",
+    "governance_approval_workspace_drift_verified": "Знімок робочої області для погодження перевірено",
+    "sessions_proxy_policy_block": "Вихідний трафік сесії заблоковано політикою вмісту",
+    "sessions_proxy_policy_inspect": "Вихідний трафік сесії перевірено політикою вмісту",
+    "sessions_proxy_policy_observe": "Вихідний трафік сесії зафіксовано політикою вмісту",
+    "sessions_proxy_policy_redact": "Вихідний трафік сесії приховано політикою вмісту",
+    "governance_approval_escalation_blocked": "Ескалацію погодження заблоковано",
+    "governance_approval_escalation_routed": "Ескалацію погодження перенаправлено"
   },
   "targets": {
     "core_policy": "Політика"

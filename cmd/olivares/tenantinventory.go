@@ -54,8 +54,9 @@ func applySchemaAndInstallTenantInventory(ctx context.Context, init postgresInit
 	return applySchemaAndInstallTenantInventoryWith(ctx, app, owner, init.maintenance, init.spec)
 }
 
-// applySchemaAndInstallTenantInventoryWith is the same for DSNs already in hand
-// (setup builds its own from the answers it collected).
+// applySchemaAndInstallTenantInventoryWith is the same for direct PostgreSQL
+// primary DSNs already in hand (setup and db init provision against a direct
+// primary connection, never a transaction pooler).
 func applySchemaAndInstallTenantInventoryWith(ctx context.Context, app, owner, maintenance string, spec store.PgProvisionSpec) error {
 	registrar, err := bootSchemaRegistrar(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

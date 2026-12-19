@@ -11,6 +11,7 @@ Run the official AI coding agents and your local models on a Linux server you ow
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
 [![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md)
 [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13231/badge)](https://www.bestpractices.dev/projects/13231)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](.github/CODE_OF_CONDUCT.md)
 
 **English** · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh.md) · [Русский](docs/i18n/README.ru.md) · [日本語](docs/i18n/README.ja.md) · [Deutsch](docs/i18n/README.de.md) · [Français](docs/i18n/README.fr.md) · [Українська](docs/i18n/README.uk.md) · [한국어](docs/i18n/README.ko.md) · [Português](docs/i18n/README.pt.md)
@@ -362,7 +363,7 @@ For the other three, put `linux_arm64`, `darwin_amd64` or `darwin_arm64` in the 
 </details>
 
 <details>
-<summary><img src=".github/assets/marks/source.svg" width="20" height="20" align="absmiddle" alt=""> <b>From source</b> · Go 1.26 or later, Node.js 24, Task and pnpm</summary>
+<summary><img src=".github/assets/marks/source.svg" width="20" height="20" align="absmiddle" alt=""> <b>From source</b> · Go 1.27 or later, Node.js 24, Task and pnpm</summary>
 
 ```sh
 git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
@@ -430,6 +431,7 @@ Everything is at [docs.olivares.ai](https://docs.olivares.ai):
 - **Run it:** [Reach it from other machines](INSTALL.md#the-address-a-browser-reaches-the-console-at) · [Back up and restore](https://docs.olivares.ai/how-to/backup-and-restore/) · [Upgrade and roll back](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/)
 - **Reference:** [Supported tools](https://docs.olivares.ai/reference/supported-tools/) · [Network destinations](https://docs.olivares.ai/reference/network-destinations/) · Olivares AI has 33 modules (37 selectable modules across editions) and 136 integrations: [every module](https://docs.olivares.ai/reference/modules/overview/) · [every connector](connectors/README.md) · How it fits together: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Releases:** [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)
+- **Roadmap:** [`docs/ROADMAP.md`](docs/ROADMAP.md) · [olivares.ai/roadmap](https://olivares.ai/roadmap)
 
 ## Security
 

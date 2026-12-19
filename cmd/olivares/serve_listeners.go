@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/olivaresai/olivares/core/serverhandover"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // B1 (ROOT-CONSTRUCTION-B1): runEngine acquires every present serve-family listener
@@ -35,12 +36,17 @@ type serveListenerBind func(ctx context.Context, addr string, reusePort bool) (n
 
 // bindServeListener is the real acquisition. The reuse-port path keeps the
 // context.Background it always used: a pre-bind context check does not make name
-// resolution cancelable, and this does not pretend otherwise.
-func bindServeListener(_ context.Context, addr string, reusePort bool) (net.Listener, error) {
-	if reusePort {
-		return serverhandover.Listen(context.Background(), "tcp", addr)
+// resolution cancelable, and this does not pretend otherwise. Ephemeral TCP
+// binds (:0) retry past SELinux service-labeled holes in the ephemeral range so
+// confined peers connecting under ephemeral_port_t are never denied.
+func bindServeListener(ctx context.Context, addr string, reusePort bool) (net.Listener, error) {
+	open := func(_ context.Context, network, bindAddr string) (net.Listener, error) {
+		if reusePort {
+			return serverhandover.Listen(context.Background(), network, bindAddr)
+		}
+		return net.Listen(network, bindAddr)
 	}
-	return net.Listen("tcp", addr)
+	return netbind.ListenAvoidReservedEphemeral(ctx, "tcp", addr, open)
 }
 
 // serveListenerSpec is one listener to acquire, in launch order.

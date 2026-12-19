@@ -64,6 +64,18 @@ var safeIdent = regexp.MustCompile(store.SafeIdentPattern)
 // a caller is "force a live round trip and close on error", not "call
 // PingContext" specifically.
 func Open(dsn, path string, maxConns int) (*sql.DB, error) {
+	return OpenForPoolMode(dsn, path, maxConns, store.PGPoolModeSession)
+}
+
+// OpenForPoolMode is Open with PostgreSQL pooling semantics applied. Unknown
+// pool modes fail closed. In transaction pooling mode, DefaultQueryExecMode
+// defaults to pgx.QueryExecModeDescribeExec unless explicitly overridden in
+// dsn so unnamed statements avoid prepared-statement collisions across
+// transaction-mode pooler reassignments.
+func OpenForPoolMode(dsn, path string, maxConns int, poolMode store.PGPoolMode) (*sql.DB, error) {
+	if !poolMode.Valid() {
+		return nil, fmt.Errorf("pgpin: %w: got %q", store.ErrInvalidPGPoolMode, poolMode)
+	}
 	if !safeIdent.MatchString(path) {
 		return nil, fmt.Errorf("pgpin: refusing to pin a search_path that is not a plain identifier: %q", path)
 	}
@@ -71,7 +83,10 @@ func Open(dsn, path string, maxConns int) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pgpin: parse postgres dsn: %w", err)
 	}
-	return OpenConfig(cfg, path, maxConns)
+	if poolMode.IsTransaction() && !store.PGDSNHasQueryExecMode(dsn) {
+		cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	}
+	return openConfigForPoolMode(cfg, path, maxConns, poolMode)
 }
 
 // OpenConfig is Open for a caller that already holds a parsed config — including
@@ -83,6 +98,10 @@ func Open(dsn, path string, maxConns int) (*sql.DB, error) {
 // It adds NOTHING to cfg.RuntimeParams: those become startup-packet parameters,
 // and a connection pooler is entitled to reject any it does not track.
 func OpenConfig(cfg *pgx.ConnConfig, path string, maxConns int) (*sql.DB, error) {
+	return openConfigForPoolMode(cfg, path, maxConns, store.PGPoolModeSession)
+}
+
+func openConfigForPoolMode(cfg *pgx.ConnConfig, path string, maxConns int, poolMode store.PGPoolMode) (*sql.DB, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("pgpin: nil connection config")
 	}
@@ -92,9 +111,20 @@ func OpenConfig(cfg *pgx.ConnConfig, path string, maxConns int) (*sql.DB, error)
 	// stdlib.OpenDB rather than RegisterConnConfig + sql.Open: the register form
 	// stashes the config — password included — in a process-global map. This form
 	// owns nothing global.
-	db := stdlib.OpenDB(*pinBeforeValidate(cfg, path), stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
-		return pinOnConn(ctx, conn, path)
-	}))
+	//
+	// In transaction pooling mode, NEVER send session-level set_config(..., false)
+	// in ValidateConnect or AfterConnect because server connections are multiplexed
+	// across clients: any ValidateConnect hook runs inside a transaction with
+	// SET LOCAL search_path, and runtime callers either schema-qualify all SQL or
+	// pin per transaction with is_local=true.
+	var db *sql.DB
+	if poolMode.IsTransaction() {
+		db = stdlib.OpenDB(*pinBeforeValidateForTransactionMode(cfg, path))
+	} else {
+		db = stdlib.OpenDB(*pinBeforeValidate(cfg, path), stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+			return pinOnConn(ctx, conn, path)
+		}))
+	}
 	if maxConns > 0 {
 		db.SetMaxOpenConns(maxConns)
 	}
@@ -137,6 +167,63 @@ func pinOnPgConn(ctx context.Context, c *pgconn.PgConn, path string) error {
 	}
 	if got := string(res[0].Rows[0][0]); got != path {
 		return fmt.Errorf("pgpin: search_path reads back as %q after pinning it to %q", got, path)
+	}
+	return nil
+}
+
+// pinBeforeValidateForTransactionMode wraps any existing ValidateConnect hook
+// (e.g. target_session_attrs) in a transaction with a transaction-local
+// SET LOCAL search_path pin so zero session state leaks onto shared server
+// connections. When cfg has no ValidateConnect hook, no connect-time query runs.
+func pinBeforeValidateForTransactionMode(cfg *pgx.ConnConfig, path string) *pgx.ConnConfig {
+	c := cfg.Copy()
+	prior := c.ValidateConnect
+	if prior == nil {
+		return c
+	}
+	c.ValidateConnect = func(ctx context.Context, pgConn *pgconn.PgConn) error {
+		if _, err := pgConn.Exec(ctx, "BEGIN").ReadAll(); err != nil {
+			return fmt.Errorf("pgpin: begin validation transaction: %w", err)
+		}
+		rolledBack := false
+		defer func() {
+			if !rolledBack {
+				_, _ = pgConn.Exec(ctx, "ROLLBACK").ReadAll()
+			}
+		}()
+		if err := pinLocalOnPgConn(ctx, pgConn, path); err != nil {
+			return err
+		}
+		if err := prior(ctx, pgConn); err != nil {
+			return err
+		}
+		rolledBack = true
+		if _, err := pgConn.Exec(ctx, "ROLLBACK").ReadAll(); err != nil {
+			return fmt.Errorf("pgpin: rollback validation transaction: %w", err)
+		}
+		return nil
+	}
+	return c
+}
+
+// pinLocalOnPgConn pins search_path transaction-locally via SET LOCAL inside an
+// open validation transaction and verifies the read-back fail-closed.
+func pinLocalOnPgConn(ctx context.Context, c *pgconn.PgConn, path string) error {
+	if !safeIdent.MatchString(path) {
+		return fmt.Errorf("pgpin: refusing to pin a search_path that is not a plain identifier: %q", path)
+	}
+	if _, err := c.Exec(ctx, "SET LOCAL search_path = "+path).ReadAll(); err != nil {
+		return fmt.Errorf("pgpin: set local search_path before connection validation: %w", err)
+	}
+	res, err := c.Exec(ctx, "SELECT pg_catalog.current_setting('search_path')").ReadAll()
+	if err != nil {
+		return fmt.Errorf("pgpin: verify local search_path before connection validation: %w", err)
+	}
+	if len(res) == 0 || len(res[0].Rows) == 0 || len(res[0].Rows[0]) == 0 {
+		return fmt.Errorf("pgpin: pinning local search_path to %q returned no value to verify", path)
+	}
+	if got := string(res[0].Rows[0][0]); got != path {
+		return fmt.Errorf("pgpin: local search_path reads back as %q after pinning it to %q", got, path)
 	}
 	return nil
 }

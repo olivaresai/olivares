@@ -119,7 +119,7 @@ SQLite では、`olivares secrets` を停止したサーバーに対して実行
 キーはサーバーの中にとどまります。プロバイダーのキーを使うセッションは、その起動のために作られた専用のトークンを、ツールがキーを読む変数の中に受け取ります。
 サーバーのセッションプロキシがキーを保持し、プロバイダー自身のアドレスに限って、トークンの代わりにそのキーを入れます。セッションの外にコピーしたトークンには、
 プロバイダーは応答しません。別のセッションのプロキシはそれを拒否し、セッションの終了後はどのプロキシもそれを保持しません。これは、Anthropic キーの Claude Code、
-OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity（およびレガシーの `gemini-cli` ドライバー）、Anthropic、OpenAI、xAI、OpenAI 互換キーの OpenCode、OpenAI または OpenAI 互換キーの Qwen Code、OpenAI 互換キーの Mistral Vibe、Anthropic または OpenAI 互換キーの Kimi Code および GLM Agent で動作します。
+OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity、Anthropic、OpenAI、xAI、OpenAI 互換キーの OpenCode、OpenAI または OpenAI 互換キーの Qwen Code、OpenAI 互換キーの Mistral Vibe、Anthropic または OpenAI 互換キーの Kimi Code および GLM Agent で動作します。
 それ以外のツールやキーの種類では、セッションは理由とともに拒否されます。環境内のキーにフォールバックすることはありません。
 サーバー上の全員に共有するプロバイダーは Olivares AI Engineer です。人、グループ、部門にプロバイダーとツールを割り当てるのは Olivares AI Business です。
 

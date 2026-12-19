@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/driverfacts"
 )
@@ -122,13 +123,24 @@ func newPassThroughTransport(controls map[string]bool) *http.Transport {
 		}
 		return nil
 	}
-	return &http.Transport{DialContext: dialer.DialContext, MaxIdleConns: 16,
-		IdleConnTimeout: time.Minute, TLSHandshakeTimeout: 10 * time.Second}
+	return airgap.GuardTransport(&http.Transport{DialContext: dialer.DialContext, MaxIdleConns: 16,
+		IdleConnTimeout: time.Minute, TLSHandshakeTimeout: 10 * time.Second})
 }
 
 func passThroughError(w http.ResponseWriter, err error) {
+	passThroughErrorFor(w, "", err, nil)
+}
+
+func passThroughErrorFor(w http.ResponseWriter, host string, err error, onTLSError func(host, detail string)) {
 	if errors.Is(err, errControlDestination) {
 		http.Error(w, destinationDeniedMessage, http.StatusForbidden)
+		return
+	}
+	if isUntrustedCertError(err) {
+		if onTLSError != nil {
+			onTLSError(host, untrustedCertDetail(err))
+		}
+		http.Error(w, strings.TrimSuffix(untrustedCertMessage(host), "\n"), http.StatusBadGateway)
 		return
 	}
 	// Only a dial or a transport fails here today. A store or license refusal, were
@@ -185,7 +197,7 @@ func (p *proxy) servePassThrough(w http.ResponseWriter, r *http.Request) {
 	}
 	answer, err := p.passTransport.RoundTrip(out)
 	if err != nil {
-		passThroughError(w, err)
+		passThroughErrorFor(w, r.URL.Hostname(), err, p.onTLSError)
 		return
 	}
 	defer answer.Body.Close()

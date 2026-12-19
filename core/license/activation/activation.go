@@ -7,11 +7,12 @@
 // out. The license it returns is the existing signed format (core/license), verified on this server
 // with the key the build embeds, so nothing the service says is trusted until it verifies.
 //
-// Only the service's final refusal of a renewal stops paid work: a 403 whose JSON body carries one
-// of the refusal codes in refreshRefusals. A network failure, a timeout, a 5xx, a proxy's or a
-// firewall's page (HTML, an empty body) is "unreachable"; any other answer, JSON included (a
-// proxy's JSON, a rate limit, a code this version does not know), is "unexpected". In both cases a
-// server keeps the license it holds and tries again.
+// Only the service's signed final refusal of a renewal stops paid work: a 403 whose JSON body
+// carries one of the refusal codes in refreshRefusals together with a valid Ed25519 refusal_proof
+// (`orf2.`). A network failure, a timeout, a 5xx, a proxy's or a firewall's page (HTML, an empty
+// body) is "unreachable"; any other answer, JSON included (a proxy's JSON, a rate limit, a code
+// this version does not know), is "unexpected". In both cases a server keeps the license it holds
+// and tries again.
 package activation
 
 import (
@@ -32,7 +33,9 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/license"
 )
 
@@ -195,9 +198,13 @@ func IsFinalRefusal(code string) bool {
 // code that is not one.
 func RefusalNextStep(code string) string { return refreshRefusals[code] }
 
-// Refused is the service's final refusal of a renewal (403 with one of refreshRefusals): the key
-// activation ends on this server and paid work stops.
-type Refused struct{ Reason, Message string }
+// Refused is the service's final refusal of a renewal (403 with one of refreshRefusals): once
+// its Ed25519 refusal proof verifies, the key activation ends on this server and paid work stops.
+type Refused struct {
+	Reason  string
+	Message string
+	Proof   string
+}
 
 func (r *Refused) Error() string {
 	if r.Message != "" {
@@ -206,13 +213,23 @@ func (r *Refused) Error() string {
 	return "the license service refused the renewal (" + r.Reason + ")"
 }
 
+// ActiveServer identifies the server currently holding a license when /connect/v2/activate returns
+// 409 activation_limit. Every field is sanitized as untrusted text (control and format characters
+// dropped, length bounded).
+type ActiveServer struct {
+	Name     string
+	BoundAt  string
+	LastSeen string
+}
+
 // ServiceError carries the service's own message with one of the sentinel errors above.
 type ServiceError struct {
-	Kind    error
-	Status  int
-	Code    string
-	Message string
-	Cause   error // for ErrUnreachable: what failed
+	Kind         error
+	Status       int
+	Code         string
+	Message      string
+	Cause        error         // for ErrUnreachable: what failed
+	ActiveServer *ActiveServer // for ErrActivationLimit, when the service named the holder
 }
 
 func (e *ServiceError) Error() string {
@@ -261,9 +278,35 @@ type Client struct {
 	UserAgent string
 }
 
+const defaultActivationHTTPTimeout = 30 * time.Second
+
+var defaultActivationTransport = airgap.GuardTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          10,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: time.Second,
+})
+
+func refuseActivationRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+var defaultActivationHTTPClient = newDefaultActivationHTTPClient()
+
+func newDefaultActivationHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:       defaultActivationHTTPTimeout,
+		Transport:     defaultActivationTransport,
+		CheckRedirect: refuseActivationRedirect,
+	}
+}
+
 // NewClient is a client of base with a 30-second timeout per request.
 func NewClient(base, version string) *Client {
-	return &Client{BaseURL: base, HTTP: &http.Client{Timeout: 30 * time.Second}, UserAgent: "olivares/" + version}
+	return &Client{BaseURL: base, HTTP: newDefaultActivationHTTPClient(), UserAgent: "olivares/" + version}
 }
 
 // Activate asks for the license of key on this server.
@@ -297,9 +340,13 @@ func (c *Client) Deactivate(ctx context.Context, req DeactivateRequest) error {
 
 // errorBody is the service's JSON error.
 type errorBody struct {
-	Error   string `json:"error"`
-	Reason  string `json:"reason"`
-	Message string `json:"message"`
+	Error                string `json:"error"`
+	Reason               string `json:"reason"`
+	Message              string `json:"message"`
+	RefusalProof         string `json:"refusal_proof"`
+	ActiveServer         string `json:"active_server"`
+	ActiveServerBoundAt  string `json:"active_server_bound_at"`
+	ActiveServerLastSeen string `json:"active_server_last_seen"`
 }
 
 const maxAnswer = 1 << 20
@@ -325,7 +372,7 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 	}
 	hc := c.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultActivationHTTPClient
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
@@ -371,11 +418,18 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 		return &ServiceError{Kind: ErrBadRequest, Status: status, Code: code, Message: msg}
 	case path == "/connect/v2/refresh" && status == http.StatusForbidden && IsFinalRefusal(eb.Error) &&
 		(eb.Reason == "" || eb.Reason == eb.Error):
-		return &Refused{Reason: eb.Error, Message: msg}
+		return &Refused{Reason: eb.Error, Message: msg, Proof: eb.RefusalProof}
 	case path != "/connect/v2/refresh" && known(http.StatusForbidden, "invalid_key"):
 		return &ServiceError{Kind: ErrInvalidKey, Status: status, Code: code, Message: msg}
 	case path == "/connect/v2/activate" && known(http.StatusConflict, "activation_limit"):
-		return &ServiceError{Kind: ErrActivationLimit, Status: status, Code: code, Message: msg}
+		se := &ServiceError{Kind: ErrActivationLimit, Status: status, Code: code, Message: msg}
+		name := strings.TrimSpace(printable(eb.ActiveServer, 128))
+		boundAt := strings.TrimSpace(printable(eb.ActiveServerBoundAt, 64))
+		lastSeen := strings.TrimSpace(printable(eb.ActiveServerLastSeen, 64))
+		if name != "" || boundAt != "" || lastSeen != "" {
+			se.ActiveServer = &ActiveServer{Name: name, BoundAt: boundAt, LastSeen: lastSeen}
+		}
+		return se
 	case path == "/connect/v2/activate" && known(http.StatusTooManyRequests, "transfer_limit"):
 		return &ServiceError{Kind: ErrTransferLimit, Status: status, Code: code, Message: msg}
 	}
@@ -391,7 +445,7 @@ func printable(s string, n int) string {
 			b.WriteString("…")
 			break
 		}
-		if r < ' ' || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		if r < ' ' || r == 0x7f || (r >= 0x80 && r < 0xa0) || unicode.Is(unicode.Cf, r) {
 			continue
 		}
 		b.WriteRune(r)

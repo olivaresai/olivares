@@ -151,8 +151,13 @@ type acpSession struct {
 	// kimiCalls are the calls Kimi Code is streaming, by toolCallId: the tool's name and
 	// kind its first frame gave (kimiStreamedCall).
 	kimiCalls map[string]kimiCall
-	pending   map[string]*acpServerRequest
-	closed    bool
+	// approvedWriteTurn and approvedWritePaths record canonical file paths approved via
+	// session/request_permission during the current turn so fs/write_text_file can verify
+	// prior authorization without double-prompting. Cleared on turn end, cancel, or close.
+	approvedWriteTurn  string
+	approvedWritePaths map[string]bool
+	pending            map[string]*acpServerRequest
+	closed             bool
 	// usage is what this launch's turns used, summed from each prompt result.
 	// usageCost is what this launch cost: the agent's lifetime total (usage_update, US
 	// dollars) over costBase, never lower, present once known. costBase is the total
@@ -427,6 +432,8 @@ func (s *acpSession) ConversationID() string {
 func (s *acpSession) Close(err error) {
 	s.mu.Lock()
 	s.closed = true
+	s.approvedWriteTurn = ""
+	s.approvedWritePaths = nil
 	pending := s.pending
 	s.pending = map[string]*acpServerRequest{}
 	s.mu.Unlock()
@@ -445,6 +452,8 @@ func (s *acpSession) beginTurn(id string) {
 	s.promptID = id
 	s.toolFacts = nil // a call's facts belong to the turn that made it
 	s.kimiCalls = nil
+	s.approvedWriteTurn = id
+	s.approvedWritePaths = nil
 }
 
 // clearTurn ends the turn with THIS id and never any other. The guard is what
@@ -466,6 +475,10 @@ func (s *acpSession) clearTurn(id string) {
 	if s.cancelledTurn == id {
 		s.cancelledTurn = ""
 	}
+	if s.approvedWriteTurn == id {
+		s.approvedWriteTurn = ""
+		s.approvedWritePaths = nil
+	}
 }
 
 // markTurnCancelled records that this conversation's ACTIVE turn is being
@@ -481,6 +494,8 @@ func (s *acpSession) markTurnCancelled() (string, string) {
 	if s.sessionID != "" && s.promptID != "" {
 		s.cancelledTurn = s.promptID
 	}
+	s.approvedWriteTurn = ""
+	s.approvedWritePaths = nil
 	return s.sessionID, s.promptID
 }
 

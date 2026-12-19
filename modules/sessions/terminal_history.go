@@ -7,6 +7,8 @@ package sessions
 import (
 	"bufio"
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,10 +39,9 @@ import (
 // they close it, its folder is removed, a request of theirs proves their access gone, or seven
 // days after it ended.
 //
-// ponytail: each write replaces the whole history (up to 9 MiB) and the files are bounded per
-// terminal, not by the host-wide memory budget; ended terminals of repeated restarts add up for
-// seven days. Upgrade trigger: a host whose terminals keep printing at full history, or whose
-// disk the histories fill: append to the file between compactions, and a disk budget.
+// Host-wide disk usage across all tenants and repeated restarts is bounded by
+// terminalHistoryDiskBudget: writes and restarts prune the oldest history files beyond the cap
+// while preserving the newest ones.
 const (
 	terminalFlushInterval = 5 * time.Second
 	// terminalRestoredFor is how long a terminal that ended with a restart is kept.
@@ -49,7 +50,24 @@ const (
 	terminalRestartReason = "the server restarted"
 	// terminalHistoryHeaderBytes bounds the first line of a history file.
 	terminalHistoryHeaderBytes = 4 << 10
+	// terminalHistoryDiskBudget bounds total bytes of terminal history files kept
+	// on disk across all tenants and restarts (512 MiB: ~56 full-history terminals).
+	terminalHistoryDiskBudget int64 = 512 << 20
 )
+
+// terminalHistoryDiskCap is the active host-wide disk cap for terminal histories;
+// tests may override it to exercise eviction deterministically with small files.
+var (
+	terminalHistoryDiskCap = terminalHistoryDiskBudget
+	terminalHistoryPruneMu sync.Mutex
+)
+
+func terminalHistoryDiskLimit() int64 {
+	if terminalHistoryDiskCap > 0 {
+		return terminalHistoryDiskCap
+	}
+	return terminalHistoryDiskBudget
+}
 
 // WithTerminalHistoryRoot sets where terminal histories are kept across a restart. Unset, a
 // terminal's history lives only as long as the engine process.
@@ -123,7 +141,8 @@ func (t *terminal) persist(force bool) {
 }
 
 // writeTerminalHistory replaces the file whole: synced before the rename, so a crash leaves the
-// last history or the new one, never a torn file.
+// last history or the new one, never a torn file. After replacing the file, it enforces the
+// host-wide disk cap by pruning the oldest history files across all tenants if needed.
 func writeTerminalHistory(root string, tenant model.TenantID, id string, hdr terminalHistoryHeader, data []byte) error {
 	path, err := runDirUnder(root, tenant, id)
 	if err != nil {
@@ -133,12 +152,18 @@ func writeTerminalHistory(root string, tenant model.TenantID, id string, hdr ter
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(dir, id+".*.tmp")
 	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
 	w := bufio.NewWriter(f)
@@ -155,20 +180,208 @@ func writeTerminalHistory(root string, tenant model.TenantID, id string, hdr ter
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	_, _, _ = pruneTerminalHistoryDisk(root, terminalHistoryDiskLimit(), path)
+	return nil
 }
 
-// forget removes the history of t at rest.
+// isTerminalHistoryFileName reports whether name is a valid 32-hex-character terminal id.
+func isTerminalHistoryFileName(name string) bool {
+	id, err := hex.DecodeString(name)
+	return err == nil && len(id) == 16
+}
+
+// pruneTerminalHistoryDisk enforces a host-wide byte budget across all tenant
+// terminal history files under root. It keeps protectPath (if present) first and
+// retains the newest remaining regular history files within maxBytes, removing
+// older ones. Symlinks, temporary files, and non-history files are never touched.
+func pruneTerminalHistoryDisk(root string, maxBytes int64, protectPath string) (removed int, keptBytes int64, err error) {
+	if root == "" || maxBytes <= 0 {
+		return 0, 0, nil
+	}
+	terminalHistoryPruneMu.Lock()
+	defer terminalHistoryPruneMu.Unlock()
+
+	cleanRoot := filepath.Clean(root)
+	cleanProtect := ""
+	if protectPath != "" {
+		cleanProtect = filepath.Clean(protectPath)
+	}
+	tenants, err := os.ReadDir(cleanRoot)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return 0, 0, nil
+		}
+		return 0, 0, err
+	}
+
+	type diskEntry struct {
+		path    string
+		dir     string
+		modTime time.Time
+		size    int64
+	}
+	var entries []diskEntry
+	var errs []error
+	for _, td := range tenants {
+		if !td.IsDir() {
+			continue
+		}
+		dir := filepath.Join(cleanRoot, td.Name())
+		files, rerr := os.ReadDir(dir)
+		if rerr != nil {
+			if !errors.Is(rerr, fs.ErrNotExist) {
+				errs = append(errs, rerr)
+			}
+			continue
+		}
+		for _, f := range files {
+			if !isTerminalHistoryFileName(f.Name()) || !f.Type().IsRegular() {
+				continue
+			}
+			p := filepath.Join(dir, f.Name())
+			info, ierr := f.Info()
+			if ierr != nil {
+				if !errors.Is(ierr, fs.ErrNotExist) {
+					errs = append(errs, ierr)
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() {
+				continue
+			}
+			if cleanProtect != "" && p == cleanProtect {
+				keptBytes += info.Size()
+				continue
+			}
+			entries = append(entries, diskEntry{
+				path:    p,
+				dir:     dir,
+				modTime: info.ModTime(),
+				size:    info.Size(),
+			})
+		}
+	}
+
+	slices.SortFunc(entries, func(a, b diskEntry) int {
+		return cmp.Or(b.modTime.Compare(a.modTime), strings.Compare(a.path, b.path))
+	})
+
+	touchedDirs := make(map[string]struct{})
+	for _, e := range entries {
+		if keptBytes+e.size <= maxBytes {
+			keptBytes += e.size
+			continue
+		}
+		if rerr := os.Remove(e.path); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+			errs = append(errs, rerr)
+			keptBytes += e.size
+			continue
+		}
+		removed++
+		touchedDirs[e.dir] = struct{}{}
+	}
+	protectDir := ""
+	if cleanProtect != "" {
+		protectDir = filepath.Dir(cleanProtect)
+	}
+	for dir := range touchedDirs {
+		if dir != protectDir && dir != cleanRoot {
+			_ = os.Remove(dir) // succeeds only if empty
+		}
+	}
+	return removed, keptBytes, errors.Join(errs...)
+}
+
+// forget removes the history of t at rest unless an active legal hold covers the
+// terminal's folder, session, person or tenant. The hold check and removal run inside the
+// store's disposition barrier; when held (or when holds cannot be checked), the file is
+// kept and any buffered output of a live terminal is persisted first.
 func (h *terminalHub) forget(t *terminal) {
 	if h.root == "" {
 		return
 	}
 	path, err := runDirUnder(h.root, t.tenant, t.id)
-	if err == nil {
-		err = os.Remove(path)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil {
 		t.m.warnf("sessions: a terminal's history could not be removed", "terminal", t.id, "err", redactErr(err))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err = t.m.underLegalHolds(ctx, t.tenant, "terminal-history", func(ctx context.Context) error {
+		if herr := t.m.guardTerminalHistoryHold(ctx, t.tenant, t.folderRef, t.session, t.who.Actor); herr != nil {
+			if !t.restored {
+				t.persist(true)
+			}
+			return herr
+		}
+		holdWindow("terminal-history", "destroy")
+		return os.Remove(path)
+	})
+	switch {
+	case isLegalHoldErr(err):
+		t.m.warnf("sessions: a terminal's history is kept under a legal hold", "terminal", t.id)
+	case isLegalHoldUnavailableErr(err):
+		t.m.warnf("sessions: legal-hold check unavailable; a terminal's history is kept (fail closed)", "terminal", t.id)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		t.m.warnf("sessions: a terminal's history could not be removed", "terminal", t.id, "err", redactErr(err))
+	}
+}
+
+// readTerminalHistoryHeader reads only the JSON metadata header of a persisted terminal
+// history file so expiry checks can identify its legal-hold subjects without loading its
+// body.
+func readTerminalHistoryHeader(path string) (terminalHistoryHeader, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return terminalHistoryHeader{}, err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(io.LimitReader(f, terminalHistoryHeaderBytes), terminalHistoryHeaderBytes)
+	head, err := r.ReadSlice('\n')
+	if err != nil {
+		return terminalHistoryHeader{}, err
+	}
+	var hdr terminalHistoryHeader
+	if err := json.Unmarshal(head, &hdr); err != nil {
+		return terminalHistoryHeader{}, err
+	}
+	return hdr, nil
+}
+
+// removeTerminalHistoryFile deletes one persisted terminal history file under the store's
+// disposition barrier if no legal hold covers its subjects. Held or unreadable-hold files
+// are left intact on disk.
+func (m *Module) removeTerminalHistoryFile(tenant model.TenantID, path string) {
+	hdr, hdrErr := readTerminalHistoryHeader(path)
+	if hdrErr != nil {
+		if errors.Is(hdrErr, fs.ErrNotExist) {
+			return
+		}
+		if m.holdGate != nil {
+			m.warnf("sessions: terminal history header could not be read while legal-hold gate is active; keeping file (fail closed)", "path", filepath.Base(path), "err", redactErr(hdrErr))
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := m.underLegalHolds(ctx, tenant, "terminal-history", func(ctx context.Context) error {
+		if herr := m.guardTerminalHistoryHold(ctx, tenant, hdr.FolderRef, hdr.Session, hdr.Actor); herr != nil {
+			return herr
+		}
+		holdWindow("terminal-history", "destroy")
+		return os.Remove(path)
+	})
+	switch {
+	case isLegalHoldErr(err):
+		m.warnf("sessions: an expired terminal history is kept under a legal hold", "path", filepath.Base(path))
+	case isLegalHoldUnavailableErr(err):
+		m.warnf("sessions: legal-hold check unavailable; an expired terminal history is kept (fail closed)", "path", filepath.Base(path))
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		m.warnf("sessions: a terminal's history could not be removed", "path", filepath.Base(path), "err", redactErr(err))
 	}
 }
 
@@ -187,11 +400,13 @@ func (m *Module) restoreTerminals() {
 		return
 	}
 	// Collect what is on disk first, without reading any history: a file that ended seven
-	// days ago or more goes, the rest are restored newest first, one at a time.
+	// days ago or more goes, the rest are bounded to the host-wide disk cap newest first,
+	// and then restored newest first, one at a time.
 	type kept struct {
 		path, id string
 		tenant   model.TenantID
 		ended    time.Time
+		size     int64
 	}
 	var all []kept
 	for _, td := range tenants {
@@ -206,7 +421,7 @@ func (m *Module) restoreTerminals() {
 		}
 		for _, f := range files {
 			path := filepath.Join(dir, f.Name())
-			if id, err := hex.DecodeString(f.Name()); err != nil || len(id) != 16 || !f.Type().IsRegular() {
+			if !isTerminalHistoryFileName(f.Name()) || !f.Type().IsRegular() {
 				if strings.HasSuffix(f.Name(), ".tmp") {
 					_ = os.Remove(path) // a write a crash interrupted
 				}
@@ -218,18 +433,39 @@ func (m *Module) restoreTerminals() {
 			}
 			// The file's last write is when the terminal ended; nothing changes it after the restart.
 			if terminalRestoredFor-time.Since(info.ModTime()) <= 0 {
-				_ = os.Remove(path)
+				m.removeTerminalHistoryFile(model.TenantID(td.Name()), path)
 				continue
 			}
-			all = append(all, kept{path: path, id: f.Name(), tenant: model.TenantID(td.Name()), ended: info.ModTime()})
+			all = append(all, kept{path: path, id: f.Name(), tenant: model.TenantID(td.Name()), ended: info.ModTime(), size: info.Size()})
 		}
 	}
-	slices.SortFunc(all, func(a, b kept) int { return b.ended.Compare(a.ended) })
+	slices.SortFunc(all, func(a, b kept) int {
+		return cmp.Or(b.ended.Compare(a.ended), strings.Compare(a.path, b.path))
+	})
+	// Enforce host-wide disk budget across all tenants and restarts before loading files.
+	if diskCap := terminalHistoryDiskLimit(); diskCap > 0 {
+		var diskUsed int64
+		pruned := 0
+		withinCap := all[:0]
+		for _, k := range all {
+			if diskUsed+k.size <= diskCap {
+				diskUsed += k.size
+				withinCap = append(withinCap, k)
+				continue
+			}
+			_ = os.Remove(k.path)
+			pruned++
+		}
+		all = withinCap
+		if pruned > 0 {
+			m.warnf("sessions: terminal histories past the host disk budget were removed", "removed", pruned, "budget_bytes", diskCap)
+		}
+	}
 	for i, k := range all {
 		t, ended, err := m.loadTerminal(k.path, k.tenant, k.id)
 		if err != nil {
-			m.warnf("sessions: a terminal history could not be read; it is removed", "terminal", k.id, "err", redactErr(err))
-			_ = os.Remove(k.path)
+			m.warnf("sessions: a terminal history could not be read; removing if not under a legal hold", "terminal", k.id, "err", redactErr(err))
+			m.removeTerminalHistoryFile(k.tenant, k.path)
 			continue
 		}
 		if !m.terminals.restore(t) {
@@ -302,7 +538,7 @@ func (t *terminal) endRestored() {
 		t.expiry.Stop()
 	}
 	t.mu.Unlock()
-	if t.closeReason() != "shutdown" {
+	if reason := t.closeReason(); reason != "shutdown" && reason != "closed_cleared" {
 		t.m.terminals.forget(t)
 	}
 	close(t.doneCh)

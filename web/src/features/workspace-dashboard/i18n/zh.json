@@ -117,7 +117,10 @@
       "gitea": "Gitea",
       "forgejo": "Forgejo",
       "git": "其他 Git 服务器（仅推送）"
-    }
+    },
+    "missingBoth": "请输入仓库地址和令牌以保存远程仓库。",
+    "missingRemote": "请输入仓库地址以保存远程仓库。",
+    "missingCredential": "请输入令牌以保存远程仓库。"
   },
   "serverFolders": {
     "addTitle": "添加此服务器上的文件夹",

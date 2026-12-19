@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -67,11 +66,12 @@ func drillFromBundle(cmd *cobra.Command, o drDrillFromOpts) error {
 	if o.scratchDSN != "" {
 		return fmt.Errorf("--from restores a SQLite bundle into a throwaway directory; --scratch-dsn drills the synthetic ledger on PostgreSQL, so use one or the other")
 	}
-	work, err := os.MkdirTemp("", "olivares-dr-drill-from-")
+	scr, err := drScratch(cmd.Context(), "olivares-dr-drill-from-", drFileBytes(o.from), o.sf.dataDir)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(work) }()
+	defer scr.Remove()
+	work := scr.Dir
 
 	// RTO = extract + authenticate + decrypt + copy + open + full ledger
 	// re-verification, the same path `dr verify` and a restore take.

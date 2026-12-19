@@ -56,7 +56,7 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 | `GET` | `/runs` | 托管运行分页。可选 `state`、`live_ref`、`claude_session_id`（旧版） |
 | `GET` | `/runs/{ref}` | 一次运行。`state` 为派生值。`exit_code` 为观察值。没有捏造的成功字段。会话归档期间包含 `archived_at`（RFC 3339，UTC） |
 | `GET` | `/runs/{ref}/events` | 生命周期证据行 |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` 帧；环形缓冲区因游标以下内容被驱逐时返回 `lag`；`end` 或非活动的 `notice`。对于在启动时被赋予保险库机密、仓库凭证、托管凭证或包注册表令牌的运行，其后恢复的 Grok、OpenCode 或 Gemini CLI 会话不会流式返回其工具在 resume 时重放的对话，并会通过一个 `olivares_notice` 帧（`history_withheld`）说明此情况。使用 `history=1` 时，若会话的启动占用了工具的主目录，引擎无法读取已存储的对话，会重新读取，最多六次；每次等待都会在历史记录之前通过一个 `history_wait` 事件（以秒为单位的 `retry_after` 和 `try`）告知 |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` 帧；环形缓冲区因游标以下内容被驱逐时返回 `lag`；`end` 或非活动的 `notice`。对于在启动时被赋予保险库机密、仓库凭证、托管凭证或包注册表令牌的运行，其后恢复的 Grok、OpenCode 或 Antigravity 会话不会流式返回其工具在 resume 时重放的对话，并会通过一个 `olivares_notice` 帧（`history_withheld`）说明此情况。使用 `history=1` 时，若会话的启动占用了工具的主目录，引擎无法读取已存储的对话，会重新读取，最多六次；每次等待都会在历史记录之前通过一个 `history_wait` 事件（以秒为单位的 `retry_after` 和 `try`）告知 |
 | `POST` | `/runs/{ref}/input` | stdin。stream-json 使用 `line`/`message`。Codex/Grok 使用 `text`。返回 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | 对进程组先发 SIGTERM，再发 SIGKILL。行上记录观察到的退出状态 |
 | `POST` | `/runs/{ref}/resume` | 新的进程世代。确切的已存储对话。不会静默回退为新对话 |
@@ -115,7 +115,7 @@ Resume 启动新的世代。Reconnect 不会凭空产生替代进程（SDD R04�
 
 会话可以通过两种方式在另一个账户中继续，控制台以及 `olivares session move` / `olivares session handoff`
 两种方式都提供。「移动」会把 Claude Code 会话的已存储对话带到同一工具的另一个配置文件，因此只有 Claude Code
-会话可以被移动。「交接」则基于 Claude Code、Codex、Gemini CLI 或 OpenCode 会话的对话，启动一个新会话。
+会话可以被移动。「交接」则基于 Claude Code、Codex 或 OpenCode 会话的对话，启动一个新会话。
 
 当工具以限额结束最后一个回合时，运行会携带 `limit`：`{kind, resets_at, account_ref}`。`kind` 为 `usage`
 （账户的套餐额度已用尽）或 `rate`（提供商正在限制请求速率）。`resets_at` 为 RFC 3339 格式，仅当工具报告限额何时解除时存在，
@@ -140,10 +140,10 @@ HTTP 429），并在其 `rate_limit_event` 中提供重置时间；Codex 在类�
 才是普通的 resume，因此目标配置文件的策略、预算与审批同样适用于它。尚无对话的会话移动时没有可携带的内容，并会在目标上重新开始。
 
 `GET /runs/{ref}/handoff` 与 `POST /runs/{ref}/handoff` 用于在另一个不存在原生 resume 的工具中继续。两者都读取
-Claude Code、Codex、Gemini CLI 或 OpenCode 会话的已存储对话（Grok 会话回答 422）。会话可以是 `stopped`、`failed`、
+Claude Code、Codex 或 OpenCode 会话的已存储对话（Grok 会话回答 422）。会话可以是 `stopped`、`failed`、
 `running` 或 `idle`；尚未启动的会话回答 409。预览按运行中会话的当前状态读取。POST 会先像 `POST /runs/{ref}/stop`
 那样停止运行中的会话，并在其工具退出后读取其对话；所有不需要停止的拒绝（目标配置文件、保险库机密、仓库凭证）都发生在停止之前，
-而停止之后的拒绝会说明该会话已被停止且可以恢复。Codex 从其 rollout 读取，Gemini CLI 从其聊天日志读取，OpenCode 则通过其自带的
+而停止之后的拒绝会说明该会话已被停止且可以恢复。Codex 从其 rollout 读取，OpenCode 则通过其自带的
 `opencode export` 读取，该命令在会话的配置文件下只运行一次且离线进行。预览由已存储的对话生成，不使用模型，因此人员可以审阅与编辑；
 每次读取预览都会作为 `sessions.run.handoff_preview` 记录在审计账本中。POST 在所选配置文件中启动一个新会话，位于同一工作区并使用同一模板，
 其第一轮是经过审阅的 `summary`（缺省时自动生成）以及转录记录的路径；该转录记录写在目标配置文件的配置主目录下，使用其专属名称。
@@ -287,8 +287,8 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 | Claude Code | `.claude` 文件夹中的 `settings.json` 和 `settings.local.json` | `hooks`、`apiKeyHelper`、`statusLine`、`mcpServers`、`enableAllProjectMcpServers`、`enabledMcpjsonServers`、`awsAuthRefresh`、`awsCredentialExport`、`otelHeadersHelper`、`fileSuggestion`、`enabledPlugins`、`extraKnownMarketplaces`，以及名称列在最后一行中的 `env` 条目 |
 | Claude Code | `.mcp.json` | `mcpServers` |
 | Codex | `.codex/config.toml` | `hooks`、`notify`、`mcp_servers`、`model_providers`、`otel`、任何顶层 `*_base_url`，以及名称列在最后一行中的 `shell_environment_policy.set` 条目；`profiles.<name>` 下的相同键 |
-| Gemini CLI | `.gemini/settings.json` | `hooks`、`mcpServers`、`toolDiscoveryCommand`、`toolCallCommand`、`proxy`、`tools.discoveryCommand`、`tools.callCommand`、`mcp.serverCommand`、`telemetry.otlpEndpoint` |
-| Gemini CLI | `.gemini/.env`、`.env` | 名称列在最后一行中的条目 |
+| Antigravity | `.gemini/settings.json` | `hooks`、`mcpServers`、`toolDiscoveryCommand`、`toolCallCommand`、`proxy`、`tools.discoveryCommand`、`tools.callCommand`、`mcp.serverCommand`、`telemetry.otlpEndpoint` |
+| Antigravity | `.gemini/.env`、`.env` | 名称列在最后一行中的条目 |
 | Cursor CLI | `.cursor` 文件夹中的 `cli.json` | `permissions`、`approvalMode`、`autoAcceptWebSearch` |
 | Cursor CLI | `.cursor` 文件夹中的 `mcp.json` | `mcpServers` |
 | Cursor CLI | `.cursor` 文件夹中的 `hooks.json` | `hooks` |
@@ -318,9 +318,9 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 携带引擎 hook 的 Claude Code 会话以 `--setting-sources ""` 启动；在 Claude Code 2.1.299 上，该会话不加载项目或本地设置文件，
 也不加载项目 `.mcp.json`，因此此类启动不会被拒绝。不带引擎 hook 的 Claude Code 启动（远程控制，或没有 hook 端点的引擎）
 会读取这些文件，因而会接受检查。Codex 只对在其账户主目录中受信任的项目遵循 `.codex/config.toml`，并忽略不受信任项目的该文件；
-引擎无法询问该工具，所以它检查该文件，并由人员批准一次。以引擎的启动方式（`gemini --acp`）启动的 Gemini CLI 0.64.0，会忽略其账户主目录
-不信任的文件夹中的 `.gemini/settings.json` 与 `.gemini/.env`；而在受信任的文件夹中，它会运行 `tools.discoveryCommand`、`hooks` 与
-`mcpServers` 命令，并从 `.gemini/.env` 读取基础 URL。出于同样的原因，引擎检查这些文件。它还会加载父文件夹的文件，而本检查不读取这些文件。
+引擎无法询问该工具，所以它检查该文件，并由人员批准一次。Antigravity 共用 `.gemini` 配置布局，
+因此引擎会出于同样的原因检查 `.gemini/settings.json` 与 `.gemini/.env` 中的相同键
+（`tools.discoveryCommand`、`hooks`、`mcpServers` 与基础 URL）。它还会加载父文件夹的文件，而本检查不读取这些文件。
 
 使用 CLI 时，用 `olivares agent workspace project-config <ref>` 读取，并用
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` 批准。

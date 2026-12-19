@@ -174,6 +174,18 @@ type Policy struct {
 	// to the session instead of the provider (model_use.go): the organization's source
 	// bindings decide each request, not only the launch. It stays in the engine.
 	UseModel func(ctx context.Context, model string) error `json:"-"`
+	// OnTLSError, when set, is notified when an upstream HTTPS request fails TLS
+	// certificate verification against the server's trust store (receiving only the
+	// destination host and a safe static verification reason, never credentials).
+	OnTLSError func(host, detail string) `json:"-"`
+	// ContentInspector, when set with Mode != off, inspects outbound keyed provider requests
+	// strictly before ProviderKey credential substitution (dlp_hook.go). Nil or off leaves
+	// request handling unchanged with zero buffering overhead. Stays in the engine.
+	ContentInspector EgressContentInspector `json:"-"`
+	// ResponseInspector, when set, wraps keyed provider responses after credential
+	// scrubbing so streaming detokenization or response inspection can plug in cleanly
+	// without rewriting proxy.go. Stays in the engine.
+	ResponseInspector ResponseStreamInspector `json:"-"`
 }
 
 // OriginHeader is the header a session's proxy stamps with its run's Origin on a request to
@@ -413,9 +425,14 @@ type proxy struct {
 	// origin is stamped on the requests this proxy carries to a control (Policy.Origin).
 	origin            string
 	onResponseHeaders func(host string, headers http.Header)
+	onTLSError        func(host, detail string)
 	// useModel decides the model of each request to a provider (Policy.UseModel).
 	useModel func(ctx context.Context, model string) error
-	guard    *credentialGuard
+	// contentInspector inspects outbound provider requests before credential swap (Policy.ContentInspector).
+	contentInspector EgressContentInspector
+	// responseInspector wraps non-control provider responses after credential scrubbing (Policy.ResponseInspector).
+	responseInspector ResponseStreamInspector
+	guard             *credentialGuard
 	// openDial reaches a destination the policy does not list (proxy_open.go); openRT is the
 	// transport of the plain requests sent there.
 	openDial func(ctx context.Context, network, address string) (net.Conn, error)
@@ -503,19 +520,32 @@ func withResponseHeaders(fn func(host string, headers http.Header)) proxyOption 
 	return func(p *proxy) { p.onResponseHeaders = fn }
 }
 
+// withContentInspector attaches a request content inspector strictly before ProviderKey swap.
+func withContentInspector(inspector EgressContentInspector) proxyOption {
+	return func(p *proxy) { p.contentInspector = inspector }
+}
+
+// withResponseInspector attaches a streaming response inspector after ProviderKey scrubbing.
+func withResponseInspector(inspector ResponseStreamInspector) proxyOption {
+	return func(p *proxy) { p.responseInspector = inspector }
+}
+
 // withOpenNetwork passes the destinations the policy does not list (proxy_open.go). Every policy
 // but Offline takes it: the network is the organisation's.
 func withOpenNetwork(open bool) proxyOption {
 	return func(p *proxy) { p.open = open }
 }
 
-// runtimeBase is where a session's proxy keeps its working directory (its sockets, its relay key,
-// its route): the engine's own runtime directory, which systemd creates for its unit
-// (RuntimeDirectory=olivares, $RUNTIME_DIRECTORY) and no age cleaner reaches. Under /tmp,
-// systemd-tmpfiles-clean removes a directory a long-lived session still uses. A unit with more than
-// one runtime directory names them all; the engine's is the one called olivares. Where no unit runs
-// the engine (its container image), it is the root the composition root names (UseRuntimeRoot,
-// in the data directory), else $TMPDIR, as before. "" is $TMPDIR (os.MkdirTemp).
+// runtimeBase is where a session's proxy keeps its working directory (its sockets and its
+// route; the relay key travels on a pipe FD for host sessions or in Policy.KeyFile under the
+// run's directory for container sessions, and is written beside the socket only when a caller
+// leaves Policy.KeyFile empty — see relay_key.go and container_linux.go): the engine's own
+// runtime directory, which systemd creates for its unit (RuntimeDirectory=olivares,
+// $RUNTIME_DIRECTORY) and no age cleaner reaches. Under /tmp, systemd-tmpfiles-clean removes a
+// directory a long-lived session still uses. A unit with more than one runtime directory names
+// them all; the engine's is the one called olivares. Where no unit runs the engine (its
+// container image), it is the root the composition root names (UseRuntimeRoot, in the data
+// directory), else $TMPDIR, as before. "" is $TMPDIR (os.MkdirTemp).
 func runtimeBase() string {
 	for _, dir := range filepath.SplitList(os.Getenv("RUNTIME_DIRECTORY")) {
 		if filepath.Base(dir) == "olivares" && filepath.IsAbs(dir) {
@@ -527,6 +557,10 @@ func runtimeBase() string {
 	}
 	return ""
 }
+
+// RuntimeBase returns the engine's configured runtime directory for session proxies
+// ($RUNTIME_DIRECTORY entry named "olivares", else UseRuntimeRoot), or "" when none is set.
+func RuntimeBase() string { return runtimeBase() }
 
 // runtimeRoot is the directory the composition root names for the proxies' working directories
 // where the engine has no runtime directory of its own (UseRuntimeRoot).
@@ -591,6 +625,15 @@ func startPolicyProxy(ctx context.Context, policy Policy, ds []destination, opts
 	}
 	if policy.UseModel != nil {
 		opts = append(opts, func(p *proxy) { p.useModel = policy.UseModel })
+	}
+	if policy.OnTLSError != nil {
+		opts = append(opts, func(p *proxy) { p.onTLSError = policy.OnTLSError })
+	}
+	if policy.ContentInspector != nil {
+		opts = append(opts, withContentInspector(policy.ContentInspector))
+	}
+	if policy.ResponseInspector != nil {
+		opts = append(opts, withResponseInspector(policy.ResponseInspector))
 	}
 	if policy.Resolver != nil {
 		return startProxyWithResolver(ctx, ds, policy.Resolver, opts...)
@@ -965,6 +1008,10 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		if !d.control && p.useModel != nil && !p.modelAllowed(w, r) {
 			return
 		}
+		var respMeta ResponseStreamContext
+		if d.keyed && p.contentInspector != nil && !p.inspectContent(w, r, d, &respMeta) {
+			return
+		}
 		respWriter := w
 		if !d.control && p.onResponseHeaders != nil {
 			respWriter = p.observeResponseHeaders(w, d.host)
@@ -985,6 +1032,8 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 			}
 			token := p.guard.swap(r)
 			if held {
+				var respStream ResponseStreamWriter
+				respWriter, respStream = p.wrapResponseStream(r, d, respMeta, respWriter)
 				// The answer is read for the key in every form the proxy knows it (keyAnswerWriter),
 				// so it must arrive whole and as text: a part of it could hold a part of the key,
 				// which no form matches, and the session's own Accept-Encoding would have it
@@ -996,6 +1045,9 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				answer := &keyAnswerWriter{streamingWriter: streamingWriter{respWriter}, scrub: newAnswerScrubber(answerForms(key, token))}
 				serveUpstream(upstream, answer, r)
 				answer.finish()
+				if respStream != nil {
+					respStream.Finish()
+				}
 				return
 			}
 		} else if p.guard != nil {
@@ -1005,7 +1057,19 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				return
 			}
 		}
+		if d.secret {
+			p.serveSecretDestinationUpstream(upstream, respWriter, r, d)
+			return
+		}
+		var respStream ResponseStreamWriter
+		respWriter, respStream = p.wrapResponseStream(r, d, respMeta, respWriter)
+		if respStream != nil {
+			r.Header.Del("Accept-Encoding")
+		}
 		serveUpstream(upstream, streamingWriter{respWriter}, r)
+		if respStream != nil {
+			respStream.Finish()
+		}
 	}
 	p.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -4,12 +4,15 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -91,7 +94,13 @@ func (r rsRequest) isNotification() bool {
 func (rs *ResourceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// RFC 9728 Protected Resource Metadata is unauthenticated discovery (a client
 	// fetches it BEFORE it has a token). Match the path and any path-suffixed variant.
-	if r.Method == http.MethodGet && isMetadataPath(r.URL.Path) {
+	// Only GET is admitted on metadata paths; POST must never fall through to JSON-RPC dispatch.
+	if isMetadataPath(r.URL.Path) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		rs.serveMetadata(w)
 		return
 	}
@@ -390,7 +399,8 @@ func (rs *ResourceServer) dispatch(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 	if req.Method == "tools/list" {
-		result = rs.filterToolsList(result, tok) // deny-by-default at discovery (per-tool + per-role)
+		// deny-by-default at discovery (per-tool + per-role)
+		result = rs.filterToolsList(ctx, result, tok, trace, toolsListHasCursor(req.Params))
 	}
 	if (req.Method == "initialize" || req.Method == methodServerDiscover) && rs.durableTasks == nil {
 		var ferr error
@@ -3813,38 +3823,129 @@ func (rs *ResourceServer) upstreamReq(r *http.Request, method string, params []b
 	}
 }
 
+// toolsListHasCursor reports whether params ask for a later page. A cursor is opaque, so any
+// value but null counts.
+func toolsListHasCursor(params json.RawMessage) bool {
+	var p struct {
+		Cursor json.RawMessage `json:"cursor"`
+	}
+	return json.Unmarshal(params, &p) == nil && len(p.Cursor) > 0 && string(p.Cursor) != "null"
+}
+
+func isStoredOnlyPinVerifier(v ToolPinVerifier) bool {
+	_, ok := v.(StoredToolPins)
+	return ok
+}
+
 // filterToolsList removes from a tools/list result every tool the validated caller can
 // never call (deny-by-default at discovery: a client never sees a tool it cannot invoke).
 // Filtering is BOTH per-tool (absent/denied in the server toolset) AND per-role (the
-// caller's roles do not satisfy the tool's AllowedRoles, E1). A result it cannot parse is
-// returned unchanged (the gate at call time is the real enforcement point; discovery
+// caller's roles do not satisfy the tool's AllowedRoles, E1). A result that is not an object
+// is returned unchanged (the gate at call time is the real enforcement point; discovery
 // filtering is defense in depth).
+//
+// With a pin verifier it also leaves out a tool whose listed definition is not the pinned
+// one: no model is given a definition its pin does not approve.
+//
+// Only the member named "tools" is forwarded: a client that ignores the case of keys would
+// take the tools from "Tools" too. Where it is not a list it cannot be filtered, and the
+// client is given an empty list.
 //
 // Every sibling field of "tools" is PRESERVED (the RC adds REQUIRED result-level
 // fields — resultType, ttlMs, cacheScope — that re-marshaling must not drop), and a
 // present cacheScope is downgraded to "private": the filtered list varies by
 // authorization context, so no shared cache may serve it across principals (SEP-2549).
-func (rs *ResourceServer) filterToolsList(result json.RawMessage, tok validatedToken) json.RawMessage {
+func (rs *ResourceServer) filterToolsList(ctx context.Context, result json.RawMessage, tok validatedToken, trace string, hasCursor bool) json.RawMessage {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(result, &obj) != nil {
 		return result
 	}
+	for key := range obj {
+		if key != "tools" && keyFoldsTo(key, "tools") {
+			delete(obj, key)
+		}
+	}
 	var tools []json.RawMessage
 	if json.Unmarshal(obj["tools"], &tools) != nil {
-		return result
+		if _, present := obj["tools"]; present {
+			slog.WarnContext(ctx, "mcp-gateway: the upstream answered tools/list with tools that are not a list; the client is given an empty list",
+				"resource", rs.resource, "tenant", rs.tenant)
+			obj["tools"] = json.RawMessage(`[]`)
+		}
+		out, err := json.Marshal(obj)
+		if err != nil {
+			return result
+		}
+		return out
+	}
+	var parsed parsedToolsList
+	if rs.pinVerifier != nil {
+		parsed = parseToolEntries(tools)
+		rs.observeListed(parsed, hasCursor)
 	}
 	allowed := rs.toolset.allowedNamesForRoles(tok.Roles)
-	kept := make([]json.RawMessage, 0, len(tools))
-	for _, t := range tools {
-		var nm struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(t, &nm) != nil {
-			continue
-		}
-		if _, ok := allowed[nm.Name]; ok {
+	if rs.pinVerifier == nil || isStoredOnlyPinVerifier(rs.pinVerifier) {
+		hidden := rs.storedPinsHide(ctx, tok, trace, parsed)
+		kept := make([]json.RawMessage, 0, len(tools))
+		for i, t := range tools {
+			var nm struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(t, &nm) != nil {
+				continue
+			}
+			if _, ok := allowed[nm.Name]; !ok {
+				continue
+			}
+			if parsed.names != nil && slices.ContainsFunc(parsed.names[i], hidden) {
+				continue
+			}
 			kept = append(kept, t)
 		}
+		rawKept, err := json.Marshal(kept)
+		if err != nil {
+			return result
+		}
+		obj["tools"] = rawKept
+		out, err := json.Marshal(obj)
+		if err != nil {
+			return result
+		}
+		return downgradeCacheScopePrivate(out)
+	}
+
+	if len(parsed.rejected) > 0 {
+		names := make([]string, 0, len(parsed.rejected))
+		for name := range parsed.rejected {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			rs.auditTraced(ctx, tok, "tools/list", "", false,
+				"dropped ambiguous tool "+name+": "+parsed.rejected[name], "", "MCP04", trace)
+		}
+	}
+	checker, _ := rs.pinVerifier.(ToolPinStatusChecker)
+	kept := make([]json.RawMessage, 0, len(parsed.valid))
+	for _, entry := range parsed.valid {
+		if _, ok := allowed[entry.tool.Name]; !ok {
+			continue
+		}
+		if checker != nil {
+			action, newlyRecorded, err := checker.CheckToolPinForList(ctx, rs.tenant, rs.pinToolName(entry.tool.Name), entry.pinFP)
+			if err != nil {
+				action = PinListDropLoadError
+			}
+			if action != PinListKeep {
+				if newlyRecorded || rs.shouldAuditListDrop(entry.tool.Name, string(action)+":"+entry.pinFP) {
+					rs.auditTraced(ctx, tok, "tools/list", "", false,
+						listDropAuditMessage(action, entry.tool.Name, entry.pinFP), "", "MCP04", trace)
+				}
+				continue
+			}
+			rs.clearListDropAudit(entry.tool.Name)
+		}
+		kept = append(kept, entry.raw)
 	}
 	rawKept, err := json.Marshal(kept)
 	if err != nil {
@@ -3856,6 +3957,477 @@ func (rs *ResourceServer) filterToolsList(result json.RawMessage, tok validatedT
 		return result
 	}
 	return downgradeCacheScopePrivate(out)
+}
+
+// storedPinsHide returns, for a build that only enforces stored pins, whether a listed name
+// is to be left out of the answer: it has a definition pin in force and the answer does not
+// give it that one definition. The pins are read once for each tool of the toolset, however
+// often a server repeats it, and a tool left out is audited as in a build that pins.
+//
+// A tool whose pin this build cannot compare (stored by an earlier version, waiting for
+// approval, unreadable) stays listed: its call is refused whatever is listed, and that
+// refusal says what to do.
+func (rs *ResourceServer) storedPinsHide(ctx context.Context, tok validatedToken, trace string, parsed parsedToolsList) func(string) bool {
+	decided := map[string]bool{}
+	return func(name string) bool {
+		if hide, ok := decided[name]; ok {
+			return hide
+		}
+		hide := false
+		if _, callable := rs.toolset.resolve(name); callable {
+			fp := parsed.pinFPs[name]
+			action := rs.checkStoredPinForList(ctx, name, fp)
+			hide = action != PinListKeep
+			if !hide {
+				rs.clearListDropAudit(name)
+			} else if rs.shouldAuditListDrop(name, string(action)+":"+fp) {
+				message := listDropAuditMessage(action, name, fp)
+				if reason := parsed.rejected[name]; reason != "" {
+					message = "dropped ambiguous tool " + name + ": " + reason
+				}
+				rs.auditTraced(ctx, tok, "tools/list", "", false, message, "", "MCP04", trace)
+			}
+		}
+		decided[name] = hide
+		return hide
+	}
+}
+
+// checkStoredPinForList compares the one definition an answer gives name, or "" when it
+// gives none or several, with the stored pin.
+func (rs *ResourceServer) checkStoredPinForList(ctx context.Context, name, fp string) ToolPinListAction {
+	pin, err := rs.storedPin(ctx, name)
+	if err != nil {
+		return PinListDropLoadError
+	}
+	if !pin.stored {
+		return PinListKeep
+	}
+	var dec ToolPinDecision
+	if tv, ok := rs.pinVerifier.(ToolPinTypedVerifier); ok {
+		dec, err = tv.VerifyToolPin(ctx, rs.tenant, pin.tool, pin.legacyTool, fp)
+	} else {
+		dec.Allowed, _, err = rs.pinVerifier.Verify(ctx, rs.tenant, pin.tool, fp)
+	}
+	switch {
+	case err != nil:
+		return PinListDropLoadError
+	case dec.RefusalKind == PinRefusalStoredLegacy, dec.RefusalKind == PinRefusalStoredPending, dec.RefusalKind == PinRefusalUnreadable:
+		return PinListKeep
+	case dec.Allowed && fp != "":
+		return PinListKeep
+	default:
+		return PinListDropDrifted
+	}
+}
+
+const maxObservedToolsCache = 4096
+
+var (
+	toolCanonicalKeys       = []string{"name", "title", "description", "inputSchema", "outputSchema", "annotations", "_meta", "execution", "icons"}
+	annotationCanonicalKeys = []string{"title", "readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
+)
+
+// observedTool is what the gateway remembers of one tool of its toolset.
+type observedTool struct {
+	pinFP  string
+	reject string // when set, no single definition can be named and calls are refused
+	// listing numbers the listing (a first page and the pages after it) it came in.
+	listing uint64
+	// at orders the records of this process; see observationMark.
+	at uint64
+}
+
+const reasonDuplicateTool = "duplicate tool name in tools/list"
+
+type validToolEntry struct {
+	tool  Tool
+	raw   json.RawMessage
+	pinFP string
+}
+
+type parsedToolsList struct {
+	valid    []validToolEntry
+	rejected map[string]string
+	// pinFPs holds the fingerprint of each valid entry by name.
+	pinFPs map[string]string
+	// names holds every name each entry carries, in the order of the entries.
+	names [][]string
+}
+
+// parseStrictToolEntry validates a single JSON object from an upstream tools/list
+// response before it is fingerprinted or forwarded. It rejects duplicate keys and
+// case-variant alias keys of Tool and ToolAnnotations members (using keyFoldsTo)
+// so the definition hashed by ToolPinFingerprint matches what any case-sensitive
+// client parses from the forwarded bytes.
+//
+// names holds every name the entry carries: a reader takes the first or the last of
+// two equal keys, and may ignore their case, so a rejected entry counts against each
+// one. A name that is not a string is no tool's name to any reader.
+func parseStrictToolEntry(raw json.RawMessage) (tool Tool, names []string, rejectReason string) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return Tool{}, nil, "malformed tool entry in tools/list"
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return Tool{}, nil, "tool entry in tools/list is not a JSON object"
+	}
+	seen := make(map[string]struct{}, 8)
+	var firstErr string
+	for dec.More() {
+		kt, kerr := dec.Token()
+		if kerr != nil {
+			return Tool{}, names, "malformed tool object key in tools/list"
+		}
+		key, ok := kt.(string)
+		if !ok {
+			return Tool{}, names, "non-string tool object key in tools/list"
+		}
+		if _, dup := seen[key]; dup && firstErr == "" {
+			firstErr = fmt.Sprintf("duplicate key %q in tool definition", key)
+		}
+		seen[key] = struct{}{}
+		for _, canon := range toolCanonicalKeys {
+			if key != canon && keyFoldsTo(key, canon) && firstErr == "" {
+				firstErr = fmt.Sprintf("case-variant alias key %q of %q in tool definition", key, canon)
+			}
+		}
+		var val json.RawMessage
+		if verr := dec.Decode(&val); verr != nil {
+			return Tool{}, names, "malformed tool member value in tools/list"
+		}
+		if keyFoldsTo(key, "name") {
+			var s string
+			if json.Unmarshal(val, &s) == nil && s != "" {
+				names = append(names, s)
+			}
+		}
+		if key == "annotations" && len(val) > 0 && strings.TrimSpace(string(val)) != "null" {
+			if aerr := validateStrictObjectKeys(val, annotationCanonicalKeys, "annotations"); aerr != "" && firstErr == "" {
+				firstErr = aerr
+			}
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return Tool{}, names, "unterminated tool object in tools/list"
+	}
+	if firstErr != "" {
+		return Tool{}, names, firstErr
+	}
+	if err := json.Unmarshal(raw, &tool); err != nil {
+		return Tool{}, names, "invalid tool definition in tools/list"
+	}
+	if tool.Name == "" {
+		return Tool{}, nil, "tool entry missing name in tools/list"
+	}
+	return tool, names, ""
+}
+
+func validateStrictObjectKeys(raw json.RawMessage, canonical []string, scope string) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Sprintf("malformed %s object in tool definition", scope)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return fmt.Sprintf("%s is not a JSON object in tool definition", scope)
+	}
+	seen := make(map[string]struct{}, len(canonical))
+	for dec.More() {
+		kt, kerr := dec.Token()
+		if kerr != nil {
+			return fmt.Sprintf("malformed %s key in tool definition", scope)
+		}
+		key, ok := kt.(string)
+		if !ok {
+			return fmt.Sprintf("non-string %s key in tool definition", scope)
+		}
+		if _, dup := seen[key]; dup {
+			return fmt.Sprintf("duplicate key %q in %s", key, scope)
+		}
+		seen[key] = struct{}{}
+		for _, canon := range canonical {
+			if key != canon && keyFoldsTo(key, canon) {
+				return fmt.Sprintf("case-variant alias key %q of %q in %s", key, canon, scope)
+			}
+		}
+		var discard json.RawMessage
+		if derr := dec.Decode(&discard); derr != nil {
+			return fmt.Sprintf("malformed %s value in tool definition", scope)
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return fmt.Sprintf("unterminated %s object in tool definition", scope)
+	}
+	return ""
+}
+
+func (rs *ResourceServer) currentPinGeneration() uint64 {
+	if ep, ok := rs.pinVerifier.(ToolPinEpochProvider); ok && ep != nil {
+		return ep.PinReloadGeneration()
+	}
+	return 0
+}
+
+func listDropAuditMessage(action ToolPinListAction, name, fp string) string {
+	switch action {
+	case PinListDropDrifted:
+		return "dropped tool with changed definition " + name + " (observed_fingerprint=" + fp + ")"
+	case PinListDropUnreadable:
+		return "dropped tool with unreadable pin " + name + " (observed_fingerprint=" + fp + ")"
+	case PinListDropLoadError:
+		return "dropped tool due to pin store load error " + name + " (observed_fingerprint=" + fp + ")"
+	default:
+		return "dropped tool " + name + " (observed_fingerprint=" + fp + ")"
+	}
+}
+
+func (rs *ResourceServer) shouldAuditListDrop(name, key string) bool {
+	gen := rs.currentPinGeneration()
+	rs.observedMu.Lock()
+	defer rs.observedMu.Unlock()
+	if rs.observedGen != gen {
+		rs.listDropAudited = nil
+		rs.observedGen = gen
+	}
+	if rs.listDropAudited[name] == key {
+		return false
+	}
+	if rs.listDropAudited == nil || len(rs.listDropAudited) >= maxObservedToolsCache {
+		rs.listDropAudited = make(map[string]string)
+	}
+	rs.listDropAudited[name] = key
+	return true
+}
+
+func (rs *ResourceServer) clearListDropAudit(name string) {
+	rs.observedMu.Lock()
+	delete(rs.listDropAudited, name)
+	rs.observedMu.Unlock()
+}
+
+// parseToolEntries separates the entries with one definition from the names that must
+// be refused.
+func parseToolEntries(tools []json.RawMessage) parsedToolsList {
+	out := parsedToolsList{
+		valid:    make([]validToolEntry, 0, len(tools)),
+		rejected: make(map[string]string),
+		pinFPs:   make(map[string]string, len(tools)),
+		names:    make([][]string, 0, len(tools)),
+	}
+	for _, raw := range tools {
+		tool, names, reason := parseStrictToolEntry(raw)
+		out.names = append(out.names, names)
+		if reason != "" {
+			for _, name := range names {
+				out.rejected[name] = reason
+			}
+			continue
+		}
+		fp := ToolPinFingerprint(raw)
+		if prevFP, dup := out.pinFPs[tool.Name]; dup {
+			// The same tool twice (e.g. an offset-based page shift) counts as one.
+			if prevFP != fp {
+				out.rejected[tool.Name] = reasonDuplicateTool
+			}
+			continue
+		}
+		out.pinFPs[tool.Name] = fp
+		out.valid = append(out.valid, validToolEntry{tool: tool, raw: raw, pinFP: fp})
+	}
+	for name := range out.rejected {
+		delete(out.pinFPs, name)
+	}
+	out.valid = slices.DeleteFunc(out.valid, func(e validToolEntry) bool {
+		_, bad := out.rejected[e.tool.Name]
+		return bad
+	})
+	return out
+}
+
+// observationMark returns the order of the last record. Taken before the gateway fetches
+// tools/list, it tells which records were made while the answer was on its way: those are
+// not older than the answer. Order is counted, never read from a clock.
+func (rs *ResourceServer) observationMark() uint64 {
+	rs.observedMu.Lock()
+	defer rs.observedMu.Unlock()
+	return rs.observedSeq
+}
+
+// nextObservationLocked drops what an earlier pin generation left and returns the order
+// of the records about to be made. Caller holds observedMu.
+func (rs *ResourceServer) nextObservationLocked(gen uint64) uint64 {
+	if rs.observedTools == nil || rs.observedGen != gen {
+		rs.forgetObservedLocked(gen)
+	}
+	rs.observedSeq++
+	return rs.observedSeq
+}
+
+func (rs *ResourceServer) forgetObservedLocked(gen uint64) {
+	rs.observedTools = make(map[string]observedTool)
+	rs.listDropAudited = nil
+	rs.observedGen = gen
+}
+
+// rememberLocked records obs for name. Only names of the toolset are kept: no other
+// tool can be called, so the memory holds at most one record for each tool the
+// administrator allowed, whatever and however much a server lists.
+func (rs *ResourceServer) rememberLocked(name string, obs observedTool) {
+	if _, known := rs.toolset.resolve(name); !known {
+		return
+	}
+	rs.observedTools[name] = obs
+}
+
+// observeListed remembers one answer to a client's tools/list, so a call is decided by the
+// last definition listed. Nothing here says what a client holds: filterToolsList gives no
+// client a definition its pin does not approve.
+func (rs *ResourceServer) observeListed(parsed parsedToolsList, hasCursor bool) {
+	gen := rs.currentPinGeneration()
+	rs.observedMu.Lock()
+	defer rs.observedMu.Unlock()
+	now := rs.nextObservationLocked(gen)
+	if !hasCursor {
+		rs.observedListing++
+	}
+	reject := func(name, reason string) {
+		rs.rememberLocked(name, observedTool{reject: reason, listing: rs.observedListing, at: now})
+	}
+	for name, reason := range parsed.rejected {
+		reject(name, reason)
+	}
+	for _, entry := range parsed.valid {
+		name := entry.tool.Name
+		if prev, known := rs.observedTools[name]; known && hasCursor {
+			if prev.reject != "" && prev.listing == rs.observedListing {
+				// A later page does not clear a conflict of the same listing.
+				continue
+			}
+			if prev.reject == "" && prev.pinFP != entry.pinFP {
+				reject(name, reasonDuplicateTool)
+				continue
+			}
+		}
+		rs.rememberLocked(name, observedTool{pinFP: entry.pinFP, listing: rs.observedListing, at: now})
+	}
+}
+
+// observeFetched remembers the gateway's own fetch of the whole list. It takes the place of
+// what was remembered when it was asked for, and never of a list answered since.
+func (rs *ResourceServer) observeFetched(parsed parsedToolsList, asked uint64) {
+	gen := rs.currentPinGeneration()
+	rs.observedMu.Lock()
+	defer rs.observedMu.Unlock()
+	now := rs.nextObservationLocked(gen)
+	rs.listDropAudited = nil
+	for name, prev := range rs.observedTools {
+		if prev.at <= asked {
+			delete(rs.observedTools, name)
+		}
+	}
+	remember := func(name string, obs observedTool) {
+		if _, newer := rs.observedTools[name]; newer {
+			return
+		}
+		obs.listing, obs.at = rs.observedListing, now
+		rs.rememberLocked(name, obs)
+	}
+	for _, entry := range parsed.valid {
+		remember(entry.tool.Name, observedTool{pinFP: entry.pinFP})
+	}
+	for name, reason := range parsed.rejected {
+		remember(name, observedTool{reject: reason})
+	}
+}
+
+func (rs *ResourceServer) lookupObservedTool(name string) (obs observedTool, rejectReason string, observed bool) {
+	gen := rs.currentPinGeneration()
+	rs.observedMu.Lock()
+	defer rs.observedMu.Unlock()
+	if rs.observedGen != gen {
+		rs.forgetObservedLocked(gen)
+		return observedTool{}, "", false
+	}
+	obs, observed = rs.observedTools[name]
+	if obs.reject != "" {
+		return observedTool{}, obs.reject, false
+	}
+	return obs, "", observed
+}
+
+func (rs *ResourceServer) fetchToolsListForPin(ctx context.Context, c gatedCall) error {
+	if rs.upstream == nil {
+		return fmt.Errorf("upstream unavailable")
+	}
+	scopes := make([]string, 0, len(c.tok.Scopes))
+	for s := range c.tok.Scopes {
+		scopes = append(scopes, s)
+	}
+	sort.Strings(scopes)
+	asked := rs.observationMark()
+	allTools := make([]json.RawMessage, 0, 16)
+	cursors := map[string]bool{}
+	cursor := ""
+	for pages := 0; pages < 8; pages++ {
+		params := json.RawMessage(`{}`)
+		if cursor != "" {
+			encoded, err := json.Marshal(map[string]string{"cursor": cursor})
+			if err != nil {
+				return err
+			}
+			params = encoded
+		}
+		res, err := rs.upstream.Forward(ctx, UpstreamRequest{
+			Method:      "tools/list",
+			Params:      params,
+			Subject:     c.tok.Subject,
+			ClientID:    c.tok.ClientID,
+			Scopes:      scopes,
+			TraceParent: c.trace,
+		})
+		if err != nil {
+			return err
+		}
+		if res.State != DispatchCompleted {
+			return fmt.Errorf("tools/list did not complete (state %s)", res.State)
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(res.Result, &obj); err != nil {
+			return fmt.Errorf("malformed tools/list response")
+		}
+		rawTools, ok := obj["tools"]
+		if !ok {
+			return fmt.Errorf("tools/list response missing tools array")
+		}
+		var pageTools []json.RawMessage
+		if err := json.Unmarshal(rawTools, &pageTools); err != nil {
+			return fmt.Errorf("tools/list tools member is not an array")
+		}
+		allTools = append(allTools, pageTools...)
+		if len(allTools) > maxObservedToolsCache {
+			return fmt.Errorf("tools/list exceeded tool limit")
+		}
+		var nextCursor string
+		if rawNext, hasNext := obj["nextCursor"]; hasNext {
+			if err := json.Unmarshal(rawNext, &nextCursor); err != nil {
+				return fmt.Errorf("malformed tools/list nextCursor")
+			}
+		}
+		if nextCursor == "" {
+			rs.observeFetched(parseToolEntries(allTools), asked)
+			return nil
+		}
+		if len(nextCursor) > 1024 || cursors[nextCursor] {
+			return fmt.Errorf("invalid tools/list pagination cursor")
+		}
+		cursors[nextCursor] = true
+		cursor = nextCursor
+	}
+	return fmt.Errorf("tools/list exceeded pagination limit")
 }
 
 // serveMetadata writes the RFC 9728 Protected Resource Metadata document

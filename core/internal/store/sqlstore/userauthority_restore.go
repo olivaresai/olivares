@@ -59,8 +59,8 @@ func RestorePostgresUserAuthorityPrivileges(ctx context.Context, cfg store.Confi
 	}
 	defer appDB.Close()
 	ownerDB := appDB
-	if strings.TrimSpace(cfg.OwnerDSN) != "" && cfg.OwnerDSN != cfg.DSN {
-		ownerDB, err = openOwnerPool(ctx, dia, cfg, cfg.OwnerDSN)
+	if migDSN := cfg.MigrationDSN(); migDSN != "" && migDSN != strings.TrimSpace(cfg.DSN) {
+		ownerDB, err = openOwnerPool(ctx, dia, cfg, migDSN)
 		if err != nil {
 			return err
 		}

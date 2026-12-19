@@ -64,8 +64,17 @@ func TestGitTrustAcceptsWhatThePersonReadAndNothingLater(t *testing.T) {
 		t.Fatalf("read = %d %s, want the planted key and not accepted", got.code, got.raw)
 	}
 	digest, _ := got.body["digest"].(string)
+	if digest == "" {
+		t.Fatalf("read returned empty digest: %s", got.raw)
+	}
+	// Flip the first hex digit deterministically so the stale digest never collides
+	// with a real SHA-256 that happens to start with '0' (1/16 of runs).
+	staleDigest := "0" + digest[1:]
+	if digest[0] == '0' {
+		staleDigest = "f" + digest[1:]
+	}
 
-	stale := a.gitTrust(http.MethodPost, a.admin, "", map[string]any{"path": "app", "digest": "0" + digest[1:]})
+	stale := a.gitTrust(http.MethodPost, a.admin, "", map[string]any{"path": "app", "digest": staleDigest})
 	if stale.code != http.StatusConflict || !strings.Contains(stale.raw, gitTrustCodeChanged) {
 		t.Fatalf("a stale digest = %d %s, want 409 %s", stale.code, stale.raw, gitTrustCodeChanged)
 	}

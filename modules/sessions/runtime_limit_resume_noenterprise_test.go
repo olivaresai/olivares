@@ -175,6 +175,24 @@ func TestCommunityRefusesResumeAtResetAndKeepsCancelAndPlainResume(t *testing.T)
 	if d, err := m.getRun(ctx, tenant, ref); err != nil || d.ResumeAt == "" {
 		t.Fatalf("scheduled resume missing: %+v %v", d, err)
 	}
+	// Even with a pre-scheduled resume_at past due, Community sweep and resumeLimitedRun
+	// must NOT auto-resume the run.
+	beforeLaunches := launchCount(runner)
+	clock.mu.Lock()
+	clock.at = reset.Add(10 * time.Second)
+	clock.mu.Unlock()
+	m.sweepLimitResumes(ctx, []model.TenantID{tenant})
+	if got := launchCount(runner); got != beforeLaunches {
+		t.Fatalf("Community sweep auto-resumed pre-scheduled run: launches=%d want=%d", got, beforeLaunches)
+	}
+	row, err := m.loadRun(ctx, tenant, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal *api.EditionRequiredError
+	if err := m.resumeLimitedRun(ctx, tenant, row); !errors.As(err, &refusal) || refusal.Edition != license.EditionEngineer {
+		t.Fatalf("Community resumeLimitedRun = %v, want Engineer EditionRequiredError", err)
+	}
 	if r := h.doJSON("POST", path+"/resume", admin, map[string]any{"cancel_reset": true}, tenantHdr(tenant)); r.code != 200 {
 		t.Fatalf("canceling a scheduled resume in Community=%d %s; want 200", r.code, r.raw)
 	}

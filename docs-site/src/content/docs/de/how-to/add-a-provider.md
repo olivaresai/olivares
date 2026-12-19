@@ -188,29 +188,18 @@ sich über den angezeigten Link angemeldet haben, fragt
 `olivares tool login antigravity --account <name>` nach der Weiterleitungs-URL aus der
 Adressleiste Ihres Browsers.
 
-Gemini CLI verwendet ebenfalls einen `gemini`-Anbieterschlüssel an der eigenen API-Adresse
-von Google; es akzeptiert keinen eigenen Endpunkt. Installieren Sie es unter
-**KI-Werkzeuge** oder mit `olivares tool install gemini`. Das offizielle portable
-Bundle benötigt Node.js 20 oder neuer auf dem Engine-Host. Beginnen Sie mit einem
-API-Schlüssel. Seit dem 18. Juni 2026 funktioniert Gemini CLI mit einem bezahlten
-Gemini-API-Schlüssel oder einem Gemini-Code-Assist-Konto der Standard- oder
-Enterprise-Edition; kostenlose persönliche Google-Konten, Google AI Pro und Google
-AI Ultra funktionieren nicht mehr. Für ein Code-Assist-Google-Konto legen Sie ein
-Gemini-Profil an und verwenden `olivares tool login gemini --account <name>`; jedes
-Profil hat ein eigenes natives `.gemini`-Authentifizierungs-Home. API-Schlüssel-Profile
-lehnen widersprüchliche native Google-, Vertex- oder Gateway-Einstellungen ab, statt
-eine andere Identität zu wählen.
-
 ## 4. Die erste Sitzung starten
 
 ```sh
-olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent session create \
   --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
 ```
+
+`--dlp off` registriert den Ordner ohne Inhaltsklassifizierung, die Olivares AI Community nicht enthält. Ab Olivares AI Engineer kann die Option entfallen; gelesene Inhalte werden dann gekennzeichnet.
 
 `--provider-profile` wählt ein Profil ausdrücklich aus. Wenn profilbasierte Starts
 aktiviert sind, ermittelt die Engine beim Weglassen ein Profil für das

@@ -7,7 +7,10 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -454,5 +457,108 @@ func TestEvidenceOpStateCheckPGSameColumnLaxDecoyIsNotCurrent(t *testing.T) {
 	}
 	if got, ok := evidenceVocabConstraints(t, ctx, db)[evidenceOpStateVocabConstraint]; !ok || !got.validated {
 		t.Fatalf("the canonical vocabulary CHECK is missing or not validated: %+v (present=%t)", got, ok)
+	}
+}
+
+var errPGConstraintStreamBroken = errors.New("pg_constraint stream interrupted")
+
+type pgRowsErrConnector struct {
+	alterCount int
+}
+
+func (c *pgRowsErrConnector) Connect(context.Context) (driver.Conn, error) {
+	return &pgRowsErrConn{parent: c}, nil
+}
+
+func (c *pgRowsErrConnector) Driver() driver.Driver { return nil }
+
+type pgRowsErrConn struct {
+	parent *pgRowsErrConnector
+}
+
+func (c *pgRowsErrConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("unexpected Prepare")
+}
+func (c *pgRowsErrConn) Close() error { return nil }
+func (c *pgRowsErrConn) Begin() (driver.Tx, error) {
+	return &pgRowsErrTx{}, nil
+}
+func (c *pgRowsErrConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
+	return &pgRowsErrTx{}, nil
+}
+func (c *pgRowsErrConn) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	if strings.Contains(query, "ALTER TABLE") {
+		c.parent.alterCount++
+	}
+	return driver.RowsAffected(0), nil
+}
+func (c *pgRowsErrConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	switch {
+	case strings.Contains(query, "FROM pg_catalog.pg_class"):
+		return &pgStaticRows{
+			cols: []string{"oid", "owned"},
+			rows: [][]driver.Value{{int64(42), true}},
+		}, nil
+	case strings.Contains(query, "FROM pg_catalog.pg_attribute"):
+		return &pgStaticRows{
+			cols: []string{"attnum"},
+			rows: [][]driver.Value{{int64(1)}},
+		}, nil
+	case strings.Contains(query, "pg_temp.evidence_vocab_calibration"):
+		return &pgStaticRows{
+			cols: []string{"def"},
+			rows: [][]driver.Value{{"CHECK ((state = ANY (ARRAY['claimed'::text])))"}},
+		}, nil
+	case strings.Contains(query, "FROM pg_catalog.pg_constraint"):
+		return &pgStaticRows{
+			cols: []string{"conname", "convalidated", "def"},
+			rows: [][]driver.Value{{"old_state_check", true, "CHECK ((state = ANY (ARRAY['claimed'::text, 'blocked'::text])))"}},
+			err:  errPGConstraintStreamBroken,
+		}, nil
+	default:
+		return nil, fmt.Errorf("unexpected query: %s", query)
+	}
+}
+
+type pgRowsErrTx struct{}
+
+func (pgRowsErrTx) Commit() error   { return nil }
+func (pgRowsErrTx) Rollback() error { return nil }
+
+type pgStaticRows struct {
+	cols []string
+	rows [][]driver.Value
+	idx  int
+	err  error
+}
+
+func (r *pgStaticRows) Columns() []string { return r.cols }
+func (r *pgStaticRows) Close() error      { return nil }
+func (r *pgStaticRows) Next(dest []driver.Value) error {
+	if r.idx < len(r.rows) {
+		copy(dest, r.rows[r.idx])
+		r.idx++
+		return nil
+	}
+	if r.err != nil {
+		return r.err
+	}
+	return io.EOF
+}
+
+// TestEvidenceOpStateCheckPostgresRowsErrFailsClosed ensures a mid-stream error
+// while iterating pg_constraint fails reconcileEvidenceOpStateCheck rather than
+// acting on a partial constraint list.
+func TestEvidenceOpStateCheckPostgresRowsErrFailsClosed(t *testing.T) {
+	conn := &pgRowsErrConnector{}
+	db := sql.OpenDB(conn)
+	t.Cleanup(func() { _ = db.Close() })
+
+	err := reconcileEvidenceOpStateCheck(context.Background(), db, pgDialect(t))
+	if !errors.Is(err, errPGConstraintStreamBroken) {
+		t.Fatalf("reconcileEvidenceOpStateCheck err = %v, want wrapping %v", err, errPGConstraintStreamBroken)
+	}
+	if conn.alterCount != 0 {
+		t.Fatalf("ALTER TABLE ran %d times despite pg_constraint rows.Err(); want 0", conn.alterCount)
 	}
 }

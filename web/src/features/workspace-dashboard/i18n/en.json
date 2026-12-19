@@ -117,7 +117,10 @@
       "gitea": "Gitea",
       "forgejo": "Forgejo",
       "git": "Another Git server (push only)"
-    }
+    },
+    "missingBoth": "Enter a repository URL and a token to save the remote.",
+    "missingRemote": "Enter a repository URL to save the remote.",
+    "missingCredential": "Enter a token to save the remote."
   },
   "serverFolders": {
     "addTitle": "Add a folder of this server",

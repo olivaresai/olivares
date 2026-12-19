@@ -225,6 +225,8 @@ for script in archlinux-postinstall.sh archlinux-preremove.sh archlinux-postremo
 		-e "s#/var/lib/olivares#$fake/var/lib/olivares#g" \
 		-e "s#/usr/bin/olivares#$fake/usr/bin/olivares#g" \
 		-e "s#/etc/olivares#$fake/etc/olivares#g" \
+		-e "s#/etc/subuid#$fake/etc/subuid#g" \
+		-e "s#/etc/subgid#$fake/etc/subgid#g" \
 		-e "s#/usr/share/olivares/#$fake/usr/share/olivares/#g" \
 		"$nfpm_dir/$script" >"$scratch/rooted/$script"
 done
@@ -255,6 +257,22 @@ STUB
 cat >"$stubs/chown" <<STUB
 #!/usr/bin/env bash
 printf 'chown %s\n' "\$*" >>"$calls"
+STUB
+cat >"$stubs/usermod" <<STUB
+#!/usr/bin/env bash
+printf 'usermod %s\n' "\$*" >>"$calls"
+case "\$1" in
+--add-subuids)
+  range="\$2"; user="\$3"
+  start="\${range%-*}"; end="\${range#*-}"
+  printf '%s:%s:%s\n' "\$user" "\$start" "\$((end - start + 1))" >>"$fake/etc/subuid"
+  ;;
+--add-subgids)
+  range="\$2"; user="\$3"
+  start="\${range%-*}"; end="\${range#*-}"
+  printf '%s:%s:%s\n' "\$user" "\$start" "\$((end - start + 1))" >>"$fake/etc/subgid"
+  ;;
+esac
 STUB
 cat >"$fake/usr/bin/olivares" <<STUB
 #!/usr/bin/env bash
@@ -300,14 +318,28 @@ fi
 if grep -q '^systemctl' "$calls"; then fail 'post_install called systemctl'; fi
 cmp -s "$fake/etc/olivares/olivares.env" "$root/packaging/olivares.env.example" || fail 'post_install did not make the env file from the example'
 [[ "$(stat -c %a "$fake/etc/olivares/olivares.env")" == 640 ]] || fail "post_install made the env file $(stat -c %a "$fake/etc/olivares/olivares.env"), want 640"
-ok 'post_install creates the group, the no-login user, the data dir, the env file (0640, from the example) and the v2 manifest, and calls no systemctl'
+grep -Fxq 'usermod --add-subuids 100000-165535 olivares' "$calls" || fail 'post_install did not allocate /etc/subuid for olivares'
+grep -Fxq 'usermod --add-subgids 100000-165535 olivares' "$calls" || fail 'post_install did not allocate /etc/subgid for olivares'
+grep -Fxq 'olivares:100000:65536' "$fake/etc/subuid" || fail 'subuid entry missing for olivares'
+grep -Fxq 'olivares:100000:65536' "$fake/etc/subgid" || fail 'subgid entry missing for olivares'
+[[ "$(stat -c %a "$fake/etc/subuid")" == 644 && "$(stat -c %a "$fake/etc/subgid")" == 644 ]] || fail 'subuid/subgid mode is not 0644'
+ok 'post_install creates the group, the no-login user, subuid/subgid ranges, the data dir, the env file (0640, from the example) and the v2 manifest, and calls no systemctl'
 
 : >"$calls"
 run_scriptlet post_upgrade 26.10.1-1 26.10.0-1 >"$scratch/upgrade.out" || fail 'post_upgrade failed'
-if grep -q -E '^(groupadd|useradd|systemctl)' "$calls"; then fail 'post_upgrade touched the account or the service'; fi
+if grep -q -E '^(groupadd|useradd|usermod|systemctl)' "$calls"; then fail 'post_upgrade touched the account, subids, or the service'; fi
 grep -F -q 'Olivares AI upgraded from 26.10.0-1 to 26.10.1-1.' "$scratch/upgrade.out" || fail 'post_upgrade notice'
 grep -F -q '"user_created": true, "group_created": true' "$manifest" || fail 'post_upgrade lost the account provenance'
-ok 'post_upgrade keeps the account and its provenance and neither starts nor restarts the service'
+ok 'post_upgrade keeps the account, its provenance, and existing subuid/subgid ranges and neither starts nor restarts the service'
+
+# When other users already hold subuid/subgid ranges, allocation starts beyond them.
+printf 'alice:100000:65536\n' >"$fake/etc/subuid"
+printf 'alice:200000:65536\n' >"$fake/etc/subgid"
+: >"$calls"
+run_scriptlet post_upgrade 26.10.2-1 26.10.1-1 >"$scratch/upgrade-subid.out" || fail 'post_upgrade with pre-existing ranges failed'
+grep -Fxq 'usermod --add-subuids 165536-231071 olivares' "$calls" || fail 'subuid allocation overlapped existing range'
+grep -Fxq 'usermod --add-subgids 265536-331071 olivares' "$calls" || fail 'subgid allocation overlapped existing range'
+ok 'subuid/subgid allocation starts beyond existing administrator ranges without collision'
 
 : >"$calls"
 run_scriptlet pre_remove 26.10.1-1 || fail 'pre_remove failed'

@@ -111,7 +111,7 @@ func (r *extensionReader) View(ctx context.Context, tenant model.TenantID, read 
 // RolloutState reads a control's durable state, as the store's RolloutState does, through the
 // offline pool: no migration, no leadership, no write.
 func (r *extensionReader) RolloutState(ctx context.Context, key string) (store.RolloutState, error) {
-	return scanRolloutState(r.db.QueryRowContext(ctx, r.dia.Rebind(rolloutSelect+" WHERE control_key = ?"), key))
+	return readRolloutState(ctx, r.db, r.dia, key)
 }
 
 func (r *extensionReader) ListOrgsVisible(ctx context.Context) ([]model.Org, bool, error) {
@@ -175,7 +175,10 @@ func (r *auditReader) ListOrgs(ctx context.Context) (orgs []model.Org, err error
 }
 
 func openOfflineReader(ctx context.Context, cfg store.Config) (*auditReader, error) {
-	dia, ok := dialect.New(cfg.Engine)
+	if !cfg.PoolMode.Valid() {
+		return nil, fmt.Errorf("sqlstore: %w: got %q", store.ErrInvalidPGPoolMode, cfg.PoolMode)
+	}
+	dia, ok := dialect.NewForAppRoleWithPoolMode(cfg.Engine, dialect.DefaultAppRole, cfg.PoolMode)
 	if !ok {
 		return nil, fmt.Errorf("sqlstore: unsupported engine %q", cfg.Engine)
 	}
@@ -230,8 +233,12 @@ func openOfflineReader(ctx context.Context, cfg store.Config) (*auditReader, err
 				return fail(err)
 			}
 			defer owner.Close() //nolint:errcheck // transient topology reads only
-			appID, err := auditDatabaseIdentity(ctx, db)
-			if err != nil {
+			var appID string
+			if err := withPinnedReadOnlyQuerier(ctx, db, dia, func(q dialect.Querier) error {
+				var idErr error
+				appID, idErr = auditDatabaseIdentity(ctx, q)
+				return idErr
+			}); err != nil {
 				return fail(err)
 			}
 			ownerID, err := auditDatabaseIdentity(ctx, owner)
@@ -250,6 +257,10 @@ func openOfflineReader(ctx context.Context, cfg store.Config) (*auditReader, err
 			// offline verification uses only the catalog-based ACL verifier.
 			tx, err := db.BeginTx(ctx, viewTxOptions(cfg.Engine))
 			if err != nil {
+				return fail(err)
+			}
+			if err := pinTxSearchPath(ctx, tx, dia); err != nil {
+				_ = tx.Rollback()
 				return fail(err)
 			}
 			var oid, ownerOID int64
@@ -273,19 +284,37 @@ func openOfflineReader(ctx context.Context, cfg store.Config) (*auditReader, err
 				return fail(err)
 			}
 		}
-		if err := verifyAppendOnlyACL(ctx, db, dia, []string{auditTable}); err != nil {
+		if err := withPinnedReadOnlyQuerier(ctx, db, dia, func(q dialect.Querier) error {
+			return verifyAppendOnlyACL(ctx, q, dia, []string{auditTable})
+		}); err != nil {
 			return fail(err)
 		}
 	}
 	return &auditReader{db: db, dia: dia, directoryGuardRoles: roles}, nil
 }
 
-func auditDatabaseIdentity(ctx context.Context, db *sql.DB) (string, error) {
-	var identity string
-	err := db.QueryRowContext(ctx, `SELECT system_identifier::text || ':' ||
+func auditDatabaseIdentity(ctx context.Context, db dialect.Querier) (string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT system_identifier::text || ':' ||
 		(SELECT oid::text FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database())
-		FROM pg_catalog.pg_control_system()`).Scan(&identity)
-	return identity, err
+		FROM pg_catalog.pg_control_system()`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return "", err
+		}
+		return "", sql.ErrNoRows
+	}
+	var identity string
+	if err := rows.Scan(&identity); err != nil {
+		return "", err
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return identity, nil
 }
 
 func (r *auditReader) Close() error { return r.db.Close() }

@@ -41,6 +41,7 @@ func newObservabilityCmd() *cobra.Command {
 		withheldFlaggedCommand("observability ingestion-health", &flags),
 		withheldFlaggedCommand("observability traces", &flags),
 		newObservabilityAttestationCmd(&flags),
+		newObservabilitySupplyChainCmd(&flags),
 	)
 	return root
 }
@@ -55,7 +56,10 @@ func observabilityExample() string {
 		lines = append(lines, "  olivares observability traces ls --limit 20",
 			"  olivares observability traces get 4bf92f3577b34da6a3ce929d0e0e4736")
 	}
-	return strings.Join(append(lines, "  olivares observability attestation -o json"), "\n")
+	return strings.Join(append(lines,
+		"  olivares observability attestation -o json",
+		"  olivares observability supply-chain -o json",
+	), "\n")
 }
 
 // ---- attestation -----------------------------------------------------------------
@@ -129,6 +133,96 @@ func newObservabilityAttestationCmd(flags *authClientFlags) *cobra.Command {
 				_, err := fmt.Fprintln(w,
 					"the release and pipeline blocks (measured absence vs declared provenance) are in -o json")
 				return err
+			}, observeJSON(res.raw))
+		},
+	}
+}
+
+// ---- supply-chain ---------------------------------------------------------------
+
+type obsSupplyChain struct {
+	Binary struct {
+		Version    string `json:"version"`
+		Commit     string `json:"commit"`
+		BuildDate  string `json:"build_date"`
+		GoVersion  string `json:"go_version"`
+		OS         string `json:"os"`
+		Arch       string `json:"arch"`
+		SelfSHA256 string `json:"self_sha256,omitempty"`
+		FIPS       struct {
+			Enabled bool   `json:"enabled"`
+			Version string `json:"version,omitempty"`
+		} `json:"fips140"`
+	} `json:"binary"`
+	SBOM struct {
+		Available          bool   `json:"available"`
+		DependencyCount    int    `json:"dependency_count"`
+		ExternalSummedDeps int    `json:"external_summed_deps"`
+		DependencySHA256   string `json:"dependency_sha256,omitempty"`
+	} `json:"sbom"`
+	Advisories struct {
+		Status        string `json:"status"`
+		Source        string `json:"source,omitempty"`
+		AffectedCount int    `json:"affected_count"`
+	} `json:"advisories"`
+	AISupplyChain *struct {
+		SealedModelAIBOMs int64 `json:"sealed_model_aiboms"`
+		SealedAgentAIBOMs int64 `json:"sealed_agent_aiboms"`
+		GPAIPostures      int64 `json:"gpai_postures"`
+		GPAIVerified      int64 `json:"gpai_verified"`
+		MCPPinnedTools    int64 `json:"mcp_pinned_tools"`
+		MCPDriftedTools   int64 `json:"mcp_drifted_tools"`
+	} `json:"ai_supply_chain,omitempty"`
+	CapturedAt string `json:"captured_at"`
+}
+
+func newObservabilitySupplyChainCmd(flags *authClientFlags) *cobra.Command {
+	return &cobra.Command{
+		Annotations: map[string]string{"changes_data": "read"},
+		Use:         "supply-chain",
+		Short:       "Show binary provenance, SBOM digest, advisories and AI supply-chain evidence",
+		Long: "supply-chain reports the measured provenance of the running binary, its\n" +
+			"embedded Go dependency SBOM digest, and security advisory posture in every\n" +
+			"edition. When Olivares AI Business is active, it also includes live summary\n" +
+			"counts of sealed AI BOMs, GPAI supplier posture, and MCP tool-pin integrity.",
+		Example: "  olivares observability supply-chain\n  olivares observability supply-chain -o json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			res, err := observeCall{
+				flags: flags, ns: observabilityNS, method: http.MethodGet, path: "/supply-chain",
+			}.do(cmd)
+			if err != nil {
+				return err
+			}
+			var sc obsSupplyChain
+			if err := res.decode(&sc); err != nil {
+				return err
+			}
+			return renderOut(cmd, func(w io.Writer) error {
+				tw := newTabWriter(w)
+				fmt.Fprintf(tw, "version\t%s\n", observeCell(sc.Binary.Version))
+				fmt.Fprintf(tw, "commit\t%s\n", observeCell(sc.Binary.Commit))
+				fmt.Fprintf(tw, "platform\t%s/%s\n", observeCell(sc.Binary.OS), observeCell(sc.Binary.Arch))
+				fmt.Fprintf(tw, "fips mode\t%s\n",
+					observeBool(sc.Binary.FIPS.Enabled, "on "+sc.Binary.FIPS.Version, "off"))
+				if sc.Binary.SelfSHA256 != "" {
+					fmt.Fprintf(tw, "self sha256\t%s\n", observeCell(sc.Binary.SelfSHA256))
+				}
+				if sc.SBOM.Available {
+					fmt.Fprintf(tw, "sbom deps\t%d (%d summed)\n", sc.SBOM.DependencyCount, sc.SBOM.ExternalSummedDeps)
+					fmt.Fprintf(tw, "sbom sha256\t%s\n", observeCell(sc.SBOM.DependencySHA256))
+				} else {
+					fmt.Fprintf(tw, "sbom\tunavailable\n")
+				}
+				fmt.Fprintf(tw, "advisories\t%s\n", observeCell(sc.Advisories.Status))
+				if sc.AISupplyChain != nil {
+					fmt.Fprintf(tw, "sealed model aiboms\t%d\n", sc.AISupplyChain.SealedModelAIBOMs)
+					fmt.Fprintf(tw, "sealed agent aiboms\t%d\n", sc.AISupplyChain.SealedAgentAIBOMs)
+					fmt.Fprintf(tw, "gpai postures\t%d (%d verified)\n", sc.AISupplyChain.GPAIPostures, sc.AISupplyChain.GPAIVerified)
+					fmt.Fprintf(tw, "mcp pinned tools\t%d (%d drifted)\n", sc.AISupplyChain.MCPPinnedTools, sc.AISupplyChain.MCPDriftedTools)
+				}
+				fmt.Fprintf(tw, "captured\t%s\n", observeCell(sc.CapturedAt))
+				return tw.Flush()
 			}, observeJSON(res.raw))
 		},
 	}

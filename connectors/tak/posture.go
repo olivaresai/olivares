@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/sdk/model"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // posture.go derives a TAK Server's security posture from its CONFIGURATION FILE
@@ -94,7 +95,7 @@ func newMTLSClient(cfg config) (httpDoer, error) {
 
 	return &http.Client{
 		Timeout:   cfg.requestTimeout,
-		Transport: &http.Transport{TLSClientConfig: tlsConf},
+		Transport: netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: tlsConf}),
 		// Refuse ALL redirects. The server being audited is the untrusted party in
 		// this connector's threat model; the default Go policy follows up to ten
 		// redirects, including to a DIFFERENT host, re-presenting the operator's

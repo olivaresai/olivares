@@ -43,6 +43,7 @@
 // at ~275 ms. 19 @font-face are declared and 3 are fetched: unicode-range doing its job.
 import Default from '@astrojs/starlight/components/Head.astro'
 import { Font } from 'astro:assets'
+import { SIDEBAR_LABELS } from '../sidebar-i18n.mjs'
 import { ARCHIVED_SLUGS, LOCALES, OG_CLASS_CARDS, PUBLISHED_LOCALES } from '../site-locales.mjs'
 
 // The locale roots (`/es/`, `/ja/`…) are home pages too: they carry no breadcrumb.
@@ -94,11 +95,50 @@ const isBetaApiOp = path.startsWith('/reference/api-beta/operations/')
 //      emitting it buys nothing, and promising one would be a claim without a source.
 //   ✅ `BreadcrumbList`, which does have a documented use.
 //
-// THE BREADCRUMB HAS ONLY TWO LINKS ON PURPOSE. The natural one would be
-// `Home > how-to > troubleshooting`, but `/how-to/`, `/start/`, `/tutorials/` and
-// `/reference/modules/` answer 404 today although 41, 5, 5 and 36 pages sit under them. A breadcrumb
-// that links a 404 is worse than a short one: it promises a navigable hierarchy that does not exist.
-// The intermediate links come when those index pages exist.
+// 3-level (and 4-level for `/reference/modules/*`) BreadcrumbList using the Diátaxis section
+// index pages (`/start/`, `/tutorials/`, `/how-to/`, `/reference/`, `/reference/modules/`,
+// `/explanation/`) with localized section names from `sidebar-i18n.mjs`.
+const BREADCRUMB_SECTIONS = /** @type {const} */ ([
+  ['/start/', 'Start here'],
+  ['/tutorials/', 'Tutorials'],
+  ['/how-to/', 'How-to guides'],
+  ['/reference/', 'Reference'],
+  ['/explanation/', 'Explanation'],
+])
+
+function breadcrumbsOf(pathname, pageTitle) {
+  let rel = pathname
+  let loc = ''
+  for (const l of PUBLISHED_LOCALES) {
+    if (rel === `/${l}/` || rel.startsWith(`/${l}/`)) {
+      loc = l
+      rel = rel.slice(l.length + 1)
+      break
+    }
+  }
+  for (const v of ARCHIVED_SLUGS) {
+    if (rel.startsWith(`/${v}/`)) {
+      rel = rel.slice(v.length + 1)
+      break
+    }
+  }
+  const bcpLang = loc ? LOCALES[loc].lang : 'en'
+  const labelOf = (en) => (loc ? (SIDEBAR_LABELS[en]?.[bcpLang] ?? en) : en)
+  const urlFor = (sub) => `${SITE}${loc ? `/${loc}` : ''}${sub}`
+
+  const items = [{ name: 'Olivares AI docs', item: urlFor('/') }]
+  for (const [secPrefix, secLabel] of BREADCRUMB_SECTIONS) {
+    if (rel.startsWith(secPrefix) && rel !== secPrefix) {
+      items.push({ name: labelOf(secLabel), item: urlFor(secPrefix) })
+      if (secPrefix === '/reference/' && rel.startsWith('/reference/modules/') && rel !== '/reference/modules/') {
+        items.push({ name: labelOf('Modules catalog'), item: urlFor('/reference/modules/') })
+      }
+      break
+    }
+  }
+  items.push({ name: pageTitle, item: `${SITE}${pathname}` })
+  return items.map((it, idx) => ({ '@type': 'ListItem', position: idx + 1, ...it }))
+}
 //
 // SOCIAL CARD PER CLASS, NOT PER PAGE. Measured: the 2,156 pages share a single image. One per page
 // would be 2,157 PNG files and would need a parametric SVG template, embedded fonts and a headless
@@ -148,10 +188,7 @@ if (!isHome && pageTitle) {
   graph.push({
     '@type': 'BreadcrumbList',
     '@id': `${SITE}${path}#breadcrumb`,
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Olivares AI docs', item: `${SITE}/` },
-      { '@type': 'ListItem', position: 2, name: pageTitle, item: `${SITE}${path}` },
-    ],
+    itemListElement: breadcrumbsOf(path, pageTitle),
   })
 }
 const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })

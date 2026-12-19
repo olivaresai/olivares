@@ -38,10 +38,10 @@ var withheldCommands = map[string]withheldCommandRow{
 	// The route gate places each module's namespace.
 	"eventing": {method: "POST", route: "/v1/m/eventing"},
 	"skills":   {method: "POST", route: "/v1/m/skills"},
-	// Local groups, the group list (Business); T10: network folders (Engineer).
-	// The route gate places no route of either.
-	"groups":    {edition: license.EditionBusiness, title: "Groups of people"},
-	"netfolder": {edition: license.EditionEngineer, title: "Network folders"},
+	// Local groups, the group list (Business): the route gate places no route of it.
+	"groups": {edition: license.EditionBusiness, title: "Groups of people"},
+	// T10: network folders (Engineer); the route gate places creating and changing them.
+	"netfolder": {method: "POST", route: "/v1/m/sessions/network-folders"},
 	// The model stack, voice and the managed policy files.
 	"models":          {method: "POST", route: "/v1/m/models"},
 	"inference-proxy": {method: "POST", route: "/v1/m/inferenceproxy"},
@@ -71,6 +71,12 @@ var withheldCommands = map[string]withheldCommandRow{
 	"message": {method: "POST", route: "/v1/m/sessions/messages"},
 	// The usage across sessions; the route gate places its read at Engineer.
 	"session usage": {method: "GET", route: "/v1/m/sessions/usage"},
+	// Recurring session schedules (K3); the route gate places writes at Engineer.
+	"session schedule": {method: "POST", route: "/v1/m/sessions/schedules"},
+	// Session and proactive mission templates; the route gate places writes at Engineer.
+	"session template": {method: "POST", route: "/v1/m/sessions/templates"},
+	// Bidirectional external thread bridges (K3 + R18/R19); the route gate places writes at Engineer.
+	"session bridge": {method: "POST", route: "/v1/m/sessions/bridges"},
 	// Recording, deployment and the red team: paidCommands names each.
 	"recording": {},
 	"deploy":    {},

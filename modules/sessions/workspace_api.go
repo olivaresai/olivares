@@ -697,6 +697,33 @@ func (m *Module) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, m
 	if department.IsZero() {
 		department = model.ID(body.WorkspaceID)
 	}
+	if !department.IsZero() {
+		isDefault := false
+		_ = m.Data.View(r.Context(), mc.Tenant, func(sc store.Scope) error {
+			if ws, err := sc.Workspaces().Get(r.Context(), department); err == nil && ws.Slug == model.DefaultWorkspaceSlug {
+				isDefault = true
+			}
+			return nil
+		})
+		if !isDefault {
+			if err := m.businessEdition(mc, "departments", "Departments"); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
+		}
+	}
+	if dlp := strings.TrimSpace(body.DLPMode); dlp != "" && dlp != dlpOff {
+		if err := mc.GatedRouteEdition(http.MethodPost, "/v1/m/security"); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
+	if strings.TrimSpace(body.DataClass) != "" {
+		if err := m.businessEdition(mc, "compliance", "Data classification"); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
 	var owner string
 	if body.Owner != "" {
 		// A module cannot read user rows, so the id's shape is all that is checked here: an
@@ -755,6 +782,20 @@ func (m *Module) handlePatchWorkspace(w http.ResponseWriter, r *http.Request, mc
 	if body.Name == nil && body.ReadOnlyFolders == nil && body.DLPMode == nil && body.DefaultPermission == nil && body.DataClass == nil && body.Backup == nil && body.RetentionDays == nil {
 		writeRunErr(w, r, badRequest("send name, read_only_folders, dlp_mode, default_permission, data_class, backup and/or retention_days"))
 		return
+	}
+	if body.DLPMode != nil {
+		if dlp := strings.TrimSpace(*body.DLPMode); dlp != "" && dlp != dlpOff {
+			if err := mc.GatedRouteEdition(http.MethodPost, "/v1/m/security"); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
+		}
+	}
+	if (body.RetentionDays != nil && *body.RetentionDays > 0) || (body.DataClass != nil && strings.TrimSpace(*body.DataClass) != "") {
+		if err := m.businessEdition(mc, "compliance", "Retention and data classification"); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
 	}
 	mayRunUnrestricted := body.DefaultPermission != nil && m.mayRunUnrestricted(r.Context(), mc)
 	dto, err := m.patchWorkspace(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), body.Name, body.ReadOnlyFolders, body.DLPMode, body.DefaultPermission, mayRunUnrestricted, body.DataClass, body.Backup, body.RetentionDays, mc.Principal.Actor(), mc.Principal.ActorKind(), func(paths []string) error {

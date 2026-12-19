@@ -88,7 +88,7 @@ l’environnement d’exécution des conteneurs.
 | GLM Agent | Oui, point de terminaison lié | Aucun hôte déclaré ; ses hôtes ne sont pas mesurés |
 | GitHub Copilot | Pas de liaison de clé de fournisseur | Aucun hôte déclaré ; ses hôtes ne sont pas mesurés |
 
-Les sessions avec clé de fournisseur sur l'ensemble des huit outils liés ci-dessus (et le pilote hérité `gemini-cli`) épinglent l'en-tête d'identifiant (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, ainsi que les vérifications du paramètre `?key=`) sur le jeton de la session, et le proxy ne substitue la clé détenue par le serveur que sur le point de terminaison lié.
+Les sessions avec clé de fournisseur sur l'ensemble des huit outils liés ci-dessus épinglent l'en-tête d'identifiant (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, ainsi que les vérifications du paramètre `?key=`) sur le jeton de la session, et le proxy ne substitue la clé détenue par le serveur que sur le point de terminaison lié.
 OpenCode refuse un lancement avec compte dont le modèle n’identifie pas d’hôtes de fournisseur pris
 en charge. Une session récupère des dépendances et contacte des dépôts distants git par le réseau de
 votre organisation ; la publication vers la forge de l’organisation avec son identifiant passe par le

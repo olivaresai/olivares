@@ -278,9 +278,12 @@ func TestOverridesPutThePersonsValuesAtCommandScope(t *testing.T) {
 	if v := get("core.hookspath"); !slices.Equal(v, []string{"/hooks"}) {
 		t.Errorf("core.hookspath = %v", v)
 	}
+	if v := get("help.autocorrect"); !slices.Equal(v, []string{"0"}) {
+		t.Errorf("help.autocorrect = %v", v)
+	}
 	// The inherited entry, every single key but diff.external (the person set none), each
-	// list's reset, the person's credential helper and core.hooksPath.
-	if over[0] != "GIT_CONFIG_COUNT="+strconv.Itoa(1+len(singleKeys)-1+len(listKeys)+1+1) {
+	// list's reset, the person's credential helper, core.hooksPath, and help.autocorrect.
+	if over[0] != "GIT_CONFIG_COUNT="+strconv.Itoa(1+len(singleKeys)-1+len(listKeys)+1+2) {
 		t.Errorf("count = %s", over[0])
 	}
 }

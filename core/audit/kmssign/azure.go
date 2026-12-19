@@ -81,7 +81,7 @@ func NewAzure(cfg AzureConfig) (*Azure, error) {
 		a.apiVersion = "7.4"
 	}
 	if a.doer == nil {
-		a.doer = http.DefaultClient
+		a.doer = defaultKMSHTTPClient()
 	}
 	switch cfg.Algorithm {
 	case "", audit.AlgECDSAP256SHA256:
@@ -166,7 +166,17 @@ func (a *Azure) PublicKey(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kmssign: decode Azure key y: %w", err)
 	}
-	pub := &ecdsa.PublicKey{Curve: a.curve, X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
+	if len(x) == 0 || len(x) > a.coordLen || len(y) == 0 || len(y) > a.coordLen {
+		return nil, fmt.Errorf("kmssign: Azure key coordinates have invalid lengths (%d, %d), want 1..%d", len(x), len(y), a.coordLen)
+	}
+	uncompressed := make([]byte, 1+2*a.coordLen)
+	uncompressed[0] = 0x04
+	copy(uncompressed[1+a.coordLen-len(x):1+a.coordLen], x)
+	copy(uncompressed[1+2*a.coordLen-len(y):], y)
+	pub, err := ecdsa.ParseUncompressedPublicKey(a.curve, uncompressed)
+	if err != nil {
+		return nil, fmt.Errorf("kmssign: parse Azure public key: %w", err)
+	}
 	der, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {
 		return nil, fmt.Errorf("kmssign: marshal Azure public key: %w", err)

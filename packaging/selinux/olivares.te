@@ -34,6 +34,7 @@ gen_require(`
 	type monopd_port_t;
 	type mount_t;
 	type net_conf_t;
+	type nfs_t;
 	type node_t;
 	type nsfs_t;
 	type passwd_file_t;
@@ -64,6 +65,7 @@ gen_require(`
 	type systemd_unit_file_t;
 	type tmp_t;
 	type tmpfs_t;
+	type tpm_device_t;
 	type tun_tap_device_t;
 	type unconfined_t;
 	type unreserved_port_t;
@@ -91,7 +93,7 @@ gen_require(`
 	class security { compute_av };
 	class sock_file { create getattr setattr unlink write };
 	class system { start status };
-	class tcp_socket { accept bind connect create getattr getopt listen name_bind name_connect node_bind read setopt shutdown write };
+	class tcp_socket { accept bind connect create getattr getopt ioctl listen name_bind name_connect node_bind read setopt shutdown write };
 	class udp_socket { bind connect create getattr getopt ioctl name_bind node_bind read setopt write };
 	class unix_dgram_socket { connect create getattr sendto write };
 	class unix_stream_socket { accept connectto getattr ioctl read setopt write };
@@ -100,6 +102,7 @@ gen_require(`
 gen_tunable(olivares_engine_bind_http, true)
 gen_tunable(olivares_engine_connect_local_models, true)
 gen_tunable(olivares_operate_runtime, false)
+gen_tunable(olivares_airgap_tpm, false)
 type olivares_t;
 type olivares_exec_t;
 init_daemon_domain(olivares_t, olivares_exec_t)
@@ -241,6 +244,9 @@ dontaudit olivares_tool_t olivares_tool_home_t:lnk_file create;
 dontaudit olivares_tool_t olivares_person_tool_home_t:lnk_file create;
 dontaudit olivares_tool_t olivares_tool_exec_t:file execute_no_trans;
 dontaudit olivares_tool_t nsfs_t:file getattr;
+dontaudit olivares_cmd_t olivares_tool_home_t:file execute;
+dontaudit olivares_cmd_t olivares_person_tool_home_t:file execute;
+dontaudit olivares_tool_t self:tcp_socket ioctl;
 allow olivares_t init_t:fd use;
 allow olivares_t var_lib_t:dir search;
 allow olivares_t olivares_var_lib_t:dir { add_name create getattr open read remove_name rename reparent rmdir search setattr write };
@@ -306,6 +312,9 @@ allow init_t olivares_unit_file_t:dir { getattr open read search };
 allow init_t olivares_unit_file_t:file { getattr open read };
 tunable_policy(`olivares_operate_runtime',`
 	allow olivares_t self:process execmem;
+')
+tunable_policy(`olivares_airgap_tpm',`
+	allow olivares_t tpm_device_t:chr_file { open read write };
 ')
 allow olivares_t self:tcp_socket connect;
 allow olivares_t http_port_t:tcp_socket name_connect;
@@ -775,6 +784,8 @@ allow olivares_terminal_t proc_t:dir read;
 allow olivares_terminal_t proc_t:file { getattr open read };
 allow olivares_terminal_t sysfs_t:dir read;
 allow olivares_terminal_t sysfs_t:file { getattr open read };
+allow olivares_terminal_t cgroup_t:dir search;
+allow olivares_terminal_t cgroup_t:file { open read };
 allow olivares_terminal_t ssh_keygen_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t ifconfig_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t self:process setcap;
@@ -855,6 +866,7 @@ type_transition olivares_dr_t olivares_person_dir_t:dir olivares_person_git_trus
 allow olivares_dr_t olivares_var_lib_t:file { getattr write };
 allow olivares_dr_t olivares_backups_t:file { getattr write };
 allow olivares_dr_t olivares_engine_tmp_t:file { getattr read };
+allow olivares_dr_t olivares_backups_t:file read;
 type_transition olivares_dr_t tmp_t:dir olivares_dr_tmp_t;
 allow olivares_dr_t tmp_t:dir { add_name getattr remove_name search write };
 allow olivares_dr_t olivares_dr_tmp_t:dir { add_name create getattr open read remove_name rmdir search write };
@@ -933,6 +945,14 @@ allow olivares_cmd_t olivares_skill_home_t:dir { getattr search };
 type_transition olivares_t olivares_tool_home_t:dir olivares_tmp_t "tmp";
 allow olivares_tool_t olivares_cmd_t:process { sigkill signal signull };
 allow olivares_t fs_t:filesystem getattr;
+allow olivares_t var_t:dir { getattr search };
+allow olivares_t olivares_workspace_t:filesystem getattr;
+allow olivares_t nfs_t:filesystem getattr;
+allow olivares_tool_t olivares_workspace_t:filesystem getattr;
+allow olivares_cmd_t olivares_workspace_t:filesystem getattr;
+allow olivares_tool_t nfs_t:filesystem getattr;
+allow olivares_cmd_t nfs_t:filesystem getattr;
+allow olivares_terminal_t olivares_workspace_t:filesystem getattr;
 type_transition olivares_t pasta_exec_t:process pasta_t;
 allow olivares_t pasta_t:process transition;
 allow olivares_t pasta_exec_t:file { execute getattr map open read };

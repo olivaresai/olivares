@@ -37,6 +37,7 @@ func TestProfileLaunchEnv_AllowListPerTool(t *testing.T) {
 		{"OLIVARES_HOOK_PEP_URL": "http://x"},
 		{"DISABLE_AUTOUPDATER": "0"},
 		{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"},
+		{"ENABLE_TOOL_SEARCH": "1"},
 		{"FROBNICATE": "1"},
 		{"MAX_THINKING_TOKENS": "lots"},
 		{"MAX_THINKING_TOKENS": "-1"},

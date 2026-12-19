@@ -34,7 +34,6 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -654,7 +653,7 @@ func reconcileGuardMetadataACL(ctx context.Context, ownerDB dialect.Execer, dia 
 // SELECT is PERMITTED and not required. An operator reading the rollout's history through the
 // application role is legitimate; being unable to is not a failure, because the engine writes
 // and reads this history on the owner pool.
-func verifyGuardMetadataACL(ctx context.Context, db *sql.DB, dia dialect.Dialect, hardened bool) error {
+func verifyGuardMetadataACL(ctx context.Context, db dialect.Querier, dia dialect.Dialect, hardened bool) error {
 	if dia.Name() != store.EnginePostgres {
 		return nil
 	}
@@ -701,8 +700,8 @@ func verifyGuardMetadataACL(ctx context.Context, db *sql.DB, dia dialect.Dialect
        pg_catalog.has_table_privilege(c.oid, 'UPDATE'),
        pg_catalog.has_table_privilege(c.oid, 'DELETE'),
        pg_catalog.has_table_privilege(c.oid, 'TRUNCATE')
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relkind IN ('r','p') AND c.relname IN (` + list + `)`
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {

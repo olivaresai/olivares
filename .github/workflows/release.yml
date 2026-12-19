@@ -2550,9 +2550,10 @@ jobs:
           # Same tag grammar the §C.4 preflight pins for production (the old check
           # accepted any v* string). Prereleases are deliberately outside the contract —
           # see the policy note at PROD_TAG_RE in scripts/release-preflight.sh.
-          # Bare MAJOR.MINOR under the release version policy. A v-prefixed input gets its own
-          # message because the reflexive mistake is to paste the old shape, and "wrong
-          # shape" alone sends the operator to the grammar instead of to the prefix.
+          # Bare MAJOR.MINOR.PATCH (MAJOR 1..24, excluding retired 25.x/26.x CalVer tags per
+          # scripts/test-major-minor-release.py). A v-prefixed input gets its own message
+          # because the reflexive mistake is to paste the old shape, and "wrong shape" alone
+          # sends the operator to the grammar instead of to the prefix.
           if [[ "${RELEASE_TAG}" =~ ^v[0-9] ]]; then
             echo "ERROR: release_tag '${RELEASE_TAG}' carries a v prefix. Release tags are bare MAJOR.MINOR.PATCH (e.g. 1.0.0) under the release version policy." >&2
             exit 1

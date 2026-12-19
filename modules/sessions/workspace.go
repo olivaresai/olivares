@@ -145,6 +145,24 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 	if t := m.serverDataTouched(tenant, rootReal, p.personal); t.touches() {
 		return workspaceDTO{}, m.serverDataRefusalAtRegistration(p.RootPath, t)
 	}
+	held, herr := openRoot(rootReal)
+	switch {
+	case errors.Is(herr, errRootChanged):
+		return workspaceDTO{}, badRequest("The folder changed while it was opened; try again.")
+	case errors.Is(herr, fs.ErrPermission):
+		// Leave permission and SELinux label checks to selinuxFolderLabelRefusal and the write probe below.
+	case herr != nil:
+		m.warnf("sessions: could not open folder to verify its filesystem type; allowing registration", "path", rootReal, "err", redactErr(herr))
+	default:
+		fsName, isKernel, kerr := rootKernelVirtualFS(held)
+		_ = held.Close()
+		if isKernel {
+			return workspaceDTO{}, m.serverDataRefusalAtRegistration(p.RootPath, folderTouch{fsName, touchIs, touchKernelFS})
+		}
+		if kerr != nil {
+			m.warnf("sessions: could not verify folder filesystem type; allowing registration", "path", rootReal, "err", redactErr(kerr))
+		}
+	}
 	personalRoot := ""
 	if p.personal {
 		personalRoot = rootReal
@@ -472,7 +490,7 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 		}
 		return nil, &runErr{http.StatusFailedDependency, "workspace root is not a directory on this node"}
 	}
-	if refusal := m.folderUseRefusal(tenant, rec, rootReal); refusal != nil {
+	if refusal := m.folderUseRefusalCtx(ctx, tenant, rec, rootReal, held, false); refusal != nil {
 		// Holding the server's data (workspace_server_data.go): kept, and never used. The
 		// root judged is the stored one (above), so a person's own files are admitted only
 		// for a folder that was registered there.

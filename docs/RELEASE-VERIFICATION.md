@@ -270,7 +270,7 @@ verdict, always marked as reported by the person and not observed by the gate.
 | `olivares.vex.openvex.json`, one per release | `govulncheck -format openvex` + `cosign attest` | **OpenVEX** driven by reachability, attested to the image by digest (SCP-04) |
 | `*.intoto.jsonl` | `slsa-github-generator` (generic + container) | **SLSA Build L3 (SLSA v1.2) provenance** (SCP-01) |
 | container image `docker.io/olivaresai/olivares` (Docker Hub: official; `ghcr.io/olivaresai/olivares` is the fallback, identical content by digest) | goreleaser (builds + signs on ghcr.io) + the `mirror-dockerhub` job (`cosign copy` by digest, once the release is published) | cosign signature (keyless) + SBOM + VEX + SLSA attestations, by digest |
-| Helm chart (OCI) `ghcr.io/olivaresai/charts/olivares`, **not an asset of Olivares AI <!-- release -->1.0.3<!-- /release -->**: the chart source and signed packages are supplied through Olivares AI Business, outside the Olivares AI Community channel | helm | cosign over the OCI manifest + (optional) GPG `.prov` (SCP-05) |
+| Helm chart (OCI) `ghcr.io/olivaresai/charts/olivares`, **not an asset of Olivares AI <!-- release -->1.0.4<!-- /release -->**: the chart source and signed packages are supplied through Olivares AI Business, outside the Olivares AI Community channel | helm | cosign over the OCI manifest + (optional) GPG `.prov` (SCP-05) |
 | Release notes support-period header | goreleaser | declares the release line support period; see [`CRA-READINESS.md`](CRA-READINESS.md#support-period-declarations) |
 
 All container/image/chart references are pinned **by digest**, never by tag.
@@ -289,7 +289,7 @@ below) with `cosign verify-blob` and `sha256sum` alone.
 <!-- release -->
 ```sh
 /path/to/olivares/scripts/verify-release.sh                    # keyless / Sigstore (default)
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.3   # also pin the SLSA provenance source tag
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.4   # also pin the SLSA provenance source tag
 ```
 <!-- /release -->
 
@@ -403,7 +403,7 @@ cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 
 olivares release verify-manifest --manifest stable-manifest.json \
-  --checksums checksums.txt --dir . --expect-channel stable --expect-version 1.0.3
+  --checksums checksums.txt --dir . --expect-channel stable --expect-version 1.0.4
 
 # --checksums is REQUIRED: the signing step itself re-runs the cross-check.
 olivares release sign-manifest --manifest stable-manifest.json \
@@ -452,8 +452,8 @@ forever and pin installations to a superseded version. The default window is **9
 re-signs before it lapses. If you see the expiry error, you are talking to a
 stale endpoint or an out-of-date bundle: fetch a fresh one.
 
-Version contract with the commerce deployment: the release tag is <!-- release -->`1.0.3`<!-- /release -->; GoReleaser archive names,
-`manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`1.0.3`<!-- /release --> without `v`.
+Version contract with the commerce deployment: the release tag is <!-- release -->`1.0.4`<!-- /release -->; GoReleaser archive names,
+`manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`1.0.4`<!-- /release --> without `v`.
 The commerce deployment mirrors the verified pair and listed archives under
 `https://olivares.ai/updates/stable/{manifest.json,manifest.json.sig,<archive>}`; it never signs.
 
@@ -467,7 +467,7 @@ A from-source rebuild must supply both to match the published `checksums.txt`:
 <!-- release -->
 ```sh
 # Rebuild a release binary from source and compare its SHA-256 to checksums.txt:
-git checkout 1.0.3
+git checkout 1.0.4
 OLIVARES_LICENSE_PUBKEY="<published license public key, below>" \
 OLIVARES_OTA_PUBKEY="<published OTA public key, below>" task build:repro
 sha256sum bin/olivares          # compare to checksums.txt
@@ -526,6 +526,41 @@ OTA starts clean at the first public release: no public manifest was ever signed
 former shared key, and the license and OTA key domains are separate from day one. The
 legacy `OLIVARES_RELEASE_PUBKEY` build variable is rejected rather than mapped to both
 domains.
+
+## Air-gapped kit verification and 0-NIC qualification
+
+Enterprise air-gapped deployments use the `olivares airgap` kit format (`olivares.airgap.kit.v1`) and verify every payload fully offline with zero transparency-log or internet lookups.
+
+### Offline verification chain (`olivares airgap verify`)
+
+`olivares airgap verify` is available in Community, Business, and Enterprise builds as a read-only integrity check (Enterprise-only verbs `bundle`, `import`, `mirror`, and `lease` refuse with exit code `9` in Community and Business builds; `OLIVARES_AIRGAP=1` is available in all editions). Verification runs fail-closed in this order:
+
+1. **Archive safety:** rejects symlinks, device nodes, path traversal (`..`), backslashes, and oversized entries before extraction.
+2. **Primary trust root (Ed25519 OTA key):** verifies `airgap-manifest.v1.json.sig` over verbatim `airgap-manifest.v1.json` bytes against the binary's embedded OTA public key or an explicit `--pubkey`. `trust/ota.pub` inside the archive is informational and is never trusted as a root.
+3. **Freshness and anti-rollback:** parses `airgap-manifest.v1.json` with unknown fields rejected, refuses missing or expired `expires_at` (anti-freeze), and checks `version >= min_version` and CRL monotonicity against any installed node.
+4. **Full-tree checksum binding:** verifies `checksums.sha256.sig` with the OTA key and confirms every regular file in the archive matches its recorded SHA-256 (no unlisted or missing files).
+5. **OTA cross-check:** verifies `ota/manifest.json.sig`, asserts version and channel match the kit manifest, and validates every platform archive digest.
+6. **Cosign trust-root pinning:** confirms `trust/cosign.pub` SHA-256 matches `trust_roots.cosign_pub_sha256` (or an external `--cosign-pubkey`) and checks OCI/Helm digests recorded in the kit manifest; offline `cosign` signature verification (`--local-image --insecure-ignore-tlog` and `verify-blob --insecure-ignore-tlog`) runs fail-closed during `olivares airgap mirror` before pushing images or charts to the local registry.
+7. **OS packages, tools, and supply chain:** validates `.rpm`/`.deb` packages (and GPG signatures when present), `tools/tools-index.v1.json` and AI tool tarballs, and all SBOM, VEX, and SLSA files.
+
+### 0-NIC clean-VM qualification harness (`scripts/qualify-airgap-0nic.sh`)
+
+`scripts/qualify-airgap-0nic.sh` encodes the clean-VM no-internet qualification gate executed on a self-hosted CI runner (never on a developer workstation). It supports `--dry-run` for non-destructive syntax and step-plan validation.
+
+The qualification topology separates the connected build from the disconnected runtime:
+
+- **Phase 1 (connected staging, once):** builds a candidate Enterprise kit (`olivares airgap bundle`) containing `ota/`, signed `packages/rpm/`, standard and FIPS `oci/` layouts, `chart/`, at least one pinned AI tool tarball under `tools/`, and `supply-chain/` documents, then stages the archive on read-only courier media (`/mnt/courier/`).
+- **Phase 2 (0-NIC clean VM):** runs on a clean Linux VM with no default route, no DNS resolver, `OLIVARES_AIRGAP=1`, `OLIVARES_TOOL_MIRROR_DIR`, `swtpm` (TPM2 NV monotonic counter exposed via `/dev/tpmrm0` / `OLIVARES_AIRGAP_TPM_DEVICE`), and a dedicated `nftables` `table inet olivares_airgap_qualify` `output` chain dropping all non-loopback and non-test-VLAN traffic with a named counter (`airgap_egress_drop`). A second machine on the isolated private VLAN provides a browser client, a local private OCI registry (`registry:2`), and a local mock model endpoint.
+
+Every qualification run must pass all seven gates:
+
+1. **Offline verification and negative tests:** `olivares airgap verify -o json` passes (`status: "ok"`); single-byte tampering of an RPM, tool tarball, or `cosign.pub` fails closed before state mutation; Community and Business binaries refuse `olivares airgap import` with exit code `9`.
+2. **Offline import and Server edition switch:** with a plain `OLIVARES_AIRGAP=1` line (no `export` prefix, no preceding backslash continuation) persisted in `/etc/olivares/olivares.env` before installing a valid local Olivares AI Enterprise `license.key` (a live Engineer or Business license is refused with exit `9`; missing or invalid `OLIVARES_AIRGAP` in `/etc/olivares/olivares.env` or missing `/usr/libexec/olivares/olivares-entitled-repo` refuses `--switch-edition` before staging with exit `15`), running the Enterprise `olivares` binary (carried alongside the kit or extracted into root-owned `0700` `/root/olivares-ent-bootstrap` from the verified kit's `ota/` archive) with `airgap import --bundle <kit> --switch-edition --yes` as root stages the root-owned `/var/lib/olivares-airgap/repo/rpm/current` repository and `state.json`, stages `/var/lib/olivares/airgap/tools/` through `os.Root` handles (refusing planted symlinks) with `0755` directories and `0644` files regardless of root's umask, invokes `/usr/libexec/olivares/olivares-entitled-repo refresh` to point `/etc/yum.repos.d/olivares-entitled.repo` at `file:///var/lib/olivares-airgap/repo/rpm/current` and disable `olivares.repo`, starts `olivares-edition.service` to swap to the Enterprise package, verifies `ExecMainStatus=0` and that `olivares-business` is installed (failing with exit `6` if deferred with status `75`), and confirms `/proc/<MainPID>/environ` of `olivares.service` carries `OLIVARES_AIRGAP=1` with zero network calls.
+3. **External-anchored offline lease:** `sudo olivares airgap lease request` (anchored to `swtpm`, requiring an active deployment binding created before disconnecting), offline signing, `sudo olivares airgap lease install --lease <file>` (handing `connect/offline-lease*.json` to the service account), TPM systemd drop-in on `olivares.service`, starting the packaged service and exercising a Business capability (`olivares models data-governance -o json`) under the offline lease before and after a full VM reboot (`--post-reboot`), and rollback refusal when the NV counter advances ahead of a restored snapshot.
+4. **Offline AI tool mirror and real-use check:** installs the bundled AI tool exclusively from `/var/lib/olivares/airgap/tools/`, completes setup and a local-model session from the second machine, verifies `olivares audit verify`, and confirms requesting an unbundled tool fails closed with zero outbound dials.
+5. **Offline OCI/Helm mirror:** `olivares airgap mirror --registry <lan-registry>` pushes standard and FIPS images plus the Helm chart by digest and confirms digest preservation.
+6. **Offline upgrade, CRL, and rollback:** backs up state (`olivares dr backup`), applies an upgrade kit carrying a revoked test serial (on a standalone Enterprise host with `olivares airgap import --apply --yes`, or stages the updated kit on a packaged Server with `olivares airgap import --bundle <kit>`), confirms `license-crl.json` and `olivares audit verify`, and verifies clean rollback.
+7. **Zero-egress proof:** `olivares doctor --airgap` passes, `olivares airgap status -o json` reports healthy air-gap posture with `egress_blocked_total: 0`, and `nft list counter inet olivares_airgap_qualify airgap_egress_drop` reports `packets 0 bytes 0`.
 
 ## Notes on claims
 

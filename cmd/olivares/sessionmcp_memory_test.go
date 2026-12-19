@@ -20,9 +20,9 @@ import (
 
 // A node that does not run a module answers its routes module_not_enabled, so its
 // session MCP offers no tool on them: here knowledge, skills and sourcescope.
-// Fresh defaults include skills, so test the disabled profile explicitly and
-// keep a positive check that the standard profile offers its assignment tool in a build
-// that composes the skills catalog (skillsHeld, Engineer).
+// Fresh defaults include no Engineer module, so both the empty and fresh profiles
+// omit skills, while explicitly selecting skills offers its assignment tool in a
+// build that composes the skills catalog (skillsHeld, Engineer).
 func TestSessionToolsSkipModulesTheNodeDoesNotRun(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -30,7 +30,8 @@ func TestSessionToolsSkipModulesTheNodeDoesNotRun(t *testing.T) {
 		skills   bool
 	}{
 		{"without optional modules", []string{}, false},
-		{"fresh installation", standardModuleSelection(), skillsHeld},
+		{"fresh installation", standardModuleSelection(), false},
+		{"with skills selected", append(standardModuleSelection(), "skills"), skillsHeld},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			eng, _, adminToken, tenantID := bootWithModuleProfile(t, tc.selected)

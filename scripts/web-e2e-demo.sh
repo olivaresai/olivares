@@ -15,6 +15,14 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Isolate engine + Chromium inside a private loopback netns when requested (e.g.
+# CI workflows that keep `run: bash scripts/web-e2e-demo.sh` literal). Guarded
+# by an env sentinel so re-exec runs at most once, before mktemp/trap are armed.
+if [ "${OLIVARES_LOOPBACK_NETNS:-0}" = "1" ] && [ -z "${_OLIVARES_IN_LOOPBACK_NETNS:-}" ]; then
+  export _OLIVARES_IN_LOOPBACK_NETNS=1
+  exec python3 -I "$ROOT/scripts/with-loopback-netns.py" -- bash "$ROOT/scripts/web-e2e-demo.sh" "$@"
+fi
+
 # The engine binary is built ONE way outside a release: see scripts/lib/build-bin.sh.
 # Writing the flags out longhand here is what let five scripts drift from build:bin.
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/build-bin.sh"

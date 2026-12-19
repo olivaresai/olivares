@@ -307,10 +307,12 @@ if (process.argv.includes('--self-test')) {
   const clean = audit(real)
   if (clean.length) { console.error(`✗ self-test: the REAL output has findings and should not:\n  - ${clean.join('\n  - ')}`); process.exit(1) }
   const pageLines = real.llms.split('\n').filter((l) => /^- \[[^\]]+\]\(https:\/\/docs\.olivares\.ai\/start\//.test(l))
-  const firstPage = /\((https:\/\/docs\.olivares\.ai\/[^)]+\/)\)/.exec(pageLines[0])[1]
+  const pageUrls = pageLines.map((l) => /\((https:\/\/docs\.olivares\.ai\/[^)]+\/)\)/.exec(l)[1])
+  const firstPage = pageUrls[0]
   const afterSource = new RegExp(`(^Source: ${firstPage}\\n\\n)`, 'm')
-  const lostLine = plainLines(real.expected.get(firstPage))[3]
-  const sectionStart = real.full.indexOf(`Source: ${firstPage}\n\n`)
+  const lineTargetPage = pageUrls.find((u) => plainLines(real.expected.get(u)).length > 3) ?? firstPage
+  const lostLine = plainLines(real.expected.get(lineTargetPage))[3] ?? plainLines(real.expected.get(lineTargetPage))[0]
+  const sectionStart = real.full.indexOf(`Source: ${lineTargetPage}\n\n`)
   const sectionEnd = real.full.indexOf('\n## ', sectionStart)
   const withoutLine = real.full.slice(0, sectionStart) + real.full.slice(sectionStart, sectionEnd).split('\n').filter((l) => normalize(l) !== lostLine).join('\n') + real.full.slice(sectionEnd)
   const inFirstPage = (text) => ({ full: real.full.replace(afterSource, `$1${text}\n\n`) })

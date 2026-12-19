@@ -1321,6 +1321,15 @@ func organizationKeysEdition() error {
 	return nil
 }
 
+// limitResumeEditionCheck answers whether this build and live license hold continuing a
+// session after its usage limit resets (row U3, Olivares AI Engineer).
+func limitResumeEditionCheck() error {
+	if gate := thisEdition.routeGate; gate != nil {
+		return gate(http.MethodPut, "/v1/m/sessions/usage/limits/{id}")
+	}
+	return nil
+}
+
 // providerInferenceEdition answers whether this build and license hold a model call the engine
 // makes on a provider record's key for a person: a routing policy run and an Ask Olivares turn
 // (Olivares AI Engineer; sessions Dependencies.ProviderInference). It asks the

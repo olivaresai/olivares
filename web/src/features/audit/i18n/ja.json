@@ -26,7 +26,8 @@
     "verified": "チェーンを検証しました",
     "invalid": "チェーンまたはチェックポイントの検証に失敗しました",
     "localCheck": "このサーバーの鍵でチェーンのリンクと署名済みチェックポイントを確認します。",
-    "cliHint": "イベント署名を含む完全なオフライン検証には、次を実行してください："
+    "cliHint": "イベント署名を含む完全なオフライン検証には、次を実行してください：",
+    "selectOrganization": "監査チェーンを検証する組織を選択してください。"
   },
   "notice": {
     "signedAt": "チェーン検証済み · {{time}} のチェックポイントでエントリ {{seq}} まで証明済み",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "プロバイダーのキーを追加",
     "sessions_provider_record_repoint": "プロバイダーのキーの宛先を変更",
     "sessions_provider_record_change_refused": "プロバイダーのキーの変更を拒否",
+    "sessions_run_acp_file_write": "セッションが ACP 経由でファイルを書き込み",
     "sessions_run_activity": "セッションのアクティビティを閲覧",
     "sessions_run_activity_agent": "セッションのエージェント動作を閲覧",
     "sessions_run_agent_start": "別のセッションがセッションを開始",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "フォルダーの制限を解除",
     "sessions_providers_assigned": "プロバイダーの割り当てルールを記録",
     "sessions_providers_lifted": "プロバイダーの割り当てルールを解除",
-    "sessions_restrictions_lifted": "保存されている制御を解除"
+    "sessions_restrictions_lifted": "保存されている制御を解除",
+    "sessions_run_queue_dispatch_denied": "キュー内のセッションメッセージの送信が拒否されました",
+    "governance_approval_workspace_drift_blocked": "ワークスペースの変更により承認がブロックされました",
+    "governance_approval_workspace_drift_verified": "承認用のワークスペーススナップショットを検証しました",
+    "sessions_proxy_policy_block": "コンテンツポリシーによりセッションの外部通信がブロックされました",
+    "sessions_proxy_policy_inspect": "コンテンツポリシーによりセッションの外部通信が検査されました",
+    "sessions_proxy_policy_observe": "コンテンツポリシーによりセッションの外部通信が記録されました",
+    "sessions_proxy_policy_redact": "コンテンツポリシーによりセッションの外部通信がマスクされました",
+    "governance_approval_escalation_blocked": "承認のエスカレーションがブロックされました",
+    "governance_approval_escalation_routed": "承認のエスカレーションが転送されました"
   },
   "targets": {
     "core_policy": "ポリシー"

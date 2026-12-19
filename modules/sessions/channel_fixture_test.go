@@ -739,6 +739,10 @@ var personalStateDescriptorKinds = map[model.Kind]string{
 	runDelegationKind:       runDelegationTable,
 	folderActivityKind:      "sessions_folder_activity",
 	runShipCommitKind:       "sessions_run_ship_commits",
+	scheduleKind:            scheduleTable,
+	scheduleRunKind:         scheduleRunTable,
+	threadBridgeKind:        threadBridgeTable,
+	threadBridgeEventKind:   threadBridgeEventTable,
 }
 
 // workAttachmentDescriptorKinds is the manifest of the sessions attached to a work item,
@@ -757,6 +761,12 @@ var workAttachmentDescriptorKinds = map[model.Kind]string{
 var storedRestrictionDescriptorKinds = map[model.Kind]string{
 	providerAssignmentKind: providerAssignmentTable,
 	storedControlLiftKind:  storedControlLiftTable,
+}
+
+// netfolderDescriptorKinds is the manifest of registered network folders (T10).
+// Kept in every build so stored folders remain readable and removable below Engineer.
+var netfolderDescriptorKinds = map[model.Kind]string{
+	netfolderKind: netfolderTable,
 }
 
 func communicationEntityByKind() map[model.Kind]communicationSchemaEntity {
@@ -852,6 +862,10 @@ func communicationSQLiteMigrationNames() []string {
 		"0100_live_run_lineage_backfill.sql",
 		// A removed work item or run takes its session attachments with it.
 		"0101_work_session_attachment_cleanup.sql",
+		// T10 network folders: unique host mount point per tenant.
+		"0102_network_folders.sql",
+		"0103_session_schedules.sql",
+		"0104_thread_bridges.sql",
 	)
 }
 
@@ -969,6 +983,9 @@ func communicationK2Registration(
 		}
 		if _, restriction := storedRestrictionDescriptorKinds[descriptor.Kind]; restriction {
 			continue // what keeps a stored restriction holding: not part of the pre-K3 schema either
+		}
+		if _, nf := netfolderDescriptorKinds[descriptor.Kind]; nf {
+			continue // T10 network folders: not part of the pre-K3 schema either
 		}
 		if _, legacy := communicationLegacyDescriptorKinds[descriptor.Kind]; !legacy {
 			t.Fatalf("unexpected descriptor %s cannot be classified as K2, K3, K5, B1, personal state, work attachment or stored restriction", descriptor.Kind)

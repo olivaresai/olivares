@@ -333,10 +333,12 @@ de son application d'authentification ; un script le transmet, ou l'un des codes
 récupération du compte, avec `--totp-code-file` (`-` lit l'entrée standard).
 
 ```bash
-sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting --dlp off
 sudo olivares login
 olivares login --email it@example.com --password-file ./pw --totp-code-file -
 ```
+
+`--dlp off` enregistre le dossier sans classification du contenu, qu'Olivares AI Community n'inclut pas. À partir d'Olivares AI Engineer, l'option peut être omise et le contenu lu est étiqueté.
 
 ## 5. Votre première source : pgAudit
 
@@ -500,7 +502,7 @@ Trois drapeaux importent pour `--check` et pour une exécution avec `--target` :
   générateur systemd.
   Sur une installation par paquet, elle refuse : `/usr/bin/olivares` appartient au gestionnaire
   de paquets, donc `--install-timer` se termine avec 2 et n'écrit aucune unité. Mettez à jour avec
-  le gestionnaire de paquets (sur l'appliance Olivares AI : `systemctl start olivares-appliance-update.service`).
+  le gestionnaire de paquets (sur l'appliance Olivares AI : `systemctl start olivares-appliance-update.service` pour les versions sous licence — sans licence elle se termine sans mise à jour ; Community se met à jour avec `sudo dnf upgrade`).
 
 Notez que la mise en scène et le sondage exec se font **dans le répertoire
 d'installation, à côté de la cible — pas dans `/tmp`**, donc le montage `noexec`

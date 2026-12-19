@@ -37,8 +37,10 @@ func buildFolderToolStandIn(t *testing.T) string {
 func TestTheFolderToolStandInMakesTheRequestARunOriginTestStartsItWith(t *testing.T) {
 	tool := buildFolderToolStandIn(t)
 	methods := make(chan string, 4)
+	auths := make(chan string, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		methods <- r.Method
+		auths <- r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	t.Cleanup(server.Close)
@@ -50,6 +52,9 @@ func TestTheFolderToolStandInMakesTheRequestARunOriginTestStartsItWith(t *testin
 	case method := <-methods:
 		if method != http.MethodPost {
 			t.Fatalf("the stand-in made a %s, want a POST: %q", method, out)
+		}
+		if auth := <-auths; !strings.HasPrefix(auth, "Bearer ") {
+			t.Fatalf("the stand-in sent Authorization %q, want a Bearer header: %q", auth, out)
 		}
 	default:
 		t.Fatalf("the stand-in made no request to the endpoint it was given: %q", out)

@@ -287,3 +287,65 @@ describe('the ISO 42001 draft pack disclaimer', () => {
     },
   )
 })
+
+// The GDPR, EU AI Act and DORA evidence exports carry their own engine disclaimers
+// (modules/compliance/gdpr.go, euaiact.go, dora_concentration.go). Each renders in the
+// reader's language, keeps the regulation it cites and the field names the export prints,
+// and keeps the engine's English on the element.
+const EVIDENCE_EXPORTS: [key: string, keeps: string[]][] = [
+  ['doraConcentration', ['2022/2554', 'DORA', 'MCP']],
+  ['euAiActLiteracy', ['2024/1689', '2026/1744']],
+  ['euAiActDeployer', ['2024/1689', '2026/1744', 'operator_input_required']],
+  ['gdprRopa', ['2016/679', 'operator_input_required']],
+  ['gdprDpia', ['2016/679', 'operator_input_required']],
+  ['gdprDsar', ['2016/679', 'redaction_report']],
+]
+const ALL_LOCALES = AIMS_LOCALES.map(
+  ([locale, catalog]) => [locale, catalog] as const,
+)
+
+// The console names the server rather than a control plane (console-wording.test.ts);
+// KNOWN_DISCLAIMERS keeps the engine's exact wording so it matches and stays on `title`.
+const expectedConsoleEnglish = (engineText: string) =>
+  engineText.replace(/\bcontrol[ -]plane\b/g, 'server')
+
+describe('the evidence-export disclaimers', () => {
+  it.each(EVIDENCE_EXPORTS)(
+    '%s is recognised from the exact engine wording only',
+    (key) => {
+      const english = Object.keys(KNOWN_DISCLAIMERS).find(
+        (text) => KNOWN_DISCLAIMERS[text] === key,
+      )
+      expect(english).toBeDefined()
+      expect(en.disclaimers[key as keyof typeof en.disclaimers]).toBe(
+        expectedConsoleEnglish(english!),
+      )
+      expect(disclaimerKey(`  ${english}  `)).toBe(key)
+      expect(disclaimerKey(`${english} Additional notice.`)).toBeNull()
+    },
+  )
+
+  it.each(
+    EVIDENCE_EXPORTS.flatMap(([key, keeps]) =>
+      ALL_LOCALES.map(
+        ([locale, catalog]) => [key, locale, catalog, keeps] as const,
+      ),
+    ),
+  )('%s renders in %s', async (key, locale, catalog, keeps) => {
+    const english = Object.keys(KNOWN_DISCLAIMERS).find(
+      (text) => KNOWN_DISCLAIMERS[text] === key,
+    )!
+    const text = catalog.disclaimers[key]
+    expect(text).toBeTruthy()
+    for (const kept of keeps) expect(text).toContain(kept)
+    if (locale === 'en') expect(text).toBe(expectedConsoleEnglish(english))
+    else expect(text).not.toContain(english)
+
+    await act(async () => {
+      await i18n.changeLanguage(locale)
+    })
+    renderIntel(<DisclaimerNote text={english} />)
+    expect(screen.getByText(text)).toBeInTheDocument()
+    if (text !== english) expect(screen.getByTitle(english)).toBeInTheDocument()
+  })
+})

@@ -39,6 +39,13 @@ const mcpReviewResource = "https://mcp.review.example/gw"
 // mintReviewToken signs an at+jwt access token for the review MCP RS.
 func mintReviewToken(t *testing.T, aud, scope string) (token string, jwks []byte) {
 	t.Helper()
+	tokens, jwks := mintReviewTokens(t, aud, scope, "agent:review")
+	return tokens[0], jwks
+}
+
+// mintReviewTokens mints one token for each subject, all verified by the same key set.
+func mintReviewTokens(t *testing.T, aud, scope string, subjects ...string) (tokens []string, jwks []byte) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("gen key: %v", err)
@@ -49,23 +56,26 @@ func mintReviewToken(t *testing.T, aud, scope string) (token string, jwks []byte
 		t.Fatalf("signer: %v", err)
 	}
 	now := time.Now()
-	std := jwt.Claims{
-		Issuer:   "https://auth.review.example",
-		Subject:  "agent:review",
-		Audience: jwt.Audience{aud},
-		IssuedAt: jwt.NewNumericDate(now.Add(-time.Minute)),
-		Expiry:   jwt.NewNumericDate(now.Add(time.Hour)),
-	}
-	raw, err := jwt.Signed(signer).Claims(std).Claims(map[string]any{"scope": scope}).Serialize()
-	if err != nil {
-		t.Fatalf("sign: %v", err)
+	for _, subject := range subjects {
+		std := jwt.Claims{
+			Issuer:   "https://auth.review.example",
+			Subject:  subject,
+			Audience: jwt.Audience{aud},
+			IssuedAt: jwt.NewNumericDate(now.Add(-time.Minute)),
+			Expiry:   jwt.NewNumericDate(now.Add(time.Hour)),
+		}
+		raw, err := jwt.Signed(signer).Claims(std).Claims(map[string]any{"scope": scope}).Serialize()
+		if err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		tokens = append(tokens, raw)
 	}
 	ks := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key.Public(), KeyID: "rk1", Algorithm: "ES256", Use: "sig"}}}
 	blob, err := json.Marshal(ks)
 	if err != nil {
 		t.Fatalf("marshal jwks: %v", err)
 	}
-	return raw, blob
+	return tokens, blob
 }
 
 // countingUpstreamServer is an httptest MCP upstream that returns a valid

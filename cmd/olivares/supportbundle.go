@@ -80,6 +80,7 @@ var supportPublicConfigKeys = map[string]struct{}{
 	"OLIVARES_SERVER_URL":               {},
 	"DB_MAX_CONNS":                      {},
 	"OLIVARES_DB_MAX_CONNS":             {},
+	"OLIVARES_PG_POOL_MODE":             {},
 	"MAX_CONNS":                         {},
 	"OLIVARES_MAX_CONNS":                {},
 	"MAX_CONNECTIONS":                   {},

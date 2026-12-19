@@ -26,7 +26,8 @@
     "verified": "链已验证",
     "invalid": "链或检查点验证失败",
     "localCheck": "使用此服务器的密钥检查链链接和已签名的检查点。",
-    "cliHint": "要进行完整的离线检查（包括事件签名），请运行："
+    "cliHint": "要进行完整的离线检查（包括事件签名），请运行：",
+    "selectOrganization": "请选择一个组织以验证其审计链。"
   },
   "notice": {
     "signedAt": "链已验证 · {{time}} 的检查点已证明至记录 {{seq}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "已添加提供商密钥",
     "sessions_provider_record_repoint": "已更改提供商密钥的地址",
     "sessions_provider_record_change_refused": "已拒绝更改提供商密钥",
+    "sessions_run_acp_file_write": "会话通过 ACP 写入了文件",
     "sessions_run_activity": "已查看会话活动",
     "sessions_run_activity_agent": "已查看会话的智能体活动",
     "sessions_run_agent_start": "另一个会话已启动会话",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "已解除文件夹限制",
     "sessions_providers_assigned": "已记录提供商分配规则",
     "sessions_providers_lifted": "已解除提供商分配规则",
-    "sessions_restrictions_lifted": "已解除存储的控制"
+    "sessions_restrictions_lifted": "已解除存储的控制",
+    "sessions_run_queue_dispatch_denied": "排队会话消息派发被拒绝",
+    "governance_approval_workspace_drift_blocked": "因工作区发生变更而阻止审批",
+    "governance_approval_workspace_drift_verified": "已验证审批工作区快照",
+    "sessions_proxy_policy_block": "内容策略已阻止会话出站流量",
+    "sessions_proxy_policy_inspect": "内容策略已检查会话出站流量",
+    "sessions_proxy_policy_observe": "内容策略已记录会话出站流量",
+    "sessions_proxy_policy_redact": "内容策略已脱敏会话出站流量",
+    "governance_approval_escalation_blocked": "审批升级已阻止",
+    "governance_approval_escalation_routed": "审批升级已路由"
   },
   "targets": {
     "core_policy": "策略"

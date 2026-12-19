@@ -547,7 +547,7 @@ func (m *mcpManagement) buildServer(tenant model.TenantID, row auth.MCPGatewaySe
 	mcpgateway.EnableManagedForwarding(upstream)
 	cfg := &mcpgateway.MCPConfig{Resource: row.Trust.Resource, Issuer: row.Trust.Issuer, IssuerJWKS: row.Trust.JWKS, JWKSURL: row.Trust.JWKSURL,
 		AuthorizationServers: []string{row.Trust.Issuer}, Tenant: tenant.String(), UpstreamURL: row.URL, UpstreamRevision: mcpc.LegacyRevision, RevisionMode: "legacy",
-		ManagedUpstream: upstream, ManagedUpstreamDescriptor: "managed-https:" + row.URL + "|server:" + row.ID + "|credential-ref:" + row.CredentialRef}
+		ManagedUpstream: upstream, ManagedUpstreamDescriptor: "managed-https:" + row.URL + "|server:" + row.ID + "|credential-ref:" + row.CredentialRef, ManagedServerID: row.ID}
 	for _, policy := range row.AllowedTools {
 		cfg.Tools = append(cfg.Tools, mcpc.ToolPolicy{Name: policy.Name, RequiredScope: policy.RequiredScope, Destructive: policy.Destructive})
 	}
@@ -555,8 +555,29 @@ func (m *mcpManagement) buildServer(tenant model.TenantID, row auth.MCPGatewaySe
 	return rs, err
 }
 
+func isMCPMetadataPath(p string) bool {
+	const prefix = "/.well-known/oauth-protected-resource"
+	return p == prefix || strings.HasPrefix(p, prefix+"/")
+}
+
 func (m *mcpManagement) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if isMCPMetadataPath(r.URL.Path) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+	} else if r.Method == http.MethodPost && thisEdition.routeGate != nil {
+		// Managed MCP gateway runtime dispatch requires Engineer (row R14, mcp-gateway).
+		// GET /.well-known/oauth-protected-resource/... stays open for stored metadata (rule 2.5).
+		if err := thisEdition.routeGate(http.MethodPost, "/v1/console/mcp-gateway/servers"); err != nil {
+			if !api.WriteEditionRefusal(w, err) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+			}
+			return
+		}
+	}
 	if m.source != "store" {
 		w.WriteHeader(http.StatusNotFound)
 		return

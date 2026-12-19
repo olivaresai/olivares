@@ -104,6 +104,7 @@ type Source struct {
 	otlpAddr        string
 	otlpPath        string
 	otlpAllowPublic bool
+	otlpAuthToken   string
 	otlp            *OTLPReceiver
 	otlpLis         net.Listener
 }
@@ -140,7 +141,8 @@ func (s *Source) Descriptor() sdk.Descriptor {
 			{Key: "otlp_http", Type: sdk.FieldBool, Default: "false", Description: "Starts the Grok Build OTLP/HTTP trace receiver. Disabled by default: binding a port is an operator decision."},
 			{Key: "otlp_http_addr", Type: sdk.FieldString, Default: defaultOTLPAddr, Description: "Address of the OTLP/HTTP receiver. Set this value in the agent's OTEL_EXPORTER_OTLP_ENDPOINT."},
 			{Key: "otlp_path", Type: sdk.FieldString, Default: defaultOTLPPath, Description: "Receiver path. The default was MEASURED in grok 1.0.5: /v1/traces (Codex uses a different logs path)."},
-			{Key: "otlp_allow_public_bind", Type: sdk.FieldBool, Default: "false", Description: "Allows binding outside loopback. The receiver does NOT authenticate: exposing it is an explicit decision."},
+			{Key: "otlp_allow_public_bind", Type: sdk.FieldBool, Default: "false", Description: "Allows binding outside loopback. Requires auth_token; exposing the receiver is an explicit decision."},
+			{Key: "auth_token", Type: sdk.FieldString, Secret: true, Description: "Optional Bearer token required on inbound OTLP/HTTP trace requests; required when binding off loopback."},
 			{Key: "managed_settings_path", Type: sdk.FieldString, Description: "Path to the Claude Code managed-settings.json honored by Grok Build. If unset, no claim is made about that surface."},
 		},
 	}
@@ -182,7 +184,11 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		s.otlpPath = defaultOTLPPath
 	}
 	s.otlpAllowPublic = cfg.GetBool("otlp_allow_public_bind", false)
+	s.otlpAuthToken = strings.TrimSpace(cfg.Get("auth_token"))
 	if s.otlpEnabled {
+		if err := ValidateOTLPBind(s.otlpAddr, s.otlpAuthToken); err != nil {
+			return fmt.Errorf("grok: bind OTLP/HTTP %s: %w", s.otlpAddr, err)
+		}
 		lis, err := netbind.Listen(context.Background(), "tcp", s.otlpAddr, netbind.Policy{
 			Component:   Name,
 			Purpose:     "OTLP/HTTP trace receiver",
@@ -194,6 +200,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		}
 		s.otlpLis = lis
 		s.otlp = NewOTLPReceiver(s.otlpPath, 0, s.now)
+		s.otlp.SetAuthToken(s.otlpAuthToken)
 		s.otlp.Serve(lis)
 	}
 	return nil

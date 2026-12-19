@@ -106,9 +106,14 @@ export interface InventorySummary {
  */
 export type CcState = 'active' | 'idle' | 'ended' | 'silent_evasion' | (string & {});
 
-/** One live session snapshot (GET /v1/m/sessions/live[/{ref}]). */
+/** One live session snapshot (GET /v1/m/sessions/live and GET /v1/m/sessions/live/by-id/{live_ref}). */
 export interface LiveDTO {
   session_ref: string;
+  live_ref?: string;
+  attribution?: string;
+  provider_profile_ref?: string;
+  provider?: string;
+  environment_ref?: string;
   agent_ref?: string;
   cc_state: CcState;
   current_action?: string;
@@ -127,7 +132,7 @@ export interface LiveDTO {
   summary?: string;
 }
 
-/** One reconstructible timeline entry (GET /v1/m/sessions/live/{ref}/timeline). */
+/** One reconstructible timeline entry (GET /v1/m/sessions/live/by-id/{live_ref}/timeline). */
 export interface TimelineDTO {
   at: string;
   kind: 'tool' | 'mcp' | 'cost' | 'finding' | (string & {});

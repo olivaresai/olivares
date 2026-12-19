@@ -4,8 +4,11 @@ This directory is **not a runnable example**, and that is why it has no smoke te
 shape of the source configuration Olivares AI runs against its own infrastructure, with every
 credential replaced by a `REPLACE_WITH_…` placeholder or a `vault:` reference.
 
-It ships because the shape is useful: it shows how several source kinds are declared together in
-one file, which the four runnable examples do not. It is listed here rather than in the
+It ships because the shape is useful: it shows how a streaming observer source (`claude`,
+listening on OTLP gRPC/HTTP and `/hooks`) and a polled API source (`claude-api`, reading
+usage/cost via `admin_key`) are declared together in one `OLIVARES_SOURCES_CONFIG` file alongside
+the top-level `identity`, `documents`, `roster_sync_seconds`, and `connector_trust` fields, which
+the four runnable examples do not. It is listed here rather than in the
 `## Runnable examples (with CI smoke tests)` table of [`../README.md`](../README.md), whose rows
 each have a smoke test behind them.
 

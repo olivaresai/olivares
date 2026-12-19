@@ -21,7 +21,7 @@ import type { CapabilityAccess } from '@/lib/auth/capabilities'
 import { APPROVALS_SECTION } from '@/components/layout/shell-sections'
 import { useModulesStore } from '@/stores/modules'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { isRegistered } from '@/test/edition-tree'
+import { clientAtEdition, isRegistered } from '@/test/edition-tree'
 
 const WS = '0192f2c0-aaaa-7000-8000-000000000001'
 const CH = '0192f2c0-bbbb-7000-8000-000000000001'
@@ -98,7 +98,7 @@ function gate(): ViewGate {
     return null
   }
   // Under a query client, as in the console: the projection reads server-info.
-  renderIntel(<Probe />)
+  renderIntel(<Probe />, { queryClient: clientAtEdition('engineer') })
   if (!captured) throw new Error('the projection did not render')
   return captured
 }
@@ -363,7 +363,7 @@ function projections(): { listed: ViewGate; navigable: ViewGate } {
     captured = useViewAccess()
     return null
   }
-  renderIntel(<Probe />)
+  renderIntel(<Probe />, { queryClient: clientAtEdition('business') })
   if (!captured) throw new Error('the projection did not render')
   return captured
 }

@@ -137,10 +137,17 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	p.resolvedVersion = m.launchRelease(ctx, launchDriverKey(*p), p.resolvedProgram, p.resolvedIdentity, probed)
 	d.networkModel, d.networkModelSet = launchNetworkModel(launchDriverKey(*p), *p, d), true
 	spec := m.childSpec(*p, d)
+	m.attachFileScopeHoldGuard(spec.files, tenant, runRef, d.ws)
 	spec.RunOn, spec.RunRef, spec.WorkspaceDirOwned = p.RunOn, runRef, p.WorkspaceDirOwned
 	spec.TenantID = string(tenant)
 	spec.Person = launchPerson(tenant, *p)
 	spec.PersonsRoots = m.PersonsRoots()
+	if spec.NetworkPolicy != nil && (len(spec.NetworkPolicy.Secrets) > 0 || spec.NetworkPolicy.PassThrough) {
+		spec.NetworkPolicy.OnTLSError = func(host, detail string) {
+			m.warnf("sessions: session egress blocked by untrusted upstream TLS certificate",
+				"run_ref", runRef, "host", host, "detail", detail)
+		}
+	}
 	if err := heldKeyLaunchRefusal(d.cred, spec); err != nil {
 		return spec, nil, "provider key", err
 	}
@@ -160,6 +167,9 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	if spec.NetworkPolicy != nil {
 		// Each request to a provider is decided on the model it names (source_use.go).
 		spec.NetworkPolicy.UseModel = m.useModelFor(tenant, runRef)
+		if err := m.attachEgressInspector(ctx, tenant, runRef, *p, spec.NetworkPolicy); err != nil {
+			return spec, nil, "egress content policy", err
+		}
 	}
 	if spec.NetworkPolicy != nil && m.rt.RecordQuotaHeaders != nil && p.ProviderHome != nil {
 		driver := launchDriverKey(*p)

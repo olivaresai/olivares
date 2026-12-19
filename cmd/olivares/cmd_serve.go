@@ -38,18 +38,19 @@ import (
 // `quickstart` build one and hand it to runEngine, so the secure boot/serve path
 // lives in exactly one place.
 type serveOptions struct {
-	loginProxies         loginProxyOptions
-	listen, grpcListen   string
-	dataDir, engine, dsn string
-	adminDSN, ownerDSN   string
-	postgres             string
-	engineSet            bool
-	region               string
-	knownRegions         []string
-	tlsCert, tlsKey, lic string
-	grpcClientCA         string
-	insecure, seedDemo   bool
-	insecureAllowPublic  bool
+	loginProxies          loginProxyOptions
+	listen, grpcListen    string
+	dataDir, engine, dsn  string
+	adminDSN, ownerDSN    string
+	directDSN, pgPoolMode string
+	postgres              string
+	engineSet             bool
+	region                string
+	knownRegions          []string
+	tlsCert, tlsKey, lic  string
+	grpcClientCA          string
+	insecure, seedDemo    bool
+	insecureAllowPublic   bool
 	// publicURL is the operator-declared browser address of the console, and
 	// publicURLSet is the FLAG'S PRESENCE — not its emptiness. The two are carried
 	// apart so that `--public-url=` clears an OLIVARES_PUBLIC_URL set in the
@@ -147,6 +148,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.dsn, "dsn", "", "store DSN (default a SQLite file in the data dir). May be a file:<path> or env:<VAR> reference resolved at boot, so the password stays out of the env file")
 	cmd.Flags().StringVar(&opts.adminDSN, "admin-dsn", "", "Postgres: optional DSN of a dedicated NOSUPERUSER BYPASSRLS read role for cross-tenant operations (org listing, checkpoints, DR backup). Provision with olivares db init --admin-role; see deploy/postgres/README.md. Keep the app role NOSUPERUSER NOBYPASSRLS; never use a superuser here")
 	cmd.Flags().StringVar(&opts.ownerDSN, "owner-dsn", "", "Postgres only: DSN of the owner role that owns the schema and runs DDL/migrations. Set it to a SEPARATE NOSUPERUSER NOBYPASSRLS role to make --dsn a least-privilege non-owner app role with only DML grants (provision both with 'olivares db init'). Empty = the --dsn role owns the schema (single-role). Accepts a file:/env: reference like --dsn")
+	cmd.Flags().StringVar(&opts.directDSN, "direct-dsn", "", "Postgres only: direct primary DSN bypassing transaction poolers (e.g. PgBouncer) for session-locked leader election, migrations (when --owner-dsn is unset), DR coordination, and disposition barriers. Required when OLIVARES_PG_POOL_MODE=transaction (or --pg-pool-mode=transaction); accepts a file:/env: reference like --dsn. Maintenance and DR commands (dr restore, db directory, pg_dump over --admin-dsn) always require direct primary DSNs (env: OLIVARES_PG_DIRECT_DSN)")
+	cmd.Flags().StringVar(&opts.pgPoolMode, "pg-pool-mode", "", "Postgres only: connection pooling mode: session (default) or transaction (PgBouncer transaction pooling with tx-local search_path re-pinning; requires --direct-dsn / OLIVARES_PG_DIRECT_DSN) (env: OLIVARES_PG_POOL_MODE)")
 	cmd.Flags().StringVar(&opts.region, "region", "", "data-residency HOME region of THIS instance (e.g. eu, us). When set, the instance is region-scoped: it serves only tenants pinned to this region and denies cross-region access fail-closed. Empty = single-region mode, no residency enforcement")
 	cmd.Flags().StringSliceVar(&opts.knownRegions, "known-regions", nil, "comma-separated region codes valid across the whole deployment (e.g. eu,us); a tenant pin must be one of these. The home --region is always included. Only meaningful with --region set")
 	cmd.Flags().StringVar(&opts.tlsCert, "tls-cert", "", "TLS certificate PEM (default a self-signed cert in the data dir)")
@@ -300,7 +303,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	eng, err := boot(withServiceStatus(ctx), bootConfig{
 		Restart:                restart,
 		upgradeSnapshotRequest: upgradeSnapshotRequest,
-		DataDir:                opts.dataDir, Engine: opts.engine, DSN: opts.dsn, AdminDSN: opts.adminDSN, OwnerDSN: opts.ownerDSN, LicenseFile: opts.lic, TLSKey: opts.tlsKey,
+		DataDir:                opts.dataDir, Engine: opts.engine, DSN: opts.dsn, AdminDSN: opts.adminDSN, OwnerDSN: opts.ownerDSN, DirectDSN: opts.directDSN, PGPoolMode: opts.pgPoolMode, LicenseFile: opts.lic, TLSKey: opts.tlsKey,
 		Version: version, Logger: log, DemoSeed: opts.seedDemo,
 		AllowPrivilegedDBRole: opts.allowPrivilegedDBRole,
 		Region:                opts.region, KnownRegions: opts.knownRegions,

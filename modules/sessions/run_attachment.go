@@ -5,6 +5,7 @@
 package sessions
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -270,7 +271,11 @@ func (m *Module) handleRunAttachmentUpload(w http.ResponseWriter, r *http.Reques
 		writeRunErr(w, r, err)
 		return
 	}
-	if err := makeRoom(dir, int64(len(data)+len(markdown))); err != nil {
+	if err := m.makeAttachmentRoom(r.Context(), mc.Tenant, ref, dir, int64(len(data)+len(markdown))); err != nil {
+		if isLegalHoldErr(err) || isLegalHoldUnavailableErr(err) {
+			writeRunErr(w, r, err)
+			return
+		}
 		m.warnf("session attachments not removed", "run_ref", ref, "error", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
@@ -294,6 +299,59 @@ func (m *Module) handleRunAttachmentUpload(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	writeJSON(w, http.StatusCreated, attachmentDTO{ID: id, MediaType: body.MediaType, SizeBytes: len(data)})
+}
+
+// checkAttachmentRoom inspects dir without removing anything. It reports whether storing
+// incoming bytes would need to evict at least one stored image to stay within
+// toolRequestMaxBytes, and returns a capacity error directly when non-evictable documents
+// alone already exceed the limit.
+func checkAttachmentRoom(dir string, incoming int64) (needsEvict bool, err error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	total := incoming
+	hasImages := false
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && e.Type().IsRegular() {
+			if ext := strings.ToLower(filepath.Ext(e.Name())); ext == ".png" || ext == ".jpg" || ext == ".webp" || ext == ".gif" {
+				hasImages = true
+			}
+			total += info.Size()
+		}
+	}
+	if total <= toolRequestMaxBytes {
+		return false, nil
+	}
+	if !hasImages {
+		return false, errors.New("session document storage is full; remove the session or use its folder")
+	}
+	return true, nil
+}
+
+// makeAttachmentRoom evicts the session's oldest images when needed to make room for an
+// incoming upload. Eviction destroys stored attachments, so makeRoom is only ever invoked
+// inside the store's disposition barrier and refuses with 423 legal_hold if an active hold
+// covers the session, its launcher, its agent, its folder or the tenant.
+func (m *Module) makeAttachmentRoom(ctx context.Context, tenant model.TenantID, runRef, dir string, incoming int64) error {
+	evict, err := checkAttachmentRoom(dir, incoming)
+	if err != nil {
+		return err
+	}
+	if !evict {
+		return nil
+	}
+	return m.underLegalHolds(ctx, tenant, "attachment-evict", func(ctx context.Context) error {
+		if err := m.guardRunDestructionHold(ctx, tenant, runRef, "the session's stored attachments",
+			"this session's attachments are under a legal hold; existing attachments cannot be evicted until the hold is released"); err != nil {
+			return err
+		}
+		holdWindow("attachment-evict", "destroy")
+		return makeRoom(dir, incoming)
+	})
 }
 
 // makeRoom removes a session's oldest images until one of incoming bytes fits with the

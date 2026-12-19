@@ -102,7 +102,7 @@ func readAppendOnlyScopeInventory(ctx context.Context, db dialect.Querier, dia d
 		return nil, fmt.Errorf("%w: the append-only scope inventory %q does not exist. It is created inside the migration lock on every boot, so its absence means it was dropped after this boot created it — and reading that as \"nothing is in scope\" is precisely the fail-open the inventory replaced. Restore it, or drop the whole schema deliberately if this database is being decommissioned",
 			store.ErrAppendOnlyACLOpen, dialect.ControlAppendOnlyScopeTable)
 	}
-	rows, err := db.QueryContext(ctx, "SELECT table_name FROM "+dialect.ControlAppendOnlyScopeTable)
+	rows, err := db.QueryContext(ctx, "SELECT table_name FROM "+engineQualifiedTable(dia, dialect.ControlAppendOnlyScopeTable))
 	if err != nil {
 		return nil, fmt.Errorf("sqlstore: read the append-only scope inventory: %w", err)
 	}
@@ -140,7 +140,7 @@ func admitToAppendOnlyScope(ctx context.Context, ownerDB dialect.Querier, dia di
 		have[t] = true
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	ins := dia.Rebind("INSERT INTO " + dialect.ControlAppendOnlyScopeTable +
+	ins := dia.Rebind("INSERT INTO " + engineQualifiedTable(dia, dialect.ControlAppendOnlyScopeTable) +
 		" (table_name, first_seen_at) VALUES (?, ?)")
 	for _, t := range discovered {
 		if have[t] {

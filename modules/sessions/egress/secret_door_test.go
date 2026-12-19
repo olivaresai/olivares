@@ -203,12 +203,16 @@ func startSecretProxy(t *testing.T, policy Policy, names hostResolver, carried m
 	if err != nil {
 		t.Fatal(err)
 	}
+	opts := []proxyOption{withCredential(policy)}
+	if policy.OnTLSError != nil {
+		opts = append(opts, func(p *proxy) { p.onTLSError = policy.OnTLSError })
+	}
 	p, err := startProxyWithDialer(context.Background(), ds, names, func(ctx context.Context, network, address string, timeout time.Duration) (net.Conn, error) {
 		if to, ok := carried[address]; ok {
 			address = to
 		}
 		return (&net.Dialer{Timeout: timeout}).DialContext(ctx, network, address)
-	}, withCredential(policy))
+	}, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -806,5 +810,146 @@ func TestSessionWithNoSecretHasNoGuard(t *testing.T) {
 	defer p.close()
 	if p.guard != nil {
 		t.Fatal("a session with no secret and no pinned key got a credential guard")
+	}
+}
+
+// newIPFacturas starts a TLS test service whose leaf certificate carries an IP SAN for ip,
+// matching a private-network HTTPS endpoint such as https://10.254.205.20:18443.
+func newIPFacturas(t *testing.T, ip string) *facturas {
+	t.Helper()
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		t.Fatalf("invalid fixture IP %q", ip)
+	}
+	f := &facturas{upstream: &upstream{}, token: secretValue}
+	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.upstream.mu.Lock()
+		f.seen = append(f.seen, seenRequest{header: r.Header.Clone(), url: r.URL.String()})
+		f.upstream.mu.Unlock()
+		scheme, bearerTok, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		if !strings.EqualFold(scheme, "bearer") || bearerTok != f.token {
+			http.Error(w, "unknown token", http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, "invoice-ok\n")
+	}))
+	authorityKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	authority := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Lab IP authority"},
+		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	authorityDER, err := x509.CreateCertificate(rand.Reader, authority, authority, &authorityKey.PublicKey, authorityKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.authority, err = x509.ParseCertificate(authorityDER); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: ip}, IPAddresses: []net.IP{parsed},
+		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, f.authority, &key.PublicKey, authorityKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	f.StartTLS()
+	t.Cleanup(f.Close)
+	return f
+}
+
+// Regression test: a secret registered at a private-network HTTPS IP:port
+// surfaces an explicit 502 trust-store error and invokes both SecretDoor.OnTLSError and
+// Policy.OnTLSError when the upstream certificate is untrusted (both with and without the
+// stand-in header, never leaking the secret or stand-in), and delivers the real secret once
+// the server trusts the service's CA.
+func TestPrivateNetworkSecretTargetUntrustedAndTrustedTLS(t *testing.T) {
+	const targetIP = "10.254.205.20"
+	const targetAddr = "https://" + targetIP + ":18443"
+	service := newIPFacturas(t, targetIP)
+	uses := &secretUses{value: secretValue}
+
+	var mu sync.Mutex
+	var doorEvents, policyEvents []string
+	record := func(dst *[]string) func(host, detail string) {
+		return func(host, detail string) {
+			mu.Lock()
+			*dst = append(*dst, host+"|"+detail)
+			mu.Unlock()
+		}
+	}
+
+	door := SecretDoor{
+		Name:          secretName,
+		Address:       targetAddr,
+		StandInSHA256: sha256.Sum256([]byte(secretStandIn)),
+		Use:           uses.use,
+		OnTLSError:    record(&doorEvents),
+	}
+	policy := Policy{
+		Providers:  []string{"https://api.provider.example"},
+		Secrets:    []SecretDoor{door},
+		OnTLSError: record(&policyEvents),
+	}
+	names := hostResolver{
+		"api.provider.example": net.ParseIP("93.184.216.30"),
+		targetIP:               net.ParseIP(targetIP),
+	}
+	carried := map[string]string{targetIP + ":18443": listenerAddress(service.Server)}
+
+	// 1. Untrusted upstream cert with stand-in header: 502 + explicit trust-store message + callbacks.
+	untrustedProxy := startSecretProxy(t, policy, names, carried)
+	code, body, _ := sessionRequest(t, untrustedProxy, http.MethodGet, targetAddr+"/v1/invoices", bearer(secretStandIn))
+	if code != http.StatusBadGateway || !strings.Contains(body, "does not trust the certificate of "+targetIP) || !strings.Contains(body, "trust store") {
+		t.Fatalf("untrusted secret request = %d %q, want 502 with trust-store diagnostic", code, body)
+	}
+	if strings.Contains(body, secretValue) || strings.Contains(body, secretStandIn) {
+		t.Fatalf("untrusted secret response leaked value or stand-in: %q", body)
+	}
+	if len(service.requests()) != 0 {
+		t.Fatalf("untrusted upstream received %d requests, want 0", len(service.requests()))
+	}
+	mu.Lock()
+	gotDoor, gotPolicy := slices.Clone(doorEvents), slices.Clone(policyEvents)
+	doorEvents, policyEvents = nil, nil
+	mu.Unlock()
+	if len(gotDoor) != 1 || !strings.Contains(gotDoor[0], targetIP+"|unknown certificate authority") {
+		t.Fatalf("SecretDoor.OnTLSError = %v, want 1 unknown certificate authority event for %s", gotDoor, targetIP)
+	}
+	if len(gotPolicy) != 1 || !strings.Contains(gotPolicy[0], targetIP+"|unknown certificate authority") {
+		t.Fatalf("Policy.OnTLSError = %v, want 1 unknown certificate authority event for %s", gotPolicy, targetIP)
+	}
+
+	// 2. Untrusted upstream cert WITHOUT stand-in header on the secret's destination: still 502 + callbacks.
+	code, body, _ = sessionRequest(t, untrustedProxy, http.MethodGet, targetAddr+"/health", nil)
+	if code != http.StatusBadGateway || !strings.Contains(body, "does not trust the certificate of "+targetIP) {
+		t.Fatalf("untrusted non-stand-in request to secret destination = %d %q, want 502 with trust-store diagnostic", code, body)
+	}
+	mu.Lock()
+	gotDoor, gotPolicy = slices.Clone(doorEvents), slices.Clone(policyEvents)
+	doorEvents, policyEvents = nil, nil
+	mu.Unlock()
+	if len(gotDoor) != 1 || len(gotPolicy) != 1 {
+		t.Fatalf("non-stand-in untrusted callbacks: door=%v policy=%v, want 1 each", gotDoor, gotPolicy)
+	}
+
+	// 3. Trusted CA: 200 OK, real secret injected, zero TLS errors.
+	trustedProxy := startSecretProxy(t, policy, names, carried, service.authority)
+	code, body, _ = sessionRequest(t, trustedProxy, http.MethodGet, targetAddr+"/v1/invoices", bearer(secretStandIn))
+	if code != http.StatusOK || !strings.Contains(body, "invoice-ok") {
+		t.Fatalf("trusted secret request = %d %q, want 200 invoice-ok", code, body)
+	}
+	if len(service.requests()) != 1 {
+		t.Fatalf("trusted upstream received %d requests, want 1", len(service.requests()))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(doorEvents) != 0 || len(policyEvents) != 0 {
+		t.Fatalf("trusted request emitted TLS errors: door=%v policy=%v", doorEvents, policyEvents)
 	}
 }

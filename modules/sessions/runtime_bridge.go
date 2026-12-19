@@ -806,6 +806,7 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 		}
 		if err == nil {
 			m.agentRunSettled(lr.tenant, settled, requested, requestedReason)
+			m.notifyScheduledRunSettled(ctx, lr.tenant, settled)
 		}
 		// Only the launcher's own stop needs no message. Policies and other
 		// operators can end a session while its launcher is away.

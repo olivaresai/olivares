@@ -10,11 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Doer is the minimal HTTP capability a connector needs to read a provider API.
@@ -59,14 +63,79 @@ type Client struct {
 	headers map[string]string
 }
 
+// defaultHTTPTransport has no limit of its own on the wait for an answer: the client that
+// uses it has one (a caller's Timeout, or boundedhttp.StallLimit).
+var defaultHTTPTransport = netbind.WrapOutboundTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: time.Second,
+})
+
+func refuseCrossOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("modelprovider: stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if !originEqual(req.URL, first) {
+		return fmt.Errorf("modelprovider: refusing cross-origin redirect to %q (request origin is %q)", req.URL.Host, first.Host)
+	}
+	return nil
+}
+
+func originEqual(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
 // NewClient builds a read-only client. base is the API root (no trailing slash
 // required); doer is the HTTP transport (a *http.Client in production, a stub in
 // tests); scheme/cred are the auth scheme and the in-memory credential reference;
 // headers are static, non-secret headers always sent (e.g. "anthropic-version").
-// When doer is nil, http.DefaultClient is used.
+// When doer is nil, a client that ends a stalled call (boundedhttp) and refuses a
+// cross-origin redirect is used; an injected *http.Client missing a timeout,
+// transport, or redirect policy is shallow-copied with those guards filled in.
+// Neither limits how long an answer takes in all: models answer through it.
 func NewClient(base string, doer Doer, scheme AuthScheme, cred string, headers map[string]string) *Client {
-	if doer == nil {
-		doer = http.DefaultClient
+	switch d := doer.(type) {
+	case nil:
+		doer = &http.Client{
+			Transport:     boundedhttp.StallTransport(defaultHTTPTransport),
+			CheckRedirect: refuseCrossOriginRedirect,
+		}
+	case *http.Client:
+		if d.Timeout <= 0 || d.CheckRedirect == nil || d.Transport == nil {
+			hardened := *d
+			if hardened.CheckRedirect == nil {
+				hardened.CheckRedirect = refuseCrossOriginRedirect
+			}
+			if hardened.Transport == nil {
+				hardened.Transport = defaultHTTPTransport
+			}
+			if hardened.Timeout <= 0 {
+				hardened.Transport = boundedhttp.StallTransport(hardened.Transport)
+			}
+			doer = &hardened
+		}
 	}
 	return &Client{
 		base:    strings.TrimRight(base, "/"),
@@ -178,7 +247,10 @@ func (c *Client) GetText(ctx context.Context, path string, query url.Values) (st
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", &APIError{Method: http.MethodGet, Path: path, Status: resp.StatusCode, Body: redact.ReadHTTPError(resp.Body, maxErrBody, req, c.cred)}
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxTextBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTextBody))
+	if err != nil {
+		return "", fmt.Errorf("modelprovider: read %s: %w", redactURL(path), redactTransportError(err))
+	}
 	return string(body), nil
 }
 

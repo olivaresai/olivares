@@ -34,6 +34,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/localinstall"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/activation"
@@ -55,10 +56,12 @@ type doctorOptions struct {
 	serverExplicit bool
 	auditTenant    string
 	checkUpdates   bool
+	airgapCheck    bool
 	timeout        time.Duration
 	// engine and dsn name the store as `serve --engine/--dsn` does, for a store the data
 	// directory does not record (a PostgreSQL given to serve only by its --dsn).
-	engine, dsn string
+	engine, dsn    string
+	engineExplicit bool
 }
 
 type doctorBuild struct {
@@ -386,6 +389,7 @@ func newDoctorCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.serverExplicit = cmd.Flags().Changed("server")
+			o.engineExplicit = cmd.Flags().Changed("engine")
 			report, code, err := runDoctor(cmd.Context(), o, defaultDoctorDeps())
 			if err != nil {
 				return err
@@ -412,6 +416,7 @@ func newDoctorCmd() *cobra.Command {
 	f.DurationVar(&o.timeout, "timeout", o.timeout, "deadline for each init/network subprocess")
 	f.StringVar(&o.auditTenant, "audit-tenant", "", "also run strict local audit verification for this tenant")
 	f.BoolVar(&o.checkUpdates, "check-updates", false, "also run the signed channel check (network; may record fresh CRL observations)")
+	f.BoolVar(&o.airgapCheck, "airgap", false, "verify air-gap zero-egress posture (fail-closed mode, allowlist syntax, offline repos)")
 	f.StringVar(&o.engine, "engine", "sqlite", "store engine, as serve is given it: sqlite or postgres")
 	f.StringVar(&o.dsn, "dsn", "", "store DSN, as serve is given it (a file:<path> or env:<VAR> reference too); default the store the data directory records")
 	_ = cmd.RegisterFlagCompletionFunc("engine", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -545,6 +550,9 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	}
 	add(doctorLicenseCheck(o.dataDir))
 	add(doctorLicenseFilesOwnershipCheck(deps, o, accountUID))
+	if check, ok := doctorCommunicationKeyrings(ctx, deps, o, accountUID); ok {
+		add(check)
+	}
 	add(doctorActivationSourceCheck(o.dataDir))
 	add(doctorTracingOverridesCheck())
 	if thisEdition.editionSettingEnvs != nil {
@@ -565,6 +573,9 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorPasswordlessCheck(ctx, deps, o))
 	add(doctorDecoysCheck(ctx, o))
 	add(doctorChannelCheck(ctx, deps, o))
+	if o.airgapCheck || airgap.EnabledFrom(deps.getenv) {
+		add(doctorAirgapCheck(deps, o))
+	}
 	if repo, ok := doctorUpdateRepository(ctx, deps, o.timeout); ok {
 		add(repo)
 	}
@@ -2211,6 +2222,33 @@ func doctorChannelCheck(ctx context.Context, deps doctorDeps, o doctorOptions) d
 			c.Detail = fmt.Sprintf("current=%s available=%s status=%s", result.Current, result.Available, result.Status)
 		}
 	}
+	return c
+}
+
+func doctorAirgapCheck(deps doctorDeps, o doctorOptions) doctorCheck {
+	c := doctorCheck{Name: "airgap-posture", Required: o.airgapCheck}
+	enabled := airgap.EnabledFrom(deps.getenv) || airgap.Active()
+	if !enabled {
+		c.Status = "fail"
+		c.Detail = fmt.Sprintf("%s is not enabled", airgap.EnvAirgap)
+		c.Remediation = fmt.Sprintf("set %s=1 in the service environment to enforce the zero-egress fence", airgap.EnvAirgap)
+		return c
+	}
+	cidrs, err := airgap.AllowCIDRsFrom(deps.getenv)
+	if err != nil {
+		c.Status = "fail"
+		c.Detail = err.Error()
+		c.Remediation = fmt.Sprintf("fix %s with valid comma-separated CIDR prefixes or IP addresses", airgap.EnvAirgapAllowCIDRs)
+		return c
+	}
+	if o.checkUpdates {
+		c.Status = "warn"
+		c.Detail = "air-gap mode is active while --check-updates was requested"
+		c.Remediation = "run doctor --airgap without --check-updates in disconnected environments"
+		return c
+	}
+	c.Status = "pass"
+	c.Detail = fmt.Sprintf("zero-egress fence enabled (allow_cidrs=%d, blocked_dials=%d)", len(cidrs), airgap.TotalEgressBlocked())
 	return c
 }
 

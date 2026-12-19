@@ -73,7 +73,7 @@ func (m *Module) terminalNetwork(ctx context.Context, tenant model.TenantID, ws 
 		return nil, &runErr{http.StatusBadGateway, "the terminal was not started because the session's network boundary cannot be applied to it"}
 	}
 	c := *p
-	c.ProviderKey, c.Secrets, c.OnRefusal, c.OnResponseHeaders = nil, nil, nil, nil
+	c.ProviderKey, c.Secrets, c.OnRefusal, c.OnResponseHeaders, c.ContentInspector, c.ResponseInspector = nil, nil, nil, nil, nil, nil
 	// A terminal is not the session: its proxy stamps no origin, so the session's bearer is
 	// not accepted from it (run_origin.go).
 	c.Origin = ""

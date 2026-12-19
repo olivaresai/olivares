@@ -314,6 +314,7 @@ func newDRService(cfg DRConfig) *drService {
 	if cfg.BackupDir == "" {
 		cfg.BackupDir = filepath.Join(cfg.DataDir, "backups")
 	}
+	sweepBackupDirScratch(cfg.BackupDir)
 	return &drService{
 		cfg:             cfg,
 		jobs:            newDRJobTracker(),
@@ -895,12 +896,13 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 
 	manifestStore := s.st
 	if svc.cfg.EngineKind == "sqlite" {
-		scratchDir, err := os.MkdirTemp(backupDir, "manifest-*")
+		scr, err := dr.MakeScratchAt(backupDir, drManifestScratchPrefix)
 		if err != nil {
 			fail(fmt.Errorf("stage snapshot manifest: %w", err))
 			return
 		}
-		defer func() { _ = os.RemoveAll(scratchDir) }()
+		defer scr.Remove()
+		scratchDir := scr.Dir
 		scratch, err := openScratchSnapshot(ctx, snapshotPath, filepath.Join(scratchDir, "olivares.db"), s.signer, svc.cfg.RegisterSchema)
 		if err != nil {
 			fail(fmt.Errorf("open snapshot to build manifest: %w", err))
@@ -961,12 +963,13 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		}()
 	}
 	if svc.cfg.HostTrees != nil {
-		scratch, err := os.MkdirTemp(backupDir, "host-trees-*")
+		scr, err := dr.MakeScratchAt(backupDir, drHostTreesScratchPrefix)
 		if err != nil {
 			fail(fmt.Errorf("stage the host files to back up: %w", err))
 			return
 		}
-		defer func() { _ = os.RemoveAll(scratch) }()
+		defer scr.Remove()
+		scratch := scr.Dir
 		sources, left, err := svc.cfg.HostTrees(ctx, scratch)
 		if err != nil {
 			fail(fmt.Errorf("list the host files to back up: %w", err))
@@ -1099,7 +1102,7 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request, mc Mo
 			CreatedAt: info.ModTime().UTC().Format(time.RFC3339),
 		}
 
-		manifest := s.inspectBundle(filepath.Join(f.dir, f.entry.Name()))
+		manifest := s.inspectBundle(filepath.Join(f.dir, f.entry.Name()), false)
 		if manifest != nil {
 			item.CreatedAt = manifest.CreatedAt
 			item.EngineKind = manifest.EngineKind
@@ -1120,18 +1123,16 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request, mc Mo
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-func (s *Server) inspectBundle(path string) *dr.Manifest {
+// inspectBundle reads the manifest of the bundle at path and writes nothing. With whole
+// it reads the whole bundle and refuses a damaged one, as an extraction would; the
+// Backups list reads only the manifest, the bundle's first entry (dr.ReadBundleManifest).
+func (s *Server) inspectBundle(path string, whole bool) *dr.Manifest {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
-	tmp, err := os.MkdirTemp("", "dr-inspect-*")
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	m, _, err := dr.ExtractBundle(f, tmp)
+	m, err := dr.ReadBundleManifest(f, whole)
 	if err != nil {
 		return nil
 	}
@@ -1151,7 +1152,7 @@ func (s *Server) handleGetBackup(w http.ResponseWriter, r *http.Request, mc Modu
 	}
 
 	bundlePath := s.drSvc.bundlePath(id)
-	manifest := s.inspectBundle(bundlePath)
+	manifest := s.inspectBundle(bundlePath, true)
 	if manifest == nil {
 		s.writeError(w, r, fmt.Errorf("not found: %w", errBadRequest))
 		return
@@ -1425,7 +1426,7 @@ func (s *Server) handleRestoreUpload(w http.ResponseWriter, r *http.Request, mc 
 	}
 	_ = tmpFile.Close()
 
-	manifest := s.inspectBundle(tmpPath)
+	manifest := s.inspectBundle(tmpPath, true)
 	if manifest == nil {
 		_ = os.Remove(tmpPath)
 		s.badRequest(w, r, "invalid or corrupt DR bundle")
@@ -1658,12 +1659,22 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 
 	update("extracting", 10)
 
-	tmpDir, err := os.MkdirTemp("", "dr-restore-*")
+	// The working folder holds the bundle unpacked and a copy of its store to verify: on disk,
+	// in the backup directory (or the engine's TMPDIR), never in a /tmp held in memory. No room
+	// there refuses the restore before anything was written.
+	need, err := consoleRestoreNeed(bundlePath)
 	if err != nil {
 		fail(err)
 		return
 	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
+	scratchDir := restoreScratchDir(bundlePath)
+	scr, err := dr.MakeEngineScratch(drRestoreScratchPrefix, need, scratchDir)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer scr.Remove()
+	tmpDir := scr.Dir
 
 	f, err := os.Open(bundlePath)
 	if err != nil {

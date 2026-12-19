@@ -7,8 +7,10 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -61,6 +63,82 @@ type tplBody struct {
 	Connectors []string     `json:"connectors,omitempty"`
 	Policies   *tplPolicies `json:"policies,omitempty"`
 	PeersRule  string       `json:"peers_rule,omitempty"`
+	Mission    *tplMission  `json:"mission,omitempty"`
+}
+
+// Mission template bounds and delivery modes.
+const (
+	maxMissionPromptBytes    = 16 * 1024 // 16 KiB
+	minMissionMaxTurns       = 1
+	maxMissionMaxTurns       = 100
+	minMissionMaxFiresPerDay = 1
+	maxMissionMaxFiresPerDay = 48
+
+	MissionDeliveryNone           = "none"
+	MissionDeliveryChannelSummary = "channel_summary"
+	MissionDeliveryBridgeThread   = "bridge_thread"
+)
+
+// tplMission declares optional proactive-mission defaults and hard ceilings on an template.
+type tplMission struct {
+	DefaultPrompt     string `json:"default_prompt,omitempty"`
+	SuggestedCron     string `json:"suggested_cron,omitempty"`
+	SuggestedTimezone string `json:"suggested_timezone,omitempty"`
+	OverlapPolicy     string `json:"overlap_policy,omitempty"`
+	MaxTurns          int    `json:"max_turns,omitempty"`
+	MaxFiresPerDay    int    `json:"max_fires_per_day,omitempty"`
+	MaxConcurrentRuns int    `json:"max_concurrent_runs,omitempty"`
+	MaxCostMicroUSD   int64  `json:"max_cost_micro_usd,omitempty"`
+	DeliveryMode      string `json:"delivery_mode,omitempty"`
+	ReadOnlyEnforced  bool   `json:"read_only_enforced,omitempty"`
+}
+
+// validateTplMission checks the structural and range invariants of a mission template block.
+func validateTplMission(m *tplMission) error {
+	if m == nil {
+		return nil
+	}
+	if len(m.DefaultPrompt) > maxMissionPromptBytes {
+		return badRequest(fmt.Sprintf("mission.default_prompt exceeds %d bytes", maxMissionPromptBytes))
+	}
+	if tz := strings.TrimSpace(m.SuggestedTimezone); tz != "" {
+		if strings.EqualFold(tz, "local") {
+			return badRequest("mission.suggested_timezone must be an explicit IANA timezone, not Local")
+		}
+		if _, err := time.LoadLocation(tz); err != nil {
+			return badRequest("mission.suggested_timezone is not a valid IANA timezone: " + tz)
+		}
+	}
+	if expr := strings.TrimSpace(m.SuggestedCron); expr != "" {
+		tz := strings.TrimSpace(m.SuggestedTimezone)
+		if tz == "" {
+			tz = "UTC"
+		}
+		if _, _, err := ValidateScheduleCadence(ScheduleKindCron, expr, 0, tz); err != nil {
+			return badRequest("mission.suggested_cron: " + err.Error())
+		}
+	}
+	if op := strings.TrimSpace(m.OverlapPolicy); op != "" && op != ScheduleOverlapSkip && op != ScheduleOverlapCancelPrevious {
+		return badRequest("mission.overlap_policy must be skip or cancel_previous")
+	}
+	if m.MaxTurns != 0 && (m.MaxTurns < minMissionMaxTurns || m.MaxTurns > maxMissionMaxTurns) {
+		return badRequest(fmt.Sprintf("mission.max_turns must be between %d and %d", minMissionMaxTurns, maxMissionMaxTurns))
+	}
+	if m.MaxFiresPerDay != 0 && (m.MaxFiresPerDay < minMissionMaxFiresPerDay || m.MaxFiresPerDay > maxMissionMaxFiresPerDay) {
+		return badRequest(fmt.Sprintf("mission.max_fires_per_day must be between %d and %d", minMissionMaxFiresPerDay, maxMissionMaxFiresPerDay))
+	}
+	if m.MaxConcurrentRuns < 0 {
+		return badRequest("mission.max_concurrent_runs must not be negative")
+	}
+	if m.MaxCostMicroUSD < 0 {
+		return badRequest("mission.max_cost_micro_usd must not be negative")
+	}
+	switch strings.TrimSpace(m.DeliveryMode) {
+	case "", MissionDeliveryNone, MissionDeliveryChannelSummary, MissionDeliveryBridgeThread:
+	default:
+		return badRequest("mission.delivery_mode must be none, channel_summary, or bridge_thread")
+	}
+	return nil
 }
 
 type tplHooks struct {

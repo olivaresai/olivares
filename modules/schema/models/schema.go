@@ -119,19 +119,21 @@ const (
 
 // GPAI posture columns.
 const (
-	colGPAIProvider   = "provider_ref"
-	colGPAICoP        = "cop_signatory"
-	colGPAITechDocs   = "technical_docs"
-	colGPAITrainData  = "training_data_summary"
-	colGPAICopyright  = "copyright_policy"
-	colGPAIDownstream = "downstream_info"
-	colGPAISystemic   = "systemic_risk"
-	colGPAISafety     = "safety_report"
-	colGPAIVerified   = "verified"
-	colGPAIMethod     = "verification_method"
-	colGPAIAttestedBy = "attested_by"
-	colGPAIAttestedAt = "attested_at"
-	colGPAINote       = "note"
+	colGPAIProvider       = "provider_ref"
+	colGPAICoP            = "cop_signatory"
+	colGPAITechDocs       = "technical_docs"
+	colGPAITrainData      = "training_data_summary"
+	colGPAICopyright      = "copyright_policy"
+	colGPAIDownstream     = "downstream_info"
+	colGPAISystemic       = "systemic_risk"
+	colGPAISafety         = "safety_report"
+	colGPAIVerified       = "verified"
+	colGPAIMethod         = "verification_method"
+	colGPAIAttestedBy     = "attested_by"
+	colGPAIAttestedAt     = "attested_at"
+	colGPAILastVerifiedAt = "last_verified_at"
+	colGPAIReviewDueAt    = "review_due_at"
+	colGPAINote           = "note"
 )
 
 // admission_policy columns.
@@ -427,6 +429,8 @@ func registerGPAISchema(reg store.ExtensionRegistry) error {
 			{Name: colGPAIMethod, Kind: model.KindText, Nullable: true, Principal: model.None("operator prose only rendered at gpai.go:133")},
 			{Name: colGPAIAttestedBy, Kind: model.KindText, Nullable: true, Principal: pdeclActorEvidence},
 			{Name: colGPAIAttestedAt, Kind: model.KindText, Nullable: true, Principal: model.None("a timestamp the writer formats at gpai.go:158")},
+			{Name: colGPAILastVerifiedAt, Kind: model.KindText, Nullable: true, Principal: model.None("an optional ISO 8601 date or timestamp, only rendered: gpai.go:155")},
+			{Name: colGPAIReviewDueAt, Kind: model.KindText, Nullable: true, Principal: model.None("an optional ISO 8601 date or timestamp, only rendered and compared for overdue status: gpai.go:147")},
 			{Name: colGPAINote, Kind: model.KindText, Nullable: true, Principal: model.None("operator prose only rendered at gpai.go:134")},
 		},
 		Indexes: []model.IndexSpec{{

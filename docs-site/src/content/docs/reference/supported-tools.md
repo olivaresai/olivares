@@ -85,7 +85,7 @@ network.
 | GLM Agent | Yes, bound endpoint | No declared hosts; its hosts are not measured |
 | GitHub Copilot | No provider-key binding | No declared hosts; its hosts are not measured |
 
-Provider-key sessions on all eight bound tools above (and the legacy `gemini-cli` driver) pin the credential header (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, plus `?key=` query checks) to the session's token, and the proxy substitutes the server-held key only on the bound endpoint. OpenCode
+Provider-key sessions on all eight bound tools above pin the credential header (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, plus `?key=` query checks) to the session's token, and the proxy substitutes the server-held key only on the bound endpoint. OpenCode
 refuses an account launch whose model does not identify supported provider hosts.
 A session fetches dependencies and reaches git remotes on your organization's
 network; publishing to the organization's forge with its credential goes through

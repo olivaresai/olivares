@@ -230,6 +230,12 @@ func (sys *systemScope) retireUser(
 			)
 		}
 		defer adminTx.Rollback() //nolint:errcheck // read-only witness; operation error is authoritative
+		if err := pinTxSearchPath(ctx, adminTx, sys.s.dia); err != nil {
+			return model.UserTombstone{}, fmt.Errorf(
+				"%w: pin transaction-local search_path on AdminDSN snapshot: %v",
+				store.ErrEnumerationNotAuthoritative, err,
+			)
+		}
 		posture, postureErr := sys.s.dia.ConnRolePosture(ctx, adminTx)
 		if postureErr != nil || !posture.BypassRLS || posture.Superuser || posture.TriggersDisabled() {
 			return model.UserTombstone{}, fmt.Errorf(

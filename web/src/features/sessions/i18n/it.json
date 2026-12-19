@@ -5,7 +5,9 @@
     "folder": "Cartella",
     "loading": "Lettura delle conversazioni…",
     "empty": "Nessuna conversazione trovata negli account dei tuoi strumenti.",
-    "failed": "Impossibile importare la conversazione."
+    "failed": "Impossibile importare la conversazione.",
+    "selectFirst": "Seleziona prima una conversazione da importare.",
+    "folderRequired": "Inserisci il percorso di una cartella per la sessione importata."
   },
   "pathChip": {
     "open": "Apri in {{editor}}",
@@ -25,7 +27,8 @@
     "loadError": "Impossibile leggere tutte le sessioni. Verifica l’accesso e riprova.",
     "notStopped": "Una sessione non si è arrestata. Nessun ramo unito o eliminato.",
     "failed": "Impossibile conservare questa sessione.",
-    "uncommitted": "Modifiche senza commit e Git"
+    "uncommitted": "Modifiche senza commit e Git",
+    "keepBlockedByMerged": "Un'altra esecuzione di questo confronto è già stata unita."
   },
   "compact": {
     "context": "Contesto",

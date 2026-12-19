@@ -7,13 +7,41 @@ package kmssign
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/audit"
 )
+
+const defaultKMSHTTPTimeout = 30 * time.Second
+
+var errKMSRedirectRefused = errors.New("kmssign: refusing HTTP redirect")
+
+var defaultKMSHTTPTransport = airgap.GuardTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ResponseHeaderTimeout: 20 * time.Second,
+	ExpectContinueTimeout: time.Second,
+})
+
+func defaultKMSHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:   defaultKMSHTTPTimeout,
+		Transport: defaultKMSHTTPTransport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errKMSRedirectRefused
+		},
+	}
+}
 
 // AWS is an off-box checkpoint signer backed by AWS KMS. It signs via the KMS Sign
 // API (X-Amz-Target TrentService.Sign, AWS JSON 1.1, SigV4) in DIGEST mode and
@@ -45,7 +73,7 @@ type AWSConfig struct {
 	// SigningAlgorithm is a KMS SigningAlgorithmSpec; empty defaults to
 	// ECDSA_SHA_256 (the cross-cloud default, an ECC_NIST_P256 key).
 	SigningAlgorithm string
-	// Doer overrides the HTTP client (tests); nil uses http.DefaultClient.
+	// Doer overrides the HTTP client (tests); nil uses a bounded-timeout client.
 	Doer Doer
 	// Endpoint overrides the host (tests); empty uses kms.<region>.amazonaws.com.
 	Endpoint string
@@ -79,7 +107,7 @@ func NewAWS(cfg AWSConfig) (*AWS, error) {
 	}
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = defaultKMSHTTPClient()
 	}
 	endpoint := cfg.Endpoint
 	if endpoint == "" {

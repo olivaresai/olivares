@@ -559,6 +559,33 @@ var sessionsSeeders = map[string]retirementSeeder{
 			"interrupt_delivery_id": model.NewID().String(), "interrupt_state": "pending",
 		}, s.id)
 	}},
+	// A person's recurring schedules and thread bridges transition to owner_retired
+	// in the retirement transaction and keep their row as history (schedule_store.go, bridge_store.go).
+	"sessions.schedule.owner_user_id": {"sessions.schedule", retireKeeps, func(e *consentEstate, s retirementSubject) model.ID {
+		return e.seedFenced(e.tT, "sessions.schedule", model.Record{
+			"name": "sched-" + s.id.String(), "description": "", "owner_user_id": s.id.String(),
+			"workspace_ref": "ws-seeded", "driver": "claude", "provider_ref": "", "model": "",
+			"template_ref": "", "prompt": "check", "permission_mode": "supervised",
+			"schedule_kind": "interval", "cron_expr": "", "interval_seconds": int64(300),
+			"timezone": "UTC", "overlap_policy": "skip", "delivery_channel_id": "",
+			"state": "active", "next_run_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+			"claimed_until": "", "claimed_by_node": "", "last_run_ref": "", "last_fired_at": "",
+			"last_outcome": "", "consecutive_errors": int64(0),
+			"max_fires_per_day": int64(0), "max_session_duration_minutes": int64(0),
+			"max_concurrent_runs": int64(0), "max_cost_micro_usd": int64(0),
+		}, s.id)
+	}},
+	"sessions.thread_bridge.owner_user_id": {"sessions.thread_bridge", retireKeeps, func(e *consentEstate, s retirementSubject) model.ID {
+		return e.seedFenced(e.tT, "sessions.thread_bridge", model.Record{
+			"owner_user_id": s.id.String(), "run_ref": "run-" + s.id.String(),
+			"provider": "webhook", "provider_config_name": "cfg-" + s.id.String(),
+			"external_workspace_id": "ws-" + s.id.String(), "external_channel_id": "ch-" + s.id.String(),
+			"external_thread_id": "th-" + s.id.String(), "allow_cross_user": false,
+			"state": "active", "max_inbound_per_hour": int64(30),
+			"expires_at":            time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+			"last_inbound_event_id": "",
+		}, s.id)
+	}},
 }
 
 func init() {

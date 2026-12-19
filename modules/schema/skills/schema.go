@@ -17,6 +17,8 @@ const (
 	RevisionKind   model.Kind = "skills.revision"
 	ReceiptKind    model.Kind = "skills.import_receipt"
 	AssignmentKind model.Kind = "skills.assignment"
+	ProposalKind   model.Kind = "skills.proposal"
+	ProposalTable             = "skills_proposal"
 )
 
 type packShape struct {
@@ -78,6 +80,28 @@ type revisionShape struct {
 	CreatedAt      string           `json:"created_at"`
 }
 
+type proposalFileShape struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	SHA256  string `json:"sha256"`
+}
+
+type proposalPayloadShape struct {
+	Name      string              `json:"name"`
+	Rationale string              `json:"rationale,omitempty"`
+	Files     []proposalFileShape `json:"files"`
+}
+
+type proposalFindingShape struct {
+	Code       string   `json:"code"`
+	Severity   string   `json:"severity"`
+	Verdict    string   `json:"verdict"`
+	Path       string   `json:"path,omitempty"`
+	Summary    string   `json:"summary"`
+	DetailHash string   `json:"detail_hash,omitempty"`
+	OWASP      []string `json:"owasp,omitempty"`
+}
+
 // Register declares the skills catalog entities and their workspace lineage.
 func Register(reg store.ExtensionRegistry) error {
 	none := model.None("catalog identifiers, bounded labels and content hashes are rendered or compared, never resolved to a principal: catalog.go:140, assignment.go:115")
@@ -89,6 +113,14 @@ func Register(reg store.ExtensionRegistry) error {
 		model.Leaf("members[].kind", none), model.Leaf("members[].name", text), model.Leaf("members[].directory", text), model.Leaf("members[].description", text), model.Leaf("members[].license", text), model.Leaf("members[].compatibility", text), model.Leaf("members[].metadata{}", text), model.Leaf("members[].metadata{key}", text), model.Leaf("members[].skill_digest", none), model.Leaf("members[].content_digest", none), model.Leaf("members[].unsupported_extensions[]", text), model.Leaf("members[].scripts[]", text), model.Leaf("members[].active_content[]", text),
 		model.Leaf("validator", none), model.Leaf("created_by", actor), model.Leaf("created_at", none))
 	pack := model.Nested(packShape{}, model.ClassEvidence, model.Leaf("id", none), model.Leaf("name", text), model.Leaf("state", none), model.Leaf("latest_revision_id", none), model.Leaf("created_by", actor), model.Leaf("created_at", none), model.Leaf("updated_at", none))
+	proposalNone := model.None("proposal scan metadata, digests, verdicts and state labels are compared or rendered, never resolved to a principal: core/proposalscan/scan.go:88")
+	proposalPayload := model.Nested(proposalPayloadShape{}, model.ClassEvidence,
+		model.Leaf("name", text), model.Leaf("rationale", text),
+		model.Leaf("files[].path", text), model.Leaf("files[].content", text), model.Leaf("files[].sha256", proposalNone))
+	proposalFindings := model.Nested([]proposalFindingShape{}, model.ClassEvidence,
+		model.Leaf("[].code", proposalNone), model.Leaf("[].severity", proposalNone), model.Leaf("[].verdict", proposalNone),
+		model.Leaf("[].path", text), model.Leaf("[].summary", text), model.Leaf("[].detail_hash", proposalNone),
+		model.Leaf("[].owasp[]", proposalNone))
 	catalogLineage := model.WorkspaceLineageSpec{Column: "workspace_id", Encoding: model.WorkspaceLineageID, Unset: model.WorkspaceUnsetMeansDefault}
 	for _, d := range []model.EntityDescriptor{
 		{Kind: PackKind, Table: "skills_pack", WorkspaceLineage: catalogLineage, WorkspaceConfinedReadOnly: true, Fields: []model.FieldSpec{
@@ -107,6 +139,25 @@ func Register(reg store.ExtensionRegistry) error {
 			{Name: "workspace_id", Kind: model.KindUUID, Nullable: true, Principal: none}, {Name: "pack_id", Kind: model.KindUUID, Indexed: true, Principal: none}, {Name: "revision_id", Kind: model.KindUUID, Principal: none},
 			{Name: "members", Kind: model.KindJSON, Principal: model.Nested([]string{}, model.ClassEvidence, model.Leaf("[]", text))}, {Name: "created_by", Kind: model.KindText, Principal: actor},
 		}, Indexes: []model.IndexSpec{{Name: "target_pack_uniq", Columns: []string{model.ColTenantID, "target_kind", "target_id", "pack_id"}, Unique: true}}},
+		{Kind: ProposalKind, Table: ProposalTable, WorkspaceLineage: catalogLineage, Fields: []model.FieldSpec{
+			{Name: "workspace_id", Kind: model.KindUUID, Nullable: true, Principal: proposalNone},
+			{Name: "proposer_user_id", Kind: model.KindText, Indexed: true, Principal: actor},
+			{Name: "proposer_session_ref", Kind: model.KindText, Indexed: true, Principal: proposalNone},
+			{Name: "target_pack_id", Kind: model.KindUUID, Nullable: true, Indexed: true, Principal: proposalNone},
+			{Name: "skill_name", Kind: model.KindText, Indexed: true, Principal: text},
+			{Name: "content_sha256", Kind: model.KindText, Indexed: true, Principal: proposalNone},
+			{Name: "payload_json", Kind: model.KindJSON, Principal: proposalPayload},
+			{Name: "unified_diff", Kind: model.KindText, Nullable: true, Principal: text},
+			{Name: "scan_verdict", Kind: model.KindText, Indexed: true, Principal: proposalNone},
+			{Name: "scan_findings_json", Kind: model.KindJSON, Nullable: true, Principal: proposalFindings},
+			{Name: "approval_id", Kind: model.KindUUID, Nullable: true, Indexed: true, Principal: proposalNone},
+			{Name: "state", Kind: model.KindText, Indexed: true, Principal: proposalNone},
+			{Name: "decided_by", Kind: model.KindText, Nullable: true, Principal: actor},
+			{Name: "decided_at", Kind: model.KindTimestamp, Nullable: true},
+			{Name: "applied_revision_id", Kind: model.KindUUID, Nullable: true, Principal: proposalNone},
+			{Name: "expires_at", Kind: model.KindTimestamp, Indexed: true},
+			{Name: "idempotency_key", Kind: model.KindText, Nullable: true, Principal: proposalNone},
+		}},
 	} {
 		if err := reg.Register(d); err != nil {
 			return err

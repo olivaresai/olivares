@@ -110,7 +110,10 @@ func (c *InferenceClient) PostJSONRaw(ctx context.Context, path string, body any
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &APIError{Method: req.Method, Path: path, Status: resp.StatusCode, Body: redact.ReadHTTPError(resp.Body, maxInferenceErrBody, req, c.cred)}
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxResultsBody))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResultsBody))
+	if err != nil { // a part of the answer must not pass for the whole
+		return nil, fmt.Errorf("modelprovider: read %s: %w", redactURL(path), redactTransportError(err))
+	}
 	return raw, nil
 }
 
@@ -213,7 +216,10 @@ func (c *InferenceClient) GetBytes(ctx context.Context, rawURL string, extra map
 		}
 		return nil, fmt.Errorf("modelprovider: GET %s: status %d: %s", redactURL(rawURL), resp.StatusCode, redact.ReadHTTPError(resp.Body, maxInferenceErrBody, req, credentials...))
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxResultsBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResultsBody))
+	if err != nil { // a part of the answer must not pass for the whole
+		return nil, fmt.Errorf("modelprovider: read %s: %w", redactURL(rawURL), redactTransportError(err))
+	}
 	return body, nil
 }
 

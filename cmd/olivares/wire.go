@@ -306,7 +306,12 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	if err != nil {
 		return moduleSet{}, err
 	}
-	gov := governance.New(append(govOpts, governance.WithBusinessApprovals(thisEdition.businessApprovals),
+	// Workspace drift guard stays unwired in 1.0.4: its snapshot currently caps
+	// at 4096 entries / 64 MiB (including ignored directories), reads container
+	// paths on the host, and bypasses session-allowance reuse. Any pre-existing
+	// snapshotted approval still fails closed with guard_unavailable on consume.
+	gov := governance.New(append(govOpts,
+		governance.WithBusinessApprovals(thisEdition.businessApprovals),
 		governance.WithScopedStops(thisEdition.steerOthers),
 		governance.WithGrantEdition(thisEdition.grantEdition), governance.WithMemberRole(thisEdition.memberRole))...)
 	// The source-scoping plane (Engineer). The licensed build
@@ -451,7 +456,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// the frameworks and their evidence). The licensed build constructs it with its
 	// edition's ports (wire_compliance_enterprise.go); a Community build constructs none,
 	// and the registry placeholder holds its namespace and its tables.
-	complianceWired, complianceModules := newComplianceModules(bridge, accEraser, tombstones, eraserCfg, filesCfg, log)
+	complianceWired, complianceModules := newComplianceModules(bridge, records, accEraser, tombstones, eraserCfg, filesCfg, log)
 
 	// module VII (deployment, Business). The licensed build wires the REAL deploy
 	// executor, the firm IdentityBinder, the drift loop, the approval bridge and the

@@ -591,7 +591,17 @@ describe('session rail read authority', () => {
 // Keep the real left navigation + query hook + HTTP client together for the count oracle.
 vi.mock('./scope-switcher', () => ({ ScopeSwitcher: () => null }))
 vi.mock('@/lib/hooks/use-server-info', () => ({
-  useServerInfo: () => ({ data: undefined }),
+  useServerInfo: () => ({
+    isSuccess: true,
+    data: {
+      version: '1.0',
+      engine: 'sqlite',
+      setup_required: false,
+      edition: 'enterprise',
+      licensed_edition: 'engineer',
+      license: { status: 'valid', licensee: 'Test organization' },
+    },
+  }),
 }))
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Sidebar } from './sidebar'

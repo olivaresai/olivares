@@ -38,6 +38,67 @@ test('fresh skills catalog installs a builtin and assigns its immutable revision
   await page.getByRole('button', { name: /create administrator/i }).click()
   await page.waitForURL('**/sessions')
 
+  // Engineer modules `capabilities` and `skills` start off on a fresh instance (A1-007).
+  const requiredModules = ['capabilities', 'skills']
+  await page
+    .getByRole('navigation', { name: 'Main navigation', exact: true })
+    .getByRole('link', { name: 'Settings', exact: true })
+    .click()
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Modules', exact: true })
+    .click()
+  const settings = page.locator('[data-slot="modules-settings"]')
+  await expect(settings).toBeVisible()
+  let toggled = false
+  for (const name of requiredModules) {
+    const toggle = settings
+      .locator(`[data-module="${name}"]`)
+      .getByRole('switch')
+    await expect(toggle).toBeVisible()
+    if ((await toggle.getAttribute('aria-checked')) !== 'true') {
+      await toggle.check()
+      toggled = true
+    }
+  }
+  if (toggled) {
+    const allRunning = (modules: { name: string; running: boolean }[]) =>
+      requiredModules.every((name) =>
+        modules.some((m) => m.name === name && m.running),
+      )
+    const updated = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/v1/console/modules' &&
+        r.request().method() === 'PUT',
+    )
+    await settings.getByRole('button', { name: /^Apply \d+ changes?$/ }).click()
+    const putResponse = await updated
+    expect(putResponse.status()).toBe(200)
+    const putState = (await putResponse.json()) as {
+      restarting?: boolean
+      modules: { name: string; running: boolean }[]
+    }
+    if (putState.restarting) {
+      await page.waitForResponse(
+        async (r) => {
+          if (
+            new URL(r.url()).pathname !== '/v1/console/modules' ||
+            r.request().method() !== 'GET' ||
+            r.status() !== 200
+          )
+            return false
+          const state = (await r.json()) as {
+            modules: { name: string; running: boolean }[]
+          }
+          return allRunning(state.modules)
+        },
+        { timeout: 120_000 },
+      )
+    } else {
+      expect(allRunning(putState.modules)).toBe(true)
+    }
+  }
+
   const workspaces = page.waitForResponse(
     (r) => new URL(r.url()).pathname === '/v1/workspaces' && r.ok(),
   )

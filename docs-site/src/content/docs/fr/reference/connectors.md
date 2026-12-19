@@ -406,7 +406,7 @@ d'auth) sous forme de findings ; ils ne mutent jamais l'estate.
 | `argocd` / `flux` / `crossplane` | CRDs GitOps / control plane → posture de sync, santé, drift, composition |
 | `kerberos` | Télémétrie d'auth KDC → findings de Kerberoasting |
 | `aaa` | Observations AAA RADIUS / TACACS+ |
-| `ssf` | Récepteur Shared-Signals / CAEP (kill-switch d'agent) |
+| `ssf` | Récepteur Shared-Signals / CAEP (kill-switch d'agent; Olivares AI Business) |
 | `edugain` / `openidfed` | Agrégat de fédération / chaînes de confiance OpenID-Federation → posture de fédération |
 | `managed-settings` | Politique Claude `managed-settings` → arêtes permises + findings de drift |
 | `envoy-ai-gateway` | Export de **configuration déclarée** Envoy AI Gateway → posture gateway + drift de politique gateway-vs-Olivares (le pendant de configuration du flux d'usage `ai-gateway`) |

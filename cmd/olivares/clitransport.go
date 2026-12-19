@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/envconfig"
 )
 
@@ -274,9 +275,9 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
-		transport = &http.Transport{}
+		transport = airgap.GuardTransport(&http.Transport{})
 	} else {
-		transport = transport.Clone()
+		transport = airgap.GuardTransport(transport.Clone())
 	}
 	transport.TLSClientConfig = tlsConfig
 	timeout := opts.Timeout
