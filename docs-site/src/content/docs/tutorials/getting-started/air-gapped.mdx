@@ -39,7 +39,7 @@ If your Olivares AI Enterprise license uses the `instance-lease-v1` policy, run 
      --out ./olivares-airgap-<version>-ent.tar.gz
    ```
 2. **Carry the archive across the gap** on read-only media or an approved courier mount (for example `/mnt/courier/olivares-airgap-<version>-ent.tar.gz`; `.tar.zst` is also supported when carrying the Enterprise binary separately or when `zstd` is installed on the target host).
-3. **Copy the kit into a root-owned `0700` directory and verify that copy offline** (zero network calls, zero state changes — works with the installed Community, Business, or Enterprise binary; the Server must already run Olivares AI Server 1.0.4{/* release-fixed */} or newer):
+3. **Copy the kit into a root-owned `0700` directory and verify that copy offline** (zero network calls, zero state changes — works with the installed Community, Business, or Enterprise binary; the Server must already run a release newer than Olivares AI Server 1.0.0{/* release-fixed */}):
    ```bash
    sudo install -d -m 0700 /root/olivares-ent-bootstrap
    sudo cp /mnt/courier/olivares-airgap-<version>-ent.tar.gz /root/olivares-ent-bootstrap/
@@ -62,7 +62,7 @@ If your Olivares AI Enterprise license uses the `instance-lease-v1` policy, run 
      --yes
    sudo rm -rf /root/olivares-ent-bootstrap
    ```
-   *(For a host that already runs a standalone Enterprise binary install, run `sudo -E olivares airgap import --bundle <kit> --data-dir /var/lib/olivares --apply --yes` from that installed binary instead. Switching a standalone Community binary installation to Enterprise offline is not covered in 1.0.4{/* release-fixed */}.)*
+   *(For a host that already runs a standalone Enterprise binary install, run `sudo -E olivares airgap import --bundle <kit> --data-dir /var/lib/olivares --apply --yes` from that installed binary instead. Switching a standalone Community binary installation to Enterprise offline is not covered.)*
 5. **Confirm the running service carries `OLIVARES_AIRGAP=1` and activate your offline lease (if required):**
    ```bash
    olivares version

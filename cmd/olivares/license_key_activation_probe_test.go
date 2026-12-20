@@ -18,6 +18,9 @@ func TestActivationExecProbeRefusesAnUnsafeDirectory(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the probe runs on Linux only")
 	}
+	oldContainer, oldPod := inContainer, inPod
+	t.Cleanup(func() { inContainer, inPod = oldContainer, oldPod })
+	inContainer, inPod = func() bool { return false }, func() bool { return false }
 	t.Run("symlinked ota directory", func(t *testing.T) {
 		base := t.TempDir()
 		if err := os.Symlink(t.TempDir(), filepath.Join(base, appliedDirName)); err != nil {

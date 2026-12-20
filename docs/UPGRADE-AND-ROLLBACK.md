@@ -46,7 +46,11 @@ command is for binary/systemd/compose installs. In a Docker or Podman container 
 cannot change, so `olivares upgrade` stores the release in the data volume (`ota/` under the
 data directory) and every start of the image binary runs it while it is newer than the image or the same version built differently;
 there is no swap and no `.bak-*` backup there, and removing `ota/` returns to the image's
-binary ([Docker and Compose](https://docs.olivares.ai/how-to/install-a-license/#docker-and-compose)).
+binary. The release runs only when `ota/` belongs to the engine's account. The engine takes
+write access to `ota/` away from its group and from others; where the volume does not let it,
+or `ota/` belongs to another account, each start logs the reason and runs the image's binary,
+and `olivares upgrade` refuses the directory. Run commands as the engine's account, not as another one
+([Docker and Compose](https://docs.olivares.ai/how-to/install-a-license/#docker-and-compose)).
 On a package install (deb, rpm, apk, AUR) the package manager owns `/usr/bin/olivares`, so
 there `olivares upgrade` refuses to replace it in place (exit 2, before any download) and names
 the package route (the package manager, as in §4; on the Olivares AI appliance its update
@@ -62,7 +66,7 @@ service); `--check` still shows the plan, and `--target` still replaces a path y
 
 ## 1. Versioning and the image coordinate
 
-Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.4`<!-- /release -->, image tags <!-- release -->`:1.0.4`<!-- /release --> and `:latest`;
+Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.5`<!-- /release -->, image tags <!-- release -->`:1.0.5`<!-- /release --> and `:latest`;
 FIPS/STIG variants are Olivares AI Business artifacts. See [versioning](../INSTALL.md#versioning).
 
 The official registry is **Docker Hub**:
@@ -81,11 +85,11 @@ digest**; a tag is mutable, a digest is exactly what you verified:
 
 <!-- release -->
 ```sh
-cosign verify docker.io/olivaresai/olivares:1.0.4 \
+cosign verify docker.io/olivaresai/olivares:1.0.5 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # then resolve and use the digest you verified (same value on either registry):
-crane digest docker.io/olivaresai/olivares:1.0.4   # -> sha256:<…>
+crane digest docker.io/olivaresai/olivares:1.0.5   # -> sha256:<…>
 ```
 <!-- /release -->
 
@@ -815,7 +819,7 @@ olivares upgrade --enterprise --connect --data-dir /var/lib/olivares  # connecte
 
   <!-- release -->
   ```bash
-  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.4
+  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.5
   ```
   <!-- /release -->
 

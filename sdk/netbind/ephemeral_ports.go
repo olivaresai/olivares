@@ -5,8 +5,9 @@ package netbind
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"net"
+	"runtime"
 	"strconv"
 )
 
@@ -47,6 +48,9 @@ var selinuxNamedEphemeralTCPPorts = []portRange{
 }
 
 const maxEphemeralPortRetries = 64
+
+// hostOS is a variable so that a test can stand in for another system.
+var hostOS = runtime.GOOS
 
 // IsReservedSELinuxEphemeralPort reports whether TCP port falls in a known
 // SELinux service-specific port assignment overlapping the Linux ephemeral or
@@ -93,36 +97,47 @@ func boundTCPPort(addr net.Addr) (int, bool) {
 	return port, true
 }
 
-// ListenAvoidReservedEphemeral invokes open to acquire a TCP listener. When
-// network/addr asks the kernel for an ephemeral port (port 0), it retries if
+// ListenAvoidReservedEphemeral invokes open to acquire a TCP listener. On Linux,
+// when network/addr asks the kernel for an ephemeral port (port 0), it retries if
 // the assigned port matches IsReservedSELinuxEphemeralPort, holding rejected
-// listeners open during the loop so the kernel hands out a distinct port on
-// each attempt, and closing every rejected listener before returning.
+// listeners open during the loop so the kernel hands out a distinct port on each
+// attempt, and closing them before returning. It does not ask whether the host
+// runs SELinux: a container on such a host cannot see it.
 //
-// Explicit non-zero ports and non-TCP networks pass through to open once.
+// Avoiding a labeled port is a preference, never a reason to refuse the bind:
+// when the retries run out, or the kernel gives no further socket, the last
+// labeled port is used and one warning names it.
+//
+// Explicit non-zero ports, non-TCP networks and other systems, which have no
+// SELinux, pass through to open once.
 func ListenAvoidReservedEphemeral(ctx context.Context, network, addr string, open func(ctx context.Context, network, addr string) (net.Listener, error)) (net.Listener, error) {
-	if !isEphemeralTCPRequest(network, addr) {
+	if !isEphemeralTCPRequest(network, addr) || hostOS != "linux" {
 		return open(ctx, network, addr)
 	}
 	var rejected []net.Listener
-	closeRejected := func() {
+	defer func() {
 		for _, r := range rejected {
 			_ = r.Close()
 		}
-	}
-	for attempt := 0; attempt < maxEphemeralPortRetries; attempt++ {
+	}()
+	for len(rejected) < maxEphemeralPortRetries {
 		ln, err := open(ctx, network, addr)
 		if err != nil {
-			closeRejected()
-			return nil, err
+			if len(rejected) == 0 || ctx.Err() != nil {
+				return nil, err
+			}
+			break
 		}
 		port, ok := boundTCPPort(ln.Addr())
 		if !ok || !IsReservedSELinuxEphemeralPort(port) {
-			closeRejected()
 			return ln, nil
 		}
 		rejected = append(rejected, ln)
 	}
-	closeRejected()
-	return nil, fmt.Errorf("netbind: could not acquire an ephemeral TCP port outside SELinux reserved service ports after %d attempts", maxEphemeralPortRetries)
+	last := rejected[len(rejected)-1]
+	rejected = rejected[:len(rejected)-1]
+	port, _ := boundTCPPort(last.Addr())
+	slog.WarnContext(ctx, "netbind: no ephemeral TCP port without an SELinux service label was available; using a labeled one, and SELinux may deny confined programs that connect to it",
+		"port", port, "attempts", len(rejected)+1)
+	return last, nil
 }

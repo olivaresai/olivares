@@ -417,6 +417,7 @@ class Upgrade:
         # key the engine holds. Each opens after the upgrade and after the restore.
         self.vault_password = os.urandom(24).hex()
         self.session_secret = os.urandom(24).hex()
+        self.session_secret_planted = True
         self.opened_key = 'sk-ant-' + os.urandom(24).hex()
         self.dr_passphrase = os.urandom(24).hex()
         self.secrets = [self.password, self.provider_key, self.vault_password, self.session_secret,
@@ -799,10 +800,22 @@ class Upgrade:
             time.sleep(.5)
         raise RuntimeError('no answer to a turn')
 
-    def own_seat(self, ref, who):
+    def own_seat(self, ref, who, binary, label):
         """The tool's own login is a subscription seat: on a server of more than one person it runs only for the
-        person who owns it, so the administrator who adds it names it as an account and claims it as their own."""
-        self.call('POST', '/v1/m/sessions/provider-accounts/' + str(ref) + '/adopt', {}, 200)
+        person who owns it, so the administrator who adds it names it as an account and claims it as their own.
+        Since 1.0.4 naming a login nobody owns yet is an Engineer capability (shared providers). A Community server
+        names it at its next start, so there the server restarts before the claim."""
+        path = '/v1/m/sessions/provider-accounts/' + str(ref) + '/adopt'
+        status, body = self.call('POST', path, {})
+        if is_edition_required(status, body):
+            self.stop()
+            if self.args.database == 'postgres':
+                self.install_inventory(binary)
+            self.start(binary, label + '-named')
+            self.login()
+            self.step_up(label + '-named')
+        elif status != 200:
+            raise RuntimeError('POST ' + path + ': HTTP ' + str(status))
         status, account = self.call('POST', '/v1/m/sessions/provider-accounts/' + str(ref) + '/claim', {})
         if status != 200 or not isinstance(account, dict) or account.get('owner_id') != who['user_id']:
             raise RuntimeError('the administrator could not claim the subscription seat: HTTP ' + str(status) + ': ' +
@@ -864,9 +877,12 @@ class Upgrade:
         self.vault_name = 'vault/' + who['user_id'] + '/upgrade-login'
         item = json.dumps({'type': 'login', 'username': 'upgrade', 'password': self.vault_password})
         for name, value in ((self.vault_name, item), ('env/UPGRADE_SESSION_SECRET', self.session_secret)):
-            status, _ = self.call('PUT', '/v1/console/secrets?scope=tenant', {'name': name, 'value': value,
-                                  'description': 'Kept across the upgrade'})
-            if status not in (200, 201):
+            status, answer = self.call('PUT', '/v1/console/secrets?scope=tenant', {'name': name, 'value': value,
+                                       'description': 'Kept across the upgrade'})
+            if name.startswith('env/') and is_edition_required(status, answer):
+                # Secrets for sessions are an Engineer capability: a Community server of 1.0.4 or later stores none.
+                self.session_secret_planted = False
+            elif status not in (200, 201):
                 raise RuntimeError('PUT ' + name.split('/')[0] + '/ secret: HTTP ' + str(status))
         self.opened_ref = self.call('POST', '/v1/m/sessions/providers', {'kind': 'anthropic',
                                     'display_name': 'Upgrade opened key', 'base_url': self.echo.url,
@@ -900,15 +916,18 @@ class Upgrade:
         opened['provider key reaches its provider'] = status == 200 and self.echo.carried > carried
         status, listed = self.call('GET', '/v1/console/secrets?scope=tenant')
         names = {entry.get('name') for entry in (listed or {}).get('secrets', [])} if status == 200 else set()
-        opened['session secret is stored'] = 'env/UPGRADE_SESSION_SECRET' in names
-        try:
-            session_secret = self.session_secret_opens()
-        except (RuntimeError, OSError):
-            session_secret = False
-        if session_secret is None:
-            opened['session secret attach refused by edition'] = True
+        if self.session_secret_planted:
+            opened['session secret is stored'] = 'env/UPGRADE_SESSION_SECRET' in names
+            try:
+                session_secret = self.session_secret_opens()
+            except (RuntimeError, OSError):
+                session_secret = False
+            if session_secret is None:
+                opened['session secret attach refused by edition'] = True
+            else:
+                opened['session secret opens in a session'] = session_secret
         else:
-            opened['session secret opens in a session'] = session_secret
+            opened['session secret refused by edition when it was planted'] = True
         opened['vault item is listed'] = self.vault_name in names
         status, read = self.call('GET', '/v1/m/sessions/workspaces/' + self.folder_ref + '/files/raw?path=keep.md')
         content = read.get('content', '') if status == 200 and isinstance(read, dict) else ''
@@ -1085,7 +1104,7 @@ class Upgrade:
             ref = (profile.get('ref') or profile.get('profile_ref')) if isinstance(profile, dict) else None
             if status != 201 or not ref:
                 raise RuntimeError('the account could not be added again: HTTP ' + str(status) + ': ' + refusal(profile))
-            self.own_seat(ref, who)
+            self.own_seat(ref, who, self.args.candidate, 'older-restored')
             status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': ref, 'workspace_ref': self.folder_ref,
                                     'transport': 'stream-json', 'permission_mode': 'default', 'name': 'after-older-restore'})
             if status not in (200, 201) or not isinstance(run, dict):
@@ -1139,6 +1158,24 @@ class Upgrade:
         self.stop()
         self.audit_verify(self.args.candidate, 'restored')
 
+    def seed_workspace(self):
+        """A workspace that holds settings of its own. Departments are a Business capability since 1.0.4: a Community
+        server refuses to create one with 403 edition_required, so there the settings go on the default workspace, which
+        every edition has and lets its owner change."""
+        settings = {'custom_value': 'keep-this-setting', 'credential_ref': 'store:upgrade-test'}
+        status, body = self.call('POST', '/v1/workspaces', {'name': 'Upgrade workspace', 'slug': 'upgrade',
+                                 'settings': settings})
+        if status == 201:
+            return body
+        if not is_edition_required(status, body):
+            raise RuntimeError('POST /v1/workspaces: HTTP ' + str(status))
+        listed = self.call('GET', '/v1/workspaces', expected=200)[1]
+        default = [entry for entry in listed.get('items') or [] if entry.get('slug') == 'default']
+        if len(default) != 1:
+            raise RuntimeError('GET /v1/workspaces: ' + str(len(default)) + ' default workspaces')
+        kept = {**(default[0].get('settings') or {}), **settings}
+        return self.call('PATCH', '/v1/workspaces/' + default[0]['id'], {'settings': kept}, 200)[1]
+
     def seed_estate(self, binary, label):
         """Seed one complete estate on binary (users, workspace, account home, profile the administrator owns,
         template, policy, provider key, work item, stored secrets and a session that answered a turn)."""
@@ -1148,8 +1185,7 @@ class Upgrade:
         self.call('POST', '/v1/users', {'email': 'upgrade-viewer@example.invalid', 'password': self.password,
                   'display_name': 'Upgrade viewer', 'tenant': self.tenant, 'role': 'viewer'}, 201)
         self.probe('the viewer signs in on the ' + label + ' server', self.sign_in, label)
-        workspace = self.call('POST', '/v1/workspaces', {'name': 'Upgrade workspace', 'slug': 'upgrade',
-                              'settings': {'custom_value': 'keep-this-setting', 'credential_ref': 'store:upgrade-test'}}, 201)[1]
+        workspace = self.seed_workspace()
         # An adopted account home outside the data directory travels in a registered
         # backup folder, at the same absolute path on the replacement machine.
         account = self.folders / 'upgrade/account'
@@ -1162,7 +1198,7 @@ class Upgrade:
         profile = self.call('POST', '/v1/m/sessions/provider-profiles', {'driver': 'claude', **self.profile_homes,
                             'display_name': 'Upgrade profile', 'auth_source': 'provider_account_home'}, 201)[1]
         self.profile_ref = (profile or {}).get('ref') or (profile or {}).get('profile_ref') or (profile or {}).get('id')
-        self.own_seat(self.profile_ref, who)
+        self.own_seat(self.profile_ref, who, binary, label)
         status, body = self.call('POST', '/v1/m/sessions/templates', {'name': 'Upgrade template', 'description': 'Keep this template',
                   'body': {'settings': {'effort': 'high', 'custom_instructions': 'Keep this value'},
                            'policies': {'allowed_tools': [], 'record_io': False}}})

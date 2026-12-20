@@ -59,6 +59,8 @@ ver_lt() {
 # Neither dpkg nor a sort -V that orders "~" first: the fixture ordering cannot be judged.
 { ver_lt 0.9 1.0 && ver_lt '1.0~rc1' 1.0 && ! ver_lt 1.0 '1.0~rc1' && ! ver_lt 1.0 1.0; } ||
 	could_not_look "cannot order versions: no /usr/bin/dpkg, and sort -V does not sort 1.0~rc1 before 1.0"
+# The held-lock cells of 6j read /proc/locks. A developer machine without it skips them visibly; CI must run them.
+if [[ ! -r /proc/locks && "${GITHUB_ACTIONS:-}" == true ]]; then could_not_look "cannot read /proc/locks, which the held-lock cells need"; fi
 sweep_lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/scratch-sweep.sh"
 [[ -f "$sweep_lib" ]] || could_not_look "missing $sweep_lib"
 # shellcheck source=lib/scratch-sweep.sh
@@ -85,7 +87,9 @@ done
 # runner's cleanup of _temp part way; scripts/lib/scratch-sweep.sh marks this run's scratch and removes what such a run left.
 scratch="$(mktemp -d "$scratch_parent/pkg-upgrade-scripts.XXXXXX")"
 engine_pids=
+race_pid=
 cleanup() {
+	[[ -z "$race_pid" ]] || kill "$race_pid" 2>/dev/null || true
 	# shellcheck disable=SC2086 # the list of engine processes the cells started
 	[[ -z "$engine_pids" ]] || kill $engine_pids 2>/dev/null || true
 	case "$scratch" in "$scratch_parent"/pkg-upgrade-scripts.*) rm -rf -- "$scratch" ;; esac
@@ -117,7 +121,7 @@ text = open(src, encoding="utf-8").read()
 prefixes = [
     "/usr/lib/olivares", "/usr/lib/systemd/system", "/usr/libexec/olivares",
     "/usr/bin/olivares", "/usr/share/olivares", "/etc/init.d/olivares",
-    "/etc/subuid", "/etc/subgid", "/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
+    "/etc/subuid", "/etc/subgid", "/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/.pwd.lock", "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
     "/etc/systemd/system", "/etc/apparmor.d", "/sys/kernel/security/apparmor", "/boot", "/proc",
     "/var/lib/systemd/linger",
     "/run/install", "/run/initramfs",
@@ -221,6 +225,25 @@ STUB
 #!/bin/sh
 printf 'restorecon %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
 [ ! -f "$OLIVARES_TEST_BOX/state/restorecon-fails" ]
+STUB
+	# matchpathcon and chcon: the label the policy gives a path, and a label kept per inode (state/label-INODE), which a
+	# rename carries along as the kernel does. A file nothing labeled has no record: the staging directory's label.
+	cat >"$box/bin/matchpathcon" <<'STUB'
+#!/bin/sh
+printf 'matchpathcon %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+[ ! -f "$OLIVARES_TEST_BOX/state/matchpathcon-fails" ] || exit 1
+[ "$1 $2 $3 $#" = "-n -m file 4" ] || { echo "matchpathcon stub: unmodelled $*" >&2; exit 1; }
+case "$4" in
+  "$OLIVARES_TEST_BOX"/var/lib/olivares/*) echo system_u:object_r:olivares_var_lib_t:s0 ;;
+  *) echo system_u:object_r:var_lib_t:s0 ;;
+esac
+STUB
+	cat >"$box/bin/chcon" <<'STUB'
+#!/bin/sh
+printf 'chcon %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+[ ! -f "$OLIVARES_TEST_BOX/state/chcon-fails" ] || exit 1
+[ $# = 2 ] && [ -f "$2" ] && [ ! -L "$2" ] || { echo "chcon stub: unmodelled $*" >&2; exit 1; }
+printf '%s\n' "$1" >"$OLIVARES_TEST_BOX/state/label-$(/usr/bin/stat -c %i "$2")"
 STUB
 	cat >"$box/bin/sync" <<'STUB'
 #!/bin/sh
@@ -352,17 +375,54 @@ STUB
 	for tool in groupadd useradd groupdel addgroup adduser systemd-sysusers update-initramfs dracut; do
 		printf '#!/bin/sh\nprintf "%%s %%s\\n" %s "$*" >>"$OLIVARES_TEST_BOX/calls"\nexit 0\n' "$tool" >"$box/bin/$tool"
 	done
+	# usermod as shadow does it, measured on 4.13, 4.15 and 4.17: every option and lock is checked before a file is
+	# written, so one call writes all its ranges or none; it creates no absent file (exit 2); a file it writes leaves a
+	# backup (subuid-); --del-sub*ids takes away only the range it names, and refuses (exit 8) while a process runs as
+	# the account.
+	# state/account-process: the pid of such a process. state/refuse-uids, state/refuse-gids: that range is refused.
 	cat >"$box/bin/usermod" <<'STUB'
 #!/bin/sh
 printf 'usermod %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
-case "$1" in --add-subuids) f=subuid ;; --add-subgids) f=subgid ;; *) exit 1 ;; esac
-printf 'olivares:%s:65536\n' "${2%-*}" >>"$OLIVARES_TEST_BOX/etc/$f"
+etc=$OLIVARES_TEST_BOX/etc state=$OLIVARES_TEST_BOX/state edits=
+while [ $# -gt 1 ]; do
+  case "$1" in
+  --add-subuids | --add-subgids | --del-subuids | --del-subgids) ;;
+  *) echo "usermod: unrecognized option '$1'" >&2; exit 2 ;;
+  esac
+  case "$2" in *[!0-9-]* | -* | *- | *-*-*) echo "usermod: invalid subordinate id range '$2'" >&2; exit 3 ;; *-*) ;; *) exit 3 ;; esac
+  edits="$edits $1:$2"
+  shift 2
+done
+[ "${1-}" = olivares ] && [ -n "$edits" ] || exit 2
+for e in $edits; do f=${e#--???-sub}; f=/etc/sub${f%%s:*}; [ -e "$OLIVARES_TEST_BOX$f" ] || { echo "usermod: $f does not exist" >&2; exit 2; }; done
+for e in $edits; do
+  case "$e" in --del-*) [ ! -f "$state/account-process" ] || {
+    echo "usermod: user olivares is currently used by process $(cat "$state/account-process")" >&2; exit 8; } ;; esac
+done
+for e in $edits; do
+  kind=${e#--???-sub}; kind=${kind%%:*}
+  if [ -f "$state/refuse-$kind" ]; then
+    [ "$kind" = uids ] && rc=16 || rc=18
+    echo "usermod: cannot lock /etc/sub${kind%s}; try again later." >&2; exit "$rc"
+  fi
+done
+for e in $edits; do
+  kind=${e#--???-sub}; kind=${kind%%:*}; file=$etc/sub${kind%s}; range=${e#*:}; first=${range%-*}; last=${range#*-}
+  cat "$file" >"$file-"
+  case "$e" in
+  --add-*) printf 'olivares:%s:%s\n' "$first" $((last - first + 1)) >>"$file" ;;
+  --del-*) awk -F: -v a="$first" -v b="$last" '!($1 == "olivares" && $2 >= a && $2 + $3 - 1 <= b)' "$file-" >"$file" ;;
+  esac
+done
 STUB
-	# userdel olivares takes the user's local entry away, as the real one does.
+	# userdel olivares removes the user's local entry, same-named primary group (USERGROUPS_ENAB yes) and ranges.
 	cat >"$box/bin/userdel" <<'STUB'
 #!/bin/sh
 printf 'userdel %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
-sed -i '/^olivares:/d' "$OLIVARES_TEST_BOX/etc/passwd"
+sed -i '/^olivares:/d' "$OLIVARES_TEST_BOX/etc/passwd" "$OLIVARES_TEST_BOX/etc/group"
+for f in "$OLIVARES_TEST_BOX/etc/subuid" "$OLIVARES_TEST_BOX/etc/subgid"; do
+  if grep -q '^olivares:' "$f" 2>/dev/null; then sed -i '/^olivares:/d' "$f"; fi
+done
 STUB
 	/usr/bin/chmod 0755 "$box/bin/userdel"
 	# The service account resolves to the unprivileged test user.
@@ -1888,6 +1948,48 @@ elif ! grep -q '^hook after ' "$box/calls"; then not_ok "$case_id: root never pu
 elif [[ -n "$late" ]]; then not_ok "$case_id: root operated on the manifest name after placing it: $(tr '\n' ';' <<<"$late")"
 elif ! victim_ok; then not_ok "$case_id: the victim was changed"
 else ok "$case_id: no root path operation on the name after the rename; the victim untouched"; fi
+# The label of the placed manifest, with no policy package in the transaction: only this script runs, so nothing
+# relabels the data directory after it. The stage is labeled before the rename, never the name in the data directory.
+package_contract_names_manifest() {
+	grep -qx "manifest_ino=$(stat -c %i "$box/$M")" "$box/var/lib/olivares-package/scripts-contract" &&
+		grep -qx "manifest_mtime=$(stat -c %y "$box/$M" | tr ' ' '_')" "$box/var/lib/olivares-package/scripts-contract"
+}
+manifest_label() { cat "$box/state/label-$(stat -c %i "$box/$M")" 2>/dev/null || echo "the staging directory's"; }
+policy_label=system_u:object_r:olivares_var_lib_t:s0
+for how in 'deb configure' 'deb configure 1.0' 'rpm 1' 'rpm 2'; do
+	case_id="SELinux label of the placed manifest: $how, the policy package not in the transaction"
+	new_box "manifest-label-${how// /-}"
+	case "$how" in *' 1.0'|*' 2') seed_install "${how%% *}" new || continue ;; *) ship "${how%% *}" ;; esac
+	rm -f "$box"/state/label-*
+	# shellcheck disable=SC2086
+	run new postinstall.sh ${how#* }
+	if [[ "$last_rc" != 0 ]]; then not_ok "$case_id: rc=$last_rc $(tail -1 "$last_out.stderr" 2>/dev/null)"
+	elif [[ "$(manifest_label)" != "$policy_label" ]]; then not_ok "$case_id: the manifest has $(manifest_label) label, want $policy_label"
+	elif grep -qE "^(chcon|restorecon) .*$box/$M\$" "$box/calls"; then not_ok "$case_id: root relabeled the name in the data directory"
+	elif ! package_contract_names_manifest; then not_ok "$case_id: the contract marker does not name the placed manifest"
+	else ok "$case_id: $policy_label, given before the rename"; fi
+done
+for fails in matchpathcon chcon; do
+	case_id="SELinux label of the placed manifest: a failing $fails is reported and the package step completes"
+	new_box "manifest-label-$fails-fails"
+	seed_install rpm new || continue
+	: >"$box/state/$fails-fails"
+	run new postinstall.sh 2
+	if [[ "$last_rc" != 0 ]]; then not_ok "$case_id: rc=$last_rc, want 0"
+	elif [[ ! -f "$box/$M" ]]; then not_ok "$case_id: no manifest in place"
+	elif ! grep -qF "could not give $box/$M its SELinux label" "$last_out.stderr"; then not_ok "$case_id: nothing on stderr names the manifest"
+	else ok "$case_id: rc=0, the manifest named on stderr"; fi
+done
+case_id="SELinux label of the placed manifest: a host with SELinux disabled labels nothing and warns of nothing"
+new_box manifest-label-disabled
+if seed_install rpm new; then
+	: >"$box/state/selinux-disabled"
+	run new postinstall.sh 2
+	if [[ "$last_rc" != 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif grep -qE '^(matchpathcon|chcon) ' "$box/calls"; then not_ok "$case_id: a label was looked up or set"
+	elif grep -q 'SELinux label' "$last_out.stderr"; then not_ok "$case_id: warned about a label"
+	else ok "$case_id"; fi
+fi
 case_id="m2-2 install-manifest.json: the data directory on its own filesystem gets the manifest from the product's placement helper"
 # The appliance: /var/lib/olivares is its own volume, so root's staging cannot be renamed into it (the regression, measured:
 # 'refused: manifest-staging-cross-filesystem' on every install, upgrade and edition swap). The product's helper writes
@@ -2763,7 +2865,15 @@ grep -q '^olivares:' "$OLIVARES_TEST_BOX/etc/passwd" || printf 'olivares:x:990:9
 STUB
 	/usr/bin/chmod 0755 "$box/bin/systemd-sysusers"
 	if [[ "${1-}" == classic ]]; then classic_tools; fi
-	printf '#!/bin/sh\nprintf "groupadd %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nprintf "olivares:x:990:\\n" >>"$OLIVARES_TEST_BOX/etc/group"\n' >"$box/bin/groupadd"
+	cat >"$box/bin/groupadd" <<'STUB'
+#!/bin/sh
+printf 'groupadd %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+gid=990
+while [ $# -gt 0 ]; do
+	case "$1" in --gid) gid=${2:-990}; shift 2 ;; *) shift ;; esac
+done
+printf 'olivares:x:%s:\n' "$gid" >>"$OLIVARES_TEST_BOX/etc/group"
+STUB
 	printf '#!/bin/sh\nprintf "useradd %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nprintf "olivares:x:990:990:Olivares AI:/var/lib/olivares:/usr/sbin/nologin\\n" >>"$OLIVARES_TEST_BOX/etc/passwd"\n' >"$box/bin/useradd"
 	/usr/bin/chmod 0755 "$box/bin/groupadd" "$box/bin/useradd"
 }
@@ -2772,7 +2882,7 @@ STUB
 classic_tools() {
 	rm -f "$box/bin/systemd-sysusers"
 	sys_path="$box/sys"; mkdir -p "$sys_path"
-	for t in sh cat cut grep tr printf rm mv stat id sed awk head; do p=$(command -v "$t") && ln -sf "$p" "$sys_path/$t"; done
+	for t in sh cat cut grep tr printf rm mv stat id sed awk head sleep install; do p=$(command -v "$t") && ln -sf "$p" "$sys_path/$t"; done
 }
 for fmt in deb rpm; do
 	for mech in sysusers classic; do
@@ -2794,8 +2904,7 @@ for fmt in deb rpm; do
 	elif [[ "$mech" == sysusers ]] && { grep -qE '^(groupadd|useradd) ' <<<"$created" || ! grep -qx 'systemd-sysusers -' <<<"$created" ||
 		! grep -qx 'sysusers< g olivares -' <<<"$created" || ! grep -qxF "sysusers< u olivares - \"Olivares AI\" $box/var/lib/olivares /usr/sbin/nologin" <<<"$created"; }; then
 		not_ok "$case_id: the accounts were not created by systemd-sysusers alone: $(tr '\n' ';' <<<"$created")"
-	elif [[ "$fmt" == rpm && "$pre_subids" != 2 ]]; then not_ok "$case_id: %pre did not allocate a subordinate uid and gid range ($pre_subids of 2)"
-	elif [[ "$fmt" == deb && "$pre_subids" != 0 ]]; then not_ok "$case_id: the deb pre-install script allocated subordinate ids"
+	elif [[ "$pre_subids" != 2 ]]; then not_ok "$case_id: preinstall did not allocate a subordinate uid and gid range ($pre_subids of 2)"
 	elif [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: post-install rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
 	elif ! grep -qx 'group_created=true' "$is_file" 2>/dev/null || ! grep -qx 'user_created=true' "$is_file"; then
 		not_ok "$case_id: install-state does not say the package created the accounts: $(tr '\n' ' ' <"$is_file" 2>/dev/null)"
@@ -2825,6 +2934,23 @@ refused_with() { # SLUG: the last run refused with that slug and created no user
 	if grep -qE '^(useradd|systemd-sysusers) ' "$box/calls" && grep -q '^olivares:' "$box/etc/passwd"; then not_ok "$case_id: a user was created by a refused install"; return; fi
 	if [[ -e "$box/run/olivares.pkg-accounts" ]]; then not_ok "$case_id: an accounts record was left"; return; fi
 	ok "$case_id"
+}
+account_in_use() { # the account of an installed package, its service running as it, and no subordinate ranges
+	printf 'olivares:x:996:996:Olivares AI:/var/lib/olivares:/usr/sbin/nologin\n' >"$box/etc/passwd"
+	printf 'olivares:x:996:\n' >"$box/etc/group"
+	: >"$box/etc/subuid"; : >"$box/etc/subgid"
+	printf '5651\n' >"$box/state/account-process"
+}
+accounts_now() { # the account files, their backups included, by name and content
+	(cd "$box/etc" && for f in passwd* group* shadow* gshadow* subuid* subgid*; do [[ ! -e "$f" ]] || sha256sum "$f"; done)
+}
+refused_unchanged() { # refused over the ranges; the account files as in $accounts_before; no range taken away on the way
+	local after
+	after=$(accounts_now)
+	if [[ "$after" != "$accounts_before" ]]; then
+		not_ok "$case_id: account files changed: $(diff <(printf '%s\n' "$accounts_before") <(printf '%s\n' "$after") | grep '^[<>]' | tr '\n' ' ')"
+	elif grep -q '^usermod .*--del-' "$box/calls"; then not_ok "$case_id: a range was taken away: $(grep '^usermod ' "$box/calls" | tr '\n' ';')"
+	else refused_with accounts-subids-not-allocated; fi
 }
 for fmt in deb rpm; do
 	pre=install; [[ "$fmt" == rpm ]] && pre=1
@@ -2864,8 +2990,7 @@ for fmt in deb rpm; do
 	elif ! grep -q 'Read-only file system' "$last_out.stderr"; then not_ok "$case_id: the cause is not named: $(tr '\n' ' ' <"$last_out.stderr")"
 	else refused_with accounts-not-created; fi
 
-	if [[ "$fmt" == rpm ]]; then
-	case_id="6j rpm a stale /etc/passwd.lock: refused before any account is created (usermod would fail in %post)"
+	case_id="6j $fmt a stale /etc/passwd.lock: refused before any account is created (usermod would fail in post-install)"
 	new_box "accounts-locked-$fmt"; accounts_absent
 	: >"$box/etc/passwd.lock"
 	run new preinstall.sh "$pre"
@@ -2873,7 +2998,129 @@ for fmt in deb rpm; do
 	elif ! grep -qF "sudo rm $box/etc/passwd.lock" "$last_out.stderr"; then not_ok "$case_id: the lock file is not named: $(tr '\n' ' ' <"$last_out.stderr")"
 	else refused_with accounts-locked; fi
 
-	case_id="6j rpm subordinate ids already assigned and a lock file: accepted, nothing changed"
+	case_id="6j $fmt an unlocked empty /etc/.pwd.lock does not refuse a fresh install"
+	new_box "accounts-pwdlock-unlocked-$fmt"; accounts_absent
+	: >"$box/etc/.pwd.lock"
+	run new preinstall.sh "$pre"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	else ok "$case_id"; fi
+
+	if [[ -r /proc/locks ]]; then
+	case_id="6j $fmt an actively held /etc/.pwd.lock: refused before any account is created"
+	new_box "accounts-pwdlock-held-$fmt"; accounts_absent
+	: >"$box/etc/.pwd.lock"
+	python3 -c 'import fcntl, sys, time; f=open(sys.argv[1],"a+"); fcntl.lockf(f.fileno(), fcntl.LOCK_EX|fcntl.LOCK_NB); open(sys.argv[2],"w").write("ok"); time.sleep(30)' "$box/etc/.pwd.lock" "$box/pwdlock.ready" &
+	_olv_lp=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -f "$box/pwdlock.ready" ]] && break; sleep 0.1; done
+	run new preinstall.sh "$pre"
+	kill "$_olv_lp" 2>/dev/null || true; wait "$_olv_lp" 2>/dev/null || true
+	if grep -qE '^(groupadd|useradd|systemd-sysusers|usermod) ' "$box/calls"; then not_ok "$case_id: an account tool ran: $(tr '\n' ';' <"$box/calls")"
+	elif ! grep -qF "$box/etc/.pwd.lock is held by " "$last_out.stderr"; then not_ok "$case_id: the lock message is wrong: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif grep -qF 'sudo rm' "$last_out.stderr"; then not_ok "$case_id: live lock message advised sudo rm: $(tr '\n' ' ' <"$last_out.stderr")"
+	else refused_with accounts-locked; fi
+
+	case_id="6j $fmt a brief /etc/.pwd.lock (2 s) is waited out and accepted"
+	new_box "accounts-pwdlock-brief-$fmt"; accounts_absent
+	: >"$box/etc/.pwd.lock"
+	python3 -c 'import fcntl, sys, time; f=open(sys.argv[1],"a+"); fcntl.lockf(f.fileno(), fcntl.LOCK_EX|fcntl.LOCK_NB); open(sys.argv[2],"w").write("ok"); time.sleep(2)' "$box/etc/.pwd.lock" "$box/pwdlock.ready" &
+	_olv_lp=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -f "$box/pwdlock.ready" ]] && break; sleep 0.1; done
+	run new preinstall.sh "$pre"
+	wait "$_olv_lp" 2>/dev/null || true
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	else ok "$case_id"; fi
+
+	case_id="6j $fmt a flock on /etc/.pwd.lock does not refuse a fresh install"
+	new_box "accounts-pwdlock-flock-$fmt"; accounts_absent
+	: >"$box/etc/.pwd.lock"
+	python3 -c 'import fcntl, sys, time; f=open(sys.argv[1],"a+"); fcntl.flock(f.fileno(), fcntl.LOCK_EX|fcntl.LOCK_NB); open(sys.argv[2],"w").write("ok"); time.sleep(30)' "$box/etc/.pwd.lock" "$box/pwdlock.ready" &
+	_olv_lp=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -f "$box/pwdlock.ready" ]] && break; sleep 0.1; done
+	run new preinstall.sh "$pre"
+	kill "$_olv_lp" 2>/dev/null || true; wait "$_olv_lp" 2>/dev/null || true
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	else ok "$case_id"; fi
+	else
+	ok "6j $fmt /etc/.pwd.lock held/brief/flock cells # SKIP cannot read /proc/locks"
+	fi
+
+	case_id="6j $fmt a /etc/passwd.lock naming a dead pid does not refuse (usermod clears it)"
+	new_box "accounts-locked-deadpid-$fmt"; accounts_absent
+	(exit 0) & _olv_dp=$!; wait "$_olv_dp" 2>/dev/null || true
+	printf '%s\0' "$_olv_dp" >"$box/etc/passwd.lock"
+	run new preinstall.sh "$pre"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	else ok "$case_id"; fi
+
+	case_id="6j $fmt empty /etc/group.lock and /etc/gshadow.lock do not refuse (usermod does not take them)"
+	new_box "accounts-locked-group-$fmt"; accounts_absent
+	: >"$box/etc/group.lock"; : >"$box/etc/gshadow.lock"
+	run new preinstall.sh "$pre"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	else ok "$case_id"; fi
+
+	case_id="6j $fmt a /etc/passwd.lock naming a live pid: waited out then refused without advising sudo rm"
+	new_box "accounts-locked-livepid-$fmt"; accounts_absent
+	sleep 30 & _olv_hp=$!
+	printf '%s\0' "$_olv_hp" >"$box/etc/passwd.lock"
+	run new preinstall.sh "$pre"
+	kill "$_olv_hp" 2>/dev/null || true; wait "$_olv_hp" 2>/dev/null || true
+	if grep -qE '^(groupadd|useradd|systemd-sysusers|usermod) ' "$box/calls"; then not_ok "$case_id: an account tool ran: $(tr '\n' ';' <"$box/calls")"
+	elif ! grep -qF "$box/etc/passwd.lock is held by process $_olv_hp" "$last_out.stderr"; then not_ok "$case_id: pid not named: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif grep -qF 'sudo rm' "$last_out.stderr"; then not_ok "$case_id: live lock message advised sudo rm: $(tr '\n' ' ' <"$last_out.stderr")"
+	else refused_with accounts-locked; fi
+
+	case_id="6j $fmt a lock file removed between existence test and read is not misreported as PID-less"
+	new_box "accounts-locked-race-$fmt"; accounts_absent
+	printf '#!/bin/sh\nexit 0\n' >"$box/bin/sleep"; /usr/bin/chmod 0755 "$box/bin/sleep"
+	mkdir -p "$box/sut" "$box/out"
+	rewrite "$new_dir/preinstall.sh" "$box/sut/new-preinstall.sh" "$box" || could_not_look "could not stage preinstall.sh"
+	printf '%s\0' "$$" >"$box/lock.src"
+	(
+		while [[ ! -f "$box/race.stop" ]] && kill -0 "$$" 2>/dev/null; do # $$ is this test: killed outright, it runs no trap
+			/usr/bin/ln "$box/lock.src" "$box/etc/passwd.lock" 2>/dev/null || true
+			/usr/bin/rm -f "$box/etc/passwd.lock" 2>/dev/null || true
+		done
+	) &
+	race_pid=$!
+	_olv_race_bad=
+	for _olv_i in $(seq 1 250); do
+		: >"$box/etc/passwd"; : >"$box/etc/group"; : >"$box/etc/subuid"; : >"$box/etc/subgid"
+		env OLIVARES_TEST_BOX="$box" PATH="$box/bin:/usr/bin:/bin" ${run_sh:-sh} "$box/sut/new-preinstall.sh" "$pre" >/dev/null 2>"$box/out/race.stderr" || true
+		if grep -qE 'exists with no process id|cannot open .*passwd\.lock' "$box/out/race.stderr"; then
+			_olv_race_bad="iter $_olv_i: $(tr '\n' ' ' <"$box/out/race.stderr")"
+			break
+		fi
+	done
+	: >"$box/race.stop"; wait "$race_pid" 2>/dev/null || true
+	race_pid=
+	/usr/bin/rm -f "$box/etc/passwd.lock"
+	if [[ -n "$_olv_race_bad" ]]; then not_ok "$case_id: $_olv_race_bad"
+	else ok "$case_id"; fi
+
+	case_id="6j $fmt ranges present, account absent, empty /etc/passwd.lock: accepted (lock-file loop skipped)"
+	new_box "accounts-locked-ranges-only-$fmt"; accounts_absent
+	printf 'olivares:300000:65536\n' >"$box/etc/subuid"; printf 'olivares:300000:65536\n' >"$box/etc/subgid"
+	: >"$box/etc/passwd.lock"
+	run new preinstall.sh "$pre"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	else ok "$case_id"; fi
+
+	case_id="6j $fmt usermod missing (along with userdel/groupdel) with ranges missing: refused before creating account"
+	new_box "accounts-no-usermod-early-$fmt"; accounts_absent
+	sys_path="$box/sys"; mkdir -p "$sys_path"
+	for _olv_t in sh cat cut grep tr printf rm mv stat id sed awk head sleep install; do
+		_olv_tp=$(command -v "$_olv_t" 2>/dev/null || true)
+		[[ -n "$_olv_tp" ]] && ln -sf "$_olv_tp" "$sys_path/$_olv_t"
+	done
+	rm -f "$box/bin/usermod" "$box/bin/userdel" "$box/bin/groupdel"
+	run new preinstall.sh "$pre"
+	sys_path=
+	if grep -qE '^(systemd-sysusers|groupadd|useradd) ' "$box/calls"; then not_ok "$case_id: account tool ran before usermod check: $(tr '\n' ';' <"$box/calls")"
+	elif grep -q '^olivares:' "$box/etc/passwd" "$box/etc/group"; then not_ok "$case_id: orphaned olivares account left behind"
+	else refused_with accounts-tools-missing; fi
+
+	case_id="6j $fmt subordinate ids already assigned and a lock file: accepted, nothing changed"
 	new_box "accounts-locked-subids-$fmt"
 	printf 'olivares:x:996:996::/var/lib/olivares:/usr/sbin/nologin\n' >"$box/etc/passwd"
 	printf 'olivares:x:996:\n' >"$box/etc/group"
@@ -2884,7 +3131,7 @@ for fmt in deb rpm; do
 	elif grep -qE '^(groupadd|useradd|systemd-sysusers|usermod) ' "$box/calls"; then not_ok "$case_id: the account was changed"
 	else ok "$case_id"; fi
 
-	case_id="6j rpm usermod cannot allocate the subordinate ids: refused, and the accounts it made are removed"
+	case_id="6j $fmt usermod cannot allocate the subordinate ids: refused, and the accounts it made are removed"
 	new_box "accounts-subids-fail-$fmt"; accounts_absent
 	printf '#!/bin/sh\nprintf "usermod %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\necho "usermod: cannot lock /etc/subuid; try again later." >&2\nexit 1\n' >"$box/bin/usermod"
 	printf '#!/bin/sh\nprintf "groupdel %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\n' >"$box/bin/groupdel"
@@ -2893,7 +3140,59 @@ for fmt in deb rpm; do
 	if ! grep -q '^userdel olivares' "$box/calls" || ! grep -q '^groupdel olivares' "$box/calls"; then not_ok "$case_id: the accounts the script created were left: $(tr '\n' ';' <"$box/calls")"
 	elif ! grep -q 'cannot lock /etc/subuid' "$last_out.stderr"; then not_ok "$case_id: the cause is not named: $(tr '\n' ' ' <"$last_out.stderr")"
 	else refused_with accounts-subids-not-allocated; fi
-	fi
+
+	case_id="6j $fmt pre-existing group olivares survives rollback when usermod fails on Podman top-of-space range"
+	new_box "accounts-subids-keep-group-$fmt"; accounts_absent
+	printf 'olivares:x:997:\n' >"$box/etc/group"
+	printf 'containers:2147483647:2147483648\n' >"$box/etc/subuid"
+	printf 'containers:2147483647:2147483648\n' >"$box/etc/subgid"
+	printf '#!/bin/sh\nprintf "usermod %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\necho "usermod: invalid subordinate uid range '\''4294967295-4295032830'\''" >&2\nexit 1\n' >"$box/bin/usermod"
+	/usr/bin/chmod 0755 "$box/bin/usermod"
+	run new preinstall.sh "$pre"
+	if ! grep -qx 'olivares:x:997:' "$box/etc/group"; then not_ok "$case_id: pre-existing group olivares (gid 997) was lost: $(cat "$box/etc/group")"
+	elif grep -q '^olivares:' "$box/etc/passwd"; then not_ok "$case_id: created user olivares was not removed"
+	elif grep -q '^groupdel olivares' "$box/calls"; then not_ok "$case_id: groupdel ran on a pre-existing group"
+	else refused_with accounts-subids-not-allocated; fi
+
+	# An account that existed before the run, as on an upgrade: whichever range is refused, the account files stay as
+	# they were, byte for byte, also while the service runs as the account, when usermod takes no range back.
+	for _olv_k in uids gids; do
+	case_id="6j $fmt existing account in use, no ranges, the $_olv_k range refused: the account files are unchanged"
+	new_box "accounts-subids-refused-$_olv_k-$fmt"; account_in_use
+	: >"$box/state/refuse-$_olv_k"
+	accounts_before=$(accounts_now)
+	run new preinstall.sh "$pre"
+	if ! grep -q "cannot lock /etc/sub${_olv_k%s}" "$last_out.stderr"; then not_ok "$case_id: the cause is not named: $(tr '\n' ' ' <"$last_out.stderr")"
+	else refused_unchanged; fi
+
+	case_id="6j $fmt existing account in use, the cause of the refused $_olv_k range removed: both ranges in one call"
+	rm -f "$box/state/refuse-$_olv_k"; : >"$box/calls"
+	run new preinstall.sh "$pre"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(cat "$box/etc/subuid" "$box/etc/subgid")" != $'olivares:100000:65536\nolivares:100000:65536' ]]; then
+		not_ok "$case_id: ranges: $(tr '\n' ' ' <"$box/etc/subuid") / $(tr '\n' ' ' <"$box/etc/subgid")"
+	elif [[ "$(grep '^usermod ' "$box/calls")" != 'usermod --add-subuids 100000-165535 --add-subgids 100000-165535 olivares' ]]; then
+		not_ok "$case_id: usermod calls: $(grep '^usermod ' "$box/calls" | tr '\n' ';')"
+	else ok "$case_id"; fi
+	done
+
+	# No process here, so a range a refusal took away would be gone: the administrator's own ranges must survive it.
+	case_id="6j $fmt the administrator's own uid ranges, the gid range refused: no range is taken away"
+	new_box "accounts-subids-admin-ranges-$fmt"; account_in_use
+	rm -f "$box/state/account-process"
+	printf 'olivares:300000:65536\nother:400000:65536\nolivares:500000:1000\n' >"$box/etc/subuid"
+	: >"$box/state/refuse-gids"
+	accounts_before=$(accounts_now)
+	run new preinstall.sh "$pre"
+	refused_unchanged
+
+	case_id="6j $fmt absent /etc/subuid and /etc/subgid, the gid range refused: neither file nor a backup of it is left"
+	new_box "accounts-subids-no-new-file-$fmt"; accounts_absent
+	rm -f "$box/etc/subuid" "$box/etc/subgid"
+	: >"$box/state/refuse-gids"
+	accounts_before=$(accounts_now)
+	run new preinstall.sh "$pre"
+	refused_unchanged
 
 	case_id="6j $fmt an account only a directory service answers for, fresh install: refused"
 	new_box "accounts-nss-fresh-$fmt"
@@ -3007,6 +3306,14 @@ package_state_back() { # the package state the %post wrote, in place again for t
 		[[ "$(sed -n 's/^manifest_ino=//p' "$marker")" == "$(stat -c %i "$box/$M")" ]]
 }
 
+case_id="6h rpm swap: the placed manifest has the policy's SELinux label with no policy package in the transaction"
+if swap_box swap-manifest-label new enabled active; then
+	rm -f "$box"/state/label-*
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(manifest_label)" != "$policy_label" ]]; then not_ok "$case_id: the manifest has $(manifest_label) label, want $policy_label"
+	else ok "$case_id"; fi
+fi
 case_id="6h rpm swap of a running, enabled olivares: enabled and running again, nothing claimed early"
 if swap_box swap-running new enabled active; then
 	rpm_swap new

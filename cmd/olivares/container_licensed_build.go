@@ -343,11 +343,7 @@ func prepareLicensedBuild(ctx context.Context, dataDir, self string, stderr io.W
 	if err != nil {
 		running := appliedLicensedVersion(dataDir)
 		fmt.Fprintf(stderr, "olivares: %s\n", licensedBuildPendingMessage(ed, version, running, err))
-		code := "licensed_build_pending"
-		if errors.Is(err, errOTAVolumeNoexec) {
-			code = errOTAVolumeNoexec.Error()
-		}
-		writeLicensedBuildStatus(dataDir, activation.SwitchPhaseChecking, ed, licensedBuildPendingMessage(ed, version, running, err), code)
+		writeLicensedBuildStatus(dataDir, activation.SwitchPhaseChecking, ed, licensedBuildPendingMessage(ed, version, running, err), otaVolumeCode(err, "licensed_build_pending"))
 		return
 	}
 	fmt.Fprintf(stderr, "olivares: %s %s is in the data volume\n", editionTitle(ed), m.Version)
@@ -649,8 +645,8 @@ func containerSwitchRefusal(dataDir, edition string, err error) error {
 	running := appliedLicensedVersion(dataDir)
 	writeLicensedBuildStatus(dataDir, activation.SwitchPhaseChecking, edition, licensedBuildPendingMessage(edition, version, running, err), "licensed_build_pending")
 	switch {
-	case errors.Is(err, errOTAVolumeNoexec):
-		return fmt.Errorf("the license is activated, but the data volume is mounted noexec, so the licensed build cannot run from it: mount it without noexec, or run the licensed image from your own registry (%w)", err)
+	case errors.Is(err, errOTAVolumeNoexec), errors.Is(err, errOTAVolumeUnsafe):
+		return fmt.Errorf("the license is activated, but %w", licensedBuildVolumeRefusal(err))
 	default:
 		return fmt.Errorf("the license is activated, but the licensed build %s could not be put in the data volume: %w; the server fetches it by itself as soon as it can", version, err)
 	}
@@ -661,7 +657,7 @@ func containerSwitchRefusal(dataDir, edition string, err error) error {
 // image's version. token is the channel credential the activation returned.
 func containerSwitchPreflight(ctx context.Context, dataDir, edition, token string) error {
 	if err := probeVolumeExec(dataDir); err != nil {
-		return fmt.Errorf("the data volume is mounted noexec, so the licensed build cannot run from it: mount it without noexec, or run the licensed image from your own registry (%w)", err)
+		return licensedBuildVolumeRefusal(err)
 	}
 	client := newUpgradeClient(2 * time.Minute)
 	client.CheckRedirect = refuseGatedRedirect

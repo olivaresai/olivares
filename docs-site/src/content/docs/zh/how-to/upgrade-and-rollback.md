@@ -25,7 +25,7 @@ description: >-
 | deb、rpm、apk 或 AUR 软件包 | 包管理器。 在使用 systemd 的 deb 和 rpm 主机上，升级和版本切换会在 `/var/lib/olivares/backups/pre-upgrade/` 下创建本地迁移前快照（保留最近 3 个；PostgreSQL 主机需要 `/etc/olivares/olivares.env` 中的 `--admin-dsn` 和 `pg_dump`；相同版本的重新安装不需要）。 [从软件包安装](/zh/how-to/install-from-packages/) |
 | 主机上的二进制文件、systemd（非软件包安装） | `olivares upgrade`——本页 |
 | Olivares AI Engineer 或 Olivares AI Business 构建 | 在 deb 或 rpm 安装上，使用软件包管理器，从激活保持续期的已授权软件包渠道更新（[更新到更高版本](/zh/how-to/install-a-license/#更新到更高版本)）；`olivares upgrade` 在那里会被拒绝。在二进制文件或容器安装上，使用 `olivares upgrade --edition engineer` 或 `--edition business`，需要有效许可证。Engineer 与 Business 是同一个带许可证的构建。带许可证的构建对单独的 `olivares upgrade` 也同样处理：它从不从只提供 Community 的公共渠道安装，否则替换会丢失该版本。[安装许可证](/zh/how-to/install-a-license/) |
-| Docker 或 Podman 容器 | 拉取新版本的镜像，并在同一数据卷上重新创建容器。已激活 Olivares AI Engineer 或 Olivares AI Business 的容器会在开始提供服务前，把新版本的已授权构建下载到数据卷（数据目录下的 `ota/`）；在该构建不可用期间，它运行已有的已授权构建。在容器中运行 `olivares upgrade` 也会把更新的版本安装到 `ota/`，镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。[Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose) |
+| Docker 或 Podman 容器 | 拉取新版本的镜像，并在同一数据卷上重新创建容器。已激活 Olivares AI Engineer 或 Olivares AI Business 的容器会在开始提供服务前，把新版本的已授权构建下载到数据卷（数据目录下的 `ota/`）；在该构建不可用期间，它运行已有的已授权构建。在容器中运行 `olivares upgrade` 也会把更新的版本安装到 `ota/`，镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。只有当 `ota/` 属于引擎所用的账户时，其中的内容才会运行。引擎会收回 `ota/` 的所属组和其他用户的写权限；如果数据卷不允许这样做，或 `ota/` 属于其他账户，每次启动都会在日志中记录原因并运行镜像中的二进制文件，`olivares upgrade` 也会拒绝该目录。请以引擎所用的账户在容器中运行命令，不要使用其他账户。[Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose) |
 | Kubernetes / Helm (Olivares AI Business) | 设置镜像，让 operator 执行滚动更新。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次协调会撤销它。 |
 
 ## 首先阅读计划

@@ -364,7 +364,7 @@ rm -f "$olv_accounts_record"
 # account's rootless Podman (sandboxes, container sessions) needs a range in each file
 # to unpack an image's files owned by other users; retain administrator assignments on
 # upgrade. Allocate beyond all existing ranges, never a fixed range that might belong to
-# another user. On RPM, preinstall.sh (%pre) allocates them before the unpack, where a
+# another user. On RPM and deb, preinstall.sh allocates them before the unpack, where a
 # failure refuses the install; this finds them there and changes nothing.
 if [ "$format" = rpm ] || [ "$format" = deb ]; then
   for olv_id_kind in uids gids; do
@@ -543,6 +543,13 @@ else
     refuse manifest-rename-unsupported "mv here has no -T (no-target-directory)"
   fi
   rm -f "$package_state_dir/.mv-probe-b"
+  # A rename keeps the SELinux label the staging directory gave the file. The policy package relabels the data
+  # directory only when it is in the transaction itself, so the stage gets the final name's label here, before the
+  # rename: afterwards root would relabel a name the service account can replace. A host without SELinux has no label.
+  if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled &&
+    ! { olv_label=$(matchpathcon -n -m file "$olivares_manifest") && chcon "$olv_label" "$olivares_stage"; }; then
+    echo "olivares package: could not give $olivares_manifest its SELinux label; it keeps the label of $package_state_dir until it is relabeled (restorecon $olivares_manifest)" >&2
+  fi
   olv_placed_ino=$(stat -c %i "$olivares_stage")
   olv_placed_mtime=$(stat -c %y "$olivares_stage" | tr ' ' '_')
   if ! mv -T "$olivares_stage" "$olivares_manifest"; then

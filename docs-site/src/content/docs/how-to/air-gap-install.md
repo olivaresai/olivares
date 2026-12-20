@@ -146,7 +146,7 @@ Verification executes fail-closed in this strict order:
 
 #### Air-gapped Server edition switch (Community to Enterprise)
 
-On an air-gapped Olivares AI Server appliance switching from Community to Enterprise (the Server must already run Olivares AI Server 1.0.4<!-- release-fixed --> or newer; earlier releases lack `olivares airgap` and air-gap mode in `olivares-entitled-repo`):
+On an air-gapped Olivares AI Server appliance switching from Community to Enterprise (the Server must already run a release newer than Olivares AI Server 1.0.0<!-- release-fixed -->, which lacks `olivares airgap` and air-gap mode in `olivares-entitled-repo`):
 
 1. **Copy the kit into a root-owned `0700` directory and verify that copy offline** so the file cannot change on the courier medium between verification and extraction:
 
@@ -218,7 +218,7 @@ sudo -E olivares airgap import \
   --yes
 ```
 
-*(Switching a standalone Community binary installation to Enterprise offline is not covered in 1.0.4<!-- release-fixed -->.)*
+*(Switching a standalone Community binary installation to Enterprise offline is not covered.)*
 
 ### Mirror into your private registry by digest
 

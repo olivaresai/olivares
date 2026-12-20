@@ -23,7 +23,8 @@
 # release's files as its install line does) with
 # the package manager alone (no manual relabel), checks that the release's policy package came with it and that SELinux
 # holds the module it ships, checks that every file under the data directory and the registered
-# folders carries the label the installed policy gives it (restorecon -n finds nothing to change), and walks again.
+# folders carries the label the installed policy gives it (restorecon -n finds nothing to change), walks again, and
+# then installs the product package again without the policy package and checks the labels again (rpm).
 # The census window then starts at the upgrade.
 #
 # usage: confinement-gate.sh --system almalinux-10|rocky-10|fedora-44|opensuse-leap-16|debian-13|ubuntu-24.04
@@ -178,6 +179,13 @@ if [[ ${1:-} == guest ]]; then
       result "FAIL SELinux does not hold the module the release's policy package ships (sha256:$shipped)"
     say "loaded: the module olivares at priority 200 is the one the release ships (sha256:$shipped)"
   }
+  # rpm: every file of the data directory and of the registered folders has the label the installed policy gives it.
+  labels_check() {
+    local changed
+    changed=$(restorecon -nRv /var/lib/olivares /srv/w-plain /srv/w-git /srv/w-skills 2>&1 | head -50 || true)
+    [[ -z $changed ]] || { printf '%s\n' "$changed"; result "FAIL labels left wrong $1 (restorecon -n would change them)"; }
+    say "labels $1: restorecon -n finds nothing to change under the data directory and the registered folders"
+  }
   # rpm: erasing the packages after the walk labeled its folders as INSTALL.md says leaves SELinux no module of
   # olivares and no file-context record of its types (a record names the module, and semodule refused to remove it:
   # measured on openSUSE Leap 16.0), prints nothing about a script the system does not have, and the release installs
@@ -231,12 +239,21 @@ if [[ ${1:-} == guest ]]; then
     if [[ $family == rpm ]]; then
       homes=$(find /var/lib/olivares/accounts -path '*/profile-homes' -prune -exec ls -dZ {} + 2> /dev/null | head -20 || true)
       say "profile homes the previous release wrote, as labeled after the upgrade: ${homes:-none}"
-      changed=$(restorecon -nRv /var/lib/olivares /srv/w-plain /srv/w-git /srv/w-skills 2>&1 | head -50 || true)
-      [[ -z $changed ]] || { printf '%s\n' "$changed"; result "FAIL labels the upgrade left wrong (restorecon -n would change them)"; }
-      say "labels: restorecon -n finds nothing to change under the data directory and the registered folders"
+      labels_check "after the upgrade"
     fi
     # shellcheck disable=SC2086
     python3 "$walk" ${steps:-sessions tool_starts terminal skills backup reload} || result "FAIL a journey failed after the upgrade"
+    if [[ $family == rpm ]]; then
+      # The policy package relabels the data directory at the end of its own transaction, which hides a label the
+      # product's scriptlets leave wrong. Whether the policy moved above depends on the two releases, so the product
+      # package alone is installed again here: its scriptlets run as an upgrade's and the policy package does not move.
+      products=()
+      for f in "$kit"/packages/*.rpm; do [[ ${f##*/} == *selinux* ]] || products+=("$f"); done
+      say "installing the product package again, without the policy package: ${products[*]##*/}"
+      rpm -U --replacepkgs --nosignature "${products[@]}" || result "FAIL the product package did not install again"
+      start || result "FAIL olivares did not answer after the product package was installed again"
+      labels_check "after the product package alone"
+    fi
     if [[ -n ${GATE_ROLLBACK:-} ]]; then
       # The upgrade guide's systemd rollback: the previous package by the package manager's downgrade; the policy
       # package is not named, so the new policy stays loaded under the previous engine.

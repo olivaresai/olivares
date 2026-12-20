@@ -316,15 +316,17 @@ def guard_of(job, next_key):
     assert len(found) == 1, job
     return found[0]
 
-def runs(expression, repo, private, profile, event, label="", draft=False, macos=None):
+def runs(expression, repo, private, profile, event, label="", draft=False, macos=None, head_repo="", head_ref=""):
     py = expression.replace("inputs.draft_release != ''", "DRAFT").replace("inputs.macos", "MACOS")
+    py = py.replace("github.event.pull_request.head.repo.full_name", "HEAD_REPO").replace("github.head_ref", "HEAD_REF")
     for name, value in (("github.event.repository.private", "PRIVATE"), ("github.repository", "REPO"),
                         ("vars.OLIVARES_RELEASE_PROFILE", "PROFILE"), ("github.event.label.name", "LABEL"),
                         ("github.event_name", "EVENT")):
         py = py.replace(name, value)
     py = re.sub(r"!(?!=)", " not ", py.replace("&&", " and ").replace("||", " or "))
     return bool(eval(py, {"__builtins__": {}}, {"REPO": repo, "PRIVATE": private, "PROFILE": profile, "EVENT": event,
-                                                "LABEL": label, "DRAFT": draft, "MACOS": macos}))
+                                                "LABEL": label, "DRAFT": draft, "MACOS": macos, "HEAD_REPO": head_repo,
+                                                "HEAD_REF": head_ref, "startsWith": lambda text, start: text.startswith(start)}))
 
 linux_if = guard_of("linux-installer", "runs-on:")
 macos_if = guard_of("macos-installer", "runs-on:")
@@ -362,6 +364,20 @@ for repo, private, profile, event, draft, macos, want in (
 ):
     got = runs(macos_if, repo, private, profile, event, draft=draft, macos=macos)
     assert got == want, f"macos-installer on {event} in {repo} (private={private}, draft={draft}, macos={macos}): runs={got}, want {want}"
+# The release pull request: macOS builds and installs the candidate before the tag exists. Only a pull request in the
+# public repository whose branch is that repository's own release/*: never a fork's, whatever it names its branch.
+for repo, private, event, head_repo, head_ref, want in (
+    (PUB, False, "pull_request", PUB, "release/1.0.5", True),
+    (PUB, False, "pull_request", FORK, "release/1.0.5", False),
+    (PUB, False, "pull_request", PUB, "sync/20261219T1200Z", False),
+    (PUB, False, "pull_request", PUB, "fix/release/1.0.5", False),
+    (PUB, True, "pull_request", PUB, "release/1.0.5", False),
+    (FORK, False, "pull_request", FORK, "release/1.0.5", False),
+    (DEV, True, "pull_request", DEV, "release/1.0.5", False),
+    (PUB, False, "release", PUB, "release/1.0.5", False),
+):
+    got = runs(macos_if, repo, private, "preprod", event, head_repo=head_repo, head_ref=head_ref)
+    assert got == want, f"macos-installer on {event} of {head_repo}:{head_ref} in {repo} (private={private}): runs={got}, want {want}"
 # THE CANDIDATE ARCHIVE IS EVALUATED TOO. A pull request packages this head's own installer archive and
 # installs from it. A dispatch in the PRIVATE repository does the same when its `candidate` input is true, so
 # a release candidate that is not published yet can qualify its own installers (a dispatch without it downloads
@@ -438,10 +454,12 @@ for token in ('apt-get install -y "$dir/$pkg"', 'dnf install -y "$dir/$pkg"',
 # The input exists, is a boolean and defaults to the published-release path.
 dispatch_inputs = workflow.split("workflow_dispatch:", 1)[1].split("\n  release:", 1)[0]
 assert re.search(r"candidate:\n(?:        .*\n)*?        type: boolean\n        default: false", dispatch_inputs), "candidate input"
-# The macOS leg is billed at the macOS rate: same repository guard, maintainer dispatch or the release train's
-# qualification of a draft only, and in a private repository only when the train's dispatch asks for it.
-macos_guard = ("if: (github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos)"
-               " && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')")
+# The macOS leg: same repository guard, maintainer dispatch, the release train's qualification of a draft or the
+# public release pull request, and in a private repository only when the train's dispatch asks for it.
+macos_guard = ("if: ((github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos)"
+               " && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'))"
+               " || (github.event_name == 'pull_request' && !github.event.repository.private && github.repository == 'olivaresai/olivares'"
+               " && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/'))\n")
 assert workflow.split("macos-installer:")[1].split("runs-on:")[0].count(macos_guard) == 1
 for family, image in (
     ("debian", "debian:stable-slim"), ("ubuntu", "ubuntu:24.04"),

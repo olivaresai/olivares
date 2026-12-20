@@ -38,7 +38,7 @@ func startsApplied(t *testing.T, f *updFixture, dataDir, image string) string {
 	var execed string
 	var warn strings.Builder
 	if err := handOverToApplied(dataDir, image, ed25519.PublicKey(raw), io.Discard, &warn, func(p string) error {
-		execed = p
+		execed = execedFile(p)
 		return nil
 	}); err != nil {
 		t.Fatalf("hand-over: %v", err)

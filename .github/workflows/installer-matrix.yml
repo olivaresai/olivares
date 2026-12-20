@@ -1,10 +1,10 @@
-# Purpose: Builds the candidate archive and exercises Linux installation across the declared families; dispatch also qualifies macOS.
+# Purpose: Builds the candidate archive and exercises Linux installation across the declared families; dispatch and the release pull request also qualify macOS.
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # DIST-24-05. This is an installer/userland qualification, not a native-package
 # repository qualification. Linux uses five real container userlands; macOS uses
-# a hosted runner, on a maintainer dispatch only (it is billed at the macOS rate). A missing public-release network path returns the third answer
+# a hosted runner, on a maintainer dispatch and on the public release pull request (below). A missing public-release network path returns the third answer
 # after a dry-run and never turns into a green content assertion. Pull requests
 # use their own archives, which are unsigned development payloads.
 name: installer-matrix
@@ -259,16 +259,18 @@ jobs:
 
   macos-installer:
     name: macos-installer
-    # A hosted macOS runner is the only native macOS machine there is, and it is billed at the
-    # macOS rate, so it runs on a maintainer dispatch only (release.yml dispatches this workflow
-    # after each publication). No pull_request or release event starts it.
+    # A hosted macOS runner is the only native macOS machine there is, and a private repository is billed for it
+    # at the macOS rate. It runs on a maintainer dispatch (release.yml dispatches this workflow after each
+    # publication) and on the release pull request: a pull request in olivaresai/olivares whose branch is that
+    # repository's own release/*. There it builds and installs the candidate before the tag exists. No fork, no
+    # other branch and no release event starts it.
     # In a private repository only when the release train's dispatch passes macos=true (once, in the rehearsal
     # before the switch): hosted macOS minutes count at a multiple, and our runners cannot run macOS (otherwise
     # the linux-installer job writes that reason to its job summary). There the label comes from the repository's
     # CI_RUNNER_MACOS variable, never from this file: a private repository names no hosted label of its own.
     # Unset, the job has no runner and does not start: it never falls back to CI_RUNNER, a Linux pool that
     # cannot qualify a macOS installer.
-    if: (github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos) && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
+    if: ((github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos) && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')) || (github.event_name == 'pull_request' && !github.event.repository.private && github.repository == 'olivaresai/olivares' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/'))
     runs-on: ${{ !github.event.repository.private && 'macos-15' || vars.CI_RUNNER_MACOS }}
     timeout-minutes: 80
     steps:

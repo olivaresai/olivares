@@ -10,7 +10,7 @@
 # is emitted cleanly unsigned (verified via SHA-256 / cosign), and never minted with a TEST cert.
 #
 # release
-#   packaging/windows/build-installer.sh --deb dist/olivares_1.0.4_linux_amd64.deb --out dist/windows
+#   packaging/windows/build-installer.sh --deb dist/olivares_1.0.5_linux_amd64.deb --out dist/windows
 # /release
 #
 # Signing: --pfx <file.p12> --pass-file <file> signs with that commercial certificate (the

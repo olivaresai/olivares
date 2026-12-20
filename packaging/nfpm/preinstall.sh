@@ -12,11 +12,15 @@
 # non-zero exit makes dpkg abort the unpack and rpm skip the package, so the installed version, its
 # files and its running service stay as they are. Fresh installs, Debian same-version reinstalls
 # (upgrade VER VER), Debian reinstalls of a removed package (install OLD), edition swaps (install /
-# %pre 1) and abort-upgrade are never refused here: on an edition swap apt removes the conflicting
-# package before preinst runs and dnf/rpm erases the old package even after %pre 1 fails, so
-# refusing in preinstall would leave neither edition installed. Edition-switch pre-checks run in
-# olivares edition-switch before invoking the package manager; manual swaps leave one edition
-# installed and cleanly stopped with one recovery message until the snapshot prerequisites are met.
+# %pre 1) and abort-upgrade are never refused by the PostgreSQL upgrade guard here: on an edition
+# swap apt removes the conflicting package before preinst runs and dnf/rpm erases the old package
+# even after %pre 1 fails, so refusing the swap there would leave neither edition installed. They
+# can still be refused below when the olivares account or its subordinate id ranges are missing and
+# cannot be created or are held locked after waiting, or by olv_selinux_guard on RPM; an upgrade,
+# reinstall or edition swap whose account and ranges already exist skips the lock check. Edition-
+# switch pre-checks run in olivares edition-switch before invoking the package manager; manual swaps
+# leave one edition installed and cleanly stopped with one recovery message until the snapshot
+# prerequisites are met.
 # Otherwise, on an RPM install that replaces another package of the family, it records the
 # service's state before the replacement (olv_replaced); and it creates the service group and user
 # when they do not exist (olv_accounts), so that the files unpacked next carry the owners the
@@ -332,60 +336,143 @@ case "${1-}" in
     fi
     ;;
 esac
-# On RPM systems the account also needs a subordinate uid and gid range (/etc/subuid, /etc/subgid) for the
-# rootless session runtime; useradd and systemd-sysusers give a system user none. They are allocated here,
-# beyond every existing range, so that a failure refuses the install before the unpack: allocated after it,
-# in postinstall.sh, a stale /etc/passwd.lock (which usermod honors and systemd-sysusers does not) failed
-# %post while rpm recorded the package installed (measured on AlmaLinux 10). A lock file that is already
-# there is refused before anything is created. Ranges an administrator assigned are kept.
+# On RPM and deb systems the account also needs a subordinate uid and gid range (/etc/subuid, /etc/subgid)
+# for the rootless session runtime; useradd and systemd-sysusers give a system user none. They are allocated
+# here, beyond every existing range, so that a failure refuses the install before the unpack: allocated after
+# it, in postinstall.sh, a PID-less /etc/passwd.lock (which usermod honors and systemd-sysusers does not)
+# failed post-install after the files were unpacked, leaving a half-configured deb or an rpm recorded
+# installed while the service never started. A lock held by a live process or an active POSIX/OFD lock on
+# /etc/.pwd.lock is waited out for up to 15 s (matching lckpwdf); a lock file with no PID is refused at once,
+# and a lock file naming a dead PID is left for usermod to clear. Ranges an administrator assigned are kept.
 olv_subids_missing() {
   ! grep -q '^olivares:' /etc/subuid 2>/dev/null || ! grep -q '^olivares:' /etc/subgid 2>/dev/null
 }
-olv_locked() { # a stale lock of the account files, or nothing; usermod would fail on it
-  for olv_lock in /etc/passwd.lock /etc/shadow.lock /etc/group.lock /etc/gshadow.lock /etc/subuid.lock /etc/subgid.lock; do
-    if [ -e "$olv_lock" ]; then
-      olv_accounts_why="accounts-locked $olv_lock exists, so the subordinate ids of the service account olivares cannot be allocated; if no account tool (useradd, usermod, passwd, vipw) is running, it is stale: remove it (sudo rm $olv_lock), then install this package again"
-      return 0
-    fi
-  done
+olv_lock_blocks() { # FILE: a lock file usermod does not clear itself; it removes one whose process is gone (shadow, commonio.c)
+  [ -e "$1" ] || return 1
+  # A running tool can unlink its lock between [ -e ] and opening it; treat a vanished lock as released,
+  # and group the redirection so the shell's open-failure diagnostic does not leak to stderr.
+  olv_lock_pid=$({ tr -d '\000' <"$1"; } 2>/dev/null) || return 1
+  case "$olv_lock_pid" in '' | 0 | *[!0-9]*) return 0 ;; esac
+  kill -0 "$olv_lock_pid" 2>/dev/null || return 1
+  olv_lock_waits=true
+  return 0
+}
+olv_locked() { # a lock usermod would fail on, or an active POSIX/OFD lock on /etc/.pwd.lock; olv_lock_waits says whether waiting can help
+  olv_lock_waits=false
+  if olv_subids_missing; then
+    for olv_lock in /etc/passwd.lock /etc/shadow.lock /etc/subuid.lock /etc/subgid.lock; do
+      if olv_lock_blocks "$olv_lock"; then
+        if [ "$olv_lock_waits" = true ]; then
+          olv_accounts_why="accounts-locked $olv_lock is held by process $olv_lock_pid, so the subordinate ids of the service account olivares cannot be allocated; wait for the running account tool (useradd, usermod, passwd, vipw) to finish, then install this package again"
+        else
+          olv_accounts_why="accounts-locked $olv_lock exists with no process id, so the subordinate ids of the service account olivares cannot be allocated; if no account tool (useradd, usermod, passwd, vipw) is running, remove it (sudo rm $olv_lock), then install this package again"
+        fi
+        return 0
+      fi
+    done
+  fi
+  # /etc/.pwd.lock is a permanent empty file on modern Linux; only an active POSIX or OFDLCK lock conflicts with lckpwdf/systemd-sysusers (not FLOCK).
+  if [ -e /etc/.pwd.lock ] && [ -r /proc/locks ]; then
+    olv_pwd_d=$(stat -c '%d' /etc/.pwd.lock 2>/dev/null || true)
+    olv_pwd_i=$(stat -c '%i' /etc/.pwd.lock 2>/dev/null || true)
+    case "$olv_pwd_d:$olv_pwd_i" in
+      :* | *: | *[!0-9:]*) ;;
+      *)
+        olv_pwd_maj=$(( (olv_pwd_d / 256) % 4096 ))
+        olv_pwd_min=$(( (olv_pwd_d % 256) + ((olv_pwd_d / 1048576) * 256) ))
+        olv_pwd_key=$(printf '%02x:%02x:%s' "$olv_pwd_maj" "$olv_pwd_min" "$olv_pwd_i")
+        olv_pwd_pid=$(awk -v k="$olv_pwd_key" '($2 == "POSIX" || $2 == "OFDLCK") && $6 == k { print $5; exit }' /proc/locks 2>/dev/null || true)
+        if [ -n "$olv_pwd_pid" ]; then
+          olv_lock_waits=true
+          olv_pwd_who="another process"
+          case "$olv_pwd_pid" in
+            '' | 0 | *[!0-9]*) ;;
+            *)
+              olv_pwd_comm=$({ tr -d '\000\r\n' <"/proc/$olv_pwd_pid/comm"; } 2>/dev/null) || olv_pwd_comm=
+              if [ -n "$olv_pwd_comm" ]; then
+                olv_pwd_who="process $olv_pwd_pid ($olv_pwd_comm)"
+              else
+                olv_pwd_who="process $olv_pwd_pid"
+              fi
+              ;;
+          esac
+          olv_accounts_why="accounts-locked /etc/.pwd.lock is held by $olv_pwd_who, so the service account olivares cannot be updated; wait for the running account tool (useradd, usermod, passwd, vipw, systemd-sysusers) to finish, then install this package again"
+          return 0
+        fi
+        ;;
+    esac
+  fi
   return 1
 }
 olv_undo_accounts() { # a refusal after olv_accounts leaves no account of its own making behind
-  if [ "${olv_user_created-false}" = true ]; then userdel olivares >/dev/null 2>&1 || true; fi
+  if [ "${olv_user_created-false}" = true ]; then
+    userdel olivares >/dev/null 2>&1 || true
+    # userdel also removes a same-named primary group without other members (USERGROUPS_ENAB): put back one this run did not create.
+    if [ "${olv_had_group-false}" = true ] && ! getent group olivares >/dev/null 2>&1; then
+      groupadd --system --gid "$olv_a_gid" olivares >/dev/null 2>&1 || true
+    fi
+  fi
   if [ "${olv_group_created-false}" = true ]; then groupdel olivares >/dev/null 2>&1 || true; fi
   rm -f /run/olivares.pkg-accounts 2>/dev/null || true
 }
 olv_subids() {
+  olv_subids_missing || return 0
   if ! command -v usermod >/dev/null 2>&1; then
-    olv_accounts_why="accounts-tools-missing usermod is not installed, so the subordinate ids of the service account olivares cannot be allocated; install it (Fedora, RHEL, AlmaLinux, Rocky Linux: sudo dnf install shadow-utils; openSUSE: sudo zypper install shadow), then install this package again"
+    olv_accounts_why="accounts-tools-missing usermod is not installed, so the subordinate ids of the service account olivares cannot be allocated; install it (Debian, Ubuntu: sudo apt-get install passwd; Fedora, RHEL, AlmaLinux, Rocky Linux: sudo dnf install shadow-utils; openSUSE: sudo zypper install shadow), then install this package again"
     return 1
   fi
+  olv_id_args=
+  olv_subuid_created=false
+  olv_subgid_created=false
   for olv_id_kind in uids gids; do
     case "$olv_id_kind" in uids) olv_id_file=/etc/subuid ;; gids) olv_id_file=/etc/subgid ;; esac
-    if [ ! -e "$olv_id_file" ]; then install -m 0644 /dev/null "$olv_id_file" 2>/dev/null || true; fi
+    if [ ! -e "$olv_id_file" ]; then
+      if install -m 0644 /dev/null "$olv_id_file" 2>/dev/null; then
+        case "$olv_id_kind" in uids) olv_subuid_created=true ;; gids) olv_subgid_created=true ;; esac
+      fi
+    fi
     grep -q '^olivares:' "$olv_id_file" 2>/dev/null && continue
     olv_id_start=$(awk -F: 'BEGIN { n=100000 } NF==3 && $2+$3>n { n=$2+$3 } END { printf "%.0f", n }' "$olv_id_file" 2>/dev/null) || olv_id_start=
     case "$olv_id_start" in '' | *[!0-9]*) olv_id_start=100000 ;; esac
-    if ! olv_a_out=$(usermod "--add-sub$olv_id_kind" "$olv_id_start-$((olv_id_start + 65535))" olivares 2>&1); then
-      olv_accounts_why="accounts-subids-not-allocated usermod --add-sub$olv_id_kind $olv_id_start-$((olv_id_start + 65535)) olivares failed ($(printf '%s' "$olv_a_out" | tr '\n' ' ')); fix that (a stale lock file in /etc, a read-only /etc), or assign the range yourself (sudo usermod --add-sub$olv_id_kind $olv_id_start-$((olv_id_start + 65535)) olivares), then install this package again"
-      return 1
-    fi
+    olv_id_args="$olv_id_args --add-sub$olv_id_kind $olv_id_start-$((olv_id_start + 65535))"
   done
+  [ -n "$olv_id_args" ] || return 0
+  # Every missing range goes in one usermod call: it locks and checks both files before it writes either, so a
+  # refusal writes no range and there is none to take back. A range cannot be taken back from an account in use:
+  # usermod --del-subuids refuses while a process runs as the account, as the service does during an upgrade.
+  # shellcheck disable=SC2086 # olv_id_args is the list of options built above, digits and dashes only
+  if ! olv_a_out=$(usermod $olv_id_args olivares 2>&1); then
+    # Nor does a subordinate-id file this run created, still empty, stay behind a refusal.
+    if [ "$olv_subuid_created" = true ] && [ -e /etc/subuid ] && [ ! -s /etc/subuid ]; then rm -f /etc/subuid 2>/dev/null || true; fi
+    if [ "$olv_subgid_created" = true ] && [ -e /etc/subgid ] && [ ! -s /etc/subgid ]; then rm -f /etc/subgid 2>/dev/null || true; fi
+    olv_accounts_why="accounts-subids-not-allocated usermod$olv_id_args olivares failed ($(printf '%s' "$olv_a_out" | tr '\n' ' ')); fix that (a stale lock file in /etc, a read-only /etc), or assign the ranges yourself (sudo usermod$olv_id_args olivares), then install this package again"
+    return 1
+  fi
   return 0
 }
 
 olv_replaced "${1-}"
-olv_rpm=false
-case "${1-}" in [0-9]*) olv_rpm=true ;; esac
-if [ "$olv_rpm" = true ] && olv_subids_missing && olv_locked; then
-  echo "error: olivares package: refused: ${olv_accounts_why%% *} — ${olv_accounts_why#* }" >&2
+# A running account tool holds its locks briefly: wait 1 s at a time up to 15 s (matching lckpwdf).
+olv_lock_tries=0
+while { olv_subids_missing || ! getent group olivares >/dev/null 2>&1 || ! getent passwd olivares >/dev/null 2>&1; } && olv_locked; do
+  olv_lock_tries=$((olv_lock_tries + 1))
+  if [ "$olv_lock_waits" = false ] || [ "$olv_lock_tries" -gt 15 ]; then
+    echo "error: olivares package: refused: ${olv_accounts_why%% *} — ${olv_accounts_why#* }" >&2
+    exit 1
+  fi
+  sleep 1
+done
+# Check usermod before creating the account when ranges are missing, so a host without shadow tools
+# (no usermod and no userdel/groupdel) is not left with an orphaned olivares account on refusal.
+if olv_subids_missing && ! command -v usermod >/dev/null 2>&1; then
+  echo "error: olivares package: refused: accounts-tools-missing — usermod is not installed, so the subordinate ids of the service account olivares cannot be allocated; install it (Debian, Ubuntu: sudo apt-get install passwd; Fedora, RHEL, AlmaLinux, Rocky Linux: sudo dnf install shadow-utils; openSUSE: sudo zypper install shadow), then install this package again" >&2
   exit 1
 fi
 if ! olv_accounts; then
   echo "error: olivares package: refused: ${olv_accounts_why%% *} — ${olv_accounts_why#* }" >&2
   exit 1
 fi
-if [ "$olv_rpm" = true ] && ! olv_subids; then
+if ! olv_subids; then
   olv_undo_accounts
   echo "error: olivares package: refused: ${olv_accounts_why%% *} — ${olv_accounts_why#* }" >&2
   exit 1

@@ -9,6 +9,10 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +21,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 )
 
 // stampFixture is a container with a release applied, and the temporary directory its proofs go to.
@@ -118,8 +126,10 @@ func TestHandOverStampFollowsTheSlotAndTheManifest(t *testing.T) {
 	if r := f.run(t); r.execed != f.slot() || r.warned != "" {
 		t.Fatalf("initial hand-over: exec = %q warned = %q", r.execed, r.warned)
 	}
-	if _, ok := rememberedBinary(f.dataDir, f.rel.manifest, f.slot()); !ok {
+	if bin, _, ok := rememberedBinary(f.dataDir, f.rel.manifest, f.slot()); !ok {
 		t.Fatal("initial hand-over did not leave a matching stamp")
+	} else if err := bin.Close(); err != nil {
+		t.Fatal(err)
 	}
 	fi, err := os.Stat(f.slot())
 	if err != nil {
@@ -503,5 +513,327 @@ func TestHandOverRunsTheSlotAnotherStartHealedAtTheSameMoment(t *testing.T) {
 	}
 	if r.execed != f.slot() {
 		t.Fatalf("exec = %q warned = %q, want the slot both starts healed", r.execed, r.warned)
+	}
+}
+
+// Others can write in a data directory that is a volume's mount point, so they can put a directory
+// of their own where ota was after the release was verified. What runs is the binary that was
+// verified, from the directory it was verified in.
+func TestHandOverRunsTheVerifiedBinaryWhenOtaIsReplaced(t *testing.T) {
+	inAPod(t)
+	f := newStampFixture(t)
+	if err := os.Chmod(f.dataDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	ota := filepath.Dir(f.slot())
+	if err := os.Chmod(ota, 0o770); err != nil { // as an fsGroup leaves it
+		t.Fatal(err)
+	}
+	old := version
+	version = "1.7.0"
+	t.Cleanup(func() { version = old })
+	for _, start := range []string{"first start", "start with a proof"} {
+		var ran []byte
+		if err := handOverToApplied(f.dataDir, f.image, f.rel.pub, io.Discard, io.Discard, func(path string) error {
+			if err := os.Rename(ota, ota+".away"); err != nil {
+				return err
+			}
+			if err := os.Mkdir(ota, 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(f.slot(), []byte("another binary"), 0o755); err != nil {
+				return err
+			}
+			var err error
+			ran, err = os.ReadFile(path)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(ran, f.rel.bin) {
+			t.Fatalf("%s ran %q, want the verified binary", start, ran)
+		}
+		if err := os.RemoveAll(ota); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(ota+".away", ota); err != nil {
+			t.Fatal(err)
+		}
+		if got := othersWrite(t, ota); got != 0 {
+			t.Fatalf("%s left ota writable by others (%04o)", start, got)
+		}
+	}
+}
+
+// anotherAccounts has the file or directory at path, as it is now, belong to another account.
+func anotherAccounts(t *testing.T, path string) {
+	t.Helper()
+	want, old := inodeOf(t, path), appliedOwner
+	t.Cleanup(func() { appliedOwner = old })
+	appliedOwner = func(ino uint64, uid uint32) uint32 {
+		if ino == want {
+			return 4242
+		}
+		return old(ino, uid)
+	}
+}
+
+func inodeOf(t *testing.T, path string) uint64 {
+	t.Helper()
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		t.Fatal(err)
+	}
+	return st.Ino
+}
+
+// openForWriting tries to open path as another account's process would, without waiting.
+func openForWriting(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err == nil {
+		_ = f.Close()
+	}
+	return err
+}
+
+// An applied binary that others may write (every mount of a volume with an fsGroup can leave it so),
+// or that another account owns, may hold the right bytes when it is hashed and other ones when it
+// runs: whoever opened it meanwhile still writes to it. It is replaced by a new file, which no such
+// descriptor reaches, whether or not an earlier start proved it.
+func TestHandOverRewritesASlotThatIsNotTheEnginesAlone(t *testing.T) {
+	for name, spoil := range map[string]func(*testing.T, string){
+		"writable by its group":  func(t *testing.T, slot string) { chmod(t, slot, 0o775) },
+		"writable by others":     func(t *testing.T, slot string) { chmod(t, slot, 0o757) },
+		"another account's file": anotherAccounts,
+	} {
+		// Without an open writer only the owner and mode tell; with one the lease is not given either.
+		for _, c := range []struct{ proved, writing bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+			t.Run(fmt.Sprintf("%s, proved=%v, writing=%v", name, c.proved, c.writing), func(t *testing.T) {
+				f := newStampFixture(t)
+				f.run(t) // heals the slot and leaves a proof
+				if !c.proved {
+					f.recreate(t)
+				}
+				before := inodeOf(t, f.slot())
+				write := func() {}
+				if c.writing {
+					writer, err := os.OpenFile(f.slot(), os.O_WRONLY, 0)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = writer.Close() }()
+					write = func() {
+						if _, err := writer.WriteAt([]byte("planted"), 0); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+				spoil(t, f.slot())
+				ran := f.runThen(t, write)
+				if !bytes.Equal(ran, f.rel.bin) {
+					t.Fatalf("ran %q, want the verified binary", ran)
+				}
+				if after := inodeOf(t, f.slot()); after == before || othersWrite(t, f.slot()) != 0 {
+					t.Fatalf("the slot (inode %d, was %d) was not replaced by a private file", after, before)
+				}
+			})
+		}
+	}
+}
+
+func chmod(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runThen hands over with the real version order, runs meanwhile between the last look at the applied
+// binary and its exec, and returns the bytes the exec would run.
+func (f stampFixture) runThen(t *testing.T, meanwhile func()) (ran []byte) {
+	t.Helper()
+	inAPod(t)
+	old := version
+	version = "1.7.0"
+	defer func() { version = old }()
+	var warn bytes.Buffer
+	if err := handOverToApplied(f.dataDir, f.image, f.rel.pub, io.Discard, &warn, func(path string) (err error) {
+		meanwhile()
+		ran, err = os.ReadFile(path)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ran == nil {
+		t.Fatalf("no hand-over: %s", &warn)
+	}
+	return ran
+}
+
+// What runs are the bytes that were hashed, also when the volume's group gets write access to
+// everything in it between the two: nobody can open the binary for writing until it runs.
+func TestHandOverHoldsTheBytesItHashed(t *testing.T) {
+	f := newStampFixture(t)
+	f.run(t)
+	probe, err := os.Open(f.slot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leased, _ := leaseSlot(probe); !leased {
+		t.Skipf("the filesystem of %s has no file leases", f.dataDir)
+	}
+	_ = probe.Close()
+
+	for _, start := range []string{"start with a proof", "first start"} {
+		t.Run(start+", a write before the exec", func(t *testing.T) {
+			ran := f.runThen(t, func() {
+				chmod(t, f.slot(), 0o777)
+				if err := openForWriting(f.slot()); !errors.Is(err, unix.EAGAIN) {
+					t.Errorf("opening the proved binary for writing = %v, want it held", err)
+				}
+			})
+			if !bytes.Equal(ran, f.rel.bin) {
+				t.Fatalf("ran %q, want the verified binary", ran)
+			}
+		})
+		f.recreate(t)
+	}
+	t.Run("a writer that comes during the hash", func(t *testing.T) {
+		came, old := 0, afterSlotHash
+		afterSlotHash = func() {
+			if came++; came == 1 {
+				if err := openForWriting(f.slot()); !errors.Is(err, unix.EAGAIN) {
+					t.Errorf("opening the binary for writing = %v, want it held", err)
+				}
+			}
+		}
+		defer func() { afterSlotHash = old }()
+		if ran := f.runThen(t, func() {}); !bytes.Equal(ran, f.rel.bin) || came < 2 {
+			t.Fatalf("ran %q after %d looks, want the verified binary proved again", ran, came)
+		}
+	})
+}
+
+// A directory put at ota before the start, with a release in it that verifies: it is not the
+// engine's, so nothing in it runs. The image does, and the reason is said once.
+func TestHandOverIgnoresAnOtaThatIsNotTheEngines(t *testing.T) {
+	for name, tc := range map[string]struct {
+		put  func(t *testing.T, ota string)
+		want string
+	}{
+		"another account's directory": {anotherAccounts, "belongs to user id 4242"},
+		"a link to a directory": {func(t *testing.T, ota string) {
+			if err := os.Rename(ota, ota+".theirs"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(ota+".theirs", ota); err != nil {
+				t.Fatal(err)
+			}
+		}, "is not a directory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStampFixture(t)
+			chmod(t, f.dataDir, 0o777)
+			if r := f.run(t); r.execed != f.slot() { // leaves a healthy slot and a proof of it
+				t.Fatalf("exec = %q warned = %q", r.execed, r.warned)
+			}
+			tc.put(t, filepath.Dir(f.slot()))
+			r := f.run(t)
+			if r.err != nil || r.execed != "" {
+				t.Fatalf("exec = %q err = %v, want the image to run", r.execed, r.err)
+			}
+			if strings.Count(r.warned, "ignoring the applied release") != 1 || !strings.Contains(r.warned, tc.want) {
+				t.Fatalf("warned = %q, want it to say once that ota %s", r.warned, tc.want)
+			}
+			// Nothing else takes it for an applied release or adds to it.
+			if _, _, err := readAppliedEvidence(f.dataDir, f.rel.pub); !errors.Is(err, errOTAVolumeUnsafe) {
+				t.Errorf("its evidence = %v, want it refused", err)
+			}
+			if err := ensureAppliedDir(filepath.Dir(f.slot())); err == nil {
+				t.Error("an upgrade would install there")
+			}
+		})
+	}
+}
+
+// The verified binary, started from an ota that was renamed at once, does not take itself for the
+// image and hand over to the directory now at that path.
+func TestHandOverFromARenamedOtaIsNotRepeated(t *testing.T) {
+	f := newStampFixture(t)
+	f.run(t)
+	ota := filepath.Dir(f.slot())
+	if err := os.Rename(ota, ota+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordAppliedRelease(f.dataDir, f.rel.manifest, f.rel.sig, f.rel.archive, f.rel.bin); err != nil {
+		t.Fatal(err)
+	}
+	if r := runHandOver(t, f.dataDir, filepath.Join(ota+".away", binaryName), "1.7.0", f.rel.pub, nil); r.execed != "" || r.warned != "" {
+		t.Fatalf("exec = %q warned = %q, want it to go on as it is", r.execed, r.warned)
+	}
+}
+
+// A command run as root heals the slot for the account ota belongs to.
+func TestHandOverAsRootGivesTheSlotToTheOwnerOfOta(t *testing.T) {
+	f := newStampFixture(t)
+	gave := ""
+	t.Cleanup(dataowner.SetTestHost(dataowner.Host{
+		AsRoot:    func() bool { return true },
+		ChownFile: func(_ *os.File, uid, gid int) error { gave = fmt.Sprintf("%d:%d", uid, gid); return nil },
+	}))
+	if r := f.run(t); r.err != nil || r.execed != f.slot() {
+		t.Fatalf("exec = %q err = %v warned = %q", r.execed, r.err, r.warned)
+	}
+	if want := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()); gave != want && os.Getuid() != 0 {
+		t.Fatalf("the slot was given to %q, want %s", gave, want)
+	}
+}
+
+// The exec itself, in a process of its own: the program runs from the open file, with this process's
+// arguments, and is not ended by the kernel's word that a writer waits for that file.
+func TestHandOverStartsTheOpenFile(t *testing.T) {
+	const env = "OLIVARES_TEST_HAND_OVER"
+	if args := strings.Split(os.Getenv(env), "|"); len(args) == 3 {
+		pub, err := hex.DecodeString(args[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		inAPod(t)
+		version = "1.7.0"
+		t.Fatal(handOverToApplied(args[0], args[1], ed25519.PublicKey(pub), io.Discard, os.Stderr, func(path string) error {
+			_ = openForWriting(appliedBinaryPath(args[0]))
+			return execApplied(path)
+		}))
+	}
+	echo, err := exec.LookPath("echo")
+	if err != nil {
+		t.Skip(err)
+	}
+	program, err := os.ReadFile(echo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stand-in runs under the slot's name, not its own. An echo that is one program for many utilities
+	// (uutils, busybox) looks at the name of its file and refuses that; it cannot stand in for the release.
+	renamed := filepath.Join(t.TempDir(), binaryName)
+	if err := os.WriteFile(renamed, program, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	probe := exec.Command(renamed, "stands in")
+	probe.Args[0] = "echo"
+	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "stands in" {
+		t.Skipf("%s does not run under another file name (%v): no stand-in program on this system", echo, err)
+	}
+	isolateTemp(t)
+	dataDir := t.TempDir()
+	rel := signRelease(t, newSigningKey(t), "1.8.0", program)
+	if err := recordAppliedRelease(dataDir, rel.manifest, rel.sig, rel.archive, rel.bin); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHandOverStartsTheOpenFile$", "handed over")
+	cmd.Args[0] = "echo"
+	cmd.Env = append(os.Environ(), env+"="+dataDir+"|"+os.Args[0]+"|"+hex.EncodeToString(rel.pub))
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), "$ handed over") {
+		t.Fatalf("%v: %q, want the program's output", err, out)
 	}
 }

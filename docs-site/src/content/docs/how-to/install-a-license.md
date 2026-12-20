@@ -816,8 +816,23 @@ and `up -d`, or a new `docker run` on the same volume). At each start the image 
 build in the volume again and starts it. When the image is newer, the server first downloads the
 licensed build of the new version. If it cannot (no network, or that licensed build is not published
 yet), it starts the licensed build that it already has, at its older version, and the log and
-**Settings › Edition** say so. It then takes the new version by itself when it is available. A
-container with an active license does not start as Olivares AI Community.
+**Settings › Edition** say so. It then takes the new version by itself when it is available. While
+`ota/` holds a licensed build that can start, a container with an active license does not start as
+Olivares AI Community.
+
+The licensed build starts only when `ota/` belongs to the account that the engine runs as (user id
+65532, unless you set another one). At each start the engine takes write access to `ota/` away from
+its group and from others. If the volume does not let it, or if `ota/` belongs to another account,
+the container starts the program of the public image, which is Olivares AI Community, also with an
+active license. The log then has a line that starts with
+`olivares: ignoring the applied release in` and ends with the reason:
+
+- `it belongs to user id` or `permission denied`: `ota/` belongs to another account. Give `ota/` and
+  everything in it to the account that the engine runs as, or remove `ota/`, and start the container
+  again. If you removed it, the server downloads the licensed build again. On a volume that shows the
+  same owner for every file, use a data volume that keeps owners instead.
+- `it is writable by its group or by others`: the volume does not keep file modes. Use a data
+  volume that keeps them, or run the licensed image from your own registry.
 
 To activate with no prompt, for example at the first start of a new deployment, set
 `OLIVARES_ACTIVATION_KEY_FILE` to a file in the container that holds the activation key, such as a
@@ -836,6 +851,11 @@ were, and the command says why:
   for the image's version yet. Run the command again later, or use the image of the latest release.
 - **The data volume does not allow executing files.** The volume is mounted `noexec`. A named volume
   allows it; remount the volume without `noexec`.
+- **The licensed build cannot run from the data volume.** `ota/` belongs to another account, or its
+  group or others can still write to it, and the command says which. If the command cannot open
+  `ota/`, it says that the data volume could not be checked. Give `ota/` to the account that the
+  engine runs as, or use a data volume that keeps file modes. Then run the command again as that
+  account (`docker exec` without `-u root`).
 
 To release the license on this server, run `docker exec -it olivares olivares deactivate`. The
 server then serves the Olivares AI Community capabilities, and your data stays readable. To run the

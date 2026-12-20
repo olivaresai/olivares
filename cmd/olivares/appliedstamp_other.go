@@ -13,3 +13,12 @@ import "os"
 func fileIdentity(os.FileInfo) string { return "" }
 
 func ownedPrivately(os.FileInfo) bool { return false }
+
+// No release is handed over to here, so nothing guards the applied binary beyond its digest.
+func slotIsPrivate(os.FileInfo) bool { return true }
+
+func leaseSlot(*os.File) (leased, free bool) { return false, true }
+
+func slotLeaseHolds(*os.File) bool { return true }
+
+func openFilePath(f *os.File) string { return f.Name() }
