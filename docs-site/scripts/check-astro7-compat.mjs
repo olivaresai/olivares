@@ -109,15 +109,39 @@ const sitemap0 = `${DIST}/sitemap-0.xml`
 if (!existsSync(sitemap0)) cannot('dist/sitemap-0.xml is missing')
 const sitemap = await readFile(sitemap0, 'utf8')
 if (sitemap.includes('2026-06')) fail('the sitemap includes /2026-06/ URLs of the retired snapshot')
+if (sitemap.includes('/reference/api/operations/')) {
+  fail('the sitemap includes generated /reference/api/operations/ pages')
+}
+if (sitemap.includes('/reference/api-beta/operations/')) {
+  fail('the sitemap includes generated /reference/api-beta/operations/ pages')
+}
 
 const apiOps = `${DIST}/reference/api/operations`
 const betaOps = `${DIST}/reference/api-beta/operations`
 if (!existsSync(apiOps)) fail('dist/reference/api/operations is missing')
 if (!existsSync(betaOps)) fail('dist/reference/api-beta/operations is missing')
-const apiCount = readdirSync(apiOps).filter((n) => n.endsWith('.html') || existsSync(`${apiOps}/${n}/index.html`)).length
-const betaCount = readdirSync(betaOps).filter((n) => n.endsWith('.html') || existsSync(`${betaOps}/${n}/index.html`)).length
+const apiOpEntries = readdirSync(apiOps).filter((n) => n.endsWith('.html') || existsSync(`${apiOps}/${n}/index.html`))
+const betaOpEntries = readdirSync(betaOps).filter((n) => n.endsWith('.html') || existsSync(`${betaOps}/${n}/index.html`))
+const apiCount = apiOpEntries.length
+const betaCount = betaOpEntries.length
 if (apiCount < 1) fail('the stable reference has no rendered operations')
 if (betaCount < 1) fail('the beta reference has no rendered operations')
+
+const sampleApiOp = apiOpEntries[0].endsWith('.html')
+  ? `reference/api/operations/${apiOpEntries[0]}`
+  : `reference/api/operations/${apiOpEntries[0]}/index.html`
+const sampleBetaOp = betaOpEntries[0].endsWith('.html')
+  ? `reference/api-beta/operations/${betaOpEntries[0]}`
+  : `reference/api-beta/operations/${betaOpEntries[0]}/index.html`
+if (!/name="robots" content="noindex, follow"/.test(await html(sampleApiOp))) {
+  fail(`${sampleApiOp} must carry meta robots noindex, follow`)
+}
+if (!/name="robots" content="noindex, follow"/.test(await html(sampleBetaOp))) {
+  fail(`${sampleBetaOp} must carry meta robots noindex, follow`)
+}
+if (/name="robots" content="noindex/.test(await html('reference/api/index.html'))) {
+  fail('reference/api/index.html overview must stay indexable (no noindex)')
+}
 
 console.log(
   `✓ astro7-compat: astro ${resolved.astro}, starlight ${resolved.starlight}, ` +

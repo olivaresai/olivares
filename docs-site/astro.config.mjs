@@ -207,7 +207,12 @@ export default defineConfig({
     sitemap({
       filter: (page) => {
         const path = new URL(page).pathname
-        if (path.startsWith('/reference/api-beta/operations/')) return false
+        if (
+          path.startsWith('/reference/api/operations/') ||
+          path.startsWith('/reference/api-beta/operations/')
+        ) {
+          return false
+        }
         return !ARCHIVED_SLUGS.some((slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`))
       },
     }),

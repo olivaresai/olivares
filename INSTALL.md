@@ -1,8 +1,21 @@
 # Installing Olivares AI
 
-The engine is a **single static Go binary** (`olivares`) with the web console embedded. This page
-installs it on Linux, from a native package or as a container, on the systems the release install
-gate qualifies; the [README](README.md#install) has the short version.
+The engine is a **single static Go binary** (`olivares`) with the web console embedded. IT or a solo
+builder installs it once on a Linux server; everyone else opens the console from a browser on port
+`8443` with nothing installed on their desktop. This page covers the native packages and standalone
+container qualified by the release install gate; the [README](README.md#install) has the one-line
+installer script and other systems.
+
+**Fastest path to your first session:**
+
+1. Install using one of the qualified routes below (signed `.rpm` or `.deb` native package, or
+   standalone Docker; see the qualification table).
+2. Read the one-time setup token: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
+   after a package install, or `docker logs olivares` after Docker.
+3. Open `https://<server>:8443` from another machine, trust the server certificate authority once at
+   `https://<server>:8443/trust` (open port `8443` on `firewalld` or `ufw` first if active), create
+   the first administrator, add a tool or provider under **Tools**, and start a session under
+   **Sessions**.
 
 For server and browser destinations, see [Network destinations per tool](docs-site/src/content/docs/reference/network-destinations.md).
 

@@ -4,10 +4,12 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Pre-promotion DNF upgrade gate for Olivares AI Server and plain AlmaLinux 10 Community hosts.
-# Supports both repository shapes:
-#   --shape full           (Community + Server appliance RPMs present on x86_64)
-#   --shape community-only (Community packages only when Server release is absent or draft;
-#                           requires olivares-selinux EVR not to break Server 1.0.0 best=True)
+# Supports every repository shape:
+#   --shape full             (Community + Server appliance RPMs present on x86_64)
+#   --shape community-paired (Community packages and olivares-appliance-selinux at the olivares-selinux EVR, while the
+#                             Server release is absent or draft: a Server upgrades both policies and keeps its
+#                             olivares-appliance-base)
+#   --shape community-only   (Community packages only; requires olivares-selinux EVR not to break Server 1.0.0 best=True)
 #
 # Starts from the installed Server 1.0.0 five-package EVR set (olivares 1.0.0-1,
 # olivares-selinux + olivares-appliance-selinux at SERVER_BASELINE_POLICY_EVR from
@@ -55,8 +57,8 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "$shape" in
-full | community-only) ;;
-*) printf 'test-server-dnf-upgrade: --shape must be full or community-only (got %s)\n' "$shape" >&2; exit 2 ;;
+full | community-paired | community-only) ;;
+*) printf 'test-server-dnf-upgrade: --shape must be full, community-paired or community-only (got %s)\n' "$shape" >&2; exit 2 ;;
 esac
 
 fail() { printf 'test-server-dnf-upgrade: FAIL — %s\n' "$*" >&2; exit 1; }
@@ -116,9 +118,37 @@ EOF
 	rpmbuild --quiet -bb --define "_topdir ${topdir}" "$spec"
 }
 
+# The settings of the Server's /etc/dnf/olivares-automatic.conf, which the installed 1.0.0 set carries. They are written
+# here because this gate also runs in the Community repository, which does not hold the Server's sources; the self-test
+# compares them with the Server's own file where that file is present.
+automatic_conf() {
+	cat <<'CONF'
+[commands]
+upgrade_type = security
+download_updates = yes
+apply_updates = yes
+reboot = when-needed
+reboot_command = "shutdown -r +1 'Rebooting after applying security updates'"
+[emitters]
+emit_via = stdio
+[base]
+excludepkgs = olivares*
+CONF
+}
+
+# export-closure: absent-by-design appliance/layer/base/almalinux/olivares-automatic.conf — the Server's file, compared
+#   only where the tree holds it; the Community export does not, and automatic_conf above serves there.
+check_automatic_conf() {
+	local source=/src/appliance/layer/base/almalinux/olivares-automatic.conf
+	[[ -f "$source" ]] || return 0
+	diff <(grep -Ev '^(#|$)' "$source") <(automatic_conf) >&2 ||
+		fail "automatic_conf differs from the Server's olivares-automatic.conf (above)"
+}
+
 build_100_installed_set() {
 	local out="$1" top="$2"
-	mkdir -p "$out"
+	mkdir -p "$out" "$top"
+	automatic_conf >"$top/olivares-automatic.conf"
 	build_stub_rpm "$top" olivares 1.0.0 1 x86_64 '
 Requires:       (olivares-selinux if selinux-policy-targeted)
 %description
@@ -159,7 +189,7 @@ Stand-in olivares-appliance-base 1.0.0
 %install
 mkdir -p %{buildroot}/etc/yum.repos.d %{buildroot}/etc/dnf
 printf "[olivares]\nname=Olivares 1.0.0\nbaseurl=https://packages.olivares.ai/stable/rpm/x86_64\nenabled=1\n" >%{buildroot}/etc/yum.repos.d/olivares.repo
-cat /src/appliance/layer/base/almalinux/olivares-automatic.conf >%{buildroot}/etc/dnf/olivares-automatic.conf
+cp %{_topdir}/olivares-automatic.conf %{buildroot}/etc/dnf/olivares-automatic.conf
 %files
 %config(noreplace) /etc/yum.repos.d/olivares.repo
 %config(noreplace) /etc/dnf/olivares-automatic.conf
@@ -200,11 +230,13 @@ print(re.sub(r">= [^ )]+", ">= " + sys.argv[1], found[0]))
 PY
 }
 
+# build_repo_set OUT TOP VERSION POLICY_VERSION POLICY_RELEASE [SHAPE]
 build_repo_set() {
-	local out="$1" top="$2" ver="$3" pol_ver="$4" pol_rel="$5" include_server="${6:-1}"
+	local out="$1" top="$2" ver="$3" pol_ver="$4" pol_rel="$5" repo_shape="${6:-full}"
 	local policy_req
 	policy_req="$(recipe_policy_requirement "${pol_ver}-${pol_rel}")" || blind "could not read the policy requirement of packaging/nfpm/packages.json"
-	mkdir -p "$out"
+	mkdir -p "$out" "$top"
+	automatic_conf >"$top/olivares-automatic.conf"
 	build_stub_rpm "$top" olivares "$ver" 1 x86_64 "
 Requires:       ${policy_req}
 %description
@@ -221,9 +253,12 @@ Requires:       selinux-policy-targeted
 Requires:       (olivares-appliance-selinux = %{version}-%{release} if olivares-appliance-base)
 %description
 Stand-in olivares-selinux ${pol_ver}-${pol_rel}
+%pre
+# The released policy package has scripts too.
+exit 0
 %files
 "
-	if [[ "$include_server" == "1" ]]; then
+	if [[ "$repo_shape" != community-only ]]; then
 		build_stub_rpm "$top" olivares-appliance-selinux "$pol_ver" "$pol_rel" noarch "
 Requires:       olivares-selinux = %{version}-%{release}
 Requires:       selinux-policy-targeted
@@ -231,6 +266,8 @@ Requires:       selinux-policy-targeted
 Stand-in olivares-appliance-selinux ${pol_ver}-${pol_rel}
 %files
 "
+	fi
+	if [[ "$repo_shape" == full ]]; then
 		build_stub_rpm "$top" olivares-appliance-base "$ver" 1 x86_64 "
 Requires:       olivares >= %{version}
 %description
@@ -238,7 +275,7 @@ Stand-in olivares-appliance-base ${ver}
 %install
 mkdir -p %{buildroot}/etc/yum.repos.d %{buildroot}/etc/dnf
 printf '[olivares]\nname=Olivares ${ver}\nbaseurl=https://packages.olivares.ai/stable/rpm/x86_64\nenabled=1\n' >%{buildroot}/etc/yum.repos.d/olivares.repo
-cat /src/appliance/layer/base/almalinux/olivares-automatic.conf >%{buildroot}/etc/dnf/olivares-automatic.conf
+cp %{_topdir}/olivares-automatic.conf %{buildroot}/etc/dnf/olivares-automatic.conf
 %files
 %config(noreplace) /etc/yum.repos.d/olivares.repo
 %config(noreplace) /etc/dnf/olivares-automatic.conf
@@ -296,6 +333,10 @@ seed_base_rpmdb() {
 	cp -a /etc/pki/rpm-gpg/* "$rootdir/etc/pki/rpm-gpg/" 2>/dev/null || true
 	cp -a /etc/dnf/dnf.conf "$rootdir/etc/dnf/dnf.conf"
 	grep -q '^best=' "$rootdir/etc/dnf/dnf.conf" || printf 'best=True\n' >>"$rootdir/etc/dnf/dnf.conf"
+	# The root holds rpm's database and no files, so no package script can start in it (no /bin/sh): the transactions here
+	# prove what dnf resolves and rpm installs. The clean rpm client gate runs the scripts of olivares; no gate of the
+	# publication runs those of the policy packages.
+	printf 'tsflags=noscripts,notriggers\n' >>"$rootdir/etc/dnf/dnf.conf"
 	rpm --root "$rootdir" -q selinux-policy-targeted >/dev/null ||
 		fail "seeded installroot lacks selinux-policy-targeted"
 	rpm --root "$rootdir" -q almalinux-logos >/dev/null ||
@@ -348,6 +389,11 @@ verify_upgrade_matrix() {
 			fail "full-shape repository lacks olivares-appliance-base ${want_ver} (got '${repo_app_base}')"
 		[[ "$repo_app_policy" == "$repo_policy_evr" ]] ||
 			fail "full-shape repository olivares-appliance-selinux EVR '${repo_app_policy}' != '${repo_policy_evr}'"
+	elif [[ "$run_shape" == community-paired ]]; then
+		[[ -z "$repo_app_base" ]] ||
+			fail "community-paired repository advertises olivares-appliance-base ${repo_app_base}"
+		[[ "$repo_app_policy" == "$repo_policy_evr" ]] ||
+			fail "community-paired repository olivares-appliance-selinux EVR '${repo_app_policy}' != '${repo_policy_evr}'"
 	else
 		[[ -z "$repo_app_base" && -z "$repo_app_policy" ]] ||
 			fail "community-only repository unexpectedly advertises appliance RPMs (base='${repo_app_base}', policy='${repo_app_policy}')"
@@ -436,12 +482,12 @@ verify_upgrade_matrix() {
 	if [[ "$run_shape" == full ]]; then
 		grep -qE '(^|[[:space:]])olivares-appliance-base[[:space:]]' <<<"$srv_plan" ||
 			fail "Server (a) [full] plain dnf upgrade did not resolve olivares-appliance-base: ${srv_plan}"
-		if [[ "$repo_policy_evr" != "$SERVER_BASELINE_POLICY_EVR" ]]; then
-			for pkg in olivares-selinux olivares-appliance-selinux; do
-				grep -qE "(^|[[:space:]])${pkg}[[:space:]]" <<<"$srv_plan" ||
-					fail "Server (a) [full] plain dnf upgrade did not resolve ${pkg}: ${srv_plan}"
-			done
-		fi
+	fi
+	if [[ "$run_shape" != community-only && "$repo_policy_evr" != "$SERVER_BASELINE_POLICY_EVR" ]]; then
+		for pkg in olivares-selinux olivares-appliance-selinux; do
+			grep -qE "(^|[[:space:]])${pkg}[[:space:]]" <<<"$srv_plan" ||
+				fail "Server (a) [${run_shape}] plain dnf upgrade did not resolve ${pkg}: ${srv_plan}"
+		done
 	fi
 
 	dnf -y -q --installroot="$srv_a" --releasever=10 --setopt=best=True \
@@ -452,13 +498,16 @@ verify_upgrade_matrix() {
 	if [[ "$run_shape" == full ]]; then
 		[[ "$(rpm --root "$srv_a" -q --qf '%{VERSION}' olivares-appliance-base)" == "$want_ver" ]] ||
 			fail "Server (a) [full] did not upgrade olivares-appliance-base to ${want_ver}"
-		[[ "$(rpm_evr "$srv_a" olivares-selinux)" == "$repo_policy_evr" ]] ||
-			fail "Server (a) [full] olivares-selinux EVR is not ${repo_policy_evr}"
-		[[ "$(rpm_evr "$srv_a" olivares-appliance-selinux)" == "$repo_policy_evr" ]] ||
-			fail "Server (a) [full] olivares-appliance-selinux EVR is not ${repo_policy_evr}"
 	else
 		[[ "$(rpm --root "$srv_a" -q --qf '%{VERSION}' olivares-appliance-base)" == "1.0.0" ]] ||
-			fail "Server (a) [community-only] unexpectedly altered olivares-appliance-base"
+			fail "Server (a) [${run_shape}] unexpectedly altered olivares-appliance-base"
+	fi
+	if [[ "$run_shape" != community-only ]]; then
+		[[ "$(rpm_evr "$srv_a" olivares-selinux)" == "$repo_policy_evr" ]] ||
+			fail "Server (a) [${run_shape}] olivares-selinux EVR is not ${repo_policy_evr}"
+		[[ "$(rpm_evr "$srv_a" olivares-appliance-selinux)" == "$repo_policy_evr" ]] ||
+			fail "Server (a) [${run_shape}] olivares-appliance-selinux EVR is not ${repo_policy_evr}"
+	else
 		[[ "$(rpm_evr "$srv_a" olivares-selinux)" == "$SERVER_BASELINE_POLICY_EVR" ]] ||
 			fail "Server (a) [community-only] drifted olivares-selinux EVR from ${SERVER_BASELINE_POLICY_EVR}"
 		[[ "$(rpm_evr "$srv_a" olivares-appliance-selinux)" == "$SERVER_BASELINE_POLICY_EVR" ]] ||
@@ -482,10 +531,12 @@ verify_upgrade_matrix() {
 	if [[ "$run_shape" == full ]]; then
 		[[ "$(rpm --root "$srv_b" -q --qf '%{VERSION}' olivares-appliance-base)" == "$want_ver" ]] ||
 			fail "Server (b) [full] install_weak_deps=False did not upgrade olivares-appliance-base to ${want_ver}"
+	fi
+	if [[ "$run_shape" != community-only ]]; then
 		[[ "$(rpm_evr "$srv_b" olivares-selinux)" == "$repo_policy_evr" ]] ||
-			fail "Server (b) [full] install_weak_deps=False olivares-selinux EVR mismatch"
+			fail "Server (b) [${run_shape}] install_weak_deps=False olivares-selinux EVR mismatch"
 		[[ "$(rpm_evr "$srv_b" olivares-appliance-selinux)" == "$repo_policy_evr" ]] ||
-			fail "Server (b) [full] install_weak_deps=False olivares-appliance-selinux EVR mismatch"
+			fail "Server (b) [${run_shape}] install_weak_deps=False olivares-appliance-selinux EVR mismatch"
 	else
 		[[ "$(rpm_evr "$srv_b" olivares-selinux)" == "$(rpm_evr "$srv_b" olivares-appliance-selinux)" ]] ||
 			fail "Server (b) [community-only] policy EVRs diverged"
@@ -524,6 +575,7 @@ inside_self_test() {
 	local work="$WORK_DIR"
 	dnf -y -q install rpm-build createrepo_c rpm-sign gnupg2 python3 jq openssl >/dev/null
 	load_baseline_policy_evr
+	check_automatic_conf
 
 	local keydir="$work/keys" set100="$work/set100"
 	export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
@@ -535,7 +587,7 @@ inside_self_test() {
 
 	# 1) Full shape with bumped policy EVR (1.0.2, olivares-selinux 1.0.0-55.el10 paired with olivares-appliance-selinux 1.0.0-55.el10).
 	local repo_full102="$work/repo-full-102"
-	build_repo_set "$repo_full102" "$work/rpmbuild-full-102" 1.0.2 1.0.0 55.el10 1
+	build_repo_set "$repo_full102" "$work/rpmbuild-full-102" 1.0.2 1.0.0 55.el10 full
 	python3 /src/scripts/rpm-payload-sign.py \
 		--rpm "$repo_full102/olivares-1.0.2-1.x86_64.rpm" \
 		--rpm "$repo_full102/olivares-selinux-1.0.0-55.el10.noarch.rpm" \
@@ -552,7 +604,7 @@ inside_self_test() {
 
 	# 2) Community-only shape with policy at SERVER_BASELINE_POLICY_EVR (1.0.1, no Server RPMs yet).
 	local repo_comm101="$work/repo-comm-101"
-	build_repo_set "$repo_comm101" "$work/rpmbuild-comm-101" 1.0.1 "$BASELINE_POLICY_VER" "$BASELINE_POLICY_REL" 0
+	build_repo_set "$repo_comm101" "$work/rpmbuild-comm-101" 1.0.1 "$BASELINE_POLICY_VER" "$BASELINE_POLICY_REL" community-only
 	python3 /src/scripts/rpm-payload-sign.py \
 		--rpm "$repo_comm101/olivares-1.0.1-1.x86_64.rpm" \
 		--rpm "$repo_comm101/olivares-selinux-${BASELINE_POLICY_VER}-${BASELINE_POLICY_REL}.noarch.rpm" >/dev/null
@@ -566,7 +618,7 @@ inside_self_test() {
 	# 3) Full 1.0.1 + two-step transition: Server 1.0.0 already upgraded during the 1.0.1 Community-only
 	#    window later upgrades to the full 1.0.1 repo (Run 2 after Server 1.0.1 is published).
 	local repo_full101="$work/repo-full-101"
-	build_repo_set "$repo_full101" "$work/rpmbuild-full-101" 1.0.1 "$BASELINE_POLICY_VER" "$BASELINE_POLICY_REL" 1
+	build_repo_set "$repo_full101" "$work/rpmbuild-full-101" 1.0.1 "$BASELINE_POLICY_VER" "$BASELINE_POLICY_REL" full
 	python3 /src/scripts/rpm-payload-sign.py \
 		--rpm "$repo_full101/olivares-1.0.1-1.x86_64.rpm" \
 		--rpm "$repo_full101/olivares-selinux-${BASELINE_POLICY_VER}-${BASELINE_POLICY_REL}.noarch.rpm" \
@@ -595,7 +647,7 @@ inside_self_test() {
 	# 4) Negative control (ceiling + 1): one release bump above SERVER_BASELINE_POLICY_EVR without Server RPMs
 	#    is refused statically by render-rpm-repodata.py --allow-community-only AND breaks DNF best=True.
 	local repo_ceiling_plus_one="$work/repo-ceiling-plus-one"
-	build_repo_set "$repo_ceiling_plus_one" "$work/rpmbuild-ceiling-plus-one" 1.0.1 "$BASELINE_POLICY_VER" "$CEILING_PLUS_ONE_REL" 0
+	build_repo_set "$repo_ceiling_plus_one" "$work/rpmbuild-ceiling-plus-one" 1.0.1 "$BASELINE_POLICY_VER" "$CEILING_PLUS_ONE_REL" community-only
 	local ceiling_plus_one_err=""
 	if ceiling_plus_one_err="$(python3 /src/scripts/render-rpm-repodata.py render --repo "$repo_ceiling_plus_one" --shared-repo --allow-community-only \
 		--expect-package olivares --expect-package olivares-selinux 2>&1)"; then
@@ -654,6 +706,38 @@ inside_self_test() {
 		fail "retained-set control: bumped 55.el10 + retained 1.0.0 set unexpectedly succeeded under best=True on Server 1.0.0!"
 	fi
 	printf 'test-server-dnf-upgrade: PASS (negative control: bumped 55.el10 + retained 1.0.0 set still refused by DNF best=True)\n'
+
+	# 7) Paired shape (1.0.2 with both policies at 1.0.0-55.el10 and no olivares-appliance-base, while no Server 1.0.2 is
+	#    published): a Server 1.0.0 upgrades and keeps its base, and the same Server takes the full 1.0.2 set later.
+	local repo_paired102="$work/repo-paired-102"
+	mkdir -p "$repo_paired102"
+	cp "$repo_full102"/{olivares-1.0.2-1.x86_64,olivares-selinux-1.0.0-55.el10.noarch,olivares-appliance-selinux-1.0.0-55.el10.noarch}.rpm \
+		"$repo_paired102/"
+	local paired_args=(--repo "$repo_paired102" --shared-repo --policy-pair-only
+		--expect-package olivares --expect-package olivares-selinux --expect-package olivares-appliance-selinux)
+	python3 /src/scripts/render-rpm-repodata.py render "${paired_args[@]}" >/dev/null
+	python3 /src/scripts/render-rpm-repodata.py verify-delivery "${paired_args[@]}" --public-key "$keydir/openpgp-public.asc" >/dev/null
+	verify_upgrade_matrix "file://${repo_paired102}" "$keydir/openpgp-public.asc" 1.0.2 1 "$work" community-paired "$set100"
+	local srv_paired="$work/root-server-a-community-paired-1.0.2"
+	write_repo_file "$srv_paired/etc/yum.repos.d/olivares.repo" "file://${repo_full102}" \
+		"/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository" 1
+	dnf -y -q --installroot="$srv_paired" --releasever=10 --refresh --setopt=best=True \
+		--disablerepo='*' --enablerepo=olivares --enablerepo=baseos --enablerepo=appstream \
+		upgrade 'olivares*' >/dev/null
+	[[ "$(rpm --root "$srv_paired" -q --qf '%{VERSION}' olivares-appliance-base)" == "1.0.2" ]] ||
+		fail "a Server upgraded to the paired 1.0.2 did not take olivares-appliance-base 1.0.2 once it was published"
+	printf 'test-server-dnf-upgrade: PASS (Server 1.0.0 -> 1.0.2 community-paired -> 1.0.2 full upgraded cleanly)\n'
+	# The shape is exact: neither renderer flag accepts the other's packages.
+	local rejected
+	for rejected in "$repo_full102" "$broken"; do
+		rm -rf "$work/repo-paired-refused"
+		mkdir -p "$work/repo-paired-refused"
+		cp "$rejected"/*.rpm "$work/repo-paired-refused/"
+		if python3 /src/scripts/render-rpm-repodata.py render --repo "$work/repo-paired-refused" --shared-repo --policy-pair-only >/dev/null 2>&1; then
+			fail "paired control: render-rpm-repodata.py --policy-pair-only accepted the packages of ${rejected##*/}"
+		fi
+	done
+	printf 'test-server-dnf-upgrade: PASS (negative control: a base, or one policy alone, is not the paired shape)\n'
 	printf 'test-server-dnf-upgrade: ALL SELF-TEST CHECKS PASSED\n'
 }
 

@@ -1,5 +1,5 @@
 ---
-title: Modules catalog
+title: Modules catalog overview
 description: >-
   The 37 selectable modules of Olivares AI (plus 3 non-selectable module descriptors
   across editions), organized by the nine capability areas with each module's maturity.

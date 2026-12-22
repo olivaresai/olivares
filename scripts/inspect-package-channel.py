@@ -1158,12 +1158,19 @@ def inspect_channel(
         else:
             all_root_keys_live = False
 
-        # Refuse downgrading a live version that already publishes Server appliance RPMs back to community-release.
-        appliance_assets = {
-            f"{APPLIANCE_BASE_PACKAGE}_{version}_linux_amd64.rpm",
-            f"{APPLIANCE_POLICY_PACKAGE}_{version}_linux_noarch.rpm",
+        # Refuse taking a live version back to a shape with fewer packages: the Server appliance RPMs of a full
+        # release, or the appliance policy of the paired shape.
+        withdrawn = {
+            "release": set(),
+            "community-paired": {
+                f"{APPLIANCE_BASE_PACKAGE}_{version}_linux_amd64.rpm",
+                f"{APPLIANCE_POLICY_PACKAGE}_{version}_linux_noarch.rpm",
+            },
         }
-        if inventory == "community-release":
+        withdrawn["community-release"] = withdrawn["community-paired"] | {
+            f"{APPLIANCE_POLICY_PACKAGE}_{version}_community_noarch.rpm"
+        }
+        if withdrawn[inventory]:
             for channel, manifest in manifests.items():
                 if manifest is None or manifest.get("version") != version:
                     continue
@@ -1172,10 +1179,11 @@ def inspect_channel(
                     for item in (manifest.get("packages") or [])
                     if isinstance(item, dict)
                 }
-                if live_assets & appliance_assets:
+                gone = sorted(live_assets & withdrawn[inventory])
+                if gone:
                     fail(
-                        f"live {channel} channel already publishes Server appliance RPMs for {version}; "
-                        "refusing to downgrade to community-release"
+                        f"live {channel} channel already publishes {', '.join(gone)}; "
+                        f"refusing to downgrade to {inventory}, which does not carry it"
                     )
 
         # Inspect canonical RPM paths for this version: verify payload, cross-channel identity,
@@ -1393,7 +1401,10 @@ def inspect_channel(
                     is_exact_noop = False
 
         if is_exact_noop:
-            shape = "full (Community + Server)" if inventory == "release" else "Community-only"
+            shape = {
+                "release": "full (Community + Server)",
+                "community-paired": "Community and appliance policy",
+            }.get(inventory, "Community-only")
             return {
                 "action": "noop",
                 "version": version,

@@ -372,9 +372,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 handle.write(
                     f"- Server appliance RPMs (`{args.repo}` `{args.version}`): **not in yet** "
-                    f"(`{result['state']}` — {result['reason']}). Publishing Community packages only; "
-                    f"re-run `publish-packages` for `{args.version}` after the Server release is published "
-                    "to add `olivares-appliance-base` and `olivares-appliance-selinux`.\n"
+                    f"(`{result['state']}` — {result['reason']}). Publishing the Community packages with "
+                    "`olivares-appliance-selinux` built for their `olivares-selinux`; run `publish-packages` for "
+                    f"`{args.version}` again after the Server release is published to add `olivares-appliance-base`.\n"
                 )
     print(f"probe-server-release: {str(result['state']).upper()} — {result['reason']}")
     return 0

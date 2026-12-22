@@ -1,5 +1,5 @@
 ---
-title: Catálogo de módulos
+title: Resumen del catálogo de módulos
 description: >-
   Los 37 módulos seleccionables de Olivares AI — organizados por las nueve áreas de capacidad,
   con la madurez honesta de cada módulo. Olivares AI integra, gestiona y asegura

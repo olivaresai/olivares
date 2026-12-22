@@ -1506,7 +1506,8 @@ PY
 	# (b) refused when olivares-selinux EVR advances past 0:1.0.0-52.el10 (would break dnf best=True);
 	# (c) Run 2 with --existing-rpm-dir reuses Run 1's signed Community RPMs byte-for-byte without
 	#     re-signing them and signs only the newly added Server RPMs;
-	# (d) tampered existing RPM payload in --existing-rpm-dir is refused.
+	# (d) tampered existing RPM payload in --existing-rpm-dir is refused;
+	# (e) the paired shape serves a bumped policy with olivares-appliance-selinux of its EVR, in x86_64 only, without a base.
 	local comm_dir
 	comm_dir=$(scratch_dir)
 	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$comm_dir/assets-101" --variant stable \
@@ -1564,6 +1565,42 @@ PY
 	[[ "$rc" -eq 1 ]] || fail "community-release with bumped policy EVR exited ${rc}, want 1"
 	grep -qi "best=True\|refusing Community-only" "$comm_dir/bumped.err" ||
 		fail "community-release bumped policy refusal did not name its cause: $(cat "$comm_dir/bumped.err")"
+
+	# The same bumped policy with the appliance policy the publication builds: the paired shape.
+	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$comm_dir/assets-102-paired" --variant stable \
+		--version 1.0.2 --policy-version 1.0.0 --policy-release 55.el10 \
+		--without-appliance-base --appliance-policy-build community >/dev/null
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --inventory community-paired --assets "$comm_dir/assets-102-paired" --version 1.0.2 \
+			--key-dir "$anchors/approved" --out "$comm_dir/tree-102-paired"
+	) >/dev/null 2>"$comm_dir/paired.err" || rc=$?
+	check_rc "community-paired publish tree with a bumped policy EVR" 0 "$rc" "$comm_dir/paired.err"
+	for channel in stable security; do
+		python3 - "$comm_dir/tree-102-paired/$channel/rpm" <<'PY' ||
+import json
+import sys
+
+for arch, want in (("x86_64", ["olivares", "olivares-appliance-selinux", "olivares-selinux"]),
+                   ("aarch64", ["olivares", "olivares-selinux"])):
+    packages = json.load(open(f"{sys.argv[1]}/{arch}/delivery.json", encoding="utf-8"))["packages"]
+    got = sorted(item["name"] for item in packages)
+    if got != want:
+        raise SystemExit(f"{arch}: {got} != {want}")
+PY
+			fail "community-paired ${channel} rpm trees do not serve exactly the paired shape"
+	done
+	local refused
+	for refused in release community-release; do
+		rc=0
+		(
+			export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+			fixture_publish_tree --inventory "$refused" --assets "$comm_dir/assets-102-paired" --version 1.0.2 \
+				--key-dir "$anchors/approved" --out "$comm_dir/tree-102-paired-as-$refused"
+		) >/dev/null 2>"$comm_dir/paired-refused.err" || rc=$?
+		[[ "$rc" -ne 0 ]] || fail "the paired assets were published as $refused"
+	done
 
 	# Run 2 with --existing-rpm-dir reuses Run 1's signed RPM bytes untouched even when the signer stamp changes.
 	mkdir -p "$comm_dir/existing-run1"
@@ -2021,12 +2058,14 @@ PY
 
 # The signing and client toolchain, by exact NEVRA. Fedora 44 stable on
 # https://packages.fedoraproject.org/pkgs/<source>/<name>/ read 2026-09-27T15:16Z
-# for rpm, rpm-sign, createrepo_c, dnf5 and gnupg2. python3 and python3-libs
-# (source python3.14) were re-pinned on 2026-12-05 from `dnf list
-# --showduplicates --available` in the pinned base image: 3.14.10-1 had left
-# the repositories (`dnf install` answered "No match") and 3.14.10-2 is in
-# updates. rpm, dnf5 and gnupg2 are the NEVRAs the pinned base image already
-# holds (its rpmdb, the same day).
+# for rpm, rpm-sign, createrepo_c, dnf5 and gnupg2. rpm, dnf5 and gnupg2 are the
+# NEVRAs the pinned base image already holds (its rpmdb, 2026-12-05).
+# python3 and python3-libs (source python3.14) are the build of the `fedora`
+# repository, which keeps its packages for the life of Fedora 44, as
+# createrepo_c's is. `updates` keeps only the newest build, and each new one took
+# the pinned one away (`dnf install` answered "No match"): 3.14.10-1 before
+# 2026-12-05, 3.14.10-2 before 2026-12-22. The container that signs with them has
+# no network. rpm-sign has to be the build of the image's rpm, from `updates`.
 # python3 is here because the signer and the renderer are python3 programs that
 # drive rpmsign, rpm, rpmkeys, createrepo_c and gpg-preset-passphrase, which exist
 # only in this image; the base image has no python3. When Fedora ships a newer
@@ -2038,8 +2077,8 @@ TOOL_NEVRAS=(
 	createrepo_c-1.2.1-5.fc44.x86_64
 	dnf5-5.4.5.0-1.fc44.x86_64
 	gnupg2-2.4.9-16.fc44.x86_64
-	python3-3.14.10-2.fc44.x86_64
-	python3-libs-3.14.10-2.fc44.x86_64
+	python3-3.14.3-2.fc44.x86_64
+	python3-libs-3.14.3-2.fc44.x86_64
 )
 
 # Print the tool names of TOOL_NEVRAS, in order, one per line.
@@ -2302,8 +2341,12 @@ appliance_base_asset() {
 	printf '%s_%s_linux_amd64.rpm\n' "$APPLIANCE_BASE_PACKAGE" "$1"
 }
 
+# appliance_policy_asset VERSION INVENTORY: the Server release's file name, or in the paired shape the
+# publication's own build's (package_repository_lib.inventory_asset_name).
 appliance_policy_asset() {
-	printf '%s_%s_linux_noarch.rpm\n' "$APPLIANCE_POLICY_PACKAGE" "$1"
+	local build=linux
+	[[ "$2" == community-paired ]] && build=community
+	printf '%s_%s_%s_noarch.rpm\n' "$APPLIANCE_POLICY_PACKAGE" "$1" "$build"
 }
 
 # use_inventory NAME: the rpm arches of package_repository_lib.INVENTORIES[NAME]. The candidate
@@ -2312,6 +2355,7 @@ appliance_policy_asset() {
 use_inventory() {
 	case "$1" in
 	release) RPM_ARCHES=(amd64:x86_64 arm64:aarch64) ;;
+	community-paired) RPM_ARCHES=(amd64:x86_64 arm64:aarch64) ;;
 	community-release) RPM_ARCHES=(amd64:x86_64 arm64:aarch64) ;;
 	candidate)
 		[[ "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" == 1 ]] ||
@@ -2383,12 +2427,15 @@ publish_rpm() {
 		check_release_sha256 "$assets/checksums.txt" "$assets/$asset" "$asset"
 		cp -- "$assets/$asset" "$work/input/"
 	done
-	if [[ "$inventory" == release ]]; then
-		for asset in "$(appliance_base_asset "$version")" "$(appliance_policy_asset "$version")"; do
-			check_release_sha256 "$server_checksums" "$server_assets/$asset" "$asset"
-			cp -- "$server_assets/$asset" "$work/input/"
-		done
-	fi
+	local appliance_assets=()
+	case "$inventory" in
+	release) appliance_assets=("$(appliance_base_asset "$version")" "$(appliance_policy_asset "$version" "$inventory")") ;;
+	community-paired) appliance_assets=("$(appliance_policy_asset "$version" "$inventory")") ;;
+	esac
+	for asset in "${appliance_assets[@]}"; do
+		check_release_sha256 "$server_checksums" "$server_assets/$asset" "$asset"
+		cp -- "$server_assets/$asset" "$work/input/"
+	done
 	local extra_inside_args=()
 	if [[ -n "$existing_rpm_dir" ]]; then
 		mkdir -p "$work/existing"
@@ -2534,6 +2581,7 @@ inside_publish_rpm() {
 	local render_flags=(--shared-repo)
 	[[ "$inventory" == candidate ]] && render_flags+=(--allow-candidate)
 	[[ "$inventory" == community-release ]] && render_flags+=(--allow-community-only)
+	[[ "$inventory" == community-paired ]] && render_flags+=(--policy-pair-only)
 	mkdir -p "$signed"
 
 	policy=$(policy_asset "$version")
@@ -2547,16 +2595,18 @@ inside_publish_rpm() {
 	app_policy=""
 	if [[ "$inventory" == release ]]; then
 		app_base=$(appliance_base_asset "$version")
-		app_policy=$(appliance_policy_asset "$version")
 		[[ -f "$input/$app_base" ]] || fail "appliance base rpm is absent: ${app_base}"
-		[[ -f "$input/$app_policy" ]] || fail "appliance policy rpm is absent: ${app_policy}"
 		stage_rpm_for_sign "$app_base" "$input" "$existing_rpm_dir" "$signed" "$public_key"
 		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$app_base")
-		stage_rpm_for_sign "$app_policy" "$input" "$existing_rpm_dir" "$signed" "$public_key"
-		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$app_policy")
 		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$app_base") || blind "rpm cannot read ${app_base}"
 		[[ "$identity" == "${APPLIANCE_BASE_PACKAGE} ${version} x86_64" ]] ||
 			fail "${app_base} is '${identity}', want '${APPLIANCE_BASE_PACKAGE} ${version} x86_64'"
+	fi
+	if [[ "$inventory" == release || "$inventory" == community-paired ]]; then
+		app_policy=$(appliance_policy_asset "$version" "$inventory")
+		[[ -f "$input/$app_policy" ]] || fail "appliance policy rpm is absent: ${app_policy}"
+		stage_rpm_for_sign "$app_policy" "$input" "$existing_rpm_dir" "$signed" "$public_key"
+		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$app_policy")
 		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$app_policy") || blind "rpm cannot read ${app_policy}"
 		[[ "$identity" == "${APPLIANCE_POLICY_PACKAGE} "*" noarch" ]] ||
 			fail "${app_policy} is '${identity}', want '${APPLIANCE_POLICY_PACKAGE} VERSION noarch'"
@@ -2589,11 +2639,15 @@ inside_publish_rpm() {
 			cp -- "$signed/$policy" "$dir/$policy"
 			local expect_flags=(--expect-package olivares --expect-package "$POLICY_PACKAGE")
 			local tree_rpms=("$dir/$asset" "$dir/$policy")
-			if [[ "$inventory" == release && "$arch" == x86_64 ]]; then
+			if [[ -n "$app_base" && "$arch" == x86_64 ]]; then
 				cp -- "$signed/$app_base" "$dir/$app_base"
+				expect_flags+=(--expect-package "$APPLIANCE_BASE_PACKAGE")
+				tree_rpms+=("$dir/$app_base")
+			fi
+			if [[ -n "$app_policy" && "$arch" == x86_64 ]]; then
 				cp -- "$signed/$app_policy" "$dir/$app_policy"
-				expect_flags+=(--expect-package "$APPLIANCE_BASE_PACKAGE" --expect-package "$APPLIANCE_POLICY_PACKAGE")
-				tree_rpms+=("$dir/$app_base" "$dir/$app_policy")
+				expect_flags+=(--expect-package "$APPLIANCE_POLICY_PACKAGE")
+				tree_rpms+=("$dir/$app_policy")
 			fi
 			python3 "$renderer" render --repo "$dir" "${render_flags[@]}" "${expect_flags[@]}"
 			python3 "$renderer" verify-delivery --repo "$dir" --fingerprint "$fingerprint" \
@@ -2640,11 +2694,11 @@ fixture_publish_tree() {
 		cp -- "$assets/olivares_${version}_linux_${pair%%:*}.rpm" "$work/input/"
 	done
 	cp -- "$assets/$(policy_asset "$version")" "$work/input/"
-	if [[ "$inventory" == release ]]; then
+	if [[ "$inventory" == release || "$inventory" == community-paired ]]; then
 		local app_base app_policy
 		app_base=$(appliance_base_asset "$version")
-		app_policy=$(appliance_policy_asset "$version")
-		[[ -f "$assets/$app_base" ]] && cp -- "$assets/$app_base" "$work/input/"
+		app_policy=$(appliance_policy_asset "$version" "$inventory")
+		[[ "$inventory" == release && -f "$assets/$app_base" ]] && cp -- "$assets/$app_base" "$work/input/"
 		[[ -f "$assets/$app_policy" ]] && cp -- "$assets/$app_policy" "$work/input/"
 	fi
 	local extra_args=()
@@ -2744,9 +2798,9 @@ main() {
 	-h | --help)
 		printf '%s\n' "usage: test-rpm-repository.sh --self-test | --fetch-release VERSION ABS_DIR | --qualify --rpm ABS" \
 			"       | --publish-rpm --assets ABS --version MAJOR.MINOR --public-key ABS --out ABS [--image DIGEST]" \
-			"         [--inventory release|candidate]  (candidate: amd64 only, test key only)" \
+			"         [--inventory release|community-paired|community-release|candidate]  (candidate: amd64 only, test key only)" \
 			"       | --fixture-publish-tree --assets ABS --version MAJOR.MINOR --key-dir ABS --out ABS (test key only)" \
-			"         [--inventory release|candidate]"
+			"         [--inventory release|community-paired|community-release|candidate]"
 		;;
 	*) blind "unknown command: $command" ;;
 	esac

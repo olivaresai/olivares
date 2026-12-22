@@ -10,20 +10,66 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
 const script = await readFile(new URL('./check-redirects.mjs', import.meta.url), 'utf8')
+const genScript = await readFile(new URL('./gen-redirects.mjs', import.meta.url), 'utf8')
 const locales = await readFile(new URL('../src/site-locales.mjs', import.meta.url), 'utf8')
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const L = ['es', 'zh', 'ru', 'ja', 'de', 'fr']
+const ALL_LOCS = ['', ...L]
 
-// The shape of public/_redirects for the retired snapshot: seven exact rules, then one splat per language.
-const exact = ['', ...L.map((l) => `/${l}`)].flatMap((p) => [`${p}/2026-06  ${p || '/'}${p ? '/' : ''}  301`])
-const splats = ['', ...L.map((l) => `/${l}`)].map((p) => `${p}/2026-06/*  ${p}/:splat  301`)
-// The withdrawn positioning pages: one exact rule and one splat per language, to the explanation overview.
-const wExact = ['', ...L.map((l) => `/${l}`)].map((p) => `${p}/explanation/positioning  ${p}/explanation/  301`)
-const wSplats = ['', ...L.map((l) => `/${l}`)].map((p) => `${p}/explanation/positioning/*  ${p}/explanation/  301`)
-const GOOD = [...exact, ...wExact, ...L.map((l) => `/${l}  /${l}/  301`), ...splats, ...wSplats]
+function extractPairs(src, varName, fileName) {
+  const m = src.match(new RegExp(`const ${varName} = \\[([\\s\\S]*?)\\n\\]`))
+  assert.ok(m, `missing ${varName} in ${fileName}`)
+  return [...m[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)].map((x) => [x[1], x[2]])
+}
+
+const isApiSlug = (slug) => slug === 'reference/api' || slug.startsWith('reference/api/')
+  || slug === 'reference/api-beta' || slug.startsWith('reference/api-beta/')
+
+const WITHHELD_PAIRS = extractPairs(script, 'WITHHELD_FALLBACKS', 'check-redirects.mjs')
+const RETIRED_API_PAIRS = extractPairs(script, 'RETIRED_API_FALLBACKS', 'check-redirects.mjs')
+const ALL_FALLBACK_TARGETS = [...new Set([...WITHHELD_PAIRS, ...RETIRED_API_PAIRS].map(([, dst]) => dst))]
+
+const fallbackRules = (pairs) => pairs.flatMap(([oldSlug, targetSlug]) => ALL_LOCS.map((loc) => {
+  const p = loc ? `/${loc}` : ''
+  const dst = isApiSlug(targetSlug) ? `/${targetSlug}/` : `${p}/${targetSlug}/`
+  return `${p}/${oldSlug}/  ${dst}  301`
+}))
+
+// The shape of public/_redirects: exact rules (retired snapshot, withdrawn positioning, locale roots,
+// withheld fallbacks, retired API fallbacks) first, then splats (API locales, snapshot, positioning).
+const exact = ALL_LOCS.map((l) => {
+  const p = l ? `/${l}` : ''
+  return `${p}/2026-06  ${p || '/'}${p ? '/' : ''}  301`
+})
+const splats = ALL_LOCS.map((l) => {
+  const p = l ? `/${l}` : ''
+  return `${p}/2026-06/*  ${p}/:splat  301`
+})
+const wExact = ALL_LOCS.map((l) => {
+  const p = l ? `/${l}` : ''
+  return `${p}/explanation/positioning  ${p}/explanation/  301`
+})
+const wSplats = ALL_LOCS.map((l) => {
+  const p = l ? `/${l}` : ''
+  return `${p}/explanation/positioning/*  ${p}/explanation/  301`
+})
+const apiSplats = [
+  ...L.map((l) => `/${l}/reference/api/*  /reference/api/:splat  301`),
+  ...L.map((l) => `/${l}/reference/api-beta/*  /reference/api-beta/:splat  301`),
+]
+const GOOD = [
+  ...exact,
+  ...wExact,
+  ...L.map((l) => `/${l}  /${l}/  301`),
+  ...fallbackRules(WITHHELD_PAIRS),
+  ...fallbackRules(RETIRED_API_PAIRS),
+  ...apiSplats,
+  ...splats,
+  ...wSplats,
+]
 
 /** Runs the real script against a stand-in dist/ of empty pages and the given _redirects lines. */
-async function check(t, lines, { englishOnly = [] } = {}) {
+async function check(t, lines, { englishOnly = [], omitTargets = [] } = {}) {
   // Keep scratch on the same filesystem as the checkout, rather than shared /tmp.
   const root = await mkdtemp(join(repo, '.redirects-test-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -32,12 +78,23 @@ async function check(t, lines, { englishOnly = [] } = {}) {
     await mkdir(dirname(target), { recursive: true })
     await writeFile(target, content)
   }
+  const omitted = new Set(omitTargets)
   await put('docs-site/scripts/check-redirects.mjs', script)
   await put('docs-site/src/site-locales.mjs', locales)
   for (const p of ['', ...L.map((l) => `${l}/`)]) {
     await put(`docs-site/dist/${p}index.html`, '<html></html>')
     await put(`docs-site/dist/${p}start/quickstart/index.html`, '<html></html>')
     await put(`docs-site/dist/${p}explanation/index.html`, '<html></html>')
+  }
+  for (const target of ALL_FALLBACK_TARGETS) {
+    if (omitted.has(target)) continue
+    if (isApiSlug(target)) {
+      await put(`docs-site/dist/${target}/index.html`, '<html></html>')
+    } else {
+      for (const p of ['', ...L.map((l) => `${l}/`)]) {
+        await put(`docs-site/dist/${p}${target}/index.html`, '<html></html>')
+      }
+    }
   }
   // A generated REST page exists in English alone; its locale URLs are 301s to it (gen-redirects.mjs).
   for (const slug of englishOnly) await put(`docs-site/dist/${slug}/index.html`, '<html></html>')
@@ -54,7 +111,7 @@ test('accepts a splat per language that keeps the language', async (t) => {
 test('rejects a splat that drops the language: /es/2026-06/* to /:splat', async (t) => {
   const r = await check(t, GOOD.map((l) => (l.startsWith('/es/2026-06/*') ? '/es/2026-06/*  /:splat  301' : l)))
   assert.equal(r.status, 1, r.stdout + r.stderr)
-  assert.match(r.stderr, /\/es\/2026-06\/start\/quickstart\/ .* ends on \/start\/quickstart\//)
+  assert.match(r.stderr, /\/es\/2026-06\/explanation\/ \(retired snapshot\) ends on \/explanation\/, not on \/es\/explanation\//)
 })
 
 test('rejects a splat that adds a language: /2026-06/* to /es/:splat', async (t) => {
@@ -103,4 +160,72 @@ test('rejects a withdrawn positioning directory without its exact rule', async (
   const r = await check(t, GOOD.filter((l) => !l.startsWith('/explanation/positioning  ')))
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.match(r.stderr, /\/explanation\/positioning without a trailing slash has no 301 rule/)
+})
+
+test('gen-redirects.mjs and check-redirects.mjs declare identical WITHHELD_FALLBACKS', () => {
+  const genList = extractPairs(genScript, 'WITHHELD_FALLBACKS', 'gen-redirects.mjs').map(([s, d]) => `${s}->${d}`)
+  const chkList = WITHHELD_PAIRS.map(([s, d]) => `${s}->${d}`)
+  assert.ok(genList.length >= 48, `expected at least 48 withheld fallbacks, got ${genList.length}`)
+  assert.deepEqual(genList, chkList)
+  assert.ok(genList.includes('how-to/claude-code-enterprise-otel->how-to/connect-claude-code'))
+})
+
+test('rejects a missing withheld fallback rule', async (t) => {
+  const withoutOtel = GOOD.filter((l) => !l.startsWith('/how-to/claude-code-enterprise-otel/  '))
+  const r = await check(t, withoutOtel)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) should 301 to \/how-to\/connect-claude-code\//)
+})
+
+test('rejects a withheld fallback whose target page is missing (with or without its rule)', async (t) => {
+  const withRule = await check(t, GOOD, { omitTargets: ['how-to/connect-claude-code'] })
+  assert.equal(withRule.status, 1, withRule.stdout + withRule.stderr)
+  assert.match(withRule.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) targets \/how-to\/connect-claude-code\/, which is not a built page/)
+
+  const withoutRule = await check(
+    t,
+    GOOD.filter((l) => !l.includes('/how-to/connect-claude-code/')),
+    { omitTargets: ['how-to/connect-claude-code'] },
+  )
+  assert.equal(withoutRule.status, 1, withoutRule.stdout + withoutRule.stderr)
+  assert.match(withoutRule.stderr, /\/how-to\/claude-code-enterprise-otel\/ \(withheld\) targets \/how-to\/connect-claude-code\/, which is not a built page/)
+})
+
+test('gen-redirects.mjs and check-redirects.mjs declare identical RETIRED_API_FALLBACKS', () => {
+  const genList = extractPairs(genScript, 'RETIRED_API_FALLBACKS', 'gen-redirects.mjs').map(([s, d]) => `${s}->${d}`)
+  const chkList = RETIRED_API_PAIRS.map(([s, d]) => `${s}->${d}`)
+  assert.ok(genList.length >= 27, `expected at least 27 retired API fallbacks, got ${genList.length}`)
+  assert.deepEqual(genList, chkList)
+  assert.ok(genList.includes(
+    'reference/api-beta/operations/v1mgovernanceapprovalsiddecisions/post->reference/api/operations/v1mgovernanceapprovalsiddecisions/post',
+  ))
+})
+
+test('rejects a missing retired API fallback rule', async (t) => {
+  const withoutApi = GOOD.filter((l) => !l.startsWith('/reference/api-beta/operations/v1mgovernanceapprovalsiddecisions/post/  '))
+  const r = await check(t, withoutApi)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /\/reference\/api-beta\/operations\/v1mgovernanceapprovalsiddecisions\/post\/ \(retired API\) should 301 to \/reference\/api\/operations\/v1mgovernanceapprovalsiddecisions\/post\//)
+})
+
+test('rejects a retired API fallback whose target page is missing (with or without its rule)', async (t) => {
+  const deadTarget = 'reference/api/operations/v1mgovernanceapprovalsiddecisions/post'
+  const withRule = await check(t, GOOD, { omitTargets: [deadTarget] })
+  assert.equal(withRule.status, 1, withRule.stdout + withRule.stderr)
+  assert.match(withRule.stderr, /\/reference\/api-beta\/operations\/v1mgovernanceapprovalsiddecisions\/post\/ \(retired API\) targets \/reference\/api\/operations\/v1mgovernanceapprovalsiddecisions\/post\/, which is not a built page/)
+
+  const withoutRule = await check(
+    t,
+    GOOD.filter((l) => !l.includes(`/${deadTarget}/`)),
+    { omitTargets: [deadTarget] },
+  )
+  assert.equal(withoutRule.status, 1, withoutRule.stdout + withoutRule.stderr)
+  assert.match(withoutRule.stderr, /\/reference\/api-beta\/operations\/v1mgovernanceapprovalsiddecisions\/post\/ \(retired API\) targets \/reference\/api\/operations\/v1mgovernanceapprovalsiddecisions\/post\/, which is not a built page/)
+})
+
+test('rejects a locale retired API source that falls through to the English splat instead of reaching its translated target in one hop', async (t) => {
+  const withoutEsExact = GOOD.filter((l) => !l.startsWith('/es/reference/api-beta/operations/v1mreportingreportstype/  '))
+  const r = await check(t, withoutEsExact)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /\/es\/reference\/api-beta\/operations\/v1mreportingreportstype\/ \(retired API\) should 301 to \/es\/reference\/modules\/overview\/, got 301 -> \/reference\/api-beta\/operations\/v1mreportingreportstype\//)
 })

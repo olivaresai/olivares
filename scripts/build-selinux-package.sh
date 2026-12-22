@@ -12,22 +12,36 @@
 # from the lock alone and a build tool that is not pinned fails the build.
 # So this is the module the Server's packages carry. Writes DIST/olivares-selinux_VERSION_linux_noarch.rpm, the name
 # the release lists beside olivares_VERSION_linux_ARCH.rpm.
+#
+# build-selinux-package.sh --dist DIST --version VERSION --appliance-for SIGNED_RPM [--source DIR]: build
+# olivares-appliance-selinux, the Server's own module, for the release whose olivares-selinux SIGNED_RPM is. An installed
+# Server takes a new olivares-selinux only with olivares-appliance-selinux of the same version and release, so the package
+# channel serves this one beside it while no Server release of VERSION is published (publish-packages.yml). It comes from
+# the same spec, in the same rpmbuild, as the product's module, and that module must be SIGNED_RPM's in everything it
+# installs and does, or nothing is written: the caller authenticated SIGNED_RPM. The build time is SIGNED_RPM's and the
+# build host a fixed name, so the same release always gives the same bytes. DIR is the packaging/selinux of the release's
+# tag; without it, this tree's. Writes DIST/olivares-appliance-selinux_VERSION_community_noarch.rpm. Exit 65: refused.
+#
 #   build-selinux-package.sh --check-inputs: check packaging/selinux and name what is missing; builds nothing.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 src=$root/packaging/selinux
-dist= version= check=
+dist= version= check= signed=
 while [ $# -gt 0 ]; do
   case $1 in
     --dist) dist=${2:?}; shift 2 ;;
     --version) version=${2:?}; shift 2 ;;
+    --appliance-for) signed=${2:?}; shift 2 ;;
+    --source) src=$(cd -- "${2:?}" && pwd); shift 2 ;;
     --check-inputs) check=1; shift ;;
     *) echo "build-selinux-package.sh: unknown argument $1" >&2; exit 64 ;;
   esac
 done
 # export-closure: absent-by-design appliance/selinux/generate.py — named in the refusal as where these files come from in
 #   the development tree, never run here; the export ships the generated files under packaging/selinux.
-for name in olivares-selinux.spec olivares.te olivares.fc olivares.if builder.json; do
+needed=(olivares-selinux.spec olivares.te olivares.fc olivares.if builder.json)
+[ -z "$signed$check" ] || needed+=(olivares_appliance.te olivares_appliance.fc olivares_appliance.if)
+for name in "${needed[@]}"; do
   [ -f "$src/$name" ] || { echo "build-selinux-package.sh: packaging/selinux/$name is missing (appliance/selinux/generate.py writes it)" >&2; exit 1; }
 done
 # The builder image on the first line, then one "sha256 url" line per pinned policy build.
@@ -55,18 +69,19 @@ PY
 # writer with SIGPIPE and the build ends 141 without a word.
 image=${pins%%$'\n'*}
 if [ -n "$check" ]; then
-  echo "build-selinux-package.sh: packaging/selinux holds the spec, the product module and builder.json ($image)"
+  echo "build-selinux-package.sh: packaging/selinux holds the spec, both modules and builder.json ($image)"
   exit 0
 fi
-[ -n "$dist" ] && [ -n "$version" ] || { echo "usage: build-selinux-package.sh --dist DIST --version VERSION | --check-inputs" >&2; exit 64; }
+[ -n "$dist" ] && [ -n "$version" ] || { echo "usage: build-selinux-package.sh --dist DIST --version VERSION [--appliance-for SIGNED_RPM [--source DIR]] | --check-inputs" >&2; exit 64; }
 [[ $version =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*|-SNAPSHOT-[A-Za-z0-9]+)?$ ]] || { echo "build-selinux-package.sh: invalid version $version" >&2; exit 64; }
+[ -z "$signed" ] || { [ -f "$signed" ] && [ ! -L "$signed" ]; } || { echo "build-selinux-package.sh: $signed is not a file" >&2; exit 1; }
 engine=${OLIVARES_CONTAINER_ENGINE:-$(command -v docker || command -v podman || :)}
 [ -n "$engine" ] || { echo "build-selinux-package.sh: needs docker or podman" >&2; exit 1; }
 mkdir -p "$dist"
 out=$(mktemp -d "$dist/.selinux-XXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 printf '%s\n' "$pins" | tail -n +2 > "$out/pins.txt"
-"$engine" run --rm --volume "$src:/src:ro" --volume "$(cd "$out" && pwd):/out" "$image" bash -c '
+install_pins='
   set -euo pipefail
   mkdir -p /tmp/pins /tmp/rpmbuild
   while read -r sha url; do
@@ -75,6 +90,39 @@ printf '%s\n' "$pins" | tail -n +2 > "$out/pins.txt"
   done < /out/pins.txt
   rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10
   dnf -y -q --disablerepo="*" --setopt=install_weak_deps=False --setopt=localpkg_gpgcheck=1 install /tmp/pins/*.rpm >/dev/null
+'
+if [ -n "$signed" ]; then
+  cp -- "$signed" "$out/signed.rpm"
+  rc=0
+  "$engine" run --rm --volume "$src:/src:ro" --volume "$(cd "$out" && pwd):/out" "$image" bash -c "$install_pins"'
+  # Everything a package installs and does, read from its header: not when, where or with which signature it was made.
+  describe() {
+    rpm -qp --nosignature --qf "%{NAME} %{EPOCH} %{VERSION} %{RELEASE} %{ARCH} %{LICENSE}\n" "$1"
+    rpm -qp --nosignature --qf "[%{FILENAMES} %{FILEMODES:octal} %{FILEUSERNAME} %{FILEGROUPNAME} %{FILEFLAGS} %{FILEDIGESTS} %{FILELINKTOS}\n]" "$1"
+    for relation in requires provides conflicts obsoletes; do echo "== $relation"; rpm -qp --nosignature "--$relation" "$1"; done
+    echo "== scriptlets"; rpm -qp --nosignature --scripts "$1"; rpm -qp --nosignature --triggers "$1"
+  }
+  SOURCE_DATE_EPOCH=$(rpm -qp --nosignature --qf "%{BUILDTIME}" /out/signed.rpm)
+  [[ $SOURCE_DATE_EPOCH =~ ^[1-9][0-9]*$ ]] || { echo "the signed olivares-selinux has no build time" >&2; exit 65; }
+  export SOURCE_DATE_EPOCH
+  rpmbuild -bb --define "_topdir /tmp/rpmbuild" --define "_sourcedir /src" --define "_buildhost olivares-policy-builder" \
+    --define "use_source_date_epoch_as_buildtime 1" --define "clamp_mtime_to_source_date_epoch 1" \
+    --define "source_date_epoch_from_changelog 0" /src/olivares-selinux.spec >/dev/null
+  describe /out/signed.rpm >/tmp/signed
+  describe /tmp/rpmbuild/RPMS/noarch/olivares-selinux-[0-9]*.noarch.rpm >/tmp/built
+  diff -u --label signed --label built /tmp/signed /tmp/built >&2 || {
+    echo "the olivares-selinux these sources build is not the signed one (above)" >&2; exit 65; }
+  rm -f /out/signed.rpm
+  cp /tmp/rpmbuild/RPMS/noarch/olivares-appliance-selinux-[0-9]*.noarch.rpm /out/
+  chown -R '"$(id -u):$(id -g)"' /out' || rc=$?
+  [ "$rc" -eq 0 ] || { echo "build-selinux-package.sh: olivares-appliance-selinux for $version was not built (exit $rc)" >&2; exit "$rc"; }
+  built=("$out"/olivares-appliance-selinux-[0-9]*.noarch.rpm)
+  [ "${#built[@]}" -eq 1 ] && [ -f "${built[0]}" ] || { echo "build-selinux-package.sh: no single olivares-appliance-selinux package was built" >&2; exit 1; }
+  mv -- "${built[0]}" "$dist/olivares-appliance-selinux_${version}_community_noarch.rpm"
+  echo "$dist/olivares-appliance-selinux_${version}_community_noarch.rpm"
+  exit 0
+fi
+"$engine" run --rm --volume "$src:/src:ro" --volume "$(cd "$out" && pwd):/out" "$image" bash -c "$install_pins"'
   rpmbuild -bb --without appliance --define "_topdir /tmp/rpmbuild" --define "_sourcedir /src" /src/olivares-selinux.spec >/dev/null
   cp /tmp/rpmbuild/RPMS/noarch/olivares-selinux-[0-9]*.noarch.rpm /out/
   chown -R '"$(id -u):$(id -g)"' /out'

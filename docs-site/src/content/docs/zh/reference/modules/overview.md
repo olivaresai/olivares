@@ -1,5 +1,5 @@
 ---
-title: 模块目录
+title: 模块目录概览
 description: >-
   Olivares AI 的 37 个可选模块 —— 按九大能力领域组织，并附上每个模块诚实的成熟度。
   Olivares AI 唯一可信事实源：Claude Code、Antigravity、Codex 与 Grok Build 并列其旁，用于在企业中集成、管理和保护 AI；

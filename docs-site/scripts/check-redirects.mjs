@@ -49,10 +49,88 @@ const WITHDRAWN = {
 }
 // Pages withheld from the public Community export must redirect to their public successors
 // when absent from dist/ (and must NOT have redirect rules when present in dist/, checked above).
+// Keep in sync with docs-site/scripts/gen-redirects.mjs.
 const WITHHELD_FALLBACKS = [
-  ['how-to/claude-code-enterprise-otel', 'how-to/connectors/otel-genai'],
+  ['explanation/work-plane', 'explanation/architecture/overview'],
+  ['how-to/build-a-workflow', 'reference/modules/overview'],
+  ['how-to/claude-code-enterprise-otel', 'how-to/connect-claude-code'],
   ['how-to/connectors/sso-scim-identity', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['how-to/cookbook/budgets-and-finops-guardrails', 'how-to/connectors/anthropic-admin-plane'],
+  ['how-to/cookbook/drift-triage', 'how-to/govern-and-approve'],
+  ['how-to/cookbook/push-to-siem', 'reference/modules/overview'],
+  ['how-to/finops-admission', 'how-to/connectors/anthropic-admin-plane'],
+  ['how-to/forward-audit-to-splunk', 'reference/modules/overview'],
+  ['how-to/govern-postgres-content', 'how-to/connectors/pgaudit'],
+  ['how-to/govern-your-file-server', 'reference/modules/overview'],
+  ['how-to/governed-data-for-claude', 'how-to/run-claude-code-with-olivares'],
+  ['how-to/manage-as-code', 'reference/modules/xix-api-manage-as-code'],
+  ['reference/events', 'reference/modules/overview'],
+  ['reference/model-gateway-contract', 'reference/providers-and-tools'],
+  ['reference/modules/claude-policy', 'how-to/connectors/claude-code-hooks-pep'],
+  ['reference/modules/claudeadoption', 'how-to/connect-claude-code'],
+  ['reference/modules/eventing', 'reference/modules/overview'],
+  ['reference/modules/i-inventory', 'reference/modules/overview'],
+  ['reference/modules/iii-access-map', 'reference/modules/overview'],
+  ['reference/modules/inferenceproxy', 'reference/modules/overview'],
+  ['reference/modules/iv-orchestration', 'reference/modules/overview'],
+  ['reference/modules/ix-security', 'explanation/security/security-model'],
+  ['reference/modules/observability', 'how-to/monitor-with-prometheus'],
+  ['reference/modules/posture-export', 'reference/modules/overview'],
+  ['reference/modules/recording', 'reference/modules/ii-sessions'],
+  ['reference/modules/reporting', 'reference/modules/overview'],
+  ['reference/modules/session-cockpit', 'reference/modules/ii-sessions'],
+  ['reference/modules/siemforward', 'reference/modules/overview'],
+  ['reference/modules/skills', 'reference/modules/overview'],
+  ['reference/modules/sourcescope', 'reference/modules/overview'],
+  ['reference/modules/v-capabilities', 'how-to/connectors/mcp-governance'],
+  ['reference/modules/vii-deploy', 'reference/modules/overview'],
+  ['reference/modules/viii-knowledge', 'reference/modules/overview'],
+  ['reference/modules/x-models', 'reference/providers-and-tools'],
+  ['reference/modules/xi-finops', 'reference/modules/overview'],
+  ['reference/modules/xii-evals', 'reference/modules/overview'],
+  ['reference/modules/xiii-compliance', 'explanation/eu-ai-act-evidence'],
+  ['reference/modules/xiv-catalog', 'reference/modules/overview'],
+  ['reference/modules/xv-notify', 'reference/modules/overview'],
+  ['reference/modules/xvi-voice', 'reference/modules/overview'],
   ['reference/modules/xvii-sandbox', 'reference/modules/overview'],
+  ['reference/modules/xviii-redteam', 'reference/modules/overview'],
+  ['reference/modules/xxi-executive-dashboards', 'reference/modules/overview'],
+  ['reference/modules/xxii-health', 'reference/modules/overview'],
+  ['reference/modules/xxiii-fine-tuning', 'reference/modules/overview'],
+  ['reference/modules/xxiii-model-operations', 'reference/modules/overview'],
+  ['reference/siem-telemetry-egress', 'reference/modules/overview'],
+]
+// Retired or graduated pre-1.0 OpenAPI operation URLs removed from the Community contracts must
+// redirect in one hop per locale to their public successors (same language where translated, else
+// English) when absent from dist/. Keep in sync with docs-site/scripts/gen-redirects.mjs.
+const RETIRED_API_FALLBACKS = [
+  ['reference/api-beta/operations/v1mclaude-policysurfacedistribution', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsadmissionreserve', 'how-to/connectors/anthropic-admin-plane'],
+  ['reference/api-beta/operations/v1mfinopscost-centersid/put', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsmodel-rates/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsmodel-ratesid/delete', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mgovernanceapprovalsiddecisions/post', 'reference/api/operations/v1mgovernanceapprovalsiddecisions/post'],
+  ['reference/api-beta/operations/v1minventoryentitieskindidobservations', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mknowledgeprompts/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mknowledgepromptsidrevisions/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsinference-deployments/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsmodel-groups/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsmodels', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsrouting-policies/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mnotifymatch-types', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mnotifyroutesid/put', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mrecordingsessionsidreplay', 'reference/modules/ii-sessions'],
+  ['reference/api-beta/operations/v1mreportingreportstype', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msecuritycasesid/patch', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msecuritysafety-posture', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msessionsprovider-profilesrefhost-tools', 'reference/api/operations/v1msessionsprovider-profilesrefhost-tools'],
+  ['reference/api-beta/operations/v1msessionsworkspacesrefproject-config', 'reference/api/operations/v1msessionsworkspacesrefproject-config'],
+  ['reference/api/operations/getssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/puttenantssoconfig', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/testssoconfig', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/testssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/testtenantssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/updatemcpgatewayserver', 'how-to/connectors/mcp-governance'],
 ]
 
 async function* walk(dir) {
@@ -182,10 +260,29 @@ async function main() {
       if (pages.has(src)) continue
       const inLang = `/${[loc, targetSlug].filter(Boolean).join('/')}/`
       const want = pages.has(inLang) ? inLang : `/${targetSlug}/`
-      if (!pages.has(want)) continue
+      if (!pages.has(want)) {
+        findings.push(`${src} (withheld) targets ${want}, which is not a built page`)
+        continue
+      }
       const hit = lookup(src)
       if (!hit || hit.r.status !== 301 || hit.to !== want) {
         findings.push(`${src} (withheld) should 301 to ${want}, got ${hit ? `${hit.r.status} -> ${hit.to}` : '404'}`)
+      }
+    }
+  }
+  for (const [oldSlug, targetSlug] of RETIRED_API_FALLBACKS) {
+    for (const loc of ['', ...PUBLISHED_LOCALES]) {
+      const src = `/${[loc, oldSlug].filter(Boolean).join('/')}/`
+      if (pages.has(src)) continue
+      const inLang = `/${[loc, targetSlug].filter(Boolean).join('/')}/`
+      const want = pages.has(inLang) ? inLang : `/${targetSlug}/`
+      if (!pages.has(want)) {
+        findings.push(`${src} (retired API) targets ${want}, which is not a built page`)
+        continue
+      }
+      const hit = lookup(src)
+      if (!hit || hit.r.status !== 301 || hit.to !== want) {
+        findings.push(`${src} (retired API) should 301 to ${want}, got ${hit ? `${hit.r.status} -> ${hit.to}` : '404'}`)
       }
     }
   }

@@ -192,6 +192,12 @@ def main() -> int:
         "--policy-release", default="53.el10", help="RPM Release for olivares-selinux (default 53.el10)"
     )
     parser.add_argument(
+        "--appliance-policy-build",
+        choices=("linux", "community"),
+        default="linux",
+        help="name olivares-appliance-selinux as the Server release's (linux) or as a Community publication's own build (community)",
+    )
+    parser.add_argument(
         "--appliance-policy-release",
         default="",
         help="RPM Release for olivares-appliance-selinux (defaults to --policy-release; set differently for EVR-drift red case)",
@@ -240,7 +246,7 @@ def main() -> int:
         rows.append((name, hashlib.sha256(payload).hexdigest()))
     if not args.without_appliance_policy:
         app_rel = args.appliance_policy_release or args.policy_release
-        name = f"olivares-appliance-selinux_{args.version}_linux_noarch.rpm"
+        name = f"olivares-appliance-selinux_{args.version}_{args.appliance_policy_build}_noarch.rpm"
         payload = make_rpm("noarch", args.variant, policy_version, "olivares-appliance-selinux", release=app_rel)
         path = args.out / name
         path.write_bytes(payload)

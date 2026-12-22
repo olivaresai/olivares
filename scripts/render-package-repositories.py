@@ -642,7 +642,7 @@ def parse_args() -> argparse.Namespace:
         "--inventory",
         choices=sorted(INVENTORIES),
         default="release",
-        help="release (Community + Server), community-release (Community only when Server is absent/draft), or candidate (test key only)",
+        help="release (Community + Server), community-paired (Community and the appliance policy when Server is absent/draft), community-release (Community only, policy not past the Server baseline), or candidate (test key only)",
     )
     return parser.parse_args()
 
