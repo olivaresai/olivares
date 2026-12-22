@@ -735,33 +735,7 @@ class MultiRunChannelIdempotencyTests(unittest.TestCase):
         )
         self.test_install_script.chmod(0o644)
 
-        # Build realistic 1.0.1 release assets (olivares 1.0.1, olivares-selinux 1.0.0-52.el10)
-        # split into Community dist and Server dist (mirroring publish-packages.yml).
-        self.full_assets = self.work / "full-assets"
-        subprocess.run(
-            [
-                sys.executable, str(SCRIPTS / "package_repository_test_fixtures.py"),
-                "--out", str(self.full_assets), "--variant", "stable",
-                "--version", "1.0.1", "--policy-version", "1.0.0", "--policy-release", "52.el10",
-            ],
-            check=True,
-            capture_output=True,
-        )
-        self.comm_dist = self.work / "comm-dist"
-        self.srv_dist = self.work / "srv-dist"
-        self.comm_dist.mkdir()
-        self.srv_dist.mkdir()
-        comm_rows, srv_rows = [], []
-        for line in (self.full_assets / "checksums.txt").read_text(encoding="utf-8").splitlines():
-            digest, name = line.split("  ", 1)
-            if name.startswith("olivares-appliance-"):
-                shutil.copyfile(self.full_assets / name, self.srv_dist / name)
-                srv_rows.append(line)
-            else:
-                shutil.copyfile(self.full_assets / name, self.comm_dist / name)
-                comm_rows.append(line)
-        (self.comm_dist / "checksums.txt").write_text("\n".join(comm_rows) + "\n", encoding="utf-8")
-        (self.srv_dist / "SHA256SUMS-server").write_text("\n".join(srv_rows) + "\n", encoding="utf-8")
+        self._build_assets("52.el10")
 
         # Fake wrangler R2 double (same protocol as test-package-publish.sh).
         self.store = self.work / "r2-store"
@@ -801,6 +775,47 @@ class MultiRunChannelIdempotencyTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def _build_assets(self, policy_release: str) -> None:
+        """1.0.1's release assets with olivares-selinux 1.0.0-POLICY_RELEASE, by inventory: a directory with every asset
+        and, split as publish-packages.yml has them, the Community release's (comm_dist) and the appliance packages'
+        (srv_dists: the Server release's, or the one policy package the publication builds itself)."""
+        self.assets, self.srv_dists = {}, {}
+        for inventory, extra in (
+            ("release", []),
+            ("community-paired", ["--without-appliance-base", "--appliance-policy-build", "community"]),
+        ):
+            assets = self.assets[inventory] = self.work / f"assets-{inventory}-{policy_release}"
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPTS / "package_repository_test_fixtures.py"),
+                    "--out", str(assets), "--variant", "stable",
+                    "--version", "1.0.1", "--policy-version", "1.0.0", "--policy-release", policy_release, *extra,
+                ],
+                check=True,
+                capture_output=True,
+            )
+            comm_dist = self.work / f"comm-dist-{inventory}-{policy_release}"
+            srv_dist = self.srv_dists[inventory] = self.work / f"srv-dist-{inventory}-{policy_release}"
+            comm_dist.mkdir()
+            srv_dist.mkdir()
+            comm_rows, srv_rows = [], []
+            for line in (assets / "checksums.txt").read_text(encoding="utf-8").splitlines():
+                name = line.split("  ", 1)[1]
+                dist, rows = (srv_dist, srv_rows) if name.startswith("olivares-appliance-") else (comm_dist, comm_rows)
+                shutil.copyfile(assets / name, dist / name)
+                rows.append(line)
+            (comm_dist / "checksums.txt").write_text("\n".join(comm_rows) + "\n", encoding="utf-8")
+            (srv_dist / "SHA256SUMS-server").write_text("\n".join(srv_rows) + "\n", encoding="utf-8")
+            if inventory == "release":
+                self.comm_dist = self.assets["community-release"] = comm_dist
+            else:  # one Community release, whichever appliance packages stand beside it
+                self.assertEqual((comm_dist / "checksums.txt").read_bytes(), (self.comm_dist / "checksums.txt").read_bytes())
+        self.full_assets, self.srv_dist = self.assets["release"], self.srv_dists["release"]
+
+    def _srv_args(self, inventory: str) -> list[str]:
+        dist = self.srv_dists.get(inventory)
+        return ["--server-checksums", str(dist / "SHA256SUMS-server"), "--server-artifact-dir", str(dist)] if dist else []
 
     def _sign_env(self, stamp: str) -> dict[str, str]:
         return dict(
@@ -864,7 +879,7 @@ class MultiRunChannelIdempotencyTests(unittest.TestCase):
         run_dir = self.work / run_tag
         run_dir.mkdir()
         rpm_tree = run_dir / "rpm-s3"
-        src_assets = self.comm_dist if inventory == "community-release" else self.full_assets
+        src_assets = self.assets[inventory]
         fixture_cmd = [
             "bash", str(SCRIPTS / "test-rpm-repository.sh"), "--fixture-publish-tree",
             "--inventory", inventory,
@@ -877,11 +892,7 @@ class MultiRunChannelIdempotencyTests(unittest.TestCase):
             fixture_cmd += ["--existing-rpm-dir", str(existing_rpm_dir)]
         self._run_checked(fixture_cmd, env=self._sign_env(stamp))
 
-        srv_args = (
-            ["--server-checksums", str(self.srv_dist / "SHA256SUMS-server"), "--server-artifact-dir", str(self.srv_dist)]
-            if inventory == "release"
-            else []
-        )
+        srv_args = self._srv_args(inventory)
         for ch in ("stable", "security"):
             ch_out = run_dir / f"repo-{ch}"
             self._run_checked(
@@ -968,11 +979,7 @@ class MultiRunChannelIdempotencyTests(unittest.TestCase):
         json_out = self.work / f"inspect-{inventory}-{existing_out.name}.json"
         if json_out.exists():
             json_out.unlink()
-        srv_args = (
-            ["--server-checksums", str(self.srv_dist / "SHA256SUMS-server"), "--server-artifact-dir", str(self.srv_dist)]
-            if inventory == "release"
-            else []
-        )
+        srv_args = self._srv_args(inventory)
         if use_descriptor:
             key_args = [
                 "--openpgp-key", str(self.key_dir / "openpgp-public.asc"),
@@ -1246,6 +1253,51 @@ class MultiRunChannelIdempotencyTests(unittest.TestCase):
         finally:
             if redirect_target.exists():
                 redirect_target.unlink()
+
+    def test_paired_run1_then_the_server_adds_its_base_and_nothing_published_changes(self) -> None:
+        """A release whose olivares-selinux moved past the Server baseline, while no Server release of it exists."""
+        self._build_assets("62.el10")
+        built = "olivares-appliance-selinux_1.0.1_community_noarch.rpm"
+        servers = ("olivares-appliance-base_1.0.1_linux_amd64.rpm", "olivares-appliance-selinux_1.0.1_linux_noarch.rpm")
+
+        def inspect(inventory: str, name: str) -> tuple[subprocess.CompletedProcess[str], dict[str, object] | None]:
+            with LoopbackDirectoryServer(self.bucket_dir, pages=self.live_pages) as live:
+                return self._run_inspect(live.base_url, inventory=inventory, existing_out=self.work / name, use_descriptor=True)
+
+        res, info = inspect("community-paired", "paired-r1")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual((info["action"], info["existing_rpm_count"]), ("publish", 0))
+        self._render_and_promote(run_tag="paired1", inventory="community-paired", stamp="paired-sig-0001", epoch=1790000600)
+        first = self._snapshot_canonical_hashes()
+        for channel in ("stable", "security"):
+            self.assertIn(f"{channel}/rpm/x86_64/{built}", first)
+            self.assertNotIn(f"{channel}/rpm/aarch64/{built}", first)
+            for name in servers:
+                self.assertNotIn(f"{channel}/rpm/x86_64/{name}", first)
+        # The same run again changes nothing, and the channel never goes back to serving olivares-selinux alone.
+        res, info = inspect("community-paired", "paired-r1b")
+        self.assertEqual((res.returncode, info and info["action"]), (0, "noop"), res.stdout + res.stderr)
+        res, _ = inspect("community-release", "paired-down")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+
+        # The Server release arrives: both of its packages join, and every published file keeps its bytes.
+        res, info = inspect("release", "paired-r2")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(info["action"], "publish")
+        self.assertEqual(sorted(info["reused_rpms"]), ["olivares-selinux_1.0.1_linux_noarch.rpm",
+                                                       "olivares_1.0.1_linux_amd64.rpm", "olivares_1.0.1_linux_arm64.rpm"])
+        self._render_and_promote(run_tag="paired2", inventory="release", stamp="paired-sig-0002", epoch=1790000700,
+                                 existing_rpm_dir=self.work / "paired-r2")
+        second = self._snapshot_canonical_hashes()
+        for rel in (rel for rel in first if rel.endswith((".deb", ".rpm", ".apk"))):
+            self.assertEqual(second.get(rel), first[rel], f"the Server's run altered published {rel}")
+        for name in servers:
+            self.assertIn(f"stable/rpm/x86_64/{name}", second)
+        res, info = inspect("release", "paired-r3")
+        self.assertEqual((res.returncode, info and info["action"]), (0, "noop"), res.stdout + res.stderr)
+        res, _ = inspect("community-paired", "paired-down2")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("refusing to downgrade to community-paired", res.stderr)
 
     def test_install_pins_enforced_both_inventories_and_test_guard(self) -> None:
         # Assemble a valid test-key community-release tree first.
@@ -1940,6 +1992,7 @@ class EvrCeilingAndShapeContractTests(unittest.TestCase):
             sys.path.insert(0, str(SCRIPTS))
         from package_repository_lib import (
             APPLIANCE_BASE_PACKAGE,
+            APPLIANCE_POLICY_PACKAGE,
             POLICY_PACKAGE,
             PUBLISHED_CHANNEL_RECORD_COUNTS,
             SERVER_BASELINE_POLICY_EVR,
@@ -1950,12 +2003,14 @@ class EvrCeilingAndShapeContractTests(unittest.TestCase):
             validate_shared_rpm_packages,
         )
 
-        self.assertEqual(PUBLISHED_CHANNEL_RECORD_COUNTS, {"community-release": 8, "release": 10})
+        self.assertEqual(PUBLISHED_CHANNEL_RECORD_COUNTS, {"community-release": 8, "community-paired": 9, "release": 10})
         self.assertEqual(len(published_record_specs("1.0.1", "community-release")), 8)
+        self.assertEqual(len(published_record_specs("1.0.1", "community-paired")), 9)
         self.assertEqual(len(published_record_specs("1.0.1", "release")), 10)
         self.assertEqual(infer_published_inventory(8), "community-release")
+        self.assertEqual(infer_published_inventory(9), "community-paired")
         self.assertEqual(infer_published_inventory(10), "release")
-        for bad_count in (0, 7, 9, 11):
+        for bad_count in (0, 7, 11):
             with self.assertRaises(ContractError):
                 infer_published_inventory(bad_count)
 
@@ -2015,6 +2070,24 @@ class EvrCeilingAndShapeContractTests(unittest.TestCase):
                 require_server_pair=False,
                 max_unpaired_policy_evr=SERVER_BASELINE_POLICY_EVR,
             )
+
+        # The paired shape is both policies at one EVR, past the ceiling too, and nothing else of the Server's.
+        policy = make_pkg(POLICY_PACKAGE, "noarch", "1.0.0", "62.el10")
+        appliance = make_pkg(APPLIANCE_POLICY_PACKAGE, "noarch", "1.0.0", "62.el10")
+        base = make_pkg(APPLIANCE_BASE_PACKAGE, "x86_64", "1.0.1", "1")
+        validate_shared_rpm_packages([oli, policy, appliance], require_policy_pair_only=True)
+        for name, packages in (
+            ("one policy alone", [oli, policy]),
+            ("the appliance policy alone", [oli, appliance]),
+            ("two EVRs", [oli, policy, make_pkg(APPLIANCE_POLICY_PACKAGE, "noarch", "1.0.0", "61.el10")]),
+            ("a base", [oli, policy, appliance, base]),
+        ):
+            with self.subTest(paired=name), self.assertRaises(ContractError):
+                validate_shared_rpm_packages(packages, require_policy_pair_only=True)
+        # Nor does another shape accept it.
+        for flags in ({"require_server_pair": True}, {"max_unpaired_policy_evr": SERVER_BASELINE_POLICY_EVR}):
+            with self.subTest(**{k: str(v) for k, v in flags.items()}), self.assertRaises(ContractError):
+                validate_shared_rpm_packages([oli, policy, appliance], **flags)
 
 
 if __name__ == "__main__":

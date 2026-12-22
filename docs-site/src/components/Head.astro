@@ -75,7 +75,14 @@ const path = Astro.url.pathname
 const isArchived = ARCHIVED_SLUGS.some(
   (slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`),
 )
-const isBetaApiOp = path.startsWith('/reference/api-beta/operations/')
+// Generated OpenAPI operation pages (/reference/api/operations/* and /reference/api-beta/operations/*)
+// carry Starlight's generic site description and raw summary titles (~500 boilerplate pages).
+// Exclude them from search indexing with `noindex, follow` (paired with the sitemap filter in
+// astro.config.mjs) while keeping /reference/api/ and /reference/api-beta/ overviews indexed
+// and keeping every operation page live for human readers and Pagefind search.
+const isGeneratedApiOp =
+  path.startsWith('/reference/api/operations/') ||
+  path.startsWith('/reference/api-beta/operations/')
 
 // STRUCTURED DATA: this site emitted none (added 2026-09-01).
 //
@@ -207,9 +214,9 @@ const classCard = pageClass && CARDS.has(pageClass) ? `${SITE}/og/${pageClass}.p
 
 <Default><slot /></Default>
 <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLMs overview" />
-{(isArchived || isBetaApiOp) && <meta name="robots" content="noindex, follow" />}
-{/* The archive and beta API operations are `noindex`: they get no graph, which would ask engines to read what is excluded. */}
-{!isArchived && !isBetaApiOp && <script type="application/ld+json" set:html={jsonLd} />}
+{(isArchived || isGeneratedApiOp) && <meta name="robots" content="noindex, follow" />}
+{/* Archived snapshots and generated OpenAPI operation pages are `noindex`: omit JSON-LD so engines are not asked to index excluded pages. */}
+{!isArchived && !isGeneratedApiOp && <script type="application/ld+json" set:html={jsonLd} />}
 {/* Replaces the general card ONLY where the class has one. Consumers resolve repeated OG tags by
     keeping the LAST one, and this one comes after <Default>. */}
 {classCard && <meta property="og:image" content={classCard} />}

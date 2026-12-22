@@ -230,7 +230,7 @@ jobs:
         run: bash scripts/assert-cosign-binary.sh --isolate
 
       - name: prove producer, verifier and wrong-key mutant before custody
-        timeout-minutes: 8
+        timeout-minutes: 20
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -241,7 +241,8 @@ jobs:
 
       - name: fetch and authenticate public release package assets
         id: release
-        timeout-minutes: 20
+        # Without a Server release of this version the appliance policy is built in this step, from the pinned builder.
+        timeout-minutes: 35
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
@@ -269,10 +270,12 @@ jobs:
           # Probe olivaresai/olivares-server fail-closed for the same version.
           # GH_TOKEN is github.token (scoped to olivaresai/olivares): it reads public
           # olivaresai/olivares-server releases and cannot see drafts there, so a Server draft
-          # answers as "absent" and takes the same safe community-release branch.
-          # Only "absent" or "draft" allows publishing Community packages alone (and even then,
-          # render-rpm-repodata.py and test-server-dnf-upgrade.sh refuse any bumped solo
-          # olivares-selinux that would break dnf best=True on installed Server 1.0.0 hosts).
+          # answers as "absent" and takes the same community-paired branch.
+          # Only "absent" or "draft" allows publishing without the Server's olivares-appliance-base. The
+          # channel then serves both SELinux policy packages: olivares-appliance-selinux is built here for
+          # the signed olivares-selinux, so an installed Server upgrades the two together and keeps its
+          # base (olivares-selinux alone would break dnf best=True there: render-rpm-repodata.py and
+          # test-server-dnf-upgrade.sh refuse it).
           # Any network/5xx/403/3xx/unreadable-repo error exits 2; an incomplete published release
           # exits 1; a published release with a bad signature or wrong workflow identity refuses.
           probe_json="${RUNNER_TEMP}/server-probe.json"
@@ -300,11 +303,26 @@ jobs:
               printf 'server_dist=%s\n' "$server_dist"
             } >>"$GITHUB_OUTPUT"
           elif [[ "$server_state" == absent || "$server_state" == draft ]]; then
-            echo "publish-packages: Server appliance RPMs for ${RELEASE_VERSION} are not in yet (olivaresai/olivares-server release is ${server_state}); publishing Community packages only. Re-run publish-packages for ${RELEASE_VERSION} after the Server release is published to add olivares-appliance-base and olivares-appliance-selinux."
+            echo "publish-packages: olivaresai/olivares-server ${RELEASE_VERSION} is ${server_state}; publishing the Community packages with olivares-appliance-selinux built for their olivares-selinux, and no olivares-appliance-base. Run publish-packages for ${RELEASE_VERSION} again after the Server release is published to add it."
+            grep -E "  olivares-selinux_${RELEASE_VERSION//./\\.}_linux_noarch\.rpm$" "$dist/checksums.txt" \
+              | (cd "$dist" && sha256sum --strict --check -)
+            # The policy's sources are the release tag's. A tag from before packaging/selinux held the appliance's
+            # module (1.0.5 and older) has none: this checkout's are used, and the build refuses them unless the
+            # olivares-selinux they make is the release's signed one.
+            source=packaging/selinux
+            git fetch --quiet --no-tags --depth=1 origin "refs/tags/${tag}"
+            if git cat-file -e "FETCH_HEAD:packaging/selinux/olivares_appliance.te" 2>/dev/null; then
+              mkdir -m 0700 "${RUNNER_TEMP}/tag-tree"
+              git archive --format=tar FETCH_HEAD packaging/selinux | tar --extract -C "${RUNNER_TEMP}/tag-tree"
+              source="${RUNNER_TEMP}/tag-tree/packaging/selinux"
+            fi
+            bash scripts/build-selinux-package.sh --dist "$server_dist" --version "$RELEASE_VERSION" \
+              --appliance-for "$dist/olivares-selinux_${RELEASE_VERSION}_linux_noarch.rpm" --source "$source"
+            (cd "$server_dist" && sha256sum "olivares-appliance-selinux_${RELEASE_VERSION}_community_noarch.rpm" >SHA256SUMS-server)
             {
-              printf 'inventory=community-release\n'
-              printf 'dnf_shape=community-only\n'
-              printf 'server_dist=\n'
+              printf 'inventory=community-paired\n'
+              printf 'dnf_shape=community-paired\n'
+              printf 'server_dist=%s\n' "$server_dist"
             } >>"$GITHUB_OUTPUT"
           else
             echo "::error::unexpected Server release probe state: ${server_state}"
@@ -320,20 +338,15 @@ jobs:
           INVENTORY: ${{ steps.release.outputs.inventory }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           SERVER_DIST: ${{ steps.release.outputs.server_dist }}
-          SERVER_RPMS: ${{ steps.release.outputs.server_rpms }}
           TMPDIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          srv_args=()
-          if [[ "$SERVER_RPMS" == true ]]; then
-            srv_args=(--server-checksums "$SERVER_DIST/SHA256SUMS-server" --server-artifact-dir "$SERVER_DIST")
-          fi
           python3 -I scripts/inspect-package-channel.py \
             --origin "$PACKAGE_ORIGIN" \
             --version "$RELEASE_VERSION" \
             --inventory "$INVENTORY" \
             --checksums "$DIST/checksums.txt" --artifact-dir "$DIST" \
-            "${srv_args[@]}" \
+            --server-checksums "$SERVER_DIST/SHA256SUMS-server" --server-artifact-dir "$SERVER_DIST" \
             --openpgp-key "$GITHUB_WORKSPACE/packaging/windows/olivares-package-repository.asc" \
             --key-descriptor "$GITHUB_WORKSPACE/packaging/repositories/production-key-descriptor.json" \
             --readme "$GITHUB_WORKSPACE/README.md" \
@@ -373,7 +386,6 @@ jobs:
           EXISTING_RPM_DIR: ${{ steps.channel.outputs.existing_rpm_dir }}
           INVENTORY: ${{ steps.release.outputs.inventory }}
           SERVER_DIST: ${{ steps.release.outputs.server_dist }}
-          SERVER_RPMS: ${{ steps.release.outputs.server_rpms }}
           KEY_DIR: ${{ steps.key.outputs.key_dir }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           SOURCE_EPOCH: ${{ needs.preflight.outputs.source_epoch }}
@@ -390,30 +402,20 @@ jobs:
           # delivery.json, built in the pinned Fedora 44 tools image. apt and apk
           # are rendered as before. On a second run adding Server RPMs, any
           # already-published Community RPMs verified in EXISTING_RPM_DIR are reused
-          # byte-for-byte without re-signing.
+          # byte-for-byte without re-signing. SERVER_DIST holds the appliance RPMs of
+          # the inventory: the Server release's, or the policy package built above.
           rpm_tree="${RUNNER_TEMP}/package-repository-rpm-s3"
           reuse_args=()
           if [[ -n "${EXISTING_RPM_DIR:-}" ]]; then
             reuse_args=(--existing-rpm-dir "$EXISTING_RPM_DIR")
           fi
-          if [[ "$SERVER_RPMS" == true ]]; then
-            bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST" \
-              --server-assets "$SERVER_DIST" --server-checksums "$SERVER_DIST/SHA256SUMS-server" \
-              --inventory release "${reuse_args[@]}" \
-              --version "$RELEASE_VERSION" \
-              --public-key "$KEY_DIR/olivares-packages.asc" --out "$rpm_tree" \
-              --work "${RUNNER_TEMP}/rpm-publish-work"
-          else
-            bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST" \
-              --inventory community-release "${reuse_args[@]}" \
-              --version "$RELEASE_VERSION" \
-              --public-key "$KEY_DIR/olivares-packages.asc" --out "$rpm_tree" \
-              --work "${RUNNER_TEMP}/rpm-publish-work"
-          fi
-          srv_render_args=()
-          if [[ "$SERVER_RPMS" == true ]]; then
-            srv_render_args=(--server-checksums "$SERVER_DIST/SHA256SUMS-server" --server-artifact-dir "$SERVER_DIST")
-          fi
+          bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST" \
+            --server-assets "$SERVER_DIST" --server-checksums "$SERVER_DIST/SHA256SUMS-server" \
+            --inventory "$INVENTORY" "${reuse_args[@]}" \
+            --version "$RELEASE_VERSION" \
+            --public-key "$KEY_DIR/olivares-packages.asc" --out "$rpm_tree" \
+            --work "${RUNNER_TEMP}/rpm-publish-work"
+          srv_render_args=(--server-checksums "$SERVER_DIST/SHA256SUMS-server" --server-artifact-dir "$SERVER_DIST")
           for channel in stable security; do
             output="${RUNNER_TEMP}/package-repository-${channel}"
             python3 scripts/render-package-repositories.py \

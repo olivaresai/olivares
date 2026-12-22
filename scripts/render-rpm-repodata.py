@@ -722,9 +722,12 @@ def check_rpm_policy_invariants(
     shared_repo: bool,
     allow_candidate: bool = False,
     allow_community_only: bool = False,
+    policy_pair_only: bool = False,
     max_unpaired_policy_evr: str = "",
 ) -> None:
     """Enforce policy EVR pairing and shared-repository package safety invariants."""
+    if allow_community_only and policy_pair_only:
+        blind("--allow-community-only and --policy-pair-only name two different repository shapes")
     raw = read_opened(repomd_location(repo, "primary"))
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
         refuse("primary metadata contains a doctype or entity declaration")
@@ -809,7 +812,10 @@ def check_rpm_policy_invariants(
             else:
                 if appliance_policy is None:
                     refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-selinux")
-                if appliance_base is None:
+                if policy_pair_only:
+                    if appliance_base is not None:
+                        refuse("a repository of the paired shape must not serve olivares-appliance-base")
+                elif appliance_base is None:
                     refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-base")
         if appliance_policy is not None and policy is None:
             refuse("shared repository must not serve olivares-appliance-selinux without olivares-selinux")
@@ -831,6 +837,7 @@ def verify_delivery(
     shared_repo: bool = False,
     allow_candidate: bool = False,
     allow_community_only: bool = False,
+    policy_pair_only: bool = False,
     max_unpaired_policy_evr: str = "",
 ) -> dict[str, object]:
     """Refuse a delivery.json that does not describe the tree beside it."""
@@ -840,6 +847,7 @@ def verify_delivery(
         shared_repo=shared_repo,
         allow_candidate=allow_candidate,
         allow_community_only=allow_community_only,
+        policy_pair_only=policy_pair_only,
         max_unpaired_policy_evr=max_unpaired_policy_evr,
     )
     document = load_delivery(repo)
@@ -882,6 +890,7 @@ def write_delivery(
     shared_repo: bool = False,
     allow_candidate: bool = False,
     allow_community_only: bool = False,
+    policy_pair_only: bool = False,
     max_unpaired_policy_evr: str = "",
 ) -> None:
     destination = repo / DELIVERY_NAME
@@ -896,6 +905,7 @@ def write_delivery(
             shared_repo=shared_repo,
             allow_candidate=allow_candidate,
             allow_community_only=allow_community_only,
+            policy_pair_only=policy_pair_only,
             max_unpaired_policy_evr=max_unpaired_policy_evr,
         )
     except SystemExit:
@@ -937,6 +947,7 @@ def render(
     shared_repo: bool = False,
     allow_candidate: bool = False,
     allow_community_only: bool = False,
+    policy_pair_only: bool = False,
     max_unpaired_policy_evr: str = "",
 ) -> None:
     createrepo = require_tool("createrepo_c")
@@ -980,6 +991,7 @@ def render(
         shared_repo=shared_repo,
         allow_candidate=allow_candidate,
         allow_community_only=allow_community_only,
+        policy_pair_only=policy_pair_only,
         max_unpaired_policy_evr=max_unpaired_policy_evr,
     )
     write_checksums(repo)
@@ -1023,6 +1035,11 @@ def main(argv: list[str]) -> int:
         help="Allow Community-only release inventory under --shared-repo when olivares-selinux EVR does not advance past --max-unpaired-policy-evr.",
     )
     render_parser.add_argument(
+        "--policy-pair-only",
+        action="store_true",
+        help="The paired shape under --shared-repo: x86_64 serves both policies at one EVR and no olivares-appliance-base.",
+    )
+    render_parser.add_argument(
         "--max-unpaired-policy-evr",
         default="",
         help="Maximum olivares-selinux EVR allowed without olivares-appliance-selinux under --allow-community-only (defaults to SERVER_BASELINE_POLICY_EVR from package_repository_lib.py).",
@@ -1043,6 +1060,11 @@ def main(argv: list[str]) -> int:
         help="Allow Community-only release inventory under --shared-repo when olivares-selinux EVR does not advance past --max-unpaired-policy-evr.",
     )
     delivery_parser.add_argument(
+        "--policy-pair-only",
+        action="store_true",
+        help="The paired shape under --shared-repo: x86_64 serves both policies at one EVR and no olivares-appliance-base.",
+    )
+    delivery_parser.add_argument(
         "--max-unpaired-policy-evr",
         default="",
         help="Maximum olivares-selinux EVR allowed without olivares-appliance-selinux under --allow-community-only (defaults to SERVER_BASELINE_POLICY_EVR from package_repository_lib.py).",
@@ -1056,6 +1078,7 @@ def main(argv: list[str]) -> int:
             shared_repo=args.shared_repo,
             allow_candidate=args.allow_candidate,
             allow_community_only=args.allow_community_only,
+            policy_pair_only=args.policy_pair_only,
             max_unpaired_policy_evr=args.max_unpaired_policy_evr,
         )
         return 0
@@ -1077,6 +1100,7 @@ def main(argv: list[str]) -> int:
         shared_repo=args.shared_repo,
         allow_candidate=args.allow_candidate,
         allow_community_only=args.allow_community_only,
+        policy_pair_only=args.policy_pair_only,
         max_unpaired_policy_evr=args.max_unpaired_policy_evr,
     )
     print(f"rpm-repodata: {DELIVERY_NAME} describes the signed tree at {repo}")

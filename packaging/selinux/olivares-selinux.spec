@@ -12,7 +12,9 @@
 # expected-denials.tsv; build them from that directory:
 #   rpmbuild -bb --define "_sourcedir $PWD/appliance/selinux" appliance/selinux/olivares-selinux.spec
 # The Community release builds olivares-selinux alone, --without appliance, from packaging/selinux: generate.py writes
-# there this spec and the product module's three sources, which the Community export ships (it never holds appliance/).
+# there this spec and the six sources, which the Community export ships (it never holds appliance/). The package channel
+# builds olivares-appliance-selinux from there while no Server release of a version is published, because an installed
+# Server takes both packages together (scripts/build-selinux-package.sh --appliance-for).
 %global modulename olivares
 %global appliancemodule olivares_appliance
 %global selinuxtype targeted
@@ -84,11 +86,11 @@ olivares_engine_connect_local_models off.
 %prep
 %setup -q -c -T
 cp -p %{SOURCE0} %{SOURCE1} %{SOURCE2} .
-# packaging/selinux's copy names the module's version through the package's own: this spec's Version.
-sed -i 's/@POLICY_MODULE_VERSION@/%{version}/' %{modulename}.te
 %if %{with appliance}
 cp -p %{SOURCE3} %{SOURCE4} %{SOURCE5} .
 %endif
+# packaging/selinux's copies name the modules' version through the package's own: this spec's Version.
+sed -i 's/@POLICY_MODULE_VERSION@/%{version}/' *.te
 
 %build
 # The packages ship each module as CIL, which semodule compiles on the host with the host's own libsepol. A compiled

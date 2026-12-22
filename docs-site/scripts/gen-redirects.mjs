@@ -56,13 +56,94 @@ function split(url) {
 
 const isApi = (slug) => OPENAPI_BASES.some((b) => slug === b || slug.startsWith(`${b}/`))
 
-// Live GSC 404s for pages withheld from the public Community export (scripts/export-public.sh).
-// In the full dev build these pages exist so pages.has(src) is true and nothing is emitted;
-// in the public build pages.has(src) is false, so exact 301s are emitted before the first splat.
+// Live GSC/Bing/edge 404s for 1.0.3-baseline pages withheld from the public Community export
+// (scripts/export-public.sh). In the full dev build these pages exist so pages.has(src) is true
+// and nothing is emitted; in the public build pages.has(src) is false, so exact 301s are emitted
+// before the first splat. Keep in sync with docs-site/scripts/check-redirects.mjs.
 const WITHHELD_FALLBACKS = [
-  ['how-to/claude-code-enterprise-otel', 'how-to/connectors/otel-genai'],
+  ['explanation/work-plane', 'explanation/architecture/overview'],
+  ['how-to/build-a-workflow', 'reference/modules/overview'],
+  ['how-to/claude-code-enterprise-otel', 'how-to/connect-claude-code'],
   ['how-to/connectors/sso-scim-identity', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['how-to/cookbook/budgets-and-finops-guardrails', 'how-to/connectors/anthropic-admin-plane'],
+  ['how-to/cookbook/drift-triage', 'how-to/govern-and-approve'],
+  ['how-to/cookbook/push-to-siem', 'reference/modules/overview'],
+  ['how-to/finops-admission', 'how-to/connectors/anthropic-admin-plane'],
+  ['how-to/forward-audit-to-splunk', 'reference/modules/overview'],
+  ['how-to/govern-postgres-content', 'how-to/connectors/pgaudit'],
+  ['how-to/govern-your-file-server', 'reference/modules/overview'],
+  ['how-to/governed-data-for-claude', 'how-to/run-claude-code-with-olivares'],
+  ['how-to/manage-as-code', 'reference/modules/xix-api-manage-as-code'],
+  ['reference/events', 'reference/modules/overview'],
+  ['reference/model-gateway-contract', 'reference/providers-and-tools'],
+  ['reference/modules/claude-policy', 'how-to/connectors/claude-code-hooks-pep'],
+  ['reference/modules/claudeadoption', 'how-to/connect-claude-code'],
+  ['reference/modules/eventing', 'reference/modules/overview'],
+  ['reference/modules/i-inventory', 'reference/modules/overview'],
+  ['reference/modules/iii-access-map', 'reference/modules/overview'],
+  ['reference/modules/inferenceproxy', 'reference/modules/overview'],
+  ['reference/modules/iv-orchestration', 'reference/modules/overview'],
+  ['reference/modules/ix-security', 'explanation/security/security-model'],
+  ['reference/modules/observability', 'how-to/monitor-with-prometheus'],
+  ['reference/modules/posture-export', 'reference/modules/overview'],
+  ['reference/modules/recording', 'reference/modules/ii-sessions'],
+  ['reference/modules/reporting', 'reference/modules/overview'],
+  ['reference/modules/session-cockpit', 'reference/modules/ii-sessions'],
+  ['reference/modules/siemforward', 'reference/modules/overview'],
+  ['reference/modules/skills', 'reference/modules/overview'],
+  ['reference/modules/sourcescope', 'reference/modules/overview'],
+  ['reference/modules/v-capabilities', 'how-to/connectors/mcp-governance'],
+  ['reference/modules/vii-deploy', 'reference/modules/overview'],
+  ['reference/modules/viii-knowledge', 'reference/modules/overview'],
+  ['reference/modules/x-models', 'reference/providers-and-tools'],
+  ['reference/modules/xi-finops', 'reference/modules/overview'],
+  ['reference/modules/xii-evals', 'reference/modules/overview'],
+  ['reference/modules/xiii-compliance', 'explanation/eu-ai-act-evidence'],
+  ['reference/modules/xiv-catalog', 'reference/modules/overview'],
+  ['reference/modules/xv-notify', 'reference/modules/overview'],
+  ['reference/modules/xvi-voice', 'reference/modules/overview'],
   ['reference/modules/xvii-sandbox', 'reference/modules/overview'],
+  ['reference/modules/xviii-redteam', 'reference/modules/overview'],
+  ['reference/modules/xxi-executive-dashboards', 'reference/modules/overview'],
+  ['reference/modules/xxii-health', 'reference/modules/overview'],
+  ['reference/modules/xxiii-fine-tuning', 'reference/modules/overview'],
+  ['reference/modules/xxiii-model-operations', 'reference/modules/overview'],
+  ['reference/siem-telemetry-egress', 'reference/modules/overview'],
+]
+
+// Live GSC 404s for retired or graduated pre-1.0 OpenAPI operation pages removed from the
+// Community OpenAPI contracts (web/openapi/openapi.json and openapi.beta.json). Emit one exact
+// 301 per locale before the first splat so locale URLs reach the translated target in one hop
+// where a translated page exists (and English-only graduated API targets in one hop). Keep in
+// sync with docs-site/scripts/check-redirects.mjs.
+const RETIRED_API_FALLBACKS = [
+  ['reference/api-beta/operations/v1mclaude-policysurfacedistribution', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsadmissionreserve', 'how-to/connectors/anthropic-admin-plane'],
+  ['reference/api-beta/operations/v1mfinopscost-centersid/put', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsmodel-rates/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mfinopsmodel-ratesid/delete', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mgovernanceapprovalsiddecisions/post', 'reference/api/operations/v1mgovernanceapprovalsiddecisions/post'],
+  ['reference/api-beta/operations/v1minventoryentitieskindidobservations', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mknowledgeprompts/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mknowledgepromptsidrevisions/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsinference-deployments/post', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsmodel-groups/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsmodels', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mmodelsrouting-policies/get', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mnotifymatch-types', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mnotifyroutesid/put', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1mrecordingsessionsidreplay', 'reference/modules/ii-sessions'],
+  ['reference/api-beta/operations/v1mreportingreportstype', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msecuritycasesid/patch', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msecuritysafety-posture', 'reference/modules/overview'],
+  ['reference/api-beta/operations/v1msessionsprovider-profilesrefhost-tools', 'reference/api/operations/v1msessionsprovider-profilesrefhost-tools'],
+  ['reference/api-beta/operations/v1msessionsworkspacesrefproject-config', 'reference/api/operations/v1msessionsworkspacesrefproject-config'],
+  ['reference/api/operations/getssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/puttenantssoconfig', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/testssoconfig', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/testssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/testtenantssoidp', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/api/operations/updatemcpgatewayserver', 'how-to/connectors/mcp-governance'],
 ]
 
 const fromContent = process.argv.includes('--from-content')
@@ -114,7 +195,18 @@ for (const [oldSlug, targetSlug] of WITHHELD_FALLBACKS) {
     const src = urlOf(loc, '', oldSlug)
     if (pages.has(src)) continue
     const dst = [urlOf(loc, '', targetSlug), urlOf('', '', targetSlug)].find((u) => pages.has(u))
-    if (dst) exact.push(`${src} ${dst} 301`)
+    if (!dst) throw new Error(`gen-redirects: withheld fallback target ${urlOf('', '', targetSlug)} for ${src} is not built`)
+    exact.push(`${src} ${dst} 301`)
+  }
+}
+for (const [oldSlug, targetSlug] of RETIRED_API_FALLBACKS) {
+  for (const loc of locs) {
+    const src = urlOf(loc, '', oldSlug)
+    if (pages.has(src)) continue
+    const dst = [urlOf(loc, '', targetSlug), urlOf('', '', targetSlug)].find((u) => pages.has(u))
+      ?? (fromContent && isApi(targetSlug) ? urlOf('', '', targetSlug) : undefined)
+    if (!dst) throw new Error(`gen-redirects: retired API fallback target ${urlOf('', '', targetSlug)} for ${src} is not built`)
+    exact.push(`${src} ${dst} 301`)
   }
 }
 

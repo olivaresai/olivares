@@ -1745,18 +1745,38 @@ for uver in ("24.04", "26.04"):
     assert res_nr_bin.returncode == 1, (uver, res_nr_bin.stdout, res_nr_bin.stderr)
     assert "nothing was installed" in res_nr_bin.stderr, res_nr_bin.stderr
 
-    # 6e. Non-root real run (no --dry-run) on Ubuntu 24.04/26.04 refuses with concise guidance:
-    #     1-line sudo command at the top, manual apt fallback below, no em-dashes, no apparmor_parser.
-    res_nr_real = run_inst(rendered, [], base_env(bin_user_apt, sr_ub))
-    assert res_nr_real.returncode == 1, (uver, res_nr_real.stdout, res_nr_real.stderr)
-    err_text = res_nr_real.stderr
-    assert "nothing was installed" in err_text, err_text
-    assert "—" not in err_text, err_text
-    cmd_pos = err_text.find("curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh")
-    apt_pos = err_text.find("Manual APT fallback")
-    assert cmd_pos > 0 and apt_pos > cmd_pos, f"1-line sudo command must precede manual APT fallback:\n{err_text}"
-    assert "apparmor_parser" not in err_text and "sudo tee" not in err_text, err_text
-print("ok - Ubuntu 24.04/26.04 pinned-asset root, non-root --dry-run, and concise AppArmor refusal hold")
+    # 6e. Non-root real run (no --dry-run) on Ubuntu 24.04/26.04 refuses immediately BEFORE any
+    #     release lookup or binary installation plan: empty stdout, zero network calls (proven with
+    #     a logging curl on PATH that logs every invocation to CURL_LOG), 1-line sudo command in
+    #     the first three lines of stderr, manual apt fallback below, no em-dashes, no apparmor_parser.
+    no_net_log = work / f"ub-{uver}-nonet.urls"
+    logging_curl = """#!/bin/sh
+printf '%s\\n' "$*" >>"$CURL_LOG"
+printf 'https://must-not-be-called.invalid/olivaresai/olivares/releases/tag/1.0.5'
+"""
+    bin_user_apt_net = make_env_bin(f"ub-{uver}-user-apt-net", uid=1000, tools=[
+        ("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", logging_curl),
+    ])
+    for real_label, real_script in (("install.sh", install), ("rendered", rendered)):
+        if no_net_log.exists():
+            no_net_log.unlink()
+        res_nr_real = run_inst(
+            real_script, [],
+            base_env(bin_user_apt_net, sr_ub, CURL_LOG=str(no_net_log), OLIVARES_GITHUB_URL="https://must-not-be-called.invalid"),
+        )
+        assert res_nr_real.returncode == 1, (uver, real_label, res_nr_real.stdout, res_nr_real.stderr)
+        assert res_nr_real.stdout == "", (uver, real_label, f"expected no plan on stdout before refusal, got:\n{res_nr_real.stdout}")
+        assert not no_net_log.exists(), (uver, real_label, f"installer queried the network before AppArmor refusal: {no_net_log.read_text(encoding='utf-8')}")
+        err_text = res_nr_real.stderr
+        err_lines = err_text.splitlines()
+        assert "nothing was installed" in err_lines[0], (uver, real_label, err_lines[:5])
+        assert "curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh" in "\n".join(err_lines[:3]), (uver, real_label, err_lines[:5])
+        assert "—" not in err_text, err_text
+        cmd_pos = err_text.find("curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh")
+        apt_pos = err_text.find("Manual APT fallback")
+        assert cmd_pos > 0 and apt_pos > cmd_pos, f"1-line sudo command must precede manual APT fallback:\n{err_text}"
+        assert "apparmor_parser" not in err_text and "sudo tee" not in err_text, err_text
+print("ok - Ubuntu 24.04/26.04 pinned-asset root, non-root --dry-run, and fail-fast AppArmor refusal hold")
 PYPKG
 
 expect_rc 0 "every truncated prefix of curl|sh scripts is refused by dash -n or changes nothing" \

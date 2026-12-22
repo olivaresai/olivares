@@ -6,7 +6,7 @@
 
 Run the official AI coding agents and your local models on a Linux server you own, for one builder, an engineering team or every department, with nothing installed on anyone's desktop.
 
-[Install](#install) · [Editions](#editions) · [Documentation](https://docs.olivares.ai) · [Releases](https://github.com/olivaresai/olivares/releases)
+[Install](#install) · [First session](#first-session) · [Editions](#editions) · [Documentation](https://docs.olivares.ai) · [Releases](https://github.com/olivaresai/olivares/releases)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
 [![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md)
@@ -19,6 +19,54 @@ Run the official AI coding agents and your local models on a Linux server you ow
 </div>
 
 This repository is **Olivares AI Community**: the open-source server, engine and web console. It is free under AGPL-3.0, with no limit on people. Olivares AI Engineer and Olivares AI Business add more on the same server: see [editions](#editions).
+
+## Quick install
+
+**Linux server** (AlmaLinux 10, Rocky Linux 10, RHEL 10, Debian 12 and 13, Ubuntu 24.04 and 26.04: signed package with its service):
+
+```sh
+curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
+```
+
+**Other Linux** (user-only binary, hosts without AppArmor userns restriction) or **macOS** (CLI and web console; agent sessions need a Linux host or Docker Desktop):
+
+```sh
+curl -fsSL https://olivares.ai/olivares/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+olivares quickstart
+```
+
+**Windows (WSL 2, PowerShell as administrator)**:
+
+```powershell
+irm https://olivares.ai/olivares/install.ps1 | iex
+```
+
+Signed package repository one-liners, Docker, Compose, Olivares AI Server ISO/qcow2/OVA, Homebrew, and source builds are in [Install](#install) and [`INSTALL.md`](INSTALL.md).
+
+### First session
+
+1. **Read the one-time setup token.** `olivares quickstart` prints it directly. After a package or Docker install:
+
+   ```sh
+   # after a package install
+   sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+   # after Docker
+   docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+   ```
+
+2. **Open `https://<server>:8443` from any browser** and trust the server CA once at `https://<server>:8443/trust`. On a host running `firewalld` or `ufw`, open the service ports first:
+
+   ```sh
+   # firewalld
+   sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
+   # ufw
+   sudo ufw allow 'Olivares AI'
+   ```
+
+3. **Create the first administrator** with the token, add a tool or provider under **Tools**, and start a session under **Sessions**.
+
+Walkthrough with screenshots: [Your first hour](https://docs.olivares.ai/how-to/first-hour/) · [Install on your network](https://docs.olivares.ai/how-to/install-on-your-network/).
 
 <p align="center">
 <picture>
@@ -143,7 +191,7 @@ export PATH="$HOME/.local/bin:$PATH"
 olivares quickstart
 ```
 
-On hosts whose kernel restricts unprivileged user namespaces through AppArmor (the default on Ubuntu 24.04 and 26.04 hosts), it installs nothing and says why: the server needs the AppArmor profile that the `.deb` brings, so use the APT repository above. On Alpine, run `apk add curl` as root first.
+On hosts whose kernel restricts unprivileged user namespaces through AppArmor (the default on Ubuntu 24.04 and 26.04 hosts), `| sh` installs nothing and prints the command to run instead (`curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh`, which installs the signed `.deb` with its AppArmor profile), or use the APT repository above. On Alpine, run `apk add curl` as root first.
 
 On Windows, in PowerShell run as administrator, it installs the Linux build in a WSL 2 distribution of its own, starts it with Windows and opens the console:
 
@@ -374,31 +422,7 @@ How the tree is laid out and how to build each part: [`CONTRIBUTING.md`](.github
 
 </details>
 
-Every release is signed with Sigstore. To check a file you download by hand with `cosign` and `sha256sum`: [verifying a release](INSTALL.md#verifying-a-release). Every file of the release: the [latest release page](https://github.com/olivaresai/olivares/releases/latest).
-
-### First start
-
-1. **Read the one-time setup token.** `olivares quickstart` prints it. After a package or Docker:
-
-   ```sh
-   # after a package
-   sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
-   # after Docker
-   docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
-   ```
-
-2. **Open `https://<server>:8443` from another machine**, and trust the server's certificate authority once at `https://<server>:8443/trust`. On a host that runs firewalld or ufw, open the ports first:
-
-   ```sh
-   # firewalld
-   sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
-   # ufw
-   sudo ufw allow 'Olivares AI'
-   ```
-
-3. **Create the first administrator** with the token. Then sign in a tool under **Tools** and start a session under **Sessions**.
-
-Every step with its screen: [Your first hour](https://docs.olivares.ai/how-to/first-hour/) · [Install on your network](https://docs.olivares.ai/how-to/install-on-your-network/). Upgrades, PostgreSQL, the qualified systems and every other option: [`INSTALL.md`](INSTALL.md).
+Every release is signed with Sigstore. To check a file you download by hand with `cosign` and `sha256sum`: [verifying a release](INSTALL.md#verifying-a-release). Every file of the release: the [latest release page](https://github.com/olivaresai/olivares/releases/latest). Upgrades, PostgreSQL, the qualified systems, and every other option: [`INSTALL.md`](INSTALL.md).
 
 ## Editions
 

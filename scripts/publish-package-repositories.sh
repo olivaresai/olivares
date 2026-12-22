@@ -293,7 +293,10 @@ for file in "${files[@]}"; do
 	[[ -s "$file" ]] || fail "zero-byte repository object: $rel"
 	relatives+=("$rel")
 	case "$rel" in
-	*/apt/dists/*/InRelease | */apt/dists/*/Release | */apt/dists/*/Release.gpg | \
+	# apt's Packages have one name in every release and the signed InRelease names their digests, so they change with it,
+	# after the packages: until then a client reads the live release whole.
+	*/apt/dists/*/Packages | */apt/dists/*/Packages.gz | \
+		*/apt/dists/*/InRelease | */apt/dists/*/Release | */apt/dists/*/Release.gpg | \
 		*/rpm/*/repodata/repomd.xml | */rpm/*/repodata/repomd.xml.asc | \
 		*/apk/*/APKINDEX.tar.gz | */repository-manifest.json | */repository-manifest.json.asc | \
 		*/pacman/*/olivares.db | */pacman/*/olivares.db.sig | */pacman/*/olivares.files | */pacman/*/olivares.files.sig)

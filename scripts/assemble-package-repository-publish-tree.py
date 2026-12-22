@@ -255,7 +255,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out", type=Path)
     # The publisher checks an assembled tree before it reads or writes R2; the fixtures of its
     # tests write the two user files into a hand-made tree.
-    parser.add_argument("--inventory", choices=("release", "community-release", "candidate"), default="release")
+    parser.add_argument("--inventory", choices=("release", "community-paired", "community-release", "candidate"), default="release")
     parser.add_argument("--origin", help="candidate only: the private staging origin its user files name")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check-user-files", type=Path, metavar="TREE")
@@ -325,7 +325,9 @@ def main() -> int:
             raise ContractError("a rendered tree contains the other channel")
 
         origin = CANONICAL_ORIGIN
-        rpm_arches, minimum_files = RPM_ARCHES, (36 if args.inventory == "community-release" else 40)
+        # Each appliance package is one file in each channel's x86_64 tree.
+        rpm_arches = RPM_ARCHES
+        minimum_files = {"community-release": 36, "community-paired": 38}.get(args.inventory, 40)
         if args.inventory == "candidate":
             if dict(stable_manifest.get("keys", {})).get("environment") != "test":
                 raise ContractError("a candidate tree is assembled only from a test-key render")
@@ -360,7 +362,7 @@ def main() -> int:
         write_user_files(args.out, origin)
         check_user_files(args.out, origin)
         if (
-            args.inventory in ("release", "community-release")
+            args.inventory in ("release", "community-paired", "community-release")
             and dict(stable_manifest.get("keys", {})).get("environment") == "production"
         ):
             check_install_pins(args.out, check_apk=True)

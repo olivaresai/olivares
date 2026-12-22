@@ -114,7 +114,14 @@ for token in (
     'python3 -I scripts/probe-server-release.py',
     'python3 -I scripts/inspect-package-channel.py',
     'python3 -I scripts/test-server-release-channel-state.py',
-    '--inventory community-release',
+    # While no Server release of the version is published, the appliance policy is built for the release's signed
+    # olivares-selinux, from the release tag's sources when it has them, and the paired shape is published.
+    'bash scripts/build-selinux-package.sh --dist "$server_dist"',
+    '--appliance-for "$dist/olivares-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
+    'git cat-file -e "FETCH_HEAD:packaging/selinux/olivares_appliance.te"',
+    "printf 'inventory=community-paired\\n'",
+    "printf 'dnf_shape=community-paired\\n'",
+    '--inventory "$INVENTORY"',
     '--existing-rpm-dir "$EXISTING_RPM_DIR"',
     '--shape "${{ steps.release.outputs.dnf_shape }}"',
 ):
@@ -215,7 +222,7 @@ assert publisher.index('for rel in "${content_files[@]}"') < publisher.index('fo
 # publisher refuses a tree whose files differ from what the assembler writes before any R2 access.
 assert 'CANONICAL_ORIGIN = "https://packages.olivares.ai"' in assembler
 assert "--check-pins" in assembler
-assert 'args.inventory in ("release", "community-release")' in assembler
+assert 'args.inventory in ("release", "community-paired", "community-release")' in assembler
 assert publisher.index("--check-user-files") < publisher.index("DRY-RUN")
 assert publisher.index("--check-pins") < publisher.index("DRY-RUN")
 for name in ("olivares.sources", "olivares.repo"):

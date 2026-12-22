@@ -363,6 +363,27 @@ grep -qF "best=True" "$scratch/control-community-bumped-policy.stderr" || {
 	printf '%s\n' 'test-package-repositories: FINDING — bumped solo policy in community-release was refused for another reason' >&2
 	exit 1
 }
+# The paired shape: the same bumped policy with the appliance policy the publication builds, and no Server base.
+for channel in stable security; do
+	expect_rc "fixture-paired-$channel" 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+		--out "$scratch/assets-paired-$channel" --variant "$channel" \
+		--policy-version 1.0.0 --policy-release 55.el10 \
+		--without-appliance-base --appliance-policy-build community
+	expect_rc "s3-paired-$channel" 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
+		bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree --inventory community-paired \
+		--assets "$scratch/assets-paired-$channel" --version "$version" --key-dir "$short_tmp/key-one" \
+		--out "$scratch/rpm-paired-$channel"
+	expect_rc "render-paired-$channel" 0 render \
+		"$short_tmp/key-one" "$scratch/assets-paired-$channel" "$channel" \
+		"$scratch/repo-paired-$channel" "$scratch/rpm-paired-$channel" --inventory community-paired
+	expect_rc "verify-paired-$channel" 0 verify_s3 \
+		"$short_tmp/key-one" "$scratch/assets-paired-$channel" "$channel" \
+		"$scratch/repo-paired-$channel" --inventory community-paired
+done
+expect_rc control-paired-without-appliance-policy 1 render \
+	"$short_tmp/key-one" "$scratch/assets-comm-bumped" stable "$scratch/repo-paired-alone" "" --inventory community-paired
+expect_rc control-paired-as-release 1 render \
+	"$short_tmp/key-one" "$scratch/assets-paired-stable" stable "$scratch/repo-paired-as-release" ""
 # Mutant 10: a release without its policy rpm is not a release inventory.
 expect_rc fixture-without-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
 	--out "$scratch/assets-no-policy" --variant stable --without-policy
@@ -404,6 +425,10 @@ expect_rc assemble-s3-community 0 python3 "$repo_root/scripts/assemble-package-r
 	--inventory community-release \
 	--stable "$scratch/repo-comm-stable" --security "$scratch/repo-comm-security" \
 	--key-dir "$key_view" --out "$scratch/publish-s3-comm"
+expect_rc assemble-s3-paired 0 python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
+	--inventory community-paired \
+	--stable "$scratch/repo-paired-stable" --security "$scratch/repo-paired-security" \
+	--key-dir "$key_view" --out "$scratch/publish-s3-paired"
 for channel in stable security; do
 	for arch in x86_64 aarch64; do
 		for object in delivery.json repodata/repomd.xml.asc; do
@@ -768,6 +793,11 @@ upgrade_is_offered() {
 	grep -qF "Inst olivares [$2] ($3 " "$1" && grep -q '^1 upgraded' "$1"
 }
 
+# These trees carry the APK key under its production name, which the publisher requires.
+apk_production_name=olivares-packages-apk.rsa.pub
+jq --arg name "$apk_production_name" '.apk_public_key_name = $name' "$short_tmp/key-one/descriptor.json" >"$scratch/descriptor.json"
+cat "$scratch/descriptor.json" >"$short_tmp/key-one/descriptor.json"
+[[ "$apk_name" == "$apk_production_name" ]] || mv -- "$key_view/$apk_name" "$key_view/$apk_production_name"
 expect_rc release-1-tree 0 release_tree 1.9.0
 expect_rc user-files-are-published 0 test -s "$served/olivares.sources" -a -s "$served/olivares.repo"
 # The tree exactly as the production assembler writes it: the one canonical origin, the
@@ -839,6 +869,77 @@ expect_rc apt-old-host-simulates-upgrade-2 0 apt_in "$scratch/host-old" apt-get 
 expect_rc apt-offers-release-1-to-2 0 upgrade_is_offered "$scratch/apt-old-host-simulates-upgrade-2.stdout" 1.9.0 1.9.1
 expect_rc apt-package-is-release-2-asset 0 apt_download_is "$scratch/host-old" "$scratch/rel-1.9.1-stable/olivares_1.9.1_linux_amd64.deb"
 
+# The publisher replaces release 1 with release 2 in the bucket the hosts read, and is killed at its first stable package,
+# so it rolls nothing back. Release 1 is still whole for apt: a host that is new and a host that holds release 1 update and
+# get its package, from stable and from security. The same run again completes release 2. A directory stands in for R2.
+mkdir -p "$scratch/r2/bin" "$scratch/r2/evidence" "$scratch/r2/store"
+cat >"$scratch/r2/bin/wrangler" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == --version ]]; then printf '%s\n' "$FAKE_WRANGLER_VERSION"; exit 0; fi
+verb="$3"; ref="$4"; shift 4
+file=""
+while [[ "$#" -gt 0 ]]; do case "$1" in --file) file="$2"; shift 2 ;; *) shift ;; esac; done
+case "$verb" in
+put)
+  mkdir -p "$(dirname "$FAKE_STORE/$ref")"
+  cp -- "$file" "$FAKE_STORE/$ref"
+  # shellcheck disable=SC2053 # a pattern
+  if [[ -n "${FAKE_KILL_AFTER:-}" && "$ref" == $FAKE_KILL_AFTER ]]; then kill -KILL "$PPID"; fi ;;
+get)
+  [[ -f "$FAKE_STORE/$ref" ]] || { printf '✘ [ERROR] The specified key does not exist.\n' >&2; exit 1; }
+  cp -- "$FAKE_STORE/$ref" "$file" ;;
+*) exit 9 ;;
+esac
+FAKE
+chmod +x "$scratch/r2/bin/wrangler"
+bucket="$scratch/r2/store/olivares-packages"
+cp -a "$scratch/served-release-1" "$bucket"
+cp -a "$served" "$scratch/r2/release-2"
+rm -- "$scratch/r2/release-2/olivares.sources" "$scratch/r2/release-2/olivares.repo"
+expect_rc release-2-canonical-user-files 0 python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
+	--write-user-files "$scratch/r2/release-2"
+for pin in repo_asc:olivares-packages.asc apt_sources:olivares.sources "apk_pub:keys/$apk_production_name"; do
+	digest=$(sha256sum <"$scratch/r2/release-2/${pin#*:}")
+	printf "%s_digest() { printf '%%s' %s; }\n" "${pin%%:*}" "${digest%% *}"
+done >"$scratch/r2/install-pins.sh"
+# publish_release_2 MODE-ARGS: the publisher, against the directory.
+publish_release_2() {
+	TMPDIR="$short_tmp" OLIVARES_PACKAGE_REPO_TEST_ONLY=1 OLIVARES_PACKAGE_PUBLISH_APPROVED=1 \
+		CLOUDFLARE_API_TOKEN=test-only CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
+		FAKE_STORE="$scratch/r2/store" OLIVARES_WRANGLER_BIN="$scratch/r2/bin/wrangler" \
+		FAKE_WRANGLER_VERSION="$(sed -nE 's/^[[:space:]]*"wrangler": "([0-9.]+)",?$/\1/p' "$repo_root/docs-site/package.json")" \
+		bash "$repo_root/scripts/publish-package-repositories.sh" --apply --bucket olivares-packages \
+		--tree "$scratch/r2/release-2" --staging-id run-42-attempt-1 \
+		--test-install-pins-script "$scratch/r2/install-pins.sh" "$@"
+}
+# bucket_hosts_get STATE VERSION: a new host and the one that held release 1 before the run, on both channels.
+bucket_hosts_get() {
+	local state="$1" want="$2" channel age host
+	for channel in stable security; do
+		apt_host "$scratch/bucket-new-$channel-$state" "$scratch/bucket-$channel.sources"
+		for age in "new-$channel-$state" "old-$channel"; do
+			host="$scratch/bucket-$age"
+			expect_rc "apt-bucket-$age-updates-$state" 0 apt_in "$host" apt-get update
+			expect_rc "apt-bucket-$age-candidate-$state" 0 apt_candidate_is "$host" "$want"
+			rm -rf -- "$host.download"
+			expect_rc "apt-bucket-$age-package-$state" 0 apt_download_is "$host" "$scratch/rel-$want-$channel/olivares_${want}_linux_amd64.deb"
+		done
+	done
+}
+sed "s#file://$served#file://$bucket#" "$served/olivares.sources" >"$scratch/bucket-stable.sources"
+sed -e 's#/stable/apt#/security/apt#' -e 's/^Suites: stable$/Suites: security/' "$scratch/bucket-stable.sources" >"$scratch/bucket-security.sources"
+for channel in stable security; do apt_host "$scratch/bucket-old-$channel" "$scratch/bucket-$channel.sources" 1.9.0; done
+bucket_hosts_get before 1.9.0
+expect_rc publisher-stages-release-2 0 publish_release_2 --mode stage
+for family in apt rpm apk; do printf 'run-42-attempt-1\n' >"$scratch/r2/evidence/$family.ok"; done
+FAKE_KILL_AFTER='olivares-packages/stable/apt/pool/*' \
+	expect_rc publisher-killed-at-its-first-stable-package 137 publish_release_2 --mode promote --evidence-dir "$scratch/r2/evidence"
+expect_rc publisher-had-written-release-2-packages 0 test -n "$(find "$bucket/stable/apt/pool" -name 'olivares_1.9.1_*.deb' -print -quit)"
+bucket_hosts_get killed 1.9.0
+expect_rc publisher-completes-release-2 0 publish_release_2 --mode promote --evidence-dir "$scratch/r2/evidence"
+bucket_hosts_get complete 1.9.1
+
 # Mutant 14: the signed Packages index changes after signing; apt must refuse the update.
 printf 'x' >>"$served/stable/apt/dists/stable/main/binary-amd64/Packages.gz"
 apt_host "$scratch/host-tampered" "$served/olivares.sources"
@@ -848,5 +949,5 @@ grep -q 'Hash Sum mismatch\|unexpected size' "$scratch/mutant-apt-tampered-index
 	exit 1
 }
 
-printf 'test-package-repositories: hosts — the assembled tree passes the user-file check; a real apt verified it, was offered release 2 and refused a wrong key and a tampered index\n'
+printf 'test-package-repositories: hosts — the assembled tree passes the user-file check; a real apt verified it, was offered release 2, kept release 1 after a killed publication and refused a wrong key and a tampered index\n'
 printf 'test-package-repositories: OK — %d checks; 9/9 mutants red with positive controls\n' "$checks"

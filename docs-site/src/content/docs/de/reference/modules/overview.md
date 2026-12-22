@@ -1,5 +1,5 @@
 ---
-title: Modulkatalog
+title: "Modulkatalog: Übersicht"
 description: >-
   Die 37 auswählbaren Module von Olivares AI — organisiert nach den neun Capability-Bereichen,
   mit der ehrlichen Reife jedes Moduls. Olivares AI integriert, verwaltet und

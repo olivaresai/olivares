@@ -478,6 +478,7 @@ def verify_rpm_s3(
                 "--shared-repo",
                 *(("--allow-candidate",) if inventory == "candidate" else ()),
                 *(("--allow-community-only",) if inventory == "community-release" else ()),
+                *(("--policy-pair-only",) if inventory == "community-paired" else ()),
                 *(argument for name in names for argument in ("--expect-package", name)),
             ],
             stdin=subprocess.DEVNULL,
@@ -673,7 +674,7 @@ def parse_args() -> argparse.Namespace:
         "--inventory",
         choices=sorted(INVENTORIES),
         default="release",
-        help="release (Community + Server), community-release (Community only when Server is absent/draft), or candidate (test key only)",
+        help="release (Community + Server), community-paired (Community and the appliance policy when Server is absent/draft), community-release (Community only, policy not past the Server baseline), or candidate (test key only)",
     )
     return parser.parse_args()
 

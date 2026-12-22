@@ -1,5 +1,5 @@
 ---
-title: モジュールカタログ
+title: モジュールカタログ概要
 description: >-
   Olivares AI の 37 個の選択可能なモジュール —— 9 つの能力領域で整理し、各モジュールの
   率直な成熟度を示す。Olivares AI は ひとつのグラウンドトゥルース: Claude Code、Antigravity、Codex、Grok Build がその隣で、

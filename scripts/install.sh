@@ -780,6 +780,70 @@ if [ "$resolved_method" = package ]; then
   install_native_package
 fi
 
+if [ -z "$bindir" ]; then
+  if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
+    bindir=/usr/local/bin
+  else
+    [ -n "${HOME:-}" ] || err "HOME is unset; pass --bindir DIR"
+    bindir="$HOME/.local/bin"
+  fi
+fi
+case "$bindir" in /*) ;; *) err "--bindir must be an absolute path: $bindir" ;; esac
+
+# A server that could not start a session is not installed: stop BEFORE resolving a release over
+# the network or printing a binary plan, and name the one command to run in the first lines.
+# A root command is named only for a binary root alone can change; sudo is never invoked.
+target="$(physical_binary "$bindir/olivares")"
+if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
+  if [ "$dry_run" -eq 1 ] && [ "$install_method" = auto ] && [ -z "$requested_bindir" ] &&
+    [ "$(id -u)" -ne 0 ] && ! deb_installed && have apt-get; then
+    say "Olivares AI universal installer plan"
+    say "  platform: $os/$arch"
+    say "  privilege: none (sudo is never invoked)"
+    say "  method: binary (blocked by AppArmor userns); rerun with sudo sh to auto-select package (apt)"
+    say "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+    say "  action: dry-run; no downloads or filesystem changes"
+    exit 0
+  fi
+  {
+    if deb_installed; then
+      say "error: Olivares AI is already installed from the .deb package at /usr/bin/olivares with its AppArmor userns profile; nothing was installed to $target."
+      say "Use /usr/bin/olivares, or upgrade it through apt:"
+      say "  sudo apt update && sudo apt install -y olivares"
+      say "Check the service with:"
+      say "  sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
+    else
+      say "error: AppArmor restricts unprivileged user namespaces on this host (kernel.apparmor_restrict_unprivileged_userns=1), and no profile allows $target to create session namespaces; nothing was installed."
+      if have apt-get; then
+        say "Recommended: install the signed .deb package with its AppArmor profile:"
+        if [ -n "$pinned" ] && [ "$(id -u)" -eq 0 ]; then
+          say "  rerun this installer with --method package (installs the latest signed package from $PKG_REPO)"
+          say "  or run: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+        else
+          say "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+        fi
+        say ""
+        say "Manual APT fallback (OpenPGP key fingerprint: $REPO_KEY_FINGERPRINT):"
+        say "  sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '$(apt_sources_digest)  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares"
+        say "  Details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
+      else
+        say "Recommended: install the .deb package, which includes its AppArmor profile: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
+      fi
+      if apparmor_unnamable "$target"; then
+        say "Or install as root with --bindir /usr/local/bin ($target contains a character an AppArmor profile cannot name)."
+      elif why="$(userns_grantable "$target")"; then
+        say ""
+        say "Or load a profile for $target once as root, then rerun this installer:"
+        say "  $(apparmor_step "$target")"
+      else
+        say "Or install as root with --bindir /usr/local/bin (a root-only directory) to use --apparmor-step."
+        say "No AppArmor profile is offered for $target: $why."
+      fi
+    fi
+  } >&2
+  exit 1
+fi
+
 if [ -z "$tag" ]; then
   say "==> resolving the latest release of $REPO"
   if [ -n "$API" ]; then
@@ -794,16 +858,6 @@ fi
 case "$tag" in ''|*[!0-9.]*) err "invalid release version: $tag" ;; esac
 printf '%s\n' "$tag" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' ||
   err "invalid release version: $tag"
-
-if [ -z "$bindir" ]; then
-  if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
-    bindir=/usr/local/bin
-  else
-    [ -n "${HOME:-}" ] || err "HOME is unset; pass --bindir DIR"
-    bindir="$HOME/.local/bin"
-  fi
-fi
-case "$bindir" in /*) ;; *) err "--bindir must be an absolute path: $bindir" ;; esac
 
 version="$tag"
 archive="olivares_${version}_${os}_${arch}.tar.gz"
@@ -833,57 +887,6 @@ else
   else
     say "          (pass --install-cosign to keep it at $bindir/cosign, or set OLIVARES_COSIGN=/path/to/cosign)"
   fi
-fi
-# A server that could not start a session is not installed: name the ways instead. A root
-# command is named only for a binary root alone can change.
-target="$(physical_binary "$bindir/olivares")"
-if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
-  if [ "$dry_run" -eq 1 ] && [ "$install_method" = auto ] && [ -z "$requested_bindir" ] &&
-    [ "$(id -u)" -ne 0 ] && ! deb_installed && have apt-get; then
-    say "  method: binary (blocked by AppArmor userns); rerun with sudo sh to auto-select package (apt)"
-    say "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
-    say "  action: dry-run; no downloads or filesystem changes"
-    exit 0
-  fi
-  {
-    if deb_installed; then
-      say "error: Olivares AI is already installed from the .deb package at /usr/bin/olivares with its AppArmor userns profile; nothing was installed to $target."
-      say "Use /usr/bin/olivares, or upgrade it through apt:"
-      say "  sudo apt update && sudo apt install -y olivares"
-      say "Check the service with:"
-      say "  sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
-    else
-      say "error: AppArmor restricts unprivileged user namespaces on this host (kernel.apparmor_restrict_unprivileged_userns=1), and no profile allows $target to create session namespaces; nothing was installed."
-      if have apt-get; then
-        say ""
-        say "Recommended: install the signed .deb package with its AppArmor profile:"
-        if [ -n "$pinned" ] && [ "$(id -u)" -eq 0 ]; then
-          say "  rerun this installer with --method package (installs the latest signed package from $PKG_REPO)"
-          say "  or run: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
-        else
-          say "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
-        fi
-        say ""
-        say "Manual APT fallback (OpenPGP key fingerprint: $REPO_KEY_FINGERPRINT):"
-        say "  sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '$(apt_sources_digest)  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares"
-        say "  Details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
-      else
-        say ""
-        say "Recommended: install the .deb package, which includes its AppArmor profile: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
-      fi
-      if apparmor_unnamable "$target"; then
-        say "Or install as root with --bindir /usr/local/bin ($target contains a character an AppArmor profile cannot name)."
-      elif why="$(userns_grantable "$target")"; then
-        say ""
-        say "Or load a profile for $target once as root, then rerun this installer:"
-        say "  $(apparmor_step "$target")"
-      else
-        say "Or install as root with --bindir /usr/local/bin (a root-only directory) to use --apparmor-step."
-        say "No AppArmor profile is offered for $target: $why."
-      fi
-    fi
-  } >&2
-  exit 1
 fi
 if [ "$dry_run" -eq 1 ]; then
   say "  action: dry-run; no downloads or filesystem changes"

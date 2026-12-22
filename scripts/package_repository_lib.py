@@ -52,6 +52,12 @@ APPLIANCE_BASE_ASSET_NAME = re.compile(
 APPLIANCE_POLICY_ASSET_NAME = re.compile(
     r"^olivares-appliance-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_noarch\.rpm$"
 )
+# The appliance policy a Community publication builds itself when no Server release of the version is published
+# (scripts/build-selinux-package.sh --appliance-for). Its own file name: a Server release of the same version, if one
+# is published later, brings its own build under the name above, and a published file is never replaced.
+COMMUNITY_APPLIANCE_POLICY_ASSET_NAME = re.compile(
+    r"^olivares-appliance-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_community_noarch\.rpm$"
+)
 FORBIDDEN_SHARED_RPM_NAMES = frozenset({"olivares-logos"})
 FORBIDDEN_DISTRO_PACKAGES = frozenset({"almalinux-logos", "system-logos", "redhat-logos"})
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -66,7 +72,7 @@ SERVER_BASELINE_POLICY_EVR: tuple[int, str, str] = (0, "1.0.0", "52.el10")
 SERVER_BASELINE_POLICY_EVR_TEXT = (
     f"{SERVER_BASELINE_POLICY_EVR[0]}:{SERVER_BASELINE_POLICY_EVR[1]}-{SERVER_BASELINE_POLICY_EVR[2]}"
 )
-PUBLISHED_CHANNEL_INVENTORIES: tuple[str, ...] = ("community-release", "release")
+PUBLISHED_CHANNEL_INVENTORIES: tuple[str, ...] = ("community-release", "community-paired", "release")
 INTERNAL_ARCHES: dict[str, dict[str, str]] = {
     "deb": {"amd64": "amd64", "arm64": "arm64"},
     "rpm": {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"},
@@ -76,10 +82,15 @@ SERVER_ONLY_PACKAGES = frozenset({APPLIANCE_BASE_PACKAGE, APPLIANCE_POLICY_PACKA
 # The native assets a repository is rendered from, as (package_name, asset_arch, format).
 # "release" is a full published release including the two x86_64 Server appliance RPMs
 # (olivares-appliance-base and olivares-appliance-selinux) beside the Community set.
-# "community-release" is a published Community release when the Server release of the same
-# version does not exist yet or is a draft; it is permitted only while olivares-selinux EVR
-# does not advance past SERVER_BASELINE_POLICY_EVR (enforced by validate_shared_rpm_packages
-# and render-rpm-repodata.py so installed Server appliances never break on dnf upgrade).
+# "community-paired" is a published Community release when the Server release of the same version
+# does not exist or is a draft: the Community set plus olivares-appliance-selinux at the exact EVR
+# of olivares-selinux, in x86_64 only, and no olivares-appliance-base. An installed Server upgrades
+# both policies together and keeps its olivares-appliance-base; no other host installs the
+# appliance policy, because only olivares-appliance-base makes olivares-selinux require it.
+# "community-release" is the same without the appliance policy; it is permitted only while the
+# olivares-selinux EVR does not advance past SERVER_BASELINE_POLICY_EVR (enforced by
+# validate_shared_rpm_packages and render-rpm-repodata.py so installed Server appliances never
+# break on dnf upgrade).
 # "candidate" is a Community release candidate's amd64 deb and rpm and the policy package,
 # for a private staging repository signed with a test key only.
 # "community-build" is used only to validate Community release.yml's own native outputs before
@@ -95,6 +106,11 @@ INVENTORIES = {
         *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
         (POLICY_PACKAGE, "noarch", "rpm"),
     ),
+    "community-paired": (
+        *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        (POLICY_PACKAGE, "noarch", "rpm"),
+        (APPLIANCE_POLICY_PACKAGE, "noarch", "rpm"),
+    ),
     "candidate": (
         ("olivares", "amd64", "deb"),
         ("olivares", "amd64", "rpm"),
@@ -107,9 +123,13 @@ COMMUNITY_BUILD_INVENTORY = (
 )
 
 
-def inventory_asset_name(version: str, asset_arch: str, fmt: str, package_name: str = "olivares") -> str:
+def inventory_asset_name(
+    version: str, asset_arch: str, fmt: str, package_name: str = "olivares", inventory: str = ""
+) -> str:
     if package_name == "olivares" and asset_arch == "noarch":
         return f"{POLICY_PACKAGE}_{version}_linux_noarch.{fmt}"
+    if package_name == APPLIANCE_POLICY_PACKAGE and inventory == "community-paired":
+        return f"{package_name}_{version}_community_{asset_arch}.{fmt}"
     return f"{package_name}_{version}_linux_{asset_arch}.{fmt}"
 
 
@@ -122,6 +142,8 @@ class PublishedRecordSpec:
     tree_arch: str
     asset: str
     from_server: bool
+    # Built by the publication itself (community-paired's appliance policy): no release's checksum table names it.
+    channel_built: bool = False
 
 
 def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecordSpec, ...]:
@@ -136,8 +158,9 @@ def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecor
     for pkg_name, asset_arch, fmt in entries:
         manifest_fmt = "apt" if fmt == "deb" else fmt
         internal_arch = INTERNAL_ARCHES[fmt][asset_arch]
-        asset = inventory_asset_name(version, asset_arch, fmt, pkg_name)
-        from_server = pkg_name in SERVER_ONLY_PACKAGES
+        asset = inventory_asset_name(version, asset_arch, fmt, pkg_name, inventory)
+        from_server = pkg_name in SERVER_ONLY_PACKAGES and inventory == "release"
+        channel_built = pkg_name in SERVER_ONLY_PACKAGES and not from_server
         if fmt == "rpm" and asset_arch == "noarch":
             trees = ("x86_64",) if pkg_name == APPLIANCE_POLICY_PACKAGE else tuple(rpm_arches)
             for tree_arch in trees:
@@ -150,6 +173,7 @@ def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecor
                         tree_arch=tree_arch,
                         asset=asset,
                         from_server=from_server,
+                        channel_built=channel_built,
                     )
                 )
         else:
@@ -162,6 +186,7 @@ def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecor
                     tree_arch=internal_arch,
                     asset=asset,
                     from_server=from_server,
+                    channel_built=channel_built,
                 )
             )
     return tuple(sorted(rows, key=lambda row: (row.format, row.asset_arch, row.tree_arch, row.asset)))
@@ -667,7 +692,8 @@ def unpaired_policy_refusal_message(
         f"refusing Community-only {POLICY_PACKAGE} {format_rpm_evr(policy_evr)} > "
         f"Server baseline {format_rpm_evr(ceiling_evr)}: installed Server appliances pin "
         f"{APPLIANCE_POLICY_PACKAGE} to the exact policy EVR, so an unpaired bump breaks dnf upgrade (best=True).\n"
-        f"Wait for the matching olivares-server release and publish in one full run; "
+        f"Wait for the matching olivares-server release and publish in one full run, or publish "
+        f"{APPLIANCE_POLICY_PACKAGE} of the same EVR beside it (inventory community-paired); "
         f"do not raise SERVER_BASELINE_POLICY_EVR while un-upgraded Server hosts remain."
     )
 
@@ -676,9 +702,15 @@ def validate_shared_rpm_packages(
     packages: list[Package],
     *,
     require_server_pair: bool = False,
+    require_policy_pair_only: bool = False,
     max_unpaired_policy_evr: tuple[int, str, str] | None = None,
 ) -> None:
-    """Enforce shared-repository RPM safety and policy/appliance pairing invariants."""
+    """Enforce shared-repository RPM safety and policy/appliance pairing invariants.
+
+    require_server_pair: the full shape, both policies and olivares-appliance-base.
+    require_policy_pair_only: the paired shape, both policies and no olivares-appliance-base.
+    Neither: both appliance packages or none (a bumped unpaired policy is refused past the ceiling).
+    """
     rpms = [package for package in packages if package.format == "rpm"]
     for package in rpms:
         if package.name in FORBIDDEN_SHARED_RPM_NAMES:
@@ -713,6 +745,15 @@ def validate_shared_rpm_packages(
         if appliance_policy is not None and appliance_base is None:
             raise ContractError(
                 f"refusing to publish {APPLIANCE_POLICY_PACKAGE} without {APPLIANCE_BASE_PACKAGE}"
+            )
+    elif require_policy_pair_only:
+        if policy is None or appliance_policy is None:
+            raise ContractError(
+                f"refusing to publish the paired shape without both {POLICY_PACKAGE} and {APPLIANCE_POLICY_PACKAGE}"
+            )
+        if appliance_base is not None:
+            raise ContractError(
+                f"refusing to publish {APPLIANCE_BASE_PACKAGE} in the paired shape: it is the full release's"
             )
     else:
         if (appliance_policy is None) != (appliance_base is None):
@@ -802,6 +843,14 @@ def load_release_packages(
                     seen_names.add(name)
                     selected.append((name, POLICY_PACKAGE, "noarch", "rpm", table, directory))
                     continue
+            if include_server and inventory == "community-paired":
+                paired_match = COMMUNITY_APPLIANCE_POLICY_ASSET_NAME.fullmatch(name)
+                if paired_match and paired_match.group("version") == version:
+                    if name in seen_names:
+                        raise ContractError(f"duplicate appliance policy asset across checksum tables: {name}")
+                    seen_names.add(name)
+                    selected.append((name, APPLIANCE_POLICY_PACKAGE, "noarch", "rpm", table, directory))
+                    continue
             if include_server and inventory == "release":
                 base_match = APPLIANCE_BASE_ASSET_NAME.fullmatch(name)
                 if base_match and base_match.group("version") == version:
@@ -825,9 +874,9 @@ def load_release_packages(
         scan(rows, artifact_dir, include_community=True, include_server=False)
         scan(server_rows, server_artifact_dir, include_community=False, include_server=True)
     else:
-        scan(rows, artifact_dir, include_community=True, include_server=(inventory == "release"))
+        scan(rows, artifact_dir, include_community=True, include_server=(inventory in ("release", "community-paired")))
 
-    expected_names = {inventory_asset_name(version, arch, fmt, pkg) for pkg, arch, fmt in spec}
+    expected_names = {inventory_asset_name(version, arch, fmt, pkg, inventory) for pkg, arch, fmt in spec}
     got_names = {item[0] for item in selected}
     if got_names != expected_names:
         missing = sorted(expected_names - got_names)
@@ -876,6 +925,7 @@ def load_release_packages(
     validate_shared_rpm_packages(
         packages,
         require_server_pair=(inventory == "release"),
+        require_policy_pair_only=(inventory == "community-paired"),
         max_unpaired_policy_evr=(max_unpaired_policy_evr if inventory == "community-release" else None),
     )
     return packages
@@ -890,7 +940,7 @@ def rpm_tree_packages(packages: list[Package], arch: str) -> list[Package]:
     """What the rpm-md tree of ARCH serves, by name.
 
     x86_64 serves olivares, olivares-appliance-base, olivares-selinux, and olivares-appliance-selinux
-    (all four when present in the release inventory). aarch64 serves olivares and olivares-selinux
+    (all four in the release inventory, all but the base in the paired one). aarch64 serves olivares and olivares-selinux
     only (no ARM64 Server exists yet, so olivares-appliance-selinux stays in x86_64 only).
     """
     result = []

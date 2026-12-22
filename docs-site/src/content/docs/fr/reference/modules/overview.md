@@ -1,5 +1,5 @@
 ---
-title: Catalogue des modules
+title: Vue d'ensemble du catalogue des modules
 description: >-
   Les 37 modules sélectionnables d'Olivares AI — organisés par les neuf domaines de
   fonctionnalités, avec la maturité honnête de chaque module. Olivares AI

@@ -14,6 +14,10 @@ permits a regression. Any breaking change must be explicit under **Changed** or 
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.sh` on Ubuntu 24.04 and 26.04 for an unprivileged user now stops before resolving a release over the network or printing a binary installation plan, printing the recommended `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` command in its first three lines while keeping the contract that `sudo` is never invoked ([issue 344](https://github.com/olivaresai/olivares/issues/344)). With `--dry-run`, it exits 0 with a six-line universal installer plan (platform, privilege, blocked-method note, recommended `| sudo sh` command, and dry-run action) without resolving a release tag or printing the binary archive fields.
+
 ## [1.0.5] - 2026-12-19
 
 Olivares AI Community 1.0.5 follows 1.0.4 and fixes the server start on macOS. Activation by key in a container or a pod no longer refuses a data volume because other accounts can write its mount point, as on Kubernetes `local-path` volumes.
