@@ -3,8 +3,8 @@
 The engine is a **single static Go binary** (`olivares`) with the web console embedded. IT or a solo
 builder installs it once on a Linux server; everyone else opens the console from a browser on port
 `8443` with nothing installed on their desktop. This page covers the native packages and standalone
-container qualified by the release install gate; the [README](README.md#install) has the two
-commands of the installer, and [`docs/INSTALL-OTHER-WAYS.md`](docs/INSTALL-OTHER-WAYS.md) every other way.
+container qualified by the release install gate; the [README](README.md#install) has the commands of
+each system, and [`docs/INSTALL-OTHER-WAYS.md`](docs/INSTALL-OTHER-WAYS.md) every other way.
 
 **Fastest path to your first session:**
 

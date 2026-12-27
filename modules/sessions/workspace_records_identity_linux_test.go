@@ -245,7 +245,6 @@ func TestWorkspaceHoldRootItselfReachedThroughLink(t *testing.T) {
 // inside a user+mount namespace), a held or retained folder registered as "Held" refuses
 // operations addressed as "held".
 func TestWorkspaceHoldCaseInsensitiveDirectory(t *testing.T) {
-	const fsCasefoldFL = 0x40000000
 	cfRoot := mustEval(t, t.TempDir())
 	cfDir := filepath.Join(cfRoot, "cf")
 	if err := os.Mkdir(cfDir, 0o755); err != nil {
@@ -260,21 +259,20 @@ func TestWorkspaceHoldCaseInsensitiveDirectory(t *testing.T) {
 			t.Skipf("this host filesystem and kernel do not support casefold directories: tmpfs casefold: %v", err)
 		}
 		t.Cleanup(func() { _ = unix.Unmount(cfDir, unix.MNT_DETACH) })
-		runCaseInsensitiveHoldChecks(t, cfDir)
+		// The mount option only allows casefold: an empty directory folds once it has the flag.
+		folded := filepath.Join(cfDir, "folded")
+		if err := os.Mkdir(folded, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := setCasefold(folded); err != nil {
+			t.Fatalf("set casefold on an empty directory of a casefold tmpfs: %v", err)
+		}
+		runCaseInsensitiveHoldChecks(t, folded)
 		return
 	}
 
-	f, err := os.Open(cfDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	flags, getErr := unix.IoctlGetInt(int(f.Fd()), unix.FS_IOC_GETFLAGS)
-	var setErr error
-	if getErr == nil {
-		setErr = unix.IoctlSetPointerInt(int(f.Fd()), unix.FS_IOC_SETFLAGS, flags|fsCasefoldFL)
-	}
-	_ = f.Close()
-	if getErr == nil && setErr == nil {
+	setErr := setCasefold(cfDir)
+	if setErr == nil {
 		runCaseInsensitiveHoldChecks(t, cfDir)
 		return
 	}
@@ -291,6 +289,21 @@ func TestWorkspaceHoldCaseInsensitiveDirectory(t *testing.T) {
 	if strings.Contains(string(out), "--- SKIP:") {
 		t.Skipf("this host filesystem and kernel do not support casefold directories (ext4=%v; tmpfs unsupported on this kernel)", setErr)
 	}
+}
+
+// setCasefold gives an empty directory the casefold flag (chattr +F); what is created in it inherits the flag.
+func setCasefold(dir string) error {
+	const fsCasefoldFL = 0x40000000
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	flags, err := unix.IoctlGetInt(int(f.Fd()), unix.FS_IOC_GETFLAGS)
+	if err != nil {
+		return err
+	}
+	return unix.IoctlSetPointerInt(int(f.Fd()), unix.FS_IOC_SETFLAGS, flags|fsCasefoldFL)
 }
 
 func runCaseInsensitiveHoldChecks(t *testing.T, cfDir string) {
@@ -310,6 +323,10 @@ func runCaseInsensitiveHoldChecks(t *testing.T, cfDir string) {
 			fixtureWrite(t, root, "Held/note3.txt", "kept-3")
 			fixtureWrite(t, root, "Held/note4.txt", "kept-4")
 			fixtureWrite(t, root, "incoming.txt", "incoming")
+			// Without this, a directory that does not fold answers 404 and says nothing about the hold.
+			if _, err := os.Stat(in("held/note.txt")); err != nil {
+				t.Fatalf("the test directory is case-sensitive: %v", err)
+			}
 
 			hdr, register := heldEntryTenant(t, h, admin, "casefold-"+policy)
 			outer := "/v1/m/sessions/workspaces/" + register(root)

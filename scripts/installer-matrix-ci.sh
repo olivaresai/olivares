@@ -307,6 +307,8 @@ if [[ "$init_name" == systemd ]]; then
 	cat >"$work/fakebin/systemctl" <<'FAKESYSTEMCTL'
 #!/bin/sh
 set -eu
+# install-service.sh asks the version to choose the unit's hardening: a question, not a start, so it is not recorded.
+case "$*" in --version) echo 'systemd 257'; exit 0 ;; esac
 printf '%s\n' "$*" >>"$MATRIX_INIT_TRACE"
 case " $* " in
   *" is-active "*)

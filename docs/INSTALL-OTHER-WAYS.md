@@ -1,6 +1,6 @@
 # Other ways to install Olivares AI
 
-On a Linux server, use the two commands of the [README](../README.md#install). This page has every other way:
+The [README](../README.md#install) has the short commands of each system. This page has every way in detail:
 the signed package repository by hand, a downloaded package, Docker, macOS, Windows, a ready-made server image and
 the source. The systems each release is tested on are in [`INSTALL.md`](../INSTALL.md#installation-qualification).
 
