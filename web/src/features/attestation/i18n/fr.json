@@ -12,6 +12,7 @@
     "figures": {
       "components": "Composants",
       "componentsCaption": "Le moteur, ses connecteurs, les outils de session et les serveurs MCP de cette organisation",
+      "componentsCaptionDepartment": "Le moteur, ses connecteurs et les outils de session",
       "signature": "Signature vérifiée",
       "sbom": "Avec un SBOM",
       "vulnerabilities": "Vulnérabilités",
@@ -128,7 +129,7 @@
     "provenance": "Provenance",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "SLA de remédiation",
+    "remediation": "Cibles de remédiation",
     "airgap": "Isolation réseau"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "SLA de remédiation des CVE",
-    "description": "Cibles de remédiation à partir du moment où un correctif est disponible en amont pour une vulnérabilité accessible dans nos artefacts livrés. Elles prennent effet à la première version taguée.",
+    "title": "Cibles de remédiation des CVE",
+    "description": "Cibles de remédiation à partir du moment où un correctif est disponible en amont pour une vulnérabilité accessible dans nos artefacts livrés. Elles sont en vigueur depuis la première version signée. Ce sont des cibles de notre pratique d’ingénierie, pas un SLA.",
     "cadenceTitle": "Cadence de vélocité des correctifs",
     "schedule": "Planification",
     "columns": {

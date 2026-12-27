@@ -174,7 +174,39 @@ func TestBoundaryReadFailuresKeepTheirReason(t *testing.T) {
 	}
 }
 
+// shortReadiness makes the boundary's own deadline d for one test.
+func shortReadiness(t *testing.T, d time.Duration) {
+	t.Helper()
+	saved := readinessTimeout
+	readinessTimeout = d
+	t.Cleanup(func() { readinessTimeout = saved })
+}
+
+// A host short of processor time (a busy or overcommitted one) makes a healthy helper slow. Its
+// session was lost at 15 s, so the helper here answers after that.
+func TestASlowHelperStillStartsTheSession(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits 16 s for the helper's answer")
+	}
+	t.Parallel()
+	cmd, wait := wrappedFailureCommand(t, "http://127.0.0.1:11434")
+	fd, err := unix.Dup(int(cmd.ExtraFiles[0].Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := os.NewFile(uintptr(fd), "slow-ready-writer")
+	go func() {
+		defer helper.Close()
+		time.Sleep(16 * time.Second)
+		_, _ = helper.WriteString("ready\n")
+	}()
+	if err := wait(); err != nil {
+		t.Fatalf("a helper that was only slow lost its session: %v", err)
+	}
+}
+
 func TestBoundaryReadTimeoutKeepsItsCause(t *testing.T) {
+	shortReadiness(t, 200*time.Millisecond)
 	cmd, wait := wrappedFailureCommand(t, "http://127.0.0.1:11434")
 	fd, err := unix.Dup(int(cmd.ExtraFiles[0].Fd()))
 	if err != nil {
@@ -186,7 +218,7 @@ func TestBoundaryReadTimeoutKeepsItsCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = wait()
-	if !errors.Is(err, os.ErrDeadlineExceeded) || !strings.Contains(err.Error(), "network setup incomplete") {
+	if !errors.Is(err, os.ErrDeadlineExceeded) || !strings.Contains(err.Error(), "not ready within 200ms") || !strings.Contains(err.Error(), "network setup incomplete") {
 		t.Fatalf("timeout or partial setup reason lost: %v", err)
 	}
 }

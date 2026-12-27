@@ -18,6 +18,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// setMode writes a mode into Stat_t.Mode, which is a uint16 on macOS and a uint32 on Linux.
+func setMode[T uint16 | uint32](field *T, mode uint32) { *field = T(mode) }
+
 func TestRepairOfflineLeaseFilesWithSimulatedRootAndCommunityNoOp(t *testing.T) {
 	const (
 		serviceUID = 64042
@@ -267,7 +270,7 @@ func TestRepairOfflineLeaseFilesWithSimulatedRootAndCommunityNoOp(t *testing.T) 
 						if st.Ino == cDirSt.Ino {
 							st.Uid = 0
 							st.Gid = 0
-							st.Mode = unix.S_IFDIR | tc.dirMode
+							setMode(&st.Mode, unix.S_IFDIR|tc.dirMode)
 						} else {
 							st.Uid = serviceUID
 							st.Gid = serviceGID

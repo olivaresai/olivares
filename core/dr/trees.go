@@ -6,6 +6,7 @@ package dr
 
 import (
 	"archive/tar"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -22,6 +23,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/olivaresai/olivares/core/hostcmd"
 )
 
 // A bundle carries the files the database does not hold: the tools' sign-ins and
@@ -38,6 +41,10 @@ const (
 	// TreeKindFolder is a registered folder; it returns to its registered path, or
 	// under --files-root on another host.
 	TreeKindFolder = "folder"
+	// NotIncludedUnknown is the kind of a NotIncluded entry that names something of the data
+	// directory the backup neither carries nor leaves out by a rule of its own: content no
+	// version of the engine declares (Manifest.UnknownContent). It is never a tree's kind.
+	NotIncludedUnknown = "unknown"
 
 	treeMemberDir = "files/"
 	treeMemberExt = ".tar.enc"
@@ -848,6 +855,10 @@ func verifyTreeMember(c *KeyCipher, work string, t Tree) error {
 type TreeTarget struct {
 	Tree Tree   `json:"tree"`
 	Dest string `json:"dest"`
+	// Real is Dest without the links on the way to it, as the plan followed them (treeWay): the restore
+	// reaches the destination by it, through no link. A target that no plan made has none, and the
+	// links to its Dest are followed as they are.
+	Real string `json:"real,omitempty"`
 	// Account, when set, is the account that owns the place the tree goes to: the
 	// engine's, for a tree restored into its data directory. A backup records numeric
 	// ids, and the engine's account has other ids on another machine (a package on
@@ -855,10 +866,22 @@ type TreeTarget struct {
 	// own top directory, which the engine made where the backup was taken, takes the
 	// account's ids; any other id is restored as recorded.
 	Account *TreeAccount `json:"account,omitempty"`
-	// Keep, when set, is the suffix an entry the restore replaces is renamed with (its path +
-	// Keep) instead of being removed, so a restore that stops part way can put it back
+	// Keep, when set, is the suffix an entry the restore replaces is renamed with (KeptPath)
+	// instead of being removed, so a restore that stops part way can put it back
 	// (UndoTreeRestore) and one that completes removes it (CommitTreeRestore).
 	Keep string `json:"keep,omitempty"`
+	// restored holds what the earlier trees of the same restore wrote (RestoreTreesWith): one
+	// registered folder may be inside another, and what the restore finds there is then its own.
+	restored map[string]bool
+}
+
+// keepOf is the suffix the entry at target is set aside with: none, so it is removed, when an earlier
+// tree of the same restore wrote it. It is not this server's, and an undo must not put it back.
+func (tg TreeTarget) keepOf(target string) string {
+	if tg.restored[target] {
+		return ""
+	}
+	return tg.Keep
 }
 
 // TreeAccount is the numeric owner and group a restored tree's entries take.
@@ -883,14 +906,21 @@ func (tg TreeTarget) owner(top, hdr *tar.Header) (uid, gid int) {
 	return uid, gid
 }
 
-// The seams tests replace: whether this process sets owners, the change itself (by path
-// and by descriptor), and how a backup makes an entry's header.
+// The seams tests replace: whether this process sets owners, the change itself (of a link in
+// a folder held open, and by descriptor), and how a backup makes an entry's header.
 var (
 	treeRestoreAsRoot  = func() bool { return os.Geteuid() == 0 }
-	treeLchown         = os.Lchown
-	treeFchown         = func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }
+	treeLchown         = heldDir.chownLink
+	treeFchown         = chownHandle
 	treeFileInfoHeader = tar.FileInfoHeader
 )
+
+// AnotherAccounts reports whether this process runs as root and the file or the folder of info belongs to
+// another account, uid: that account says what is in it, so root does not act on what it says.
+func AnotherAccounts(info fs.FileInfo) (uid int, is bool) {
+	uid, _, known := treeOwnerOf(info)
+	return uid, known && uid != 0 && treeRestoreAsRoot()
+}
 
 // PlanTreeRestore decides where every tree of m goes and refuses a destination
 // that already holds files, before a restore writes anything. A data tree goes to
@@ -899,6 +929,9 @@ var (
 // files of the same name are replaced and nothing else is removed. replaceData
 // lifts the check for data trees only: the caller moves the live ones aside first
 // (an in-place restore).
+//
+// A destination reached through a link that another account can have put there is refused (treeWay):
+// that account would say where a restore run by root writes.
 //
 // A folder this process cannot make or write in does not stop the plan: every such folder is
 // named in one *UnwritableFoldersError, returned with the whole plan, so that the caller can say
@@ -910,14 +943,19 @@ func PlanTreeRestore(m *Manifest, dataDir, filesRoot string, force, replaceData 
 		if err := t.validate(); err != nil {
 			return nil, err
 		}
-		dest := filepath.Join(dataDir, t.Name)
+		dest, given := filepath.Join(dataDir, t.Name), dataDir
 		if t.Kind == TreeKindFolder {
-			dest = t.Path
+			dest, given = t.Path, ""
 			if filesRoot != "" {
-				dest = filepath.Join(filesRoot, t.ID)
+				dest, given = filepath.Join(filesRoot, t.ID), filesRoot
 			}
 		}
-		if !replaceData || t.Kind != TreeKindData {
+		replaced := replaceData && t.Kind == TreeKindData
+		way, err := treeWay(t.Kind, given, dest, replaced)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", t.ID, err)
+		}
+		if !replaced {
 			if err := checkTreeDestination(dest, force); err != nil {
 				return nil, fmt.Errorf("%s: %w", t.ID, err)
 			}
@@ -927,7 +965,7 @@ func PlanTreeRestore(m *Manifest, dataDir, filesRoot string, force, replaceData 
 				unwritable.Folders = append(unwritable.Folders, UnwritableFolder{Tree: t.ID, Dest: dest, At: at, Cause: err})
 			}
 		}
-		out = append(out, TreeTarget{Tree: t, Dest: dest})
+		out = append(out, TreeTarget{Tree: t, Dest: dest, Real: way})
 	}
 	if len(unwritable.Folders) > 0 {
 		return out, &unwritable
@@ -961,7 +999,7 @@ func (e *UnwritableFoldersError) Error() string {
 	for _, f := range e.Folders {
 		parts = append(parts, fmt.Sprintf("%s: the restore cannot write %s: %s is not writable by %s (%v), and nothing has been restored yet. "+
 			"Make the folder first: sudo install -d -o %s -g %s %s; or restore the folders under a directory %s can write: olivares dr restore … --files-root <directory>",
-			f.Tree, f.Dest, f.At, owner, f.Cause, owner, group, f.Dest, owner))
+			f.Tree, f.Dest, f.At, owner, f.Cause, owner, group, hostcmd.Word(f.Dest), owner))
 	}
 	return strings.Join(parts, "\n")
 }
@@ -987,8 +1025,10 @@ func PreserveDataTrees(targets []TreeTarget, suffix string) error {
 		if tg.Tree.Kind != TreeKindData {
 			continue
 		}
-		if _, err := os.Lstat(tg.Dest); err != nil {
+		if _, err := os.Lstat(tg.Dest); errors.Is(err, fs.ErrNotExist) {
 			continue
+		} else if err != nil {
+			return fmt.Errorf("preserve %s before restoring its files: %w", tg.Dest, err)
 		}
 		if err := os.Rename(tg.Dest, tg.Dest+suffix); err != nil {
 			return fmt.Errorf("preserve %s before restoring its files: %w", tg.Dest, err)
@@ -1013,12 +1053,58 @@ type TreeRestoreReport struct {
 	// given; ParentsSkipped, each folder it made and then left as made, with the reason.
 	ParentsMade    []TreeParentMade `json:"parents_made,omitempty"`
 	ParentsSkipped []string         `json:"parents_skipped,omitempty"`
+	// LinksLeft lists the links that were where the backup holds an empty folder: the restore left
+	// each, and what it leads to, as they were (LinkLeftNote).
+	LinksLeft []string `json:"links_left,omitempty"`
+	// Dests lists the destinations the restore wrote in (RestoredFolders).
+	Dests []TreeDest `json:"dests,omitempty"`
 	// Wrote lists every file, link and folder the restore made, in the order it made them,
-	// also when it fails part way; Kept, each of them whose earlier entry it renamed to its
-	// path + TreeTarget.Keep. UndoTreeRestore and CommitTreeRestore read both.
+	// also when it fails part way; Kept, each entry it renamed aside (KeptPath with
+	// TreeTarget.Keep). UndoTreeRestore and CommitTreeRestore read both.
 	Wrote []string `json:"wrote,omitempty"`
 	Kept  []string `json:"kept,omitempty"`
+	// DirModes are the modes of the folders that were there before and got the backup's.
+	DirModes []TreeDirMode `json:"dir_modes,omitempty"`
 }
+
+// MapPaths is r with f applied to every path in it that an undo or a change of owner goes by, and to the
+// links it left: PathText where the report travels as JSON, and ParsePathText where it arrives.
+func (r TreeRestoreReport) MapPaths(f func(string) (string, error)) (TreeRestoreReport, error) {
+	var err error
+	for _, list := range []*[]string{&r.RootOwned, &r.LinksLeft, &r.Wrote, &r.Kept} {
+		*list = slices.Clone(*list)
+		for i := range *list {
+			if (*list)[i], err = f((*list)[i]); err != nil {
+				return r, err
+			}
+		}
+	}
+	r.DirModes = slices.Clone(r.DirModes)
+	for i := range r.DirModes {
+		if r.DirModes[i].Path, err = f(r.DirModes[i].Path); err != nil {
+			return r, err
+		}
+	}
+	r.Dests = slices.Clone(r.Dests)
+	for i := range r.Dests {
+		d := &r.Dests[i]
+		if d.Dest, err = f(d.Dest); err != nil {
+			return r, err
+		}
+		if d.Real, err = f(d.Real); err != nil {
+			return r, err
+		}
+	}
+	return r, nil
+}
+
+// TreeDirMode is the mode, the set-id and sticky bits included, of a folder at Path.
+type TreeDirMode struct {
+	Path string      `json:"path"`
+	Mode fs.FileMode `json:"mode"`
+}
+
+const treeDirModeBits = fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky
 
 // TreeParentMade is a folder a restore made above a tree: the mode it gave it; whether that
 // mode is the one the backup found it with (else the default 0755), and, if not, whether the
@@ -1040,90 +1126,187 @@ func (r *TreeRestoreReport) add(o TreeRestoreReport) {
 	r.RootOwned = append(r.RootOwned, o.RootOwned...)
 	r.ParentsMade = append(r.ParentsMade, o.ParentsMade...)
 	r.ParentsSkipped = append(r.ParentsSkipped, o.ParentsSkipped...)
+	r.LinksLeft = append(r.LinksLeft, o.LinksLeft...)
+	r.Dests = append(r.Dests, o.Dests...)
 	r.Wrote = append(r.Wrote, o.Wrote...)
 	r.Kept = append(r.Kept, o.Kept...)
+	r.DirModes = append(r.DirModes, o.DirModes...)
 }
 
+// fileNameMax is the longest file name, in bytes, of the filesystems a server keeps its folders on.
+const fileNameMax = 255
+
+// KeptPath is where a restore with TreeTarget.Keep keep sets the entry at p aside: p + keep, or, when
+// that name is longer than a file name may be, a shorter one that a digest of the whole name keeps
+// apart from any other's.
+func KeptPath(p, keep string) string {
+	dir, base := filepath.Split(p)
+	if len(base)+len(keep) <= fileNameMax {
+		return p + keep
+	}
+	sum := sha256.Sum256([]byte(base))
+	tail := "." + hex.EncodeToString(sum[:8]) + keep
+	return dir + strings.ToValidUTF8(base[:fileNameMax-len(tail)], "") + tail
+}
+
+// UnfinishedTreeFile is the name, set aside as KeptPath does, that a restore into a registered folder
+// writes each file under until the file is whole. So a file under its own name there is a whole one,
+// with the time the backup recorded, or it is not the restore's.
+const UnfinishedTreeFile = ".olivares-unfinished"
+
 // UndoTreeRestore takes back what a restore reported writing (rep): every file, link and folder it
-// made is removed, last made first, and every entry it replaced is put back from its path + keep. It
-// needs no room: it only removes and renames. A folder it made that holds something else now (written
-// there by another program while the restore ran) is left, and named in the error with every step that
-// failed; the steps that can go on, do.
+// made is removed, last made first, and every entry it replaced is put back from where it was set
+// aside (KeptPath). It goes by the names: what another program saved there after the restore wrote it
+// goes too. A path that two trees of the restore wrote, one registered folder being inside another, is
+// taken back once: by the second time this server's own entry is there again.
+//
+// A log beside a database the restore wrote is that database's, also one another program wrote there
+// since, and goes with it; the log set aside with the replaced database comes back after it, so an
+// undo that is cut short never leaves it beside the restored one. It needs no room: it only removes
+// and renames. A folder it made that holds something else now (written there by another program while
+// the restore ran) is left, and named in the error with every step that failed; the steps that can go
+// on, do. So is what it wrote in a folder that something else has taken the place of since
+// (RestoredFolders). The folders take the modes they had first (RestoredFolders.Reopen).
 func UndoTreeRestore(rep TreeRestoreReport, keep string) error {
+	folders := RestoredFolders{Dests: rep.Dests}
+	defer folders.Close()
+	folders.Reopen(rep.DirModes, rep.Wrote)
 	kept := make(map[string]bool, len(rep.Kept))
 	for _, p := range rep.Kept {
 		kept[p] = true
 	}
+	wrote := make(map[string]bool, len(rep.Wrote))
+	for _, p := range rep.Wrote {
+		wrote[p] = true
+	}
 	var errs []error
 	putBack := func(p string) {
-		if err := os.Rename(p+keep, p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := folders.Rename(KeptPath(p, keep), p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, fmt.Errorf("put back %s: %w", p, err))
 		}
 		delete(kept, p)
 	}
-	for i := len(rep.Wrote) - 1; i >= 0; i-- {
-		p := rep.Wrote[i]
-		if kept[p] {
-			putBack(p)
-			continue
-		}
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	remove := func(p string) {
+		if err := folders.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, fmt.Errorf("remove %s, which the restore wrote: %w", p, err))
 		}
 	}
-	// An entry renamed aside whose new copy was never made.
+	undone := make(map[string]bool, len(wrote))
+	for i := len(rep.Wrote) - 1; i >= 0; i-- {
+		p := rep.Wrote[i]
+		if undone[p] {
+			continue
+		}
+		undone[p] = true
+		if database, err := folders.IsSQLiteFile(p); err != nil {
+			// Its log cannot be told from another file, and beside the old database it would do harm.
+			errs = append(errs, fmt.Errorf("read %s: %w", p, err))
+			delete(kept, p)
+			continue
+		} else if database {
+			for _, suffix := range SQLiteSides {
+				if _, err := folders.Lstat(p + suffix); err == nil {
+					remove(p + suffix)
+				}
+			}
+		}
+		if kept[p] && !wrote[SQLiteSideOf(p)] {
+			putBack(p)
+			continue
+		}
+		remove(p)
+	}
+	// An entry renamed aside whose new copy was never made, and the log of a database put back above.
 	for _, p := range rep.Kept {
 		if kept[p] {
 			putBack(p)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, folders.Left())...)
 }
 
-// CommitTreeRestore removes the entries a completed restore replaced (rep.Kept, at their path + keep).
+// CommitTreeRestore removes the entries a completed restore replaced (rep.Kept), where it set them
+// aside (KeptPath).
 func CommitTreeRestore(rep TreeRestoreReport, keep string) error {
+	folders := RestoredFolders{Dests: rep.Dests}
+	defer folders.Close()
 	var errs []error
 	for _, p := range rep.Kept {
-		if err := os.Remove(p + keep); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, fmt.Errorf("remove %s%s, the copy the restore replaced: %w", p, keep, err))
+		if err := folders.Remove(KeptPath(p, keep)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove %s, the copy the restore replaced: %w", KeptPath(p, keep), err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// mkdirAllNoting is os.MkdirAll(dir, 0o700) that adds each folder it makes to rep.Wrote, outermost
-// first.
-func mkdirAllNoting(dir string, rep *TreeRestoreReport) error {
-	var missing []string
-	for d := dir; d != filepath.Dir(d); d = filepath.Dir(d) {
-		if _, err := os.Lstat(d); err == nil {
-			break
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		missing = append([]string{d}, missing...)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	rep.Wrote = append(rep.Wrote, missing...)
-	return nil
+// LinkLeftNote says what a restore did about link, one of TreeRestoreReport.LinksLeft.
+func LinkLeftNote(link string) string {
+	return link + " is a symbolic link where the backup holds an empty folder: the restore left the link, and what it leads to, as they were"
 }
 
-// replaceTreeEntry clears target for a new entry: an entry there is renamed to target + keep and
-// noted in rep.Kept when keep is set, and removed otherwise.
-func replaceTreeEntry(target, keep string, rep *TreeRestoreReport) error {
-	if _, err := os.Lstat(target); err != nil {
+// replaceTreeEntry clears name in the folder in for a new entry: an entry there is renamed aside
+// (KeptPath) and noted in rep.Kept when keep is set, and removed otherwise. The first entry set aside is
+// the one that was there before the restore: a later one never takes its place.
+func replaceTreeEntry(in heldDir, name, keep string, rep *TreeRestoreReport) error {
+	if _, err := in.lstat(name); err != nil {
 		return nil
 	}
 	if keep == "" {
-		return os.Remove(target)
+		return in.remove(name)
 	}
-	if err := os.Rename(target, target+keep); err != nil {
+	aside := KeptPath(name, keep)
+	if _, err := in.lstat(aside); err == nil {
+		return in.remove(name)
+	}
+	if err := in.rename(name, aside); err != nil {
 		return err
 	}
-	rep.Kept = append(rep.Kept, target)
+	rep.Kept = append(rep.Kept, in.at(name))
 	return nil
+}
+
+// TreeEntry is one entry of a tree as its sealed member holds it: a folder, a file, or a link, whose
+// Link is what it points to.
+type TreeEntry struct {
+	Path    string
+	Dir     bool
+	Link    string
+	ModTime time.Time
+}
+
+// ListTree reads the entries of the sealed member of t in work, an opened bundle that
+// VerifyBundleIntegrity accepted, and writes none. The manifest lists the files alone.
+func ListTree(c *KeyCipher, work string, t Tree) ([]TreeEntry, error) {
+	in, err := OpenTreeMember(work, t)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = in.Close() }()
+	pr, pw := io.Pipe()
+	go func() {
+		_ = pw.CloseWithError(c.openStream(pw, in))
+	}()
+	defer func() { _ = pr.Close() }()
+	var entries []TreeEntry
+	for tr := tar.NewReader(pr); ; {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return entries, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list %s: %w", t.ID, err)
+		}
+		e := TreeEntry{Path: strings.TrimSuffix(hdr.Name, "/"), Dir: hdr.Typeflag == tar.TypeDir, ModTime: hdr.ModTime}
+		if e.Path != "." {
+			if _, err := joinTreeEntry(work, e.Path); err != nil {
+				return nil, err
+			}
+		}
+		if hdr.Typeflag == tar.TypeSymlink {
+			e.Link = hdr.Linkname
+		}
+		entries = append(entries, e)
+	}
 }
 
 // TreeUnpacker restores one tree of work, an opened bundle, under its target and
@@ -1145,9 +1328,14 @@ func RestoreTreesWith(c *KeyCipher, work string, targets []TreeTarget, unpack Tr
 		unpack = RestoreTree
 	}
 	var rep TreeRestoreReport
+	restored := map[string]bool{}
 	for _, tg := range targets {
+		tg.restored = restored
 		one, err := unpack(c, work, tg)
 		rep.add(one)
+		for _, p := range one.Wrote {
+			restored[p] = true
+		}
 		if err != nil {
 			return rep, fmt.Errorf("restore %s into %s: %w", tg.Tree.ID, tg.Dest, err)
 		}
@@ -1192,7 +1380,7 @@ func RestoreTreeFrom(c *KeyCipher, sealed io.Reader, tg TreeTarget) (TreeRestore
 }
 
 type dirMeta struct {
-	path string
+	name string // in the tree
 	hdr  *tar.Header
 }
 
@@ -1206,21 +1394,25 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 	h, n := sha256.New(), &countingWriter{}
 	stream := io.TeeReader(pr, io.MultiWriter(h, n))
 	tr := tar.NewReader(stream)
-	want := make(map[string]TreeFile, len(tg.Tree.Files))
+	want := make(map[string][]TreeFile, len(tg.Tree.Files)) // by recordedName: more than one may share it
 	for _, f := range tg.Tree.Files {
-		want[f.Path] = f
+		name := recordedName(f.Path)
+		want[name] = append(want[name], f)
 	}
-	made, err := makeTreeParents(tg.Dest)
+	dest, made, err := holdTreeWay(tg.Dest, tg.Real, rep)
 	if err != nil {
 		return err
 	}
+	defer dest.close()
 	defer closeMadeTreeDirs(made)
-	for _, m := range made {
-		rep.Wrote = append(rep.Wrote, m.path)
+	if n := len(made); n > 0 && made[n-1].path == tg.Dest {
+		made = made[:n-1] // the tree brings the destination's own mode and owner
 	}
-	if err := mkdirAllNoting(tg.Dest, rep); err != nil {
+	if err := checkMadeTreeDirs(made); err != nil {
 		return err
 	}
+	var dir heldDir // the folder of the entry
+	defer func() { dir.close() }()
 	var dirs []dirMeta
 	var top *tar.Header
 	seen := 0
@@ -1235,48 +1427,63 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 		name := strings.TrimSuffix(hdr.Name, "/")
 		target := tg.Dest
 		if name != "." {
-			if target, err = safeJoin(tg.Dest, name); err != nil {
-				return err
-			}
-			if err := ensureNoSymlinkParents(tg.Dest, target); err != nil {
+			if target, err = joinTreeEntry(tg.Dest, name); err != nil {
 				return err
 			}
 		}
+		if !dest.still() {
+			return treeReplacedError(tg.Dest)
+		}
+		dir.close()
+		if dir, err = dest.enter(path.Dir(name), rep); err != nil {
+			return err
+		}
+		base := path.Base(name)
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := mkdirAllNoting(target, rep); err != nil {
+			there, _ := dir.lstat(base)
+			if there.Mode&fs.ModeSymlink != 0 {
+				rep.LinksLeft = append(rep.LinksLeft, target)
+				continue
+			}
+			// The top may have been made above; the others only here.
+			if mode, is := there.DirMode(target); is && (name != "." || !slices.Contains(rep.Wrote, target)) {
+				rep.DirModes = append(rep.DirModes, mode)
+			}
+			folder, err := dir.enter(base, rep)
+			if err != nil {
 				return err
 			}
+			folder.close()
 			if name == "." {
 				top = hdr
 			}
-			dirs = append(dirs, dirMeta{target, hdr})
+			dirs = append(dirs, dirMeta{name, hdr})
 		case tar.TypeReg:
-			f, ok := want[name]
-			if !ok {
+			recorded := recordedName(name)
+			if len(want[recorded]) == 0 {
 				return fmt.Errorf("the tar holds %q, which the manifest does not list", name)
 			}
 			uid, gid := tg.owner(top, hdr)
-			if err := restoreTreeFile(tr, target, tg.Keep, hdr, uid, gid, f, rep); err != nil {
+			is, err := restoreTreeFile(tr, dir, base, tg, hdr, uid, gid, want[recorded], rep)
+			if err != nil {
 				return err
 			}
+			want[recorded] = slices.Delete(want[recorded], is, is+1)
 			seen++
 		case tar.TypeSymlink:
-			if err := mkdirAllNoting(filepath.Dir(target), rep); err != nil {
-				return err
-			}
-			if info, err := os.Lstat(target); err == nil && info.IsDir() {
+			if there, err := dir.lstat(base); err == nil && there.Mode.IsDir() {
 				return fmt.Errorf("%s is a directory and the backup holds a link there", target)
 			}
-			if err := replaceTreeEntry(target, tg.Keep, rep); err != nil {
+			if err := replaceTreeEntry(dir, base, tg.keepOf(target), rep); err != nil {
 				return err
 			}
-			if err := os.Symlink(hdr.Linkname, target); err != nil {
+			if err := dir.symlink(hdr.Linkname, base); err != nil {
 				return err
 			}
 			rep.Wrote = append(rep.Wrote, target)
 			uid, gid := tg.owner(top, hdr)
-			applyTreeMeta(target, hdr, uid, gid, true, rep)
+			giveTreeOwner(target, uid, gid, func() error { return treeLchown(dir, base, uid, gid) }, rep)
 		default:
 			return fmt.Errorf("entry %q has unsupported type %q", hdr.Name, string(hdr.Typeflag))
 		}
@@ -1284,21 +1491,26 @@ func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreRepo
 	if _, err := io.Copy(io.Discard, stream); err != nil {
 		return err
 	}
-	if seen != len(want) {
-		return fmt.Errorf("the manifest lists %d files and the tar holds %d", len(want), seen)
+	if seen != len(tg.Tree.Files) {
+		return fmt.Errorf("the manifest lists %d files and the tar holds %d", len(tg.Tree.Files), seen)
 	}
 	if n.n != tg.Tree.SizeBytes || hex.EncodeToString(h.Sum(nil)) != tg.Tree.SHA256 {
 		return errors.New("the opened tree does not match its manifest digest")
 	}
+	if !dest.still() {
+		return treeReplacedError(tg.Dest)
+	}
 	for i := len(dirs) - 1; i >= 0; i-- {
 		uid, gid := tg.owner(top, dirs[i].hdr)
-		applyTreeMeta(dirs[i].path, dirs[i].hdr, uid, gid, false, rep)
+		if err := applyTreeDirMeta(dest, dirs[i], uid, gid, rep); err != nil {
+			return err
+		}
 	}
 	return giveTreeParents(tg, top, made, rep)
 }
 
 // madeTreeDir is a folder a restore made above a tree, held open from its making
-// (makeTreeParents), with the device and inode it was made with.
+// (holdTreeWay), with the device and inode it was made with.
 type madeTreeDir struct {
 	path     string
 	f        *os.File
@@ -1309,6 +1521,21 @@ func closeMadeTreeDirs(made []madeTreeDir) {
 	for _, m := range made {
 		_ = m.f.Close()
 	}
+}
+
+// checkMadeTreeDirs checks that this process owns the folders made above a tree: they are the ones it
+// made, and not others put in their place before it opened them.
+func checkMadeTreeDirs(made []madeTreeDir) error {
+	for _, m := range made {
+		info, err := m.f.Stat()
+		if err != nil {
+			return err
+		}
+		if uid, _, ok := treeOwnerOf(info); ok && uid != os.Geteuid() {
+			return fmt.Errorf("%s is not the folder this restore made", m.path)
+		}
+	}
+	return nil
 }
 
 // giveTreeParents gives each folder the restore made above tg's destination, innermost
@@ -1371,44 +1598,182 @@ func giveTreeParents(tg TreeTarget, top *tar.Header, made []madeTreeDir, rep *Tr
 	return nil
 }
 
-func restoreTreeFile(tr io.Reader, target, keep string, hdr *tar.Header, uid, gid int, want TreeFile, rep *TreeRestoreReport) error {
-	if err := mkdirAllNoting(filepath.Dir(target), rep); err != nil {
-		return err
+// SQLiteSides are the suffixes of the files SQLite keeps beside a database: what a server or a tool
+// that was killed left there holds changes of that database only. A restore that sets a database aside
+// sets them aside with it, and whoever puts the database back puts them back too.
+var SQLiteSides = []string{"-wal", "-shm", "-journal"}
+
+// sqliteMagic is how every SQLite database starts.
+const sqliteMagic = "SQLite format 3\x00"
+
+// SQLiteSideOf is the database that a file named p would be a side of (SQLiteSides), or "".
+func SQLiteSideOf(p string) string {
+	for _, suffix := range SQLiteSides {
+		if db, ok := strings.CutSuffix(p, suffix); ok {
+			return db
+		}
 	}
-	if info, err := os.Lstat(target); err == nil && info.IsDir() {
-		return fmt.Errorf("%s is a directory and the backup holds a file there", target)
+	return ""
+}
+
+// isSQLiteFile is RestoredFolders.IsSQLiteFile of name in the folder in.
+func isSQLiteFile(in heldDir, name string) (bool, error) {
+	there, err := in.lstat(name)
+	if err == nil && !there.Mode.IsRegular() {
+		return false, nil
 	}
-	if err := replaceTreeEntry(target, keep, rep); err != nil {
-		return err
+	var f *os.File
+	if err == nil {
+		f, err = in.openFile(name)
 	}
-	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, errNotPlainFile) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	head := make([]byte, len(sqliteMagic))
+	if _, err := io.ReadFull(f, head); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return string(head) == sqliteMagic, nil
+}
+
+// restoreTreeFile writes the next file of tr as name in the folder in. When it is a SQLite database, the
+// files SQLite kept beside the replaced one (SQLiteSides) go too, but for those this restore wrote: the
+// next program that opened the restored database would replay such a log into it, with no error. They
+// are cleared as the replaced file is, and first: a restore that is killed never leaves the restored
+// database beside them, also when the tree brings a log of its own, which comes after its database. What
+// the file holds decides, not a list of stores: a tool's store, and the store of an edition this build is
+// not, are cleared too.
+//
+// In a registered folder of a restore that keeps what it replaces (TreeTarget.Keep), the file is
+// written under another name (UnfinishedTreeFile) and takes its own once it is whole, so whoever undoes a
+// killed restore can tell its files from those of other programs. A data folder was moved aside before,
+// with all it held, and its files are written in place.
+//
+// want are the manifest's files of that name; restoreTreeFile returns the place of the one it wrote,
+// which their size and digest tell.
+func restoreTreeFile(tr io.Reader, in heldDir, name string, tg TreeTarget, hdr *tar.Header, uid, gid int, want []TreeFile, rep *TreeRestoreReport) (int, error) {
+	target := in.at(name)
+	if there, err := in.lstat(name); err == nil && there.Mode.IsDir() {
+		return 0, fmt.Errorf("%s is a directory and the backup holds a file there", target)
+	}
+	head := make([]byte, len(sqliteMagic))
+	read, err := io.ReadFull(tr, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0, err
+	}
+	clearTarget := func() error {
+		replaced, err := isSQLiteFile(in, name)
+		if err != nil {
+			return err
+		}
+		if string(head) == sqliteMagic || replaced {
+			for _, suffix := range SQLiteSides {
+				side := in.at(name + suffix)
+				if slices.Contains(rep.Wrote, side) {
+					continue
+				}
+				keep := tg.keepOf(side)
+				if replaced && tg.restored[target] {
+					keep = "" // a log of the database an earlier tree restored, whoever wrote it
+				}
+				if err := replaceTreeEntry(in, name+suffix, keep, rep); err != nil {
+					return err
+				}
+			}
+		}
+		keep := tg.keepOf(target)
+		if db := SQLiteSideOf(name); db != "" && (tg.restored[in.at(db)] || slices.Contains(rep.Wrote, in.at(db))) {
+			if restored, err := isSQLiteFile(in, db); err != nil {
+				return err
+			} else if restored {
+				keep = "" // another program's log of the restored database: nothing to put back
+			}
+		}
+		return replaceTreeEntry(in, name, keep, rep)
+	}
+	at := name
+	if tg.Keep != "" && tg.Tree.Kind == TreeKindFolder {
+		at = KeptPath(UnfinishedTreeFile, tg.Keep)
+	} else if err := clearTarget(); err != nil {
+		return 0, err
+	}
+	f, err := in.create(at)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	rep.Wrote = append(rep.Wrote, target)
+	rep.Wrote = append(rep.Wrote, in.at(at))
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), tr)
+	n, err := io.Copy(io.MultiWriter(f, h), io.MultiReader(bytes.NewReader(head[:read]), tr))
+	sum := hex.EncodeToString(h.Sum(nil))
+	is := slices.IndexFunc(want, func(f TreeFile) bool { return f.SizeBytes == n && f.SHA256 == sum })
+	if err == nil && is < 0 {
+		err = fmt.Errorf("%q does not match its manifest digest", hdr.Name)
+	}
+	if err == nil {
+		// Through the handle that wrote it: another file may have its name by now.
+		applyTreeMeta(f, target, hdr, uid, gid, rep)
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if n != want.SizeBytes || hex.EncodeToString(h.Sum(nil)) != want.SHA256 {
-		return fmt.Errorf("%s does not match its manifest digest", want.Path)
+	if at != name {
+		if err := clearTarget(); err != nil {
+			return 0, err
+		}
+		if err := in.rename(at, name); err != nil {
+			return 0, err
+		}
+		rep.Wrote[len(rep.Wrote)-1] = target
 	}
-	applyTreeMeta(target, hdr, uid, gid, false, rep)
 	rep.Files++
 	rep.Bytes += n
-	return nil
+	return is, nil
 }
 
-// applyTreeMeta sets owner (uid and gid, TreeTarget.owner), mode, ACLs and times.
+// linkInTheWayError refuses link, on the way to where a tree of kind goes, with the ways out.
+func linkInTheWayError(kind, link string) error {
+	other := "restore the folders elsewhere: olivares dr restore … --files-root <directory>"
+	if kind == TreeKindData {
+		other = "restore with --in-place (SQLite) or from the console, which move the link aside first"
+	}
+	return fmt.Errorf("%s is a symbolic link that another account can have put there, so the restore does not follow it, and nothing has been restored yet. "+
+		"Put the folder itself, or a bind mount, in the place of the link; or %s", link, other)
+}
+
+// treeReplacedError stops a restore that finds something else where dir was, a folder it writes in.
+func treeReplacedError(dir string) error {
+	return fmt.Errorf("%s was replaced by something else while the restore ran", dir)
+}
+
+// applyTreeMeta sets the owner (uid and gid, TreeTarget.owner), mode, ACLs and times of f, the file or
+// the folder that the restore wrote at target.
 // Setuid and setgid bits are never restored. An owner or ACL the restoring user
 // cannot set is counted, not fatal.
-func applyTreeMeta(target string, hdr *tar.Header, uid, gid int, link bool, rep *TreeRestoreReport) {
+func applyTreeMeta(f *os.File, target string, hdr *tar.Header, uid, gid int, rep *TreeRestoreReport) {
+	giveTreeOwner(target, uid, gid, func() error { return treeFchown(f, uid, gid) }, rep)
+	_ = treeFchmod(f, fs.FileMode(hdr.Mode).Perm())
+	for k, v := range hdr.PAXRecords {
+		if attr, ok := strings.CutPrefix(k, aclRecordPrefix); ok {
+			if err := writeACL(f, attr, []byte(v)); err != nil {
+				rep.ACLSkipped++
+			}
+		}
+	}
+	_ = treeFtimes(f, hdr.ModTime)
+}
+
+// giveTreeOwner gives the entry at target its owner with chown, when this process is root.
+func giveTreeOwner(target string, uid, gid int, chown func() error, rep *TreeRestoreReport) {
 	if treeRestoreAsRoot() {
-		if err := treeLchown(target, uid, gid); err != nil {
+		if err := chown(); err != nil {
 			rep.OwnerSkipped++
 		} else if uid == 0 {
 			rep.RootOwned = append(rep.RootOwned, target)
@@ -1416,40 +1781,24 @@ func applyTreeMeta(target string, hdr *tar.Header, uid, gid int, link bool, rep 
 	} else if uid != os.Geteuid() || gid != os.Getegid() {
 		rep.OwnerSkipped++
 	}
-	if link {
-		return
-	}
-	_ = os.Chmod(target, fs.FileMode(hdr.Mode).Perm())
-	for k, v := range hdr.PAXRecords {
-		if attr, ok := strings.CutPrefix(k, aclRecordPrefix); ok {
-			if err := writeACL(target, attr, []byte(v)); err != nil {
-				rep.ACLSkipped++
-			}
-		}
-	}
-	_ = os.Chtimes(target, hdr.ModTime, hdr.ModTime)
 }
 
-// ensureNoSymlinkParents refuses to write through a symlink that an earlier entry
-// planted inside dest.
-func ensureNoSymlinkParents(dest, target string) error {
-	rel, err := filepath.Rel(dest, filepath.Dir(target))
-	if err != nil || rel == "." {
-		return err
+// applyTreeDirMeta is applyTreeMeta for d, a folder of the tree in dest. The folders get theirs last, once
+// all their files are in place: whoever may write there has had the whole restore to put a link in the
+// place of one.
+func applyTreeDirMeta(dest heldDir, d dirMeta, uid, gid int, rep *TreeRestoreReport) error {
+	target := filepath.Join(dest.path, filepath.FromSlash(d.name))
+	folder, err := dest.enter(d.name, nil)
+	if errors.Is(err, errNotPlainDir) {
+		return fmt.Errorf("%w: %w", treeReplacedError(target), err)
+	} else if err != nil {
+		// It is not there any more.
+		giveTreeOwner(target, uid, gid, func() error { return err }, rep)
+		return nil
 	}
-	cur := dest
-	for _, part := range strings.Split(filepath.ToSlash(path.Clean(filepath.ToSlash(rel))), "/") {
-		cur = filepath.Join(cur, part)
-		info, err := os.Lstat(cur)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("%s is not a plain directory; the entry would be written through it", cur)
-		}
-	}
+	defer folder.close()
+	f, done := folder.forMeta()
+	defer done()
+	applyTreeMeta(f, target, d.hdr, uid, gid, rep)
 	return nil
 }

@@ -138,6 +138,7 @@ func (m *Module) handleFavoritesPut(w http.ResponseWriter, r *http.Request, mc a
 	}
 	params, err := json.Marshal(in)
 	if err != nil {
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("could not encode favorites"))
 		return
 	}

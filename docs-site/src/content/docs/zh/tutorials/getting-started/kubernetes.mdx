@@ -1,25 +1,243 @@
 ---
 title: "在 Kubernetes 上快速上手（Helm）"
 description: >-
-  使用随附的 Helm chart 在 Kubernetes 上部署 Olivares AI —— 从安全的单节点默认配置，
-  到 Postgres、共享审计签名密钥的 active-passive 高可用、以 CronJob 运行的加密 DR 备份，
-  以及 collectors DaemonSet。
+  使用 Helm chart 在 Kubernetes 上安装 Olivares AI：一台带内嵌数据库的服务器、你的许可证和第一个管理员，
+  然后是 PostgreSQL、多副本、备份、collector 和监控的设置。
 sidebar:
   order: 3
 ---
 
-This deployment capability is distributed with Olivares AI Business. See [editions](https://olivares.ai/pricing).
+import { Aside } from '@astrojs/starlight/components'
+
+Helm chart 属于 [Olivares AI Business](https://olivares.ai/pricing)。本教程安装一台服务器，其内嵌的 SQLite 数据库位于持久卷上，
+然后激活它并打开控制台。第一节之后的各节都是可选的：只添加你需要的部分。
+
+你需要：
+
+- 运行 Kubernetes 1.25 及以上的集群、`kubectl` 和 Helm 3；
+- 客户门户 **Downloads** 页面上的 `olivares-chart_<version>.tgz`；
+- 保存在 `activation-key.txt` 文件中的激活密钥。
 
 ## 1. 默认安装（单节点，SQLite）
 
+创建 namespace，并把激活密钥放入 Secret：
+
+```sh
+kubectl create namespace olivares
+kubectl -n olivares create secret generic olivares-activation \
+  --from-file=activation-key=./activation-key.txt
+```
+
+把你的设置写入文件 `olivares-values.yaml`：
+
+```yaml
+license:
+  activationKeySecret: olivares-activation
+```
+
+用这个文件安装 chart，并等待服务器启动：
+
+```sh
+helm upgrade --install olivares ./olivares-chart_<version>.tgz -n olivares -f olivares-values.yaml
+kubectl -n olivares rollout status statefulset/olivares-core --timeout=10m
+```
+
+请保留这个文件。以后的每次更改，以及每次升级到新的 chart，都是带上完整文件的同一条 `helm upgrade` 命令。文件中没有的设置会恢复为
+chart 的默认值。
+
+从日志中读取一次性安装令牌，并将控制台端口转发到你的电脑：
+
+```sh
+kubectl -n olivares logs statefulset/olivares-core | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+kubectl -n olivares port-forward svc/olivares-core 8443:8443
+```
+
+打开 `https://localhost:8443`，输入令牌并创建第一个管理员。在你提供自己的证书之前，服务器使用自己的证书颁发机构签发的证书。
+你的证书放在包含 `tls.crt` 和 `tls.key` 的 Secret 中，并在 `tls.existingSecret` 中指定。
+
+服务器是一个带 8 Gi 卷的 pod，只能从集群内部访问：端口 8443 用于控制台和 API，端口 8444 用于 gRPC。该 pod 请求 250m CPU 和
+512Mi 内存，上限为 2 CPU 和 4Gi（`core.resources`）。如果 namespace 的配额低于这些值，Kubernetes 不会创建该 pod。
+
+在生产环境中，请用 `image.digest` 固定镜像，并在每次升级时修改它。镜像的校验方法和 digest 的读取方法见
+[使用 Docker 部署](/zh/how-to/docker-deployment/)。
+
+<Aside type="danger" title="保留该卷">
+该卷保存数据库以及为审计日志签名的密钥。只有在用完即弃的测试中，才可以把 `core.persistence.enabled` 设为 `false`。
+</Aside>
+
 ## 2. Postgres（多租户）
+
+服务器可以把数据保存在你自己的 PostgreSQL（版本 15 至 18）中。请在首次启动之前决定：chart 不会把数据从 SQLite 迁移到 PostgreSQL。
+
+在一台装有 `olivares` 程序并能连接 PostgreSQL 的机器上，创建数据库及其两个角色：
+
+```sh
+olivares db init --superuser-dsn file:./superuser.dsn \
+  --app-password-file ./app-password \
+  --admin-role olivares_admin --admin-password-file ./admin-password
+```
+
+这三个文件分别保存 PostgreSQL 超级用户的连接地址（只有这条命令使用它）和每个角色的新密码。服务器以 `olivares_app` 身份工作，行级安全
+将各组织的数据隔开。如果该角色是超级用户或可以绕过行级安全，服务器不会启动。`olivares_admin` 可以跨组织读取，用于备份等涉及所有组织的工作。
+
+把两个连接地址写入文件 `olivares-pg.env`，密码中的特殊字符要使用百分号编码：
+
+```text
+dsn=postgres://olivares_app:<password>@db.example:5432/olivares?sslmode=verify-full
+admin-dsn=postgres://olivares_admin:<password>@db.example:5432/olivares?sslmode=verify-full
+```
+
+```sh
+kubectl -n olivares create secret generic olivares-pg --from-env-file=olivares-pg.env
+```
+
+把以下内容加入 `olivares-values.yaml`，然后运行第 1 节的 `helm upgrade` 命令：
+
+```yaml
+core:
+  engine: postgres
+postgres:
+  dsnSecret: olivares-pg
+  adminDsnKey: admin-dsn
+```
 
 ## 3. Active-passive 高可用
 
+<Aside type="caution" title="目前请只运行一台服务器">
+运行多台服务器时，文件、对话和工具登录信息会留在写入它们的那台服务器上，升级可能会将其删除。我们正在修复。在此之前，请将
+`core.replicaCount` 保持为 `1`。
+</Aside>
+
+在这种布局中，多个副本共享一个 PostgreSQL 数据库。其中一个副本负责工作，它停止时由另一个接替。chart 需要以下设置：
+
+| 设置 | 说明 |
+|---|---|
+| `core.engine: postgres` | [第 2 节](#2-postgres多租户)中的共享数据库 |
+| `core.replicaCount` | 副本数量，通常为 3 |
+| `core.auditSigningKeySecret` | 包含条目 `audit-signing.key` 的 Secret，使每个副本都用同一个密钥为审计日志签名 |
+| `core.secretStoreKey.existingSecret` | 包含条目 `secret-store.key` 的 Secret，使每个副本都能打开已保存的凭据。备份中不包含此密钥：请自行保存一份 |
+
 ## 4. 定时加密备份
+
+使用 SQLite 时，服务器已经每天在自己的卷中进行备份（[备份与恢复](/zh/how-to/backup-and-restore/)）。chart 还可以运行一个任务，把加密备份
+写入另一个卷。把一个强口令短语放入 Secret：
+
+```sh
+kubectl -n olivares create secret generic olivares-backup \
+  --from-file=passphrase=./backup-passphrase.txt
+```
+
+把以下内容加入 `olivares-values.yaml`，然后运行第 1 节的 `helm upgrade` 命令：
+
+```yaml
+backup:
+  enabled: true
+  kekSecret: olivares-backup
+  destination:
+    existingClaim: olivares-backups
+```
+
+`olivares-backups` 是由你创建的 PersistentVolumeClaim。如果不设置 `existingClaim`，chart 会创建一个，而 `helm uninstall` 会将它连同备份
+一起删除。该任务每 6 小时运行一次（`backup.schedule`），并保留 14 天的备份（`backup.retentionDays`）。
+
+现在运行一次，并查看结果：
+
+```sh
+kubectl -n olivares create job --from=cronjob/olivares-core-backup backup-now
+kubectl -n olivares wait --for=condition=complete job/backup-now --timeout=10m
+kubectl -n olivares logs job/backup-now
+```
+
+请把备份复制到集群之外，并将口令短语保存在另一个地方。没有它，任何人都无法恢复这些备份。
+
+<Aside type="caution" title="使用 PostgreSQL 时，该任务目前还不能生成备份">
+它会以错误结束，并且不写入任何内容。我们正在修复。在此之前，请用 PostgreSQL 自带的工具备份数据库，并为服务器的卷创建快照，其中保存着
+服务器的密钥和文件。
+</Aside>
 
 ## 5. Collectors DaemonSet（分布式采集）
 
+每个节点上的 collector 读取你列出的源，并把看到的内容发送给服务器。它不打开任何端口。公共镜像不运行 collector：请先按照
+[第 6 节](#6-olivares-ai-engineer-与-business)末尾的说明设置已授权镜像。
+
+服务器和 collector 会相互检查证书。创建以下 Secret：
+
+| Secret | 条目 | 内容 |
+|---|---|---|
+| `olivares-tls` | `tls.crt`、`tls.key` | 服务器的证书，对名称 `olivares-core` 有效 |
+| `olivares-core-ca` | `ca.crt` | 签发服务器证书的颁发机构 |
+| `olivares-collector-tls` | `tls.crt`、`tls.key` | collector 出示的证书 |
+| `olivares-collector-ca` | `ca.crt` | 签发 collector 证书的颁发机构 |
+| `olivares-ingest` | `token` | 具有 `admin` 角色的 API 令牌，由 `olivares tokens issue --name collectors --role admin` 生成 |
+
+把以下内容加入 `olivares-values.yaml`，然后运行第 1 节的 `helm upgrade` 命令：
+
+```yaml
+tls:
+  existingSecret: olivares-tls
+  grpcClientCaSecret: olivares-collector-ca
+collectors:
+  enabled: true
+  ingestTokenSecret: olivares-ingest
+  clientTlsSecret: olivares-collector-tls
+  coreCaSecret: olivares-core-ca
+  sourcesConfig: |
+    {"sources": [], "identity": []}
+```
+
+`collectors.sourcesConfig` 使用与[连接一个源](/zh/how-to/connect-a-source/)相同的 JSON。如果你的 JSON 包含凭据，请把它放入包含条目
+`sources.json` 的 Secret，并改为在 `collectors.sourcesConfigSecret` 中指定该 Secret。
+
+## 6. Olivares AI Engineer 与 Business
+
+版本不由镜像决定：在服务器激活之前，公共镜像运行 Olivares AI Community。按第 1 节设置 `license.activationKeySecret` 后，服务器在首次启动时
+用密钥激活，将与镜像版本对应的已授权构建下载到数据卷，校验后运行。这可能需要几分钟。密钥不会被保存。
+
+要激活已安装的 release，请创建第 1 节中的 Secret，把该设置加入你的文件，然后再次运行 `helm upgrade` 命令。以下命令显示版本和许可证：
+
+```sh
+kubectl -n olivares exec statefulset/olivares-core -- \
+  olivares license status --data-dir /var/lib/olivares
+```
+
+控制台的**设置 › 版本**显示相同的信息。服务器运行期间许可证会自动续期，重启 pod 后仍然保留。通过 `helm upgrade` 升级到新版本后，
+服务器会先下载该版本的已授权构建，再开始提供服务。在该构建可用之前，它运行已有的已授权构建。
+
+一个许可证同一时间只在一台服务器上有效。一个 release 的所有副本就是这台服务器：它们共享 Secret `<release>-instance-id`
+中的同一个标识，chart 在安装时创建它，并在升级后保留。使用同一密钥的另一个 release 会被拒绝。
+
+`helm template` 和 GitOps 控制器在渲染 chart 时无法访问集群。此时请自行创建该标识，并在 `license.instanceIdSecret` 中指定：
+
+```sh
+kubectl -n olivares create secret generic olivares-instance-id \
+  --from-literal=instance-id="$(openssl rand -hex 32)"
+```
+
+服务器以非 root 用户运行，根文件系统只读，并从数据卷运行已授权构建。如果你的策略只允许运行自有镜像仓库中镜像内的可执行文件，或者你要使用
+collector，请从 **Downloads** 页面下载同一版本的已授权镜像归档，用 `docker load -i` 加载，推送到你的镜像仓库，并将 `image.repository`
+和 `image.digest` 指向它。激活和续期方式不变，服务器不会下载任何内容。
+
+使用 Kubernetes operator 时，请设置 `ControlPlane` 的 `spec.activation.keySecret`。operator 会创建标识 `<name>-instance-id`。
+`core.licenseSecret` 中的许可证文件，或通过 `ControlPlane` 的 `spec.configRef` 以 `OLIVARES_LICENSE` 提供的许可证文件仍然有效；
+有激活密钥时，它也会续期。
+
 ## 监控
 
+服务器在端口 8443 的 `/metrics` 发布 Prometheus 指标。如果集群中有 Prometheus Operator，可以让 chart 创建 `ServiceMonitor`：
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true
+```
+
+要用令牌保护指标，请把 `OLIVARES_METRICS_TOKEN` 放入在 `core.envFromSecret` 中指定的 Secret，并通过
+`metrics.serviceMonitor.bearerTokenSecret` 把同一个令牌交给 Prometheus。指标和告警列表见
+[使用 Prometheus 监控](/zh/how-to/monitor-with-prometheus/)。
+
 ## 后续步骤
+
+- [安装许可证](/zh/how-to/install-a-license/)：续期、将许可证迁移到另一台服务器，以及 Business 模块
+- [升级与回滚](/zh/how-to/upgrade-and-rollback/)
+- [备份与恢复](/zh/how-to/backup-and-restore/)
+- [连接一个源](/zh/how-to/connect-a-source/)

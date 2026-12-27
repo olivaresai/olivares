@@ -65,8 +65,9 @@ func (m *mcpManagement) aggregateSessionTools(ctx context.Context, p auth.Princi
 				allowed[policy.Name] = true
 			}
 		}
+		changed := entry.changedTools(ctx, p, companion, allowed)
 		for _, tool := range toolCatalog {
-			if allowed[tool.Name] {
+			if allowed[tool.Name] && !changed[tool.Name] {
 				tool.Name = managedToolAlias(row.ID, tool.Name)
 				tool.Title = row.Name + ": " + tool.Title
 				if entry.stdio != nil {

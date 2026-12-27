@@ -13,11 +13,12 @@ import (
 )
 
 // workContentGuard keeps the modules independent: sessions owns the port and
-// the composition root adapts the canonical security detector.
+// the composition root adapts the canonical security detector. Content is refused for a
+// credential it gives, not for code that names one.
 type workContentGuard struct{}
 
 func (workContentGuard) Inspect(_ context.Context, _ model.TenantID, _ model.ID, _ string, content []byte) (sessions.ContentDecision, error) {
-	for _, hit := range sensitivity.Classify(string(content)) {
+	for _, hit := range sensitivity.ClassifyWritten(string(content)) {
 		if hit.Class == sensitivity.SecretCredential {
 			return sessions.ContentDecision{Allowed: false, Code: "secret_rejected"}, nil
 		}

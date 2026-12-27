@@ -55,7 +55,8 @@
     },
     "checked": "Vérifiée {{time}}",
     "checkFailed": "La vérification a échoué",
-    "checking": "Vérification…"
+    "checking": "Vérification…",
+    "checkIncomplete": "Vérifiée {{time}}, incomplète"
   },
   "schedule": {
     "updated": "Planification des sauvegardes mise à jour",
@@ -134,6 +135,8 @@
     },
     "progressAria": "{{phase}} {{progress}} %",
     "complete": "{{progress}} % terminé",
+    "unknownContent": "La sauvegarde est écrite, mais elle ne contient pas ce contenu du répertoire de données, qu'aucune version du serveur ne déclare. Une restauration depuis cette sauvegarde ne le ramène pas :",
+    "unknownContentRemedy": "S'il vous appartient, déplacez-le hors du répertoire de données, ou définissez `{{variable}}={{value}}` dans le fichier d'environnement du serveur (`{{file}}`) et redémarrez le serveur : la sauvegarde suivante l'enregistre comme exclu. Si le serveur l'a écrit, conservez-en une copie avec cette sauvegarde et signalez-le.",
     "phases": {
       "preparing": "Préparation",
       "snapshot": "Création d’un instantané",

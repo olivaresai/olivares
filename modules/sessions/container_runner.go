@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -433,7 +434,9 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 	if spec.WaitDelay > 0 {
 		cmd.WaitDelay = spec.WaitDelay
 	}
+	var ended atomic.Bool // the CLI ended on its own: set before the folder check's socket closes
 	p, err := cr.native.launchPipes(cmd, spec.WaitDelay, spec.StripImageData, withGoBuildCacheBound(func() {
+		ended.Store(true)
 		cr.remove(name)
 		if spec.ContainerIDFile != "" {
 			_ = os.Remove(spec.ContainerIDFile)
@@ -457,7 +460,12 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 	if err := waitFolders(); err != nil {
 		stopCtx, cancel := context.WithTimeout(context.Background(), containerRemoveTimeout)
 		defer cancel()
-		return p, errors.Join(err, p.Stop(stopCtx))
+		runtime, endedItself := filepath.Base(cr.rt.Path), ended.Load() && ctx.Err() == nil
+		stopErr := p.Stop(stopCtx)
+		if endedItself && errors.Is(err, errNoFolderReport) {
+			return p, errors.Join(containerEndedAnswer(runtime, p, cliEnv, stopErr), stopErr)
+		}
+		return p, errors.Join(containerFolderAnswer(err, runtime), stopErr)
 	}
 	if waitReady != nil {
 		if err := waitReady(); err != nil {
@@ -472,7 +480,8 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 // folderCheck makes the engine's folder check the first process of the container spec
 // describes: it puts the check in front of the program (the tool, or the network relay
 // Launch already put there), mounts the engine's program and the check's socket, and
-// returns the wait for the container's report and the release of the socket.
+// returns the wait for the container's report, whose error containerFolderAnswer turns into
+// the answer, and the release of the socket.
 func (cr *containerRunner) folderCheck(ctx context.Context, engine string, spec *LaunchSpec, refuseLauncherMismatch bool) (wait func() error, release func(), err error) {
 	mounts, err := heldMountsOf(*spec)
 	if err != nil && cr.rt.foldersForTest == nil {
@@ -503,8 +512,6 @@ func (cr *containerRunner) folderCheck(ctx context.Context, engine string, spec 
 		// A test's stand-in: the launch as it was.
 		return wait, release, nil
 	}
-	checked := wait
-	wait = func() error { return containerFolderAnswer(checked(), runtime) }
 	spec.Program, spec.Args = engine, args
 	spec.Binds = append(binds,
 		ContainerBind{HostPath: engine, Target: engine, ReadOnly: true, NoRelabel: true},
@@ -596,13 +603,14 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 	}
 	args = append(args, envArgs...)
 	switch {
-	case spec.NetworkPolicy != nil && (spec.NetworkPolicy.OwnNetwork || !spec.NetworkPolicy.Offline):
+	case spec.NetworkPolicy != nil && (spec.NetworkPolicy.OwnNetwork || spec.NetworkPolicy.OpensNetwork()):
 		// The runtime's own network: the organisation's network, routed as the runtime routes a
 		// container (rootless pasta or slirp4netns, a bridge), never to the host's loopback. The
 		// bound provider and the engine's loopback endpoints arrive through the relay, and the
 		// provider key stays in the engine's proxy.
 	case spec.NetworkPolicy != nil:
-		// An offline session (a stopped session's own Git) has no network.
+		// An offline session (a stopped session's own Git) has no network, nor has a program held
+		// to its listed hosts, which it reaches through the relay.
 		args = append(args, "--network=none")
 	case reachesEngineLoopback(spec):
 		return nil, errors.New("sessions: container loopback endpoints require a network relay, never host networking")
@@ -756,6 +764,13 @@ func containerBinds(spec LaunchSpec) ([]ContainerBind, error) {
 		all = append(all, ContainerBind{HostPath: ws.HostPath, Target: ws.ContainerTarget, ReadOnly: ws.ReadOnly})
 	}
 	all = append(all, spec.Binds...)
+	if len(spec.HeldFolders) > 0 {
+		for i := range all {
+			if slices.ContainsFunc(spec.HeldFolders, func(h string) bool { return pathsOverlap(all[i].HostPath, h) }) {
+				all[i].ReadOnly = true
+			}
+		}
+	}
 
 	var binds []ContainerBind
 	at := make(map[string]int, len(all))
@@ -973,6 +988,18 @@ type containerRouter struct {
 // container launch is refused, as before.
 func NewRunnerWithContainers(native Runner, rt ContainerRuntime) Runner {
 	return &containerRouter{native: native, container: newContainerRunner(rt)}
+}
+
+// nativeRunner is the runner that starts a launch of this isolation as a process of the host,
+// also where a container runtime is installed and the module's runner routes to both; nil when
+// another runner starts it.
+func (m *Module) nativeRunner(isolation Isolation) *procRunner {
+	runner := m.rt.Runner
+	if router, ok := runner.(*containerRouter); ok && isolation != IsolationContainer {
+		runner = router.native
+	}
+	native, _ := runner.(*procRunner)
+	return native
 }
 
 func (r *containerRouter) Launch(ctx context.Context, spec LaunchSpec) (Process, error) {

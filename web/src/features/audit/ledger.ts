@@ -41,8 +41,9 @@ const SESSION_ACTOR = 'session:'
 const CANONICAL_SID = 'osn_'
 const APPROVAL_KIND = 'governance.approval'
 
-/** The session an entry belongs to: the run it acts on, or the session that acted
- *  (a tool call is written `session:<osn_…>`). `undefined` for an entry of no session. */
+/** The session an entry belongs to, as the entry names it: the row of the run it acts on, or
+ *  the session that acted (a tool call is written `session:<osn_…>`). They are two references
+ *  of one session (`useEntryNames().sameSession`). `undefined` for an entry of no session. */
 export function sessionOf(e: AuditEventDTO): string | undefined {
   if (e.target_kind === SESSION_KIND && e.target_id) return e.target_id
   return e.actor.startsWith(SESSION_ACTOR)
@@ -129,6 +130,9 @@ export function useEntryNames(entries: readonly AuditEventDTO[]) {
     person,
     resolvePerson: mayReadMembers ? members.idOf : () => null,
     session,
+    /** One reference for all of a session's: its run, or the entry's own when no run in hand
+     *  holds it. */
+    sameSession: (ref: string) => sessions.sessionOf(ref) ?? ref,
     who,
     target,
     sentence: (e: AuditEventDTO) =>
@@ -140,7 +144,8 @@ export type EntryNames = ReturnType<typeof useEntryNames>
 interface Group {
   key: string
   heading: string
-  /** The session the group is, for the heading's own filter. */
+  /** The session the group is, for the heading's own filter: the reference its tool calls
+   *  carry when it made any, else the one of the entries on its run. */
   session?: string
   entries: AuditEventDTO[]
 }
@@ -152,6 +157,7 @@ export function groupEntries(
   pending: ReadonlySet<string>,
   bySession: boolean,
   heading: (key: string, session: string | undefined) => string,
+  sameSession: (session: string) => string,
 ): Group[] {
   const groups = new Map<string, Group>()
   const add = (key: string, e: AuditEventDTO, session?: string) => {
@@ -161,6 +167,7 @@ export function groupEntries(
       session,
       entries: [],
     }
+    if (session?.startsWith(CANONICAL_SID)) g.session = session
     g.entries.push(e)
     groups.set(key, g)
   }
@@ -169,7 +176,7 @@ export function groupEntries(
     if (needsPerson(e, pending)) continue
     const session = sessionOf(e)
     if (!bySession) add('all', e)
-    else if (session) add(`run:${session}`, e, session)
+    else if (session) add(`run:${sameSession(session)}`, e, session)
     else add('other', e)
   }
   return [...groups.values()]

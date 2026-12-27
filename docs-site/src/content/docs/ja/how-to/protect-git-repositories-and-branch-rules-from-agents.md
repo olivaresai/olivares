@@ -126,7 +126,7 @@ printf '%s' "$FORGE_PUSH_TOKEN" | olivares agent workspace remote set <workspace
 | **ブランチプレフィックス制限** | push はターゲットの `push_prefix`（例：`olivares/`）配下のみに限定され、設定済み `merge_bases` には一切 push できません。 | `422 ref_not_allowed` |
 | **force-push 防止リース** | ブランチの現在 SHA と一致する `--expected-old` を要求し（空指定は未作成ブランチのみ）、無条件の履歴書き換えを防ぎます。 | `409 stale_lease` |
 | **CI ワークフローパス保護** | 保護された CI ワークフローパス（`.github/workflows/` や `.gitlab-ci.yml` など）を変更する push や PR を拒否します。 | `422 workflow_change_refused` |
-| **コミット内シークレットスキャン** | 公開前に対象コミット内の認証情報（`secret.credential`）をスキャンします。 | `403 secret_detected` |
+| **コミット内シークレットスキャン** | 誰かに承認を求める前に、最後のコミットだけでなく、プッシュで送信されるすべてのコミットの認証情報（`secret.credential`）をスキャンします。拒否の応答はすべてのファイルとコミットを示します。そのコミットを修正するか書き直してください。後のコミットで取り除いても、履歴には残ります。リモートにすでにあるコミットは書き直さず、ブランチをリモートの最新の状態に合わせてください。 | `403 secret_detected` |
 | **マージ SHA 固定と職務分離** | `olivares gitpublish merge` はレビュー済み SHA と一致する `--expected-head` と AAL3 の `gitpublish:merge:admin` を要求し、呼び出し元自身のセッションが作成した PR の単独マージを拒否します。 | `409 head_mismatch` |
 
 ### ガバナンス付きインテントで push・PR 作成・マージを実行する

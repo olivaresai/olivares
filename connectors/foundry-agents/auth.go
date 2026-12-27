@@ -47,7 +47,7 @@ func (s *Source) token(ctx context.Context, scope string) (string, error) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := redact.ReadHTTPError(resp.Body, 2<<10, req, s.clientSecret)
-		return "", fmt.Errorf("foundry-agents: token endpoint status %d: %s", resp.StatusCode, msg)
+		return "", httpx.Answered(resp.StatusCode, fmt.Errorf("foundry-agents: token endpoint status %d: %s", resp.StatusCode, msg))
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`

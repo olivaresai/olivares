@@ -7,8 +7,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI 运行在你自有主机上，它构建一张图，刻画每个智能体能够触及的范围。这使得一个厂商缺陷
-等同于一次客户破防——因此产品被设计为从第一天起就能通过企业级渗透测试，而威胁模型是公开的，而非隐藏的。
+Olivares AI 运行在**你自己的基础设施上**，并启动你的团队使用的 AI 工具。它的缺陷就是你自己系统的漏洞，因此威胁模型是公开的。目前还没有第三方对产品进行过测试：[信任与采购](/zh/explanation/security/trust-and-procurement/)说明了今天哪些已有证明、哪些没有。
 
 <Aside type="caution" title="这是一份防御性文档">
 本页描述 **信任边界与缓解措施**。它刻意 **不** 暴露任何资产范围（estate）访问图的内容、内部授权标识符、
@@ -28,11 +27,7 @@ Information disclosure 信息泄露、Denial of service 拒绝服务、Elevation
 - **deny-closed 的内联控制。** 受管 Claude Code 工具调用 hook 调用引擎默认挂载的 PEP。引擎停机或重启导致它无法访问时，每个受治理工具调用都会被拒绝。内联推理代理、MCP tools/call 门控和 A2A 委派门控作用于经由它们路由的流量；会话模型调用默认不使用推理代理。
 - **Minimal data。** 该图存储的是 **关系**——发起方 → 资源、读/写、信号源、置信度、时间戳——**绝不** 存储负载、SQL 主体、
   密钥或 PII。*未存储者不可泄露。*
-- **自托管 = 数据路径中没有供应商。** 产品没有强制遥测，默认不向 Olivares AI 发起出站调用，Olivares AI 位于观测与控制路径之外。
-  只有在你主动向我们索取时才会联系我们——`olivares upgrade`，或按订阅
-  下载商业模块及其更新——而绝不会作为运行的副作用发生。 而且 `olivares upgrade --endpoint` 可以把这唯一的外呼也指向你自己的镜像。只有客户明确配置为跨越边界的内容才会跨越其边界——对客户模型 API 的调用、客户接入的
-  SIEM/webhook 输出，以及客户配置时使用的外部嵌入提供商。这些是客户选择的第三方；上述供应商范围仅指
-  **Olivares AI**，不延伸至这些第三方。
+- **自托管：Olivares AI 不在数据路径上。** 公司位于观测与执行路径之外。没有强制遥测。Olivares AI Community 从不连接 Olivares AI。在线购买的 Olivares AI Engineer 和 Olivares AI Business 会通过 `licenses.olivares.ai` 续订许可证；Olivares AI Enterprise 合同可以包含无需任何连接的许可证。[哪些内容会离开你的网络](/zh/explanation/security/security-model/#自托管由客户决定什么会跨越其边界)列出了所有情况。如果付费许可证无法续订，其功能会在 72 小时租约到期后停止，服务器的其余部分继续工作。你连接的服务是你自己选择的第三方，不在此说明范围内。
 
 ## 资产
 
@@ -44,7 +39,7 @@ Information disclosure 信息泄露、Denial of service 拒绝服务、Elevation
 | **许可证密钥** | 伪造将绕过商业闸门。 |
 | **面板凭据** | 访问意味着能看到客户的整个智能体资产范围。 |
 
-由于访问图是最敏感的资产，**查看它是一项特权动作**——从 *编辑者（editor）* 角色向上授予，**永不** 对最低的
+由于访问图是最敏感的资产，**查看它是一项特权动作**——从 *管理员（admin）* 角色向上授予，**永不** 对最低的
 *查看者（viewer）* 角色开放——**限定到租户**，并且 **每一次读取都被审计**。分层防御：特权、租户隔离与自我审计。
 
 ## 信任边界与数据流

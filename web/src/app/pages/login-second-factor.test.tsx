@@ -166,6 +166,41 @@ describe('the second-factor login leg', () => {
     expect(auth.adoptSession).not.toHaveBeenCalled()
   })
 
+  it("says the server's own words when the rights could not be read, and the same code goes again", async () => {
+    auth.login.mockResolvedValue(challenge)
+    totp.challenge
+      .mockRejectedValueOnce(
+        new ApiError(
+          503,
+          'rights_data_unavailable',
+          'Nothing was changed. Try again in a few seconds.',
+        ),
+      )
+      .mockResolvedValueOnce({
+        csrf_token: 't4',
+        session_id: 's4',
+        expires_at: 'later',
+      })
+    const user = userEvent.setup()
+    await submitPassword()
+    await user.type(
+      await screen.findByLabelText(/Authenticator code/i),
+      '123456',
+    )
+    const send = screen.getByRole('button', { name: 'Verify and sign in' })
+    await user.click(send)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nothing was changed. Try again in a few seconds.',
+    )
+    await user.click(send)
+    expect(totp.challenge).toHaveBeenCalledTimes(2)
+    expect(totp.challenge).toHaveBeenLastCalledWith({
+      mfa_token: 'olvm_PENDING',
+      code: '123456',
+    })
+    await waitFor(() => expect(auth.adoptSession).toHaveBeenCalled())
+  })
+
   // The transport refuses a second enrolment with the consumed credential.
   it('shows the recovery codes after a forced enrolment and never re-enrols', async () => {
     auth.login.mockResolvedValue({ ...challenge, enrolment_required: true })

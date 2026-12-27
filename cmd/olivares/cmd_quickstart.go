@@ -106,7 +106,10 @@ func announceQuickstart(ctx context.Context, out io.Writer, eng *engine, addr co
 	}
 	next := firstHourReturningNextSteps
 	setup := ""
-	if !has {
+	if !has && addr.SetupTokenFrom != "" {
+		next = firstHourWelcomeNextSteps
+		setup = "  one-time token: the one this deployment sets in " + addr.SetupTokenFrom + "\n"
+	} else if !has {
 		token, created, err := eng.setupTok.Ensure()
 		if err != nil {
 			return err

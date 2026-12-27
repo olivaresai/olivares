@@ -106,27 +106,27 @@ func TestAStopBeforeTheResumeJoinsTheQueueCancelsIt(t *testing.T) {
 func TestAReadHoldsTheHomeNotTheWidth(t *testing.T) {
 	t.Parallel()
 	a := newStartAdmission(1)
-	start, err := a.wait(t.Context(), "t|r1", "claude\x00/h/one\x00/h/shared", 0, nil, nil)
+	start, err := a.wait(t.Context(), "t|r1", "opencode\x00/h/one\x00/h/shared", 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Any folder in common is the same home.
-	if _, err := a.holdHome(t.Context(), "claude\x00/h/shared", 100*time.Millisecond); !errors.Is(err, errToolHomeBusy) {
+	if _, err := a.holdHome(t.Context(), "opencode\x00/h/shared", 100*time.Millisecond); !errors.Is(err, errToolHomeBusy) {
 		t.Fatalf("a read of a home a start initializes answered %v", err)
 	}
 	// Another home is read at once, with the only slot taken.
-	other, err := a.holdHome(t.Context(), "claude\x00/h/two", 100*time.Millisecond)
+	other, err := a.holdHome(t.Context(), "opencode\x00/h/two", 100*time.Millisecond)
 	if err != nil {
 		t.Fatalf("a read of a free home waited for the width: %v", err)
 	}
 	start.release()
-	read, err := a.holdHome(t.Context(), "claude\x00/h/shared", time.Second)
+	read, err := a.holdHome(t.Context(), "opencode\x00/h/shared", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := make(chan error, 1)
 	go func() {
-		ticket, err := a.wait(context.Background(), "t|r2", "claude\x00/h/shared", 0, nil, nil)
+		ticket, err := a.wait(context.Background(), "t|r2", "opencode\x00/h/shared", 0, nil, nil)
 		ticket.release()
 		got <- err
 	}()

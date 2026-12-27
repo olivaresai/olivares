@@ -5,7 +5,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -183,6 +187,46 @@ type sourcesConfig struct {
 	ConnectorTrust *connectorTrustSpec `json:"connector_trust,omitempty"`
 }
 
+// settingsMap is a connector's settings as an operator's file gives them. Every
+// setting is text for the connector; a file may also write true, 50 or 1.5 without
+// quotes, and it is read as that text. A list or an object is refused by the name of
+// its setting, because each connector has its own separator. The refusal never quotes
+// the value, which may be a secret.
+type settingsMap map[string]string
+
+// UnmarshalJSON reads the settings of one entry.
+func (m *settingsMap) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		*m = nil
+		return nil
+	}
+	out := make(settingsMap, len(raw))
+	for key, v := range raw {
+		v = bytes.TrimSpace(v)
+		if len(v) == 0 {
+			continue
+		}
+		switch v[0] {
+		case '[', '{':
+			return fmt.Errorf("setting %q is a list or an object: write it as one text value in quotes", key)
+		case '"', 'n': // text, or null, which stays an empty setting
+			var text string
+			if err := json.Unmarshal(v, &text); err != nil {
+				return fmt.Errorf("setting %q: %w", key, err)
+			}
+			out[key] = text
+		default: // true, false or a number
+			out[key] = string(v)
+		}
+	}
+	*m = out
+	return nil
+}
+
 // sourceSpec provisions one observation source.
 type sourceSpec struct {
 	Name string `json:"name"`
@@ -194,7 +238,7 @@ type sourceSpec struct {
 	// It applies to in-process sources; a streaming plugin source (claude) ignores it.
 	PollSeconds int `json:"poll_seconds,omitempty"`
 	// Config is the connector's settings (carries the source's secrets by value).
-	Config map[string]string `json:"config,omitempty"`
+	Config settingsMap `json:"config,omitempty"`
 	// Plugin provisions this source as an EXTERNAL (third-party) connector plugin
 	// binary instead of a first-party kind. When set, Kind is NOT
 	// consulted — the binary self-describes via its Descriptor (the kind maps are
@@ -228,7 +272,7 @@ type identitySpec struct {
 	// claimed it — and the refusal leaves the first registration untouched.
 	AsSource bool `json:"as_source,omitempty"`
 	// Config is the connector's settings (carries directory/credential references).
-	Config map[string]string `json:"config,omitempty"`
+	Config settingsMap `json:"config,omitempty"`
 }
 
 // documentSpec provisions one knowledge document source. Name is the source name an
@@ -243,7 +287,7 @@ type identitySpec struct {
 type documentSpec struct {
 	Name   string              `json:"name"`
 	Kind   string              `json:"kind"`
-	Config map[string]string   `json:"config,omitempty"`
+	Config settingsMap         `json:"config,omitempty"`
 	Plugin *externalPluginSpec `json:"plugin,omitempty"`
 }
 
@@ -488,6 +532,17 @@ func rosterSettings(kind string, settings map[string]string) map[string]string {
 // only the Business edition's contentSource port builds them (sources_business.go names
 // them in Community).
 func buildContentSource(kind string, richDoc contentsource.RichDocExtractor) (contentsource.Source, bool) {
+	src, ok := newContentSource(kind, richDoc)
+	if u, uses := src.(interface {
+		UseExtractor(contentsource.RichDocExtractor)
+	}); uses {
+		u.UseExtractor(richDoc)
+	}
+	return src, ok
+}
+
+// newContentSource maps kind to its connector; buildContentSource gives it the extractor.
+func newContentSource(kind string, richDoc contentsource.RichDocExtractor) (contentsource.Source, bool) {
 	switch kind {
 	case "gdrive":
 		return gdrive.New(), true
@@ -562,12 +617,27 @@ type modeLiveContentSource struct {
 	onlyACL string
 }
 
+// Fetch leaves out what the source reports when onlyACL is set: FetchACL then gives onlyACL
+// with the labels, which some sources do not put in the document.
 func (s modeLiveContentSource) Fetch(ctx context.Context, docID string) (contentsource.Document, error) {
 	doc, err := s.LiveSource.Fetch(ctx, docID)
-	if err == nil && s.onlyACL != "" {
-		doc.ACL = []string{s.onlyACL}
+	if s.onlyACL != "" {
+		doc.ACL = nil
 	}
 	return doc, err
+}
+
+// FetchACL gives onlyACL whatever the source says about its readers. A label that the source
+// cannot read still keeps the document from everyone.
+func (s modeLiveContentSource) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
+	res, err := s.LiveSource.FetchACL(ctx, docID)
+	if s.onlyACL == "" {
+		return res, err
+	}
+	if errors.Is(err, contentsource.ErrNoPermissions) {
+		err = nil
+	}
+	return contentsource.WithReaders([]string{s.onlyACL}, res, err)
 }
 
 func (s modeLiveContentSource) Mode() string { return normalizeContentSourceMode(s.mode) }
@@ -579,6 +649,21 @@ func (s modeLiveContentSource) Public() bool { return s.public }
 // that would delete a larger share of the source's documents deletes none. 0 = none.
 func (s modeContentSource) MaxDeletePercent() int     { return s.maxDelete }
 func (s modeLiveContentSource) MaxDeletePercent() int { return s.maxDelete }
+
+// OmitsDeletes: see contentsource.DeletionBlind.
+func (s modeLiveContentSource) OmitsDeletes() bool {
+	b, ok := s.LiveSource.(contentsource.DeletionBlind)
+	return ok && b.OmitsDeletes()
+}
+
+// ConfirmDeleted: see contentsource.DeletionConfirmer. The listing of any other source is
+// taken at its word.
+func (s modeLiveContentSource) ConfirmDeleted(ctx context.Context, docID string) (bool, error) {
+	if c, ok := s.LiveSource.(contentsource.DeletionConfirmer); ok {
+		return c.ConfirmDeleted(ctx, docID)
+	}
+	return true, nil
+}
 
 func (s modeLiveContentSource) ListingComplete() bool { return wrappedListingComplete(s.LiveSource) }
 
@@ -676,8 +761,7 @@ func sourceModeFromConfig(cfg map[string]string) string {
 func knowledgeContentSources(cfg sourcesConfig, log *slog.Logger) []pendingContentSource {
 	var pending []pendingContentSource
 	// One sandboxed extractor is shared across all document sources (it is stateless —
-	// each extraction spawns a fresh confined subprocess). Only the filesystem source
-	// uses it today; other sources return already-extracted text from their API.
+	// each extraction spawns a fresh confined subprocess).
 	richDoc := newSandboxedRichDocExtractor(log)
 	for _, d := range cfg.Documents {
 		name := strings.TrimSpace(d.Name)

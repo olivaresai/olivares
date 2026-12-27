@@ -59,6 +59,7 @@ func TestObservabilityEndpoints(t *testing.T) {
 		`olivares_auth_login_attempts_total{outcome="success"} 0`,
 		`olivares_auth_login_attempts_total{outcome="failed"} 0`,
 		`olivares_auth_login_attempts_total{outcome="locked_out"} 0`,
+		`olivares_auth_login_attempts_total{outcome="busy"} 0`,
 		`olivares_auth_login_attempts_total{outcome="abandoned"} 0`,
 	} {
 		if !strings.Contains(body, want) {

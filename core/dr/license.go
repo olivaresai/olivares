@@ -5,11 +5,11 @@
 package dr
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/license/activation"
 )
 
 // LicenseCustody is what a bundle carries of the license of the server it was made on, each
@@ -82,14 +82,7 @@ func LicenseBundlePath(name string) string { return licenseCustodyDirectory + na
 // LicenseServerID is the server identity a bundle records, from the server's fingerprint for the
 // license service (an HMAC of its machine id). It is hashed again under a label of its own, so the
 // bundle does not repeat the value the license service knows the server by.
-func LicenseServerID(fingerprint string) string {
-	fingerprint = strings.TrimSpace(fingerprint)
-	if fingerprint == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte("olivares.dr.license-server.v1\x00" + fingerprint))
-	return hex.EncodeToString(sum[:])
-}
+func LicenseServerID(fingerprint string) string { return activation.ServerID(fingerprint) }
 
 // validLicenseCustody refuses a license section a restore must not act on: a file that is not one
 // of LicenseCustodyNames, travels anywhere but its own path, or appears twice.

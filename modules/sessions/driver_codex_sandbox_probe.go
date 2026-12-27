@@ -29,8 +29,8 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 	if runtime.GOOS != "linux" || launchPreset(*p) == PresetFull {
 		return nil
 	}
-	runner, native := m.rt.Runner.(*procRunner)
-	if !native {
+	runner := m.nativeRunner(spec.Isolation)
+	if runner == nil {
 		return nil
 	}
 	if selinuxEnforcing() && selinuxEngineConfined() {
@@ -43,7 +43,7 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 	probe.NetworkPolicy = withoutHeldKey(spec.NetworkPolicy) // the check holds no session token
 	probe.Args = []string{"-c", "check_for_update_on_startup=false", "-c", `sandbox_mode="read-only"`, "sandbox", "--", "/bin/true"}
 	probe.Env, probe.EnvAllow = nil, nil
-	probe.OnStart = nil // the probe is not the run's first process: it must not become what a broker's helpers serve
+	probe.OnStart = nil // the probe is not the run's first process: it must not become the run's origin (run_origin.go)
 	probe.OnContainer = nil
 	for _, item := range spec.Env {
 		if item.Name == envUserHome || item.Name == envCodexHome {
@@ -110,10 +110,13 @@ func (m *Module) runCodexSandboxProbe(ctx context.Context, runner *procRunner, p
 	started := time.Now()
 	proc, err := m.launch(probeCtx, runner, probe)
 	if proc == nil {
+		if heldErr := heldHostLimit(probe.HeldFolders, err); heldErr != err {
+			return 0, proc, heldErr
+		}
 		if limited := codexSandboxLimitError(ctx, probeCtx, probe.NetworkPolicy != nil, err, 0); limited != nil {
 			return 0, proc, limited
 		}
-		return 0, proc, launchFailedErr("Codex sandbox check", err)
+		return 0, proc, launchFailedErr(codexSandboxStage, err)
 	}
 	ready := time.Since(started)
 	drained := make(chan struct{})
@@ -142,9 +145,9 @@ func (m *Module) runCodexSandboxProbe(ctx context.Context, runner *procRunner, p
 
 // codexSandboxProbeLimit bounds the whole sandbox check: its network boundary, then the tool's own run. Measured
 // on a CI host: 0.76 s at most idle, 1.68 s on 2 CPUs under load, 11.1 s on 2 CPUs under load with the
-// race detector, nearly all of it the boundary's readiness. 3 s refused Codex sessions on slow or loaded servers;
-// 20 s holds the worst measured case 1.8 times, and outlasts the boundary's own readiness bound
-// (egress.ReadinessTimeout) by the tool's run. A variable so a test can shorten it.
+// race detector, nearly all of it the boundary's readiness. 3 s refused Codex sessions on slow or loaded servers.
+// It outlasts the boundary's own readiness bound (egress.ReadinessTimeout) by the tool's run. A variable so a test
+// can shorten it.
 var codexSandboxProbeLimit = egress.ReadinessTimeout + 5*time.Second
 
 // codexSandboxLimitError names the step of the sandbox check that its own limit (not the caller) ended: the
@@ -186,7 +189,7 @@ func codexSandboxStopError(proc Process, waitErr, stopErr error) error {
 
 func codexSandboxReadinessError(probeCtx context.Context, launchErr, waitErr, stopErr error) error {
 	if launchErr != nil {
-		return launchFailedErr("Codex sandbox check", launchErr)
+		return launchFailedErr(codexSandboxStage, launchErr)
 	}
 	if waitErr != nil || stopErr != nil || probeCtx.Err() != nil {
 		return &runErr{http.StatusBadGateway, "Codex sandbox check did not finish reliably; the session was not started"}

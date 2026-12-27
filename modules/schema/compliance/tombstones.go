@@ -90,6 +90,10 @@ type ErasureReplay struct {
 	Absent int
 	// Held lists the erasures a legal hold in the restored store stopped.
 	Held []string
+	// Unreclaimed is why what the replay deleted from the tables may still be readable in the
+	// store's own files (store.ErasedSpaceReclaimer). Nil once they are clear of it. The replay is
+	// to run again until it is: it deletes nothing twice, and clears the files.
+	Unreclaimed error
 }
 
 // ReplayErasures applies again every tombstoned erasure the store does not hold
@@ -97,7 +101,8 @@ type ErasureReplay struct {
 // target registry, the account leg and the crypto-shred, with a ledger event per
 // erasure. A tenant the store does not hold has nothing to erase. The provider leg
 // is not replayed: the provider's copy is not in our backup. A legal hold in the
-// restored store wins, as it does for a live erasure, and is reported in Held.
+// restored store wins, as it does for a live erasure, and is reported in Held. Then
+// the store's own files are cleared of what the erasures deleted (Unreclaimed).
 func (m *Records) ReplayErasures(ctx context.Context) (ErasureReplay, error) {
 	var out ErasureReplay
 	if m.tombstones == nil {
@@ -139,6 +144,11 @@ func (m *Records) ReplayErasures(ctx context.Context) (ErasureReplay, error) {
 			out.Absent++
 		}
 	}
+	// Also when every erasure is already in the store: the run that applied them may have been
+	// the one that could not clear the files.
+	if m.erasedSpace != nil && out.Reapplied+out.Present > 0 {
+		out.Unreclaimed = m.erasedSpace.ReclaimErasedSpace(ctx)
+	}
 	return out, nil
 }
 
@@ -159,6 +169,9 @@ func (m *Records) replayErasure(ctx context.Context, tk []byte, t ErasureTombsto
 	if err := m.data.View(ctx, tenant, func(sc store.Scope) error {
 		return ErasureHeld(ctx, sc, key, t.Classes)
 	}); err != nil {
+		return replayDue, err
+	}
+	if err := m.AccountsHeld(ctx, tenant, key); err != nil {
 		return replayDue, err
 	}
 	for pass := 0; ; pass++ {

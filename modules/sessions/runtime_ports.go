@@ -155,7 +155,10 @@ type LaunchSpec struct {
 	DedicatedTemp bool `json:"-"`
 	// LaunchFiles and HelperPath carry governed hook configuration, never credentials.
 	LaunchFiles []LaunchFile `json:"launch_files,omitempty"`
-	HelperPath  string       `json:"helper_path,omitempty"`
+	// toolHooks: this launch carries the command hook, so its other half is registered on
+	// the tool's own input (claude_tool_hooks.go).
+	toolHooks  bool
+	HelperPath string `json:"helper_path,omitempty"`
 	// Program is the executable ("claude").
 	Program string
 	// ManagedToolsRoot is the configured root directory owning Olivares-managed tool
@@ -171,6 +174,8 @@ type LaunchSpec struct {
 	Env []EnvVar
 	// SessionMCPReach names the enabled servers assigned by the MCP gateway.
 	SessionMCPReach []string `json:"-"`
+	// SessionMCPTransport is each of those servers' transport by its name ("stdio", "http").
+	SessionMCPTransport map[string]string `json:"-"`
 	// SessionMCPURL and SessionMCPTokenEnv describe the server carried by ACP.
 	// The credential remains in Env until sent over the owned child's stdin.
 	SessionMCPURL      string `json:"-"`
@@ -272,6 +277,23 @@ type LaunchSpec struct {
 	reads *readScope
 	// ConfinementRequireTruncateProtection is the saved template launch requirement.
 	ConfinementRequireTruncateProtection bool `json:"-"`
+	// HeldFolders are the folders a legal hold covers that this child works in or reaches,
+	// found by the hold-aware resolution (resolveLaunchWorkspace, runOwnFolderHeld). The
+	// native runner keeps each read-only to the child whatever its policy grants
+	// (holdConfinement): a writable grant that overlaps one becomes read-only and sealed,
+	// truncation is stopped, and the folder is bound read-only in the child's mount
+	// namespace at every Landlock ABI, so its files' contents, modes, times and extended
+	// attributes stay as they are. A host that cannot do all of that starts no such child.
+	HeldFolders []string `json:"-"`
+	// gitDirs are the Git directories this child is granted outside Dir and outside its
+	// registered folder (gitDirsOutside): its launch is recorded with them, so a legal hold
+	// placed on the repository later finds the child.
+	gitDirs []string
+	// allowHeldWithoutMounts is set only for read-only SFTP (sftp-server -R), whose protocol
+	// refuses every write and metadata change: when a host lacks mount namespaces, reading
+	// through SFTP keeps working under Landlock read-only confinement while terminals, sessions
+	// and Git in a held folder are refused (423 legal_hold).
+	allowHeldWithoutMounts bool
 	// ConfinementRequired refuses the launch when the host cannot confine.
 	ConfinementRequired bool
 	// ProcessViewRequired refuses the launch even on a single-person server when the host
@@ -308,9 +330,9 @@ type LaunchSpec struct {
 	// (run_origin.go). A companion's container is not the run's and gets none.
 	OnContainer func(groupOf func() (string, error)) `json:"-"`
 	// OnStart, when set, is called once with the process id of the child as soon as the
-	// runner has started it, before the runner returns. A launch whose helpers must tell the
-	// child's processes from every other process (the Business credential broker) learns
-	// the child here, because the helpers exist before the child does.
+	// runner has started it, before the runner returns. What must tell the run's processes from
+	// every other one, and exists before the child does, learns the child here: the run's origin
+	// (run_origin.go).
 	OnStart func(pid int) `json:"-"`
 	// ResolveInFolder, when set, completes a launch that names files in the folder the child
 	// works in (a companion's command and file arguments). The runner that judges and holds
@@ -454,9 +476,21 @@ type outputCompletionReporter interface{ OutputIncomplete() bool }
 // RunPlacement checks and launches on an enrolled remote node. Implementations
 // belong to Business; the local Runner remains the only path when RunOn is empty.
 type RunPlacement interface {
-	// Check returns ErrRunNodeUnavailable for a placement refusal; other errors are service outages.
+	// Check returns ErrRunNodeUnavailable or ErrRunNodeOutdated for a placement refusal; other
+	// errors are service outages.
 	Check(ctx context.Context, tenant model.TenantID, node string, principal auth.Principal) error
+	// Launch returns a RemoteLaunchError for a session its node did not start, and
+	// ErrRemoteNodeUnavailable when the node left first.
 	Launch(ctx context.Context, spec LaunchSpec) (Process, error)
+}
+
+// HoldEnforcingPlacement is a RunPlacement that can say whether a node keeps a folder under a
+// legal hold read-only to the programs it starts there (LaunchSpec.HeldFolders: its version
+// applies them, it runs Linux with Landlock and user and mount namespaces). A placement that
+// does not implement it, or a node it does not vouch for, is given no session whose folder a
+// hold covers (refuseHeldRemote).
+type HoldEnforcingPlacement interface {
+	EnforcesLegalHolds(ctx context.Context, tenant model.TenantID, node string) (bool, error)
 }
 
 // Runner launches a `claude` process and returns a live handle. The default
@@ -658,6 +692,20 @@ type ScheduledLaunch struct {
 	PlanHash    string
 }
 
+// OwnerScheduledLaunch names the recurring session schedule a start was made by, for
+// its owner (schedule_worker.go). Only the module's own schedule worker sets it, after
+// every check of the start passed for the owner as their account is now; the session
+// credential issuer then mints the owner's schedule-launch credential for that one run
+// (auth.IssueScheduleLaunchCredential). No request can carry it: the create body has
+// no such field, and it never leaves the process.
+type OwnerScheduledLaunch struct {
+	ScheduleRef  string
+	ScheduleName string
+	OwnerUserID  model.ID
+	// Node is the cluster node whose schedule worker made the start.
+	Node string
+}
+
 // LaunchIntent is the references-only attribution the launch gate scopes on. It
 // carries NO secrets/payloads: only the actor/agent references the
 // budget/HITL/kill-switch decisions key on and the launch parameters the CRITICAL
@@ -673,7 +721,11 @@ type LaunchIntent struct {
 	LauncherPrincipal auth.Principal `json:"-"`
 	// Schedule is the provenance of a scheduled launch, which has no launcher: the gate
 	// verifies its approval and launches as the owner agent (AgentRef).
-	Schedule            *ScheduledLaunch `json:"-"`
+	Schedule *ScheduledLaunch `json:"-"`
+	// OwnerSchedule is the provenance of a recurring session schedule's start: the owner
+	// is the launcher (LauncherPrincipal, at base assurance), with no credential of their
+	// own behind it, and the issuer mints the owner's schedule-launch credential.
+	OwnerSchedule       *OwnerScheduledLaunch `json:"-"`
 	ToolSurface         []string
 	ToolSurfaceDeclared bool
 	// ApprovalRef is server-owned and pins a queued launch to its original approval.
@@ -690,12 +742,16 @@ type LaunchIntent struct {
 	// the run's own directory when no workspace was named. The session credential's
 	// scope takes it from here (server-resolved launch state, never hook input).
 	FolderPath string
+	// HostFolderPath is the same folder as this engine's host names it, for the engine to read;
+	// empty when the run is on another node.
+	HostFolderPath string `json:",omitempty"`
 	// Actor / ActorKind is the RBAC principal that requested the launch (the audit
 	// actor + the budget identity + the HITL requester).
 	Actor     string
 	ActorKind string
-	// UserGroupRefs are the directory groups of the principal that requested the launch
-	// (nil for a token or a launch with no caller): a group budget scopes on them.
+	// UserGroupRefs are the directory groups that bind the principal that requested the
+	// launch, a token's person's included (nil for a launch with no caller): the budgets and
+	// the stops that name a group scope on them.
 	UserGroupRefs []string
 	// AgentRef is the agent dimension the kill-switch / budget scope on (the actor
 	// when it is an agent NHI; empty ⇒ only the estate graduation applies).
@@ -706,6 +762,11 @@ type LaunchIntent struct {
 	// WorkspaceReadWrite is true when the resolved workspace mounts read-write.
 	// Classified && read-write is a CRITICAL launch signal.
 	WorkspaceReadWrite bool
+	// StartedOutside is the folder another session starts this one in, by its path on this
+	// server, when that is a registered folder other than its own (WithAgentStart); empty for
+	// any other launch. A person approves such a start before it runs, and the runtime refuses
+	// one its gate allows without naming that approval.
+	StartedOutside string `json:",omitempty"`
 	// RecordRequested is the operator's per-launch opt-in to full I/O recording for a
 	// non-CRITICAL session (a CRITICAL session is recorded regardless).
 	RecordRequested bool
@@ -768,6 +829,9 @@ type LaunchIntent struct {
 	// decision is bound to the terms the launch will actually run under.
 	ProviderProfileRef     string
 	ProviderEnvironmentRef string
+	// ProviderRef is the provider the spend ledger records the run under, which a budget on
+	// a provider names. Every launch computes it again, so no approval's terms carry it.
+	ProviderRef string `json:"-"`
 }
 
 // LaunchDecision is the gate's verdict AND the governance instructions the module
@@ -799,9 +863,10 @@ type LaunchDecision struct {
 	// mandatory I/O-recording floor. The runtime persists it on the run (non-sensitive)
 	// so the portal can explain the session's governance posture.
 	Critical bool
-	// ApprovalRef is the governed HITL approval opened for a CRITICAL launch, so the
+	// ApprovalRef is the governed HITL approval opened for a CRITICAL launch, or for one
+	// another session starts outside its own folder (LaunchIntent.StartedOutside), so the
 	// portal can deep-link the approval's live status. Empty when no approval was opened
-	// (a non-CRITICAL launch). A reference only — never the approval's contents.
+	// (any other launch). A reference only — never the approval's contents.
 	ApprovalRef string
 }
 

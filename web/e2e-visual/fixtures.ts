@@ -46,6 +46,8 @@ export const securityPosture: SecurityPosture = {
     folder: { mode: 'landlock', abi: 4, reason: '' },
     launches_refused: false,
     ceilings: { state: 'applied', reason: '' },
+    mounts: { state: 'given', reason: '', remedy: '' },
+    process_view: { state: 'given', reason: '', remedy: '' },
   },
   sign_in: {
     sso_configured: false,
@@ -1390,7 +1392,7 @@ export const attestationRunning = {
     },
     vcs_stamp: {
       available: false,
-      reason: 'go.work workspace build: Go stamps no vcs.* settings',
+      reason: 'the Go toolchain stamped no vcs.* settings in this binary',
     },
     status: 'measured',
   },
@@ -2804,6 +2806,10 @@ export function fixtureFor(pathname: string): unknown | null {
   // array at least); /agent-tools maps the first and /workspace filters the second, so the
   // catch-all `{ items: [] }` renders the error boundary. Held kinds: axe measures a painted table.
   if (pathname === '/v1/m/agenttools/pins') return { pins: [] }
+  // Every page of an administrator mounts StoredControlsNotice (layout/app-layout.tsx), which
+  // filters `restrictions`, always a list from the engine; the catch-all `{ items: [] }` has
+  // none, so every page rendered the error boundary. Nothing is stored here.
+  if (pathname === '/v1/m/sessions/restrictions') return { restrictions: [] }
   if (pathname === '/v1/m/agenttools/model-servers') return modelServers
   if (pathname === '/v1/system/host') return hostStatus
   // The ledger's standing notice and the Verify chain dialog (features/audit) read the

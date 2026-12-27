@@ -133,8 +133,8 @@ func TestRunActivateCmdPackageDoesNotTouchLicenseChangedBeforeSwitchAndHandlesSk
 		cmd.SetErr(&stderr)
 
 		err := runActivateCmd(cmd, []string{"-"}, false, dataDir, "")
-		if err == nil || !strings.Contains(err.Error(), refusal) || !strings.HasSuffix(err.Error(), "\nNext step: sudo olivares activate") {
-			t.Fatalf("runActivateCmd = %v, want the switch's refusal and the key-free next step", err)
+		if err == nil || !strings.Contains(err.Error(), refusal) || strings.Contains(err.Error(), "Next step") || !strings.Contains(err.Error(), "once that release is published, and not before") {
+			t.Fatalf("runActivateCmd = %v, want the switch's refusal and no next step: repeating it cannot help yet", err)
 		}
 		if got := exitcode.From(err); got != 1 {
 			t.Fatalf("exit code = %d, want 1 as for any switch failure", got)

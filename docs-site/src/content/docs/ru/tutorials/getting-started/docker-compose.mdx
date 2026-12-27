@@ -24,8 +24,8 @@ override для **мультиарендного Postgres** и профиль **
 [туториале по одному узлу](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.5">
-Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.5` перед развёртыванием в продакшене.
+<Aside type="note" title="Olivares AI 1.0.6">
+Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.6` перед развёртыванием в продакшене.
 </Aside>
 {/* /release */}
 
@@ -43,7 +43,7 @@ override для **мультиарендного Postgres** и профиль **
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
 
-   Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
+   Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
 
    Что вы получаете по проектированию:
 
@@ -96,6 +96,9 @@ workflow в репозитории не доказывает, что его пр
 docker compose -f deploy/compose/docker-compose.yml exec olivares \
   olivares first-boot --new-token
 ```
+
+Вы также можете [выбрать токен настройки](/ru/how-to/docker-deployment/#выбор-токена-настройки) сами до
+первого запуска.
 </Aside>
 
 <Aside type="tip" title="Четыре команды и почему каждой нужен `-f`">
@@ -118,6 +121,10 @@ docker compose -f deploy/compose/docker-compose.yml down
 контейнера.
 </Aside>
 
+
+TLS терминирует обратный прокси в контейнере, как на хостинговой платформе? Используйте
+`docker-compose.proxy.yml` вместо `docker-compose.yml`: см.
+[Прокси работает в контейнере](/ru/how-to/docker-deployment/#прокси-работает-в-контейнере).
 
 ## 2. Подключите источники
 

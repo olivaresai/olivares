@@ -75,6 +75,7 @@ import { ApiError } from '@/lib/api/errors'
 import { LANGUAGE_CODES } from '@/lib/i18n'
 import { useTenantStore } from '@/stores/tenant'
 import { withEveryLanguage } from '@/test/languages'
+import { PROXY_REFUSED, proxyRefusal } from '@/test/proxy-refusal'
 
 withEveryLanguage()
 
@@ -459,7 +460,7 @@ describe('SetupPage', () => {
     expect(screen.getByText('SHA-1 CC:DD')).toBeInTheDocument()
     expect(
       screen.getByText(
-        /compare these fingerprints with the ones your it team/i,
+        /compare these fingerprints with the ones it printed with its setup token/i,
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/company's certificate/i)).toBeNull()
@@ -753,6 +754,30 @@ describe('SetupPage', () => {
     expect((await screen.findByRole('alert')).textContent).not.toMatch(
       /setup token/i,
     )
+  })
+
+  // Behind a reverse proxy the server does not trust, setup is refused before the token is
+  // read: a new token would not help, and the page used to send people to mint one.
+  it('says the reverse proxy, not the token, when the server does not trust it', async () => {
+    const user = userEvent.setup()
+    mockSetup.mockRejectedValue(proxyRefusal())
+
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olst_tok')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'admin@example.com',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'correct-horse-battery')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(PROXY_REFUSED)
+    expect(alert).toHaveTextContent('OLIVARES_LOGIN_TRUSTED_PROXIES')
+    expect(alert).not.toHaveTextContent(/setup token|first-boot/i)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
   // The command is not translated, so every locale must name it.

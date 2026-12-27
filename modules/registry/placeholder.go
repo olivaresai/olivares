@@ -15,6 +15,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/modulespec"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/schema"
@@ -114,10 +115,7 @@ func (p *placeholder) Descriptor() sdk.Descriptor {
 	if len(edition) > 0 {
 		edition = strings.ToUpper(edition[:1]) + edition[1:]
 	}
-	desc := title + " is part of Olivares AI. This build holds only its namespace."
-	if edition != "" {
-		desc = title + " is part of Olivares AI " + edition + ". This build holds only its namespace."
-	}
+	desc := strings.TrimSpace(license.PartOf(title, edition)) + ". This build holds only its namespace."
 	return sdk.Descriptor{
 		Name: p.spec.Name, Version: "0.1.0", APIVersion: sdk.APIVersion, Type: sdk.TypeModule,
 		Title:       title,

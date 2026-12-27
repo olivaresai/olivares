@@ -48,7 +48,7 @@ control marked _follow-up_ is recorded as degraded in every attestation: never a
 
 | # | Threat | Control | Status (this release) |
 |---|--------|---------|-----------------------|
-| C1 | Plugin reads secrets from its environment | `ScopedEnv` plus go-plugin `SkipHostEnv`; only PATH, owned scratch TMPDIR and explicit extras are forwarded. | **Applied.** No engine environment is inherited. Default Landlock grants no `/proc`, but an unprivileged engine still shares its UID with the child; same-UID process-memory access is not a generally enforced boundary without UID isolation. Unsupported Landlock leaves filesystem access at that UID. The attestation keeps this degradation explicit. |
+| C1 | Plugin reads secrets from its environment | `ScopedEnv` plus go-plugin `SkipHostEnv`; only PATH, owned scratch TMPDIR and explicit extras are forwarded: in air-gap mode `OLIVARES_AIRGAP` and `OLIVARES_AIRGAP_ALLOW_CIDRS`, and otherwise none. | **Applied.** No engine environment is inherited. Default Landlock grants no `/proc`, but an unprivileged engine still shares its UID with the child; same-UID process-memory access is not a generally enforced boundary without UID isolation. Unsupported Landlock leaves filesystem access at that UID. The attestation keeps this degradation explicit. |
 | C2 | Plugin exhausts host CPU / memory / PIDs | A per-plugin **cgroup v2** with `memory.max`, `pids.max`, `cpu.max`; the whole cgroup is killed on teardown (`cgroup.kill`). | **Applied when delegated.** Each ceiling is written and **read back**; a ceiling the host did not delegate (controller absent from `subtree_control`) is recorded degraded and NOT asserted. `att.Cgroup` is true only when a fork-bomb/OOM guard is verified in effect. |
 | C3 | Plugin runs with engine privileges / escalates | Dedicated per-launch non-root UID/GID and empty supplementary groups when the engine is root; shared helper sets `no_new_privs`. | **UID drop applied when privileged; no_new_privs applied with supported-Linux Landlock before exec and recorded after handshake.** The bounding capability set is **not cleared**; `CapsDropped` stays false. |
 | C4 | Plugin reads/writes ungranted host files | Shared core Landlock mechanism, with explicit SDK policy rather than session defaults. | **Applied on supported Linux kernels and recorded after successful handshake.** A restriction failure refuses exec; an unsupported/disabled kernel is explicitly degraded. The policy below grants only named roots and devices. |
@@ -102,6 +102,10 @@ feed the engine secrets on stdin while a plugin is loaded.
   resident plugin process is **not** network-isolated to a declared allowlist; this is
   a **declared-degraded axis**, recorded as such in the attestation. The one-shot,
   no-NIC + egress-proxy model remains for batch sandbox jobs, not for the plugin RPC.
+  In air-gap mode the SDK inside the plugin holds `http.DefaultTransport`, and every
+  transport and dialer that `sdk/netbind` wraps, to the server's list of allowed
+  addresses. The plugin's own process applies that rule, not the kernel: a plugin that
+  opens a socket in another way, or was built with an earlier SDK, is not stopped.
 - **macOS / non-Linux hosts.** landlock, seccomp-BPF, cgroup v2 and Linux UID
   semantics are Linux primitives. On darwin the confinement **degrades**:
   env scoping and the bounded lifecycle still apply, but the OS-level isolation

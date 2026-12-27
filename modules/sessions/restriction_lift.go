@@ -240,6 +240,10 @@ func (m *Module) handleProviderRestriction(w http.ResponseWriter, r *http.Reques
 
 // handleLiftFolderRestriction lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
 func (m *Module) handleLiftFolderRestriction(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	m.liftRestriction(w, r, mc, m.folderRestriction, func(ctx context.Context, meta map[string]any) (bool, error) {
 		lifter, ok := m.folderGuard.(FolderAccessLifter)
 		if !ok {
@@ -249,10 +253,37 @@ func (m *Module) handleLiftFolderRestriction(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// handleLiftProviderRestriction lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+// handleLiftProviderRestriction lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.
 func (m *Module) handleLiftProviderRestriction(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	m.liftRestriction(w, r, mc, m.providerRestriction, func(ctx context.Context, meta map[string]any) (bool, error) {
-		return m.LiftProviderAssignment(ctx, mc.Tenant, mc.Principal, meta)
+	if err := restrictionAdmin(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	var req restrictionLiftRequest
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if !req.Confirm {
+		writeRunErr(w, r, &codedRunErr{badRequest("a lift must be confirmed: send {\"confirm\": true} once you have read what it opens (GET the same path without /lift)"), codeConfirmationRequired})
+		return
+	}
+	meta := map[string]any{"restriction": restrictionProviders, "edition": license.EditionBusiness, "items": 0, "people": 0, "legacy_row": true}
+	lifted, err := m.LiftProviderAssignment(r.Context(), mc.Tenant, mc.Principal, meta)
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	if !lifted {
+		writeRunErr(w, r, &codedRunErr{conflictErr("no stored restriction closes anything here"), codeNothingToLift})
+		return
+	}
+	writeJSON(w, http.StatusOK, restrictionView{
+		Restriction:    restrictionProviders,
+		Edition:        license.EditionBusiness,
+		EditionInForce: m.providersEditionLive(),
+		InForce:        false,
+		Lifted:         true,
+		Opens:          []restrictionItem{},
 	})
 }
 
@@ -454,69 +485,17 @@ func (m *Module) previewFolderRight(ctx context.Context, mc api.ModuleContext, p
 }
 
 // providerRestriction is GET /restrictions/providers.
+// Provider access is now decided per key, per profile, and per tool from stored bindings, so
+// the legacy tenant-wide row closes nothing (in_force=false, opens=[]). The route stays active
+// for API compatibility and reports whether a legacy row was lifted.
 func (m *Module) providerRestriction(ctx context.Context, mc api.ModuleContext) (restrictionView, error) {
 	view := restrictionView{Restriction: restrictionProviders, Edition: license.EditionBusiness, Opens: []restrictionItem{}}
 	view.EditionInForce = m.providersEditionLive()
-	if view.EditionInForce {
-		return view, nil
-	}
 	state, err := m.providerAssignmentState(ctx, mc.Tenant)
 	if err != nil {
 		auth.DecisionNotMade(ctx)
 		return view, errors.Join(&runErr{http.StatusServiceUnavailable, "the stored assignment of the organization's providers cannot be read"}, err)
 	}
 	view.Lifted = state == providersLifted
-	if !m.providersGranted(ctx, mc.Tenant) {
-		return view, nil
-	}
-	view.InForce = true
-	people, err := m.restrictionPeople(ctx, mc.Tenant)
-	if err != nil {
-		return view, err
-	}
-	open := context.WithValue(ctx, providersRuleOverride{}, false)
-	items := map[string]*restrictionItem{}
-	var order []string
-	add := func(kind, ref, name string, p auth.Person) {
-		key := kind + "/" + ref
-		item, ok := items[key]
-		if !ok {
-			item = &restrictionItem{Kind: kind, Ref: ref, Name: name, People: []restrictionPerson{}}
-			items[key] = item
-			order = append(order, key)
-		}
-		item.People = append(item.People, restrictionPersonOf(p, "use"))
-	}
-	for _, p := range people {
-		nowProfiles, err := m.SharedProfilesUsableBy(ctx, mc.Tenant, p.Principal)
-		if err != nil {
-			return view, err
-		}
-		afterProfiles, err := m.SharedProfilesUsableBy(open, mc.Tenant, p.Principal)
-		if err != nil {
-			return view, err
-		}
-		for _, prof := range afterProfiles {
-			if !slices.ContainsFunc(nowProfiles, func(n ProviderProfile) bool { return n.Ref == prof.Ref }) {
-				add("provider_profile", prof.Ref, prof.DisplayName, p)
-			}
-		}
-		nowKeys, err := m.SharedProviderRecordsUsableBy(ctx, mc.Tenant, p.Principal)
-		if err != nil {
-			return view, err
-		}
-		afterKeys, err := m.SharedProviderRecordsUsableBy(open, mc.Tenant, p.Principal)
-		if err != nil {
-			return view, err
-		}
-		for _, key := range afterKeys {
-			if !slices.ContainsFunc(nowKeys, func(n SharedProviderRecordReach) bool { return n.Record.Ref == key.Record.Ref }) {
-				add("provider_key", key.Record.Ref, key.Record.DisplayName, p)
-			}
-		}
-	}
-	for _, key := range order {
-		view.Opens = append(view.Opens, *items[key])
-	}
 	return view, nil
 }

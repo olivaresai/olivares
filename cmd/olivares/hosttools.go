@@ -89,8 +89,8 @@ func newHostToolObserver(getenv func(string) string) *hostToolObserver {
 // CLI's own commands want.
 func newHostToolObserverForDataDir(dataDir string, getenv func(string) string) *hostToolObserver {
 	root, rootErr := resolveAgentToolRoot("")
-	if declared := strings.TrimSpace(dataDir); declared != "" {
-		if abs, err := filepath.Abs(declared); err == nil {
+	if dataDir != "" { // as boot takes it, spaces included
+		if abs, err := filepath.Abs(dataDir); err == nil {
 			root, rootErr = filepath.Join(abs, "tools"), nil
 		}
 	}

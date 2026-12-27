@@ -58,19 +58,6 @@ func canonicalPath(p string) string {
 	return filepath.Clean(p)
 }
 
-// profileIn makes a Claude Code profile with a tool home of its own and returns its ref and
-// that home (the folder the stand-in initializes).
-func profileIn(t *testing.T, m *Module, tenant model.TenantID, name string) (ref, home string) {
-	t.Helper()
-	if m.rt.environmentRef == "" {
-		m.UseExecutionEnvironmentRef(testEnvRef)
-	}
-	cfg := t.TempDir()
-	return mustCreateProfile(t, m, tenant, CreateProfileInput{
-		Driver: "claude", ConfigHome: cfg, UserHome: t.TempDir(), DisplayName: name,
-	}).Ref, canonicalPath(cfg)
-}
-
 func secondTenant(t *testing.T, st store.Store) model.TenantID {
 	t.Helper()
 	var tenant model.TenantID
@@ -124,16 +111,17 @@ func queueAs(t *testing.T, m *Module, tenant model.TenantID, profile, actor stri
 	return ref
 }
 
-// holdTheOnlySlot starts a session whose tool never answers, so the host's one slot stays
-// taken until its settle time.
+// holdTheOnlySlot starts, in the background, a session whose tool never answers its handshake,
+// and returns once that tool runs: the start holds its home and a place of the host's width
+// until its run is stopped.
 func holdTheOnlySlot(t *testing.T, m *Module, tool *homeToolRunner, tenant model.TenantID, profile, actor string) {
 	t.Helper()
 	tool.mu.Lock()
 	tool.hangNext = 1
 	tool.mu.Unlock()
-	if err := startAs(m, tenant, profile, actor); err != nil {
-		t.Fatalf("the start that holds the slot: %v", err)
-	}
+	before := len(m.liveRefs(tenant))
+	go func() { _ = startAs(m, tenant, profile, actor) }()
+	waitFor(t, "the start that holds the slot runs its tool", func() bool { return len(m.liveRefs(tenant)) == before+1 })
 }
 
 // B1: the queue's state tells a person only about their own starts. Tenant A's waiting starts
@@ -149,20 +137,22 @@ func TestTheQueueTellsAPersonOnlyOfTheirOwnStarts(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				tool := newHomeToolRunner(20 * time.Millisecond)
-				m, st, tenantA, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
-				m.rt.starts.settle = time.Minute
+				m, st, tenantA, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1))
 				tenantB, actorB := tenantA, "user:b1"
 				if tc.twoTenants {
 					tenantB = secondTenant(t, st)
 				}
-				first, _ := profileIn(t, m, tenantA, "A holds the slot")
+				first, _ := standInProfile(t, m, tenantA, "A holds the slot")
 				holdTheOnlySlot(t, m, tool, tenantA, first, "user:a1")
+				// B has a start of their own initializing too, so B's next one waits.
+				firstB, _ := standInProfile(t, m, tenantB, "B's first home")
+				holdTheOnlySlot(t, m, tool, tenantB, firstB, actorB)
 				var refsA []string
 				for i := range 4 {
-					profile, _ := profileIn(t, m, tenantA, "A "+string(rune('1'+i)))
+					profile, _ := standInProfile(t, m, tenantA, "A "+string(rune('1'+i)))
 					refsA = append(refsA, queueAs(t, m, tenantA, profile, "user:a1"))
 				}
-				profileB, _ := profileIn(t, m, tenantB, "B's home")
+				profileB, _ := standInProfile(t, m, tenantB, "B's home")
 				refB := queueAs(t, m, tenantB, profileB, actorB)
 
 				d, err := m.getRun(context.Background(), tenantB, refB)
@@ -170,7 +160,7 @@ func TestTheQueueTellsAPersonOnlyOfTheirOwnStarts(t *testing.T) {
 					t.Fatal(err)
 				}
 				if d.StartQueue == nil || d.StartQueue.Position != 1 || d.StartQueue.WaitingFor != "server" {
-					t.Fatalf("B's only start reads %+v while A's four wait: want place 1, waiting for the server (A's starts counted in B's place)", d.StartQueue)
+					t.Fatalf("B's only waiting start reads %+v while A's four wait: want place 1, waiting for the server (A's starts counted in B's place)", d.StartQueue)
 				}
 				// A's own starts count only A's: 1 to 4 in the order they came.
 				for i, ref := range refsA {
@@ -187,71 +177,63 @@ func TestTheQueueTellsAPersonOnlyOfTheirOwnStarts(t *testing.T) {
 	})
 }
 
-// N1: one person approving many starts does not make another wait behind all of them. At
-// width 1, the second person's one start goes next, and the first person's own starts keep
-// their order.
-func TestOnePersonsManyStartsDoNotHoldAnothersBehindThemAll(t *testing.T) {
+// N1: people never wait for each other's tools. At width 1, with one person's start holding
+// the only place and four more of theirs waiting, a second person's start runs at once; the
+// first person's own starts keep their order and go one at a time.
+func TestOnePersonsStartsNeverHoldAnothers(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := &orderRunner{homeToolRunner: newHomeToolRunner(20 * time.Millisecond)}
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
-		m.rt.starts.settle = time.Minute
-		first, _ := profileIn(t, m, tenant, "u1 holds the slot")
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1))
+		first, _ := standInProfile(t, m, tenant, "u1 holds the slot")
 		holdTheOnlySlot(t, m, tool.homeToolRunner, tenant, first, "user:u1")
 		held := m.liveRefs(tenant)
 		var homesU1 []string
 		for i := range 4 {
-			profile, home := profileIn(t, m, tenant, "u1 "+string(rune('1'+i)))
+			profile, home := standInProfile(t, m, tenant, "u1 "+string(rune('1'+i)))
 			homesU1 = append(homesU1, home)
 			queueAs(t, m, tenant, profile, "user:u1")
 		}
-		profileU2, homeU2 := profileIn(t, m, tenant, "u2's home")
-		queueAs(t, m, tenant, profileU2, "user:u2")
-		// The slot frees: whose start goes next?
+		profileU2, homeU2 := standInProfile(t, m, tenant, "u2's home")
+		started := make(chan error, 1)
+		go func() { started <- startAs(m, tenant, profileU2, "user:u2") }()
+		select {
+		case err := <-started:
+			if err != nil {
+				t.Fatalf("u2's start was refused: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("u2's start waits for u1's tool, which never answers")
+		}
+		if order := tool.order(); len(order) != 2 || order[1] != homeU2 {
+			t.Fatalf("the tools launched so far are %v, want the held one and u2's: the width no longer holds u1's own starts", order)
+		}
 		for _, ref := range held {
 			if _, err := m.stopRun(context.Background(), tenant, ref, "user:u1", "user"); err != nil {
 				t.Fatal(err)
 			}
 		}
-
 		waitFor(t, "every start launched", func() bool { return tool.launched() == 6 })
-		order := tool.order()
-		if at := slices.Index(order, homeU2); at != 1 {
-			t.Fatalf("u2's one start launched as number %d of 6, want 2 (right after the start that held the slot): it waited behind all of u1's", at+1)
-		}
-		if gotU1 := order[2:]; !slices.Equal(gotU1, homesU1) {
+		if gotU1 := tool.order()[2:]; !slices.Equal(gotU1, homesU1) {
 			t.Fatalf("u1's own starts launched out of their order:\n got %v\nwant %v", gotU1, homesU1)
 		}
 	})
 }
 
-// N2: a read that launches the tool in a profile home (here the model list, whose first
-// launch is Claude Code's sign-in status) never runs while a session's start initializes
-// that home. It says the home is busy instead; the person whose start it is reads that a
-// session is starting there (N11).
+// N2: a read that launches the tool in a tool home that keeps a database (here OpenCode's
+// model list) never runs while a session's start initializes that home. It says the home is
+// busy instead; the person whose start it is reads that a session is starting there (N11).
 func TestAReadOfAToolHomeNeverRunsWhileAStartInitializesIt(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(20 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(2))
-		m.rt.starts.settle = time.Minute
-		if m.rt.environmentRef == "" {
-			m.UseExecutionEnvironmentRef(testEnvRef)
-		}
-		cfg, user := t.TempDir(), t.TempDir()
-		profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: cfg, UserHome: user, DisplayName: "Read home"}).Ref
-		// The start's tool initializes the home and does not answer.
-		holdTheOnlySlot(t, m, tool, tenant, profile, "user:u1")
-		before := tool.launched()
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()))
+		m.rt.starts.readWait = 300 * time.Millisecond
+		user, cfg := openCodeHomeHeldBy(t, m, tenant, "user:u1")
 
-		_, err := m.readToolModelCatalog(withHomeReader(context.Background(), tenant, "user:u1"), ProviderHomeSnapshot{
-			Driver: "claude", UserHome: user, ConfigHome: cfg, AuthSource: AuthSourceAccountHome,
-		})
-		if n := tool.launched(); n != before {
-			t.Fatalf("the model list launched the tool %d time(s) in a home a start was initializing", n-before)
-		}
-		if corrupted, _, perHome, _ := tool.facts(); corrupted {
-			t.Fatalf("the read and the start initialized the home at once: %v", perHome)
+		_, err := readAs(m, tenant, "user:u1", user, cfg)
+		if n := tool.launched(); n != 0 {
+			t.Fatalf("the model list launched the tool %d time(s) in a home a start was initializing", n)
 		}
 		var re *runErr
 		if !errors.As(err, &re) || re.status != http.StatusServiceUnavailable || !strings.Contains(re.msg, "is starting a session in this account home") {
@@ -267,10 +249,9 @@ func TestAGracefulEngineStopEndsAWaitingResumeAsItsOwnStop(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(50 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
-		m.rt.starts.settle = time.Minute
-		one, _ := profileIn(t, m, tenant, "Held home")
-		two, _ := profileIn(t, m, tenant, "Resumed home")
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1))
+		one, _ := standInProfile(t, m, tenant, "Held home")
+		two, _ := standInProfile(t, m, tenant, "Resumed home")
 		ctx := context.Background()
 		dto, err := m.createRun(ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: two, Actor: "user:u1", ActorKind: "user"})
 		if err != nil {
@@ -318,11 +299,10 @@ func TestAStartThatWaitedPastItsLeaseSurvivesOneFailedRenewal(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(20 * time.Millisecond)
-		m, _, tenant, clk := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1),
+		m, _, tenant, clk := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(1),
 			WithRuntimeCredentialHeartbeatInterval(time.Second))
-		m.rt.starts.settle = time.Minute
-		one, _ := profileIn(t, m, tenant, "Held home")
-		two, _ := profileIn(t, m, tenant, "Waiting home")
+		one, _ := standInProfile(t, m, tenant, "Held home")
+		two, _ := standInProfile(t, m, tenant, "Waiting home")
 		ctx := context.Background()
 		holdTheOnlySlot(t, m, tool, tenant, one, "user:u1")
 		held := m.liveRefs(tenant)
@@ -423,11 +403,11 @@ func TestARefusedStartLogsTheToolsJSONRPCError(t *testing.T) {
 	})
 }
 
-// readAs reads the model list of the Claude Code home (user, cfg) as actor of tenant, and
+// readAs reads the model list of the OpenCode home (user, cfg) as actor of tenant, and
 // returns the answer and how writeRunErr answers it.
 func readAs(m *Module, tenant model.TenantID, actor, user, cfg string) (*httptest.ResponseRecorder, error) {
 	_, err := m.readToolModelCatalog(withHomeReader(context.Background(), tenant, actor), ProviderHomeSnapshot{
-		Driver: "claude", UserHome: user, ConfigHome: cfg, AuthSource: AuthSourceAccountHome,
+		Driver: providerDriverOpenCode, UserHome: user, ConfigHome: cfg, AuthSource: AuthSourceAccountHome,
 	})
 	rec := httptest.NewRecorder()
 	if err != nil {
@@ -436,16 +416,17 @@ func readAs(m *Module, tenant model.TenantID, actor, user, cfg string) (*httptes
 	return rec, err
 }
 
-// sharedHomeHeldBy makes one Claude Code account home and has person's start hold it (its
-// tool initializes and does not answer); it returns the home's folders.
-func sharedHomeHeldBy(t *testing.T, m *Module, tool *homeToolRunner, tenant model.TenantID, person string) (user, cfg string) {
+// openCodeHomeHeldBy makes one OpenCode account home and has person's start hold it, as an
+// admitted start does while its tool initializes; it returns the home's folders.
+func openCodeHomeHeldBy(t *testing.T, m *Module, tenant model.TenantID, person string) (user, cfg string) {
 	t.Helper()
-	if m.rt.environmentRef == "" {
-		m.UseExecutionEnvironmentRef(testEnvRef)
-	}
 	cfg, user = t.TempDir(), t.TempDir()
-	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: cfg, UserHome: user, DisplayName: "Shared home"}).Ref
-	holdTheOnlySlot(t, m, tool, tenant, profile, person)
+	key := startGateKey(providerDriverOpenCode, LaunchSpec{Env: []EnvVar{{Name: envUserHome, Value: user}, {Name: envOpenCodeConfigDir, Value: cfg}}})
+	held, err := m.rt.starts.waitAs(context.Background(), "held|home", queuePersonOf(tenant, person), key, 0, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(held.release)
 	return user, cfg
 }
 
@@ -455,10 +436,9 @@ func TestAReadRefusedForABusyHomeSaysWhenToRetry(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(20 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(2))
-		m.rt.starts.settle = time.Minute
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(2))
 		m.rt.starts.readWait = 300 * time.Millisecond
-		user, cfg := sharedHomeHeldBy(t, m, tool, tenant, "user:u1")
+		user, cfg := openCodeHomeHeldBy(t, m, tenant, "user:u1")
 		rec, err := readAs(m, tenant, "user:u1", user, cfg)
 		if !errors.Is(err, errToolHomeBusy) {
 			t.Fatalf("the read answered %v, want the busy home's refusal", err)
@@ -477,20 +457,19 @@ func TestABusyHomeNamesAStartOnlyToThePersonItIsFor(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(20 * time.Millisecond)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(2))
-		m.rt.starts.settle = time.Minute
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}), WithStartsAtOnce(2))
 		m.rt.starts.readWait = 300 * time.Millisecond
-		user, cfg := sharedHomeHeldBy(t, m, tool, tenant, "user:u1")
+		user, cfg := openCodeHomeHeldBy(t, m, tenant, "user:u1")
 
 		own, ownErr := readAs(m, tenant, "user:u1", user, cfg)
 		other, otherErr := readAs(m, tenant, "user:u2", user, cfg)
 		if !errors.Is(ownErr, errToolHomeBusy) || !errors.Is(otherErr, errToolHomeBusy) {
 			t.Fatalf("the reads answered %v and %v, want the busy home's refusal for both", ownErr, otherErr)
 		}
-		if !strings.Contains(own.Body.String(), "Claude Code is starting a session in this account home") {
+		if !strings.Contains(own.Body.String(), "OpenCode is starting a session in this account home") {
 			t.Fatalf("the person whose start holds the home reads %s, want that a session is starting in this account home", own.Body)
 		}
-		if strings.Contains(other.Body.String(), "starting a session") || strings.Contains(other.Body.String(), "Claude Code") ||
+		if strings.Contains(other.Body.String(), "starting a session") || strings.Contains(other.Body.String(), "OpenCode") ||
 			!strings.Contains(other.Body.String(), "the server is busy starting sessions; try again in a moment") {
 			t.Fatalf("another person reads %s: it names the other person's start, not the busy server", other.Body)
 		}
@@ -513,10 +492,9 @@ func TestABusyHomeNamesAStartOnlyToThePersonItIsFor(t *testing.T) {
 }
 
 // N12: a fast-mode start of Claude Code reads the model list first. With no list cached and
-// the account home held by another start for 15 seconds, longer than any read waits (10
-// seconds), the start waits its turn and starts when the hold ends: it is never refused
-// because the server is busy.
-func TestAFastModeStartWithAColdCatalogWaitsForABusyHomeAndStarts(t *testing.T) {
+// another person's start of Claude Code admitted in the same account home, the read and the
+// start go at once: Claude Code guards its own files, so nothing of it holds its home.
+func TestAFastModeStartWithAColdCatalogDoesNotWaitForAnotherStart(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		fr := &fakeRunner{initSID: "fast-busy"}
 		catalog := &catalogToolPeer{t: t, signed: true, claudeModels: []map[string]any{{"value": "default", "supportsFastMode": true}}}
@@ -528,7 +506,7 @@ func TestAFastModeStartWithAColdCatalogWaitsForABusyHomeAndStarts(t *testing.T) 
 		cfg, user := t.TempDir(), t.TempDir()
 		prof := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: cfg, UserHome: user, AuthSource: AuthSourceAccountHome})
 
-		// Another person's start holds the account home for 15 seconds.
+		// Another person's start is admitted in the account home and is not done for 15 seconds.
 		const held = 15 * time.Second
 		key := startGateKey(providerDriverClaude, LaunchSpec{Env: toSessionEnv(cliruntime.HomeEnv(providerDriverClaude, user, cfg))})
 		hold, err := m.rt.starts.waitAs(context.Background(), "", queuePersonOf(tenant, "user:someone-else"), key, 0, nil, nil)
@@ -541,10 +519,10 @@ func TestAFastModeStartWithAColdCatalogWaitsForABusyHomeAndStarts(t *testing.T) 
 		r := h.doJSON("POST", "/v1/m/sessions/runs", admin, map[string]any{"provider_profile_ref": prof.Ref, "fast_mode": true}, tenantHdr(tenant))
 		waited := time.Since(heldAt)
 		if r.code != http.StatusCreated || r.body["fast_mode"] != true {
-			t.Fatalf("the fast-mode start answered %d %s after %s, want 201: a start is never refused because its home is busy", r.code, r.raw, waited.Round(time.Millisecond))
+			t.Fatalf("the fast-mode start answered %d %s after %s, want 201", r.code, r.raw, waited.Round(time.Millisecond))
 		}
-		if waited < held {
-			t.Fatalf("the start answered after %s, before the hold of %s ended: its model list ran in a held home", waited.Round(time.Millisecond), held)
+		if waited >= held {
+			t.Fatalf("the start answered after %s: it waited for another person's start of Claude Code", waited.Round(time.Millisecond))
 		}
 		if launchCount(fr) != 1 {
 			t.Fatalf("the session's tool launched %d times, want once", launchCount(fr))
@@ -558,7 +536,7 @@ func TestAFastModeStartWithAColdCatalogWaitsForABusyHomeAndStarts(t *testing.T) 
 func TestAStartsOwnReadEndsAsItsStartWould(t *testing.T) {
 	t.Parallel()
 	a := newStartAdmission(1)
-	const key = "claude\x00/home/shared"
+	const key = "codex\x00/home/shared"
 	held, err := a.holdHome(context.Background(), key, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -671,7 +649,9 @@ func TestACodexSandboxCheckWaitsItsStartsTurnAndTheStartStarts(t *testing.T) {
 			tk, _ := m.rt.starts.waitAs(ctx, "other|2", queuePersonOf(tenant, "user:u2"), key, 0, nil, nil)
 			second <- tk
 		}()
-		waitFor(t, "the second start waits", func() bool { return m.rt.starts.peekBusy(key) && m.rt.starts.position("other|2") != nil })
+		waitFor(t, "the second start waits", func() bool {
+			return m.rt.starts.peekBusy(queuePersonOf(tenant, "user:u2"), key) && m.rt.starts.position("other|2") != nil
+		})
 
 		const runRef = "r-codex-3"
 		p := &CreateRunParams{Actor: "user:u3", ActorKind: "user"}

@@ -26,6 +26,8 @@ Messages, OpenAI chat completions, and the Responses API Codex speaks). State go
 OLV_GATE_STATE (JSON). Usage: walk.py STEP...; OLV_DOUBLE=http://host:port is the double as the server reaches it.
 A paid edition's walk imports this module and adds its own steps (department, member, default access).
 """
+import base64
+import io
 import json
 import os
 import re
@@ -36,6 +38,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
 
 BASE = os.environ.get("OLV_URL", "https://127.0.0.1:8443")
 STATE = os.environ.get("OLV_GATE_STATE", "/root/gate-state.json")
@@ -346,6 +349,224 @@ olivares dr backup --server {BASE} --insecure --out /var/backups/olivares-gate/g
     expect_file("/var/backups/olivares-gate/gate.drbundle", "the backup")
 
 
+def step_documents():
+    """Attach a CSV and a PDF to a session run via /v1/m/sessions/runs/{ref}/attachments and convert via CLI."""
+    if SELINUX:
+        label = sh("ls -Z /usr/lib/olivares/markitdown/bin/python3.12", check=True)
+        if ":olivares_documents_exec_t:" not in label:
+            raise Failed(f"documents: unexpected SELinux label on converter python: {label.strip()}")
+    _, mods = A("GET", "/v1/console/modules")
+    doc_mod = next((m for m in mods.get("modules", []) if m.get("name") == "documents"), None)
+    if (
+        not doc_mod
+        or not doc_mod.get("selected")
+        or not doc_mod.get("running")
+        or doc_mod.get("unavailable_reason")
+        or doc_mod.get("unavailable_code")
+    ):
+        raise Failed(f"documents: expected documents module selected and running, got {doc_mod}")
+    _, sinfo = api("GET", "/v1/server-info")
+    if sinfo.get("document_conversion_unavailable") or sinfo.get("document_conversion_unavailable_code"):
+        raise Failed(f"documents: /v1/server-info reports document conversion unavailable: {sinfo}")
+    if "folders" not in st or "w-plain" not in st["folders"]:
+        step_folders()
+    wref = st["folders"]["w-plain"]["workspace_ref"]
+    if st.get("profiles", {}).get("claude"):
+        pref = profile_ref("claude")
+    else:
+        add_provider({
+            "kind": "anthropic",
+            "display_name": "Doc Gate (Anthropic)",
+            "api_key": "sk-ant-docgate-" + uuid.uuid4().hex,
+            "base_url": DOUBLE or "https://api.anthropic.com",
+            "default_model": "claude-sonnet-4-5",
+        })
+        _, prof = A("POST", "/v1/m/sessions/provider-profiles/resolve", {"driver": "claude"})
+        pref = (prof.get("profile") or prof).get("profile_ref")
+        st.setdefault("profiles", {})["claude"] = prof
+
+    def build_zip(members):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for name, body in members:
+                zf.writestr(name, body)
+        return buf.getvalue()
+
+    def build_docx():
+        return build_zip([
+            ("[Content_Types].xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+             '<Default Extension="xml" ContentType="application/xml"/>'
+             '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+             '</Types>'),
+            ("_rels/.rels",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+             '</Relationships>'),
+            ("word/document.xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+             '<w:body><w:p><w:r><w:t>Gate DOCX Paragraph 42</w:t></w:r></w:p></w:body>'
+             '</w:document>'),
+        ])
+
+    def build_xlsx():
+        return build_zip([
+            ("[Content_Types].xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+             '<Default Extension="xml" ContentType="application/xml"/>'
+             '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+             '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+             '</Types>'),
+            ("_rels/.rels",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+             '</Relationships>'),
+            ("xl/workbook.xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+             '<sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets>'
+             '</workbook>'),
+            ("xl/_rels/workbook.xml.rels",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+             '</Relationships>'),
+            ("xl/worksheets/sheet1.xml",
+             '<?xml version="1.0" encoding="UTF-8"?>'
+             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+             '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Quarter</t></is></c><c r="B1"><v>42</v></c></row></sheetData>'
+             '</worksheet>'),
+        ])
+
+    def build_pptx():
+        return base64.b64decode(
+            subprocess.check_output(
+                [
+                    "/usr/lib/olivares/markitdown/bin/python3",
+                    "-B", "-I",
+                    "-c",
+                    "import base64, io; from pptx import Presentation; "
+                    "p = Presentation(); s = p.slides.add_slide(p.slide_layouts[0]); "
+                    "s.shapes.title.text = 'Gate Slide 42'; b = io.BytesIO(); p.save(b); "
+                    "print(base64.b64encode(b.getvalue()).decode('ascii'))",
+                ],
+                text=True,
+            ).strip()
+        )
+
+    def build_epub():
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+            zf.writestr("META-INF/container.xml",
+                        '<?xml version="1.0" encoding="UTF-8"?>'
+                        '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                        '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>'
+                        '</container>')
+            zf.writestr("OEBPS/content.opf",
+                        '<?xml version="1.0" encoding="UTF-8"?>'
+                        '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
+                        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Gate Book</dc:title></metadata>'
+                        '<manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                        '<spine><itemref idref="c1"/></spine></package>')
+            zf.writestr("OEBPS/ch1.xhtml",
+                        '<?xml version="1.0" encoding="UTF-8"?>'
+                        '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Gate EPUB Chapter 42</p></body></html>')
+        return buf.getvalue()
+
+    pdf_bytes = (
+        b"%PDF-1.4\n"
+        b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj\n"
+        b"4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+        b"5 0 obj<</Length 44>>stream\nBT /F1 12 Tf 20 50 Td (Invoice Total 42) Tj ET\nendstream\nendobj\n"
+        b"xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000056 00000 n \n0000000111 00000 n \n0000000229 00000 n \n0000000297 00000 n \n"
+        b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n390\n%%EOF\n"
+    )
+    png_bytes = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    gif_bytes = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+    webp_bytes = base64.b64decode("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
+    # Generate a valid 1x1 JPEG via Pillow in the packaged converter so every image codec is exercised cleanly.
+    jpg_bytes = base64.b64decode(
+        subprocess.check_output(
+            [
+                "/usr/lib/olivares/markitdown/bin/python3",
+                "-B", "-I",
+                "-c",
+                "import base64, io; from PIL import Image; b=io.BytesIO(); "
+                "Image.new('RGB', (2, 2), (10, 20, 30)).save(b, format='JPEG'); "
+                "print(base64.b64encode(b.getvalue()).decode('ascii'))",
+            ],
+            text=True,
+        ).strip()
+    )
+
+    # Every format accepted by core/runtime/documents.Supports (16 extensions).
+    fixtures = [
+        (".csv", "text/csv", b"item,amount\nalpha,42\n", "alpha"),
+        (".pdf", "application/pdf", pdf_bytes, "Invoice Total 42"),
+        (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", build_docx(), "Gate DOCX Paragraph 42"),
+        (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", build_xlsx(), "Quarter"),
+        (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", build_pptx(), "Gate Slide 42"),
+        (".html", "text/html", b"<!doctype html><html><body><h1>Gate HTML 42</h1></body></html>", "Gate HTML 42"),
+        (".htm", None, b"<!doctype html><html><body><p>Gate HTM 42</p></body></html>", "Gate HTM 42"),
+        (".json", "application/json", b'{"gate":"json","value":42}\n', "gate"),
+        (".xml", "application/xml", b'<?xml version="1.0"?><doc><item>Gate XML 42</item></doc>\n', "Gate XML 42"),
+        (".epub", "application/epub+zip", build_epub(), "Gate EPUB Chapter 42"),
+        (".zip", "application/zip", build_zip([("note.csv", "k,v\nzipitem,42\n")]), "zipitem"),
+        (".png", "image/png", png_bytes, "OCR is off"),
+        (".jpg", "image/jpeg", jpg_bytes, "OCR is off"),
+        (".jpeg", None, jpg_bytes, "OCR is off"),
+        (".webp", "image/webp", webp_bytes, "OCR is off"),
+        (".gif", "image/gif", gif_bytes, "OCR is off"),
+    ]
+
+    _, run = A("POST", "/v1/m/sessions/runs", {
+        "workspace_ref": wref,
+        "provider_profile_ref": pref,
+        "permission_mode": "default",
+    })
+    ref = run.get("ref") or run.get("run_ref")
+    for ext, media_type, payload, _needle in fixtures:
+        if media_type is None:
+            continue
+        b64 = base64.b64encode(payload).decode("ascii")
+        _, att = A(
+            "POST",
+            f"/v1/m/sessions/runs/{ref}/attachments",
+            {"media_type": media_type, "data": b64},
+            ok=(201,),
+        )
+        if not att.get("id") or not att.get("size_bytes"):
+            raise Failed(f"documents: {ext} ({media_type}) attachment response incomplete: {att}")
+    A("POST", f"/v1/m/sessions/runs/{ref}/stop", {}, ok=None)
+
+    for ext, _media_type, payload, needle in fixtures:
+        src = f"/tmp/gate-doc{ext}"
+        dst = f"{src}.md"
+        with open(src, "wb") as f:
+            f.write(payload)
+        if os.path.exists(dst):
+            os.remove(dst)
+        sh(f"olivares files convert {src}")
+        md = open(dst, encoding="utf-8").read()
+        if needle not in md:
+            raise Failed(f"documents: unexpected CLI {ext} markdown (missing {needle!r}): {md!r}")
+        os.remove(src)
+        os.remove(dst)
+
+
 def step_reload():
     sh("systemctl kill -s HUP olivares")
     time.sleep(5)
@@ -353,7 +574,7 @@ def step_reload():
 
 
 DEFAULT = ("setup", "folders", "tools", "provider", "sessions", "tool_starts", "qwen_search", "terminal", "person_retire",
-           "skills", "backup", "reload")
+           "skills", "documents", "backup", "reload")
 
 
 def main(steps, extra=None):

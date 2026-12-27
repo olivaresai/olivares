@@ -95,7 +95,7 @@ cosign verify "$img" \
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
@@ -133,11 +133,11 @@ docker run -d --restart unless-stopped --name olivares \
 | `--tmpfs /tmp` | 書き込み可能なスクラッチ tmpfs。rootfs が読み取り専用のため必須 |
 | `--cap-drop ALL` | エンジンは Linux capability を一切必要としない |
 | `--security-opt no-new-privileges` | setuid バイナリ経由の権限昇格をブロックする |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | 最初のコマンドがイメージから読み取るセッション用 seccomp プロファイル: Docker の既定に、セッションがツールを閉じ込めるユーザー・ネットワーク・マウント・PID・IPC 名前空間を加えたもの（Debian 13 や Ubuntu 24.04 以降など AppArmor がユーザー名前空間を制限するホストでは、`$apparmor` がブロックの読み込むセッション用 AppArmor プロファイルも選択する） |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | 最初のコマンドがイメージから読み取るセッション用 seccomp プロファイル: Docker の既定に、セッションがツールを閉じ込めるユーザー・ネットワーク・マウント・PID・IPC 名前空間を加えたもの（Debian や Ubuntu など Docker が AppArmor を使用するホストでは、`$apparmor` がブロックの読み込むセッション用 AppArmor プロファイルも選択する） |
 | `--security-opt systempaths=unconfined` | 2 人以上のサーバーでは、セッションは専用の `/proc` をマウントする。Docker がコンテナの `/proc` のエントリを覆っている間、カーネルはこれを拒否する。このオプションがないとそのセッションは起動せず、拒否メッセージにこのオプション名が出る。Docker が覆わなくなったパスは、セッション用 AppArmor プロファイルが拒否する（[測定結果](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)） |
 | `--device /dev/net/tun` | セッションから組織ネットワークへの経路に必要な TUN デバイス（イメージ内の pasta が各セッションに独自のネットワークを与えます）。ない場合、セッションはプロキシ経由の HTTP と HTTPS にしか届かず、SSH 経由の Git やネットワーク上のデータベースは応答しません |
 | `-v olivares-data:/var/lib/olivares` | データディレクトリを永続化する（[§5](#5-運用上の注記) を参照） |
-| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` は、ほかのマシンから開くアドレスです。コンテナー内のサーバーにはコンテナー自身の名前とアドレスしか見えないため、証明書、表示するアドレス、パスキーはこの設定に従います。`hostname -f` はこのホストの完全な名前、つまりパッケージが表示するものと同じ名前を返します。別の名前でサーバーに接続する場合は、その名前を、最初の `-p` が公開するポートとともに指定してください。 |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` は、ほかのマシンから開くアドレスです。コンテナー内のサーバーにはコンテナー自身の名前とアドレスしか見えないため、証明書、表示するアドレス、パスキーはこの設定に従います。`hostname -f` はこのホストの完全な名前を返します。別の名前でサーバーに接続する場合は、その名前を、最初の `-p` が公開するポートとともに指定してください。 |
 | `-p 8443:8443` | HTTPS（REST + Web UI）を **すべてのホストインターフェース** に公開する |
 | `-p 8444:8444` | gRPC（取り込みと gRPC API）をすべてのホストインターフェースに公開する |
 
@@ -180,12 +180,42 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-`printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
+`printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前です。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
 ベースファイルはイメージをそのリリースの `docker.io/olivaresai/olivares`（Docker Hub）タグにデフォルト設定します。
 検証可能な本番デプロイでは、`deploy/compose/.env` の `OLIVARES_IMAGE` を
 ダイジェスト固定の参照に設定してください（[§8](#8-本番ではダイジェストで固定する) を参照）。
 データは `olivares-data` ボリュームに永続化されます。
+
+### セットアップトークンを自分で決める
+
+サーバーはワンタイムトークンを作成し、ログに出力します。代わりに自分で決めることもできます。
+たとえば、値を生成してフォームに表示するプラットフォームで役立ちます。32 文字以上のランダムな文字列
+（`openssl rand -hex 32` は 64 文字を出力します）を、次のどちらかの設定に指定してください:
+
+| 設定 | 用途 |
+|---|---|
+| `OLIVARES_SETUP_TOKEN` | トークンそのもの。Compose では `deploy/compose/.env` に設定します。Docker を管理する人は `docker inspect` で読み取れます。 |
+| `OLIVARES_SETUP_TOKEN_FILE` | トークンを入れたファイルの、コンテナ内のパス。Compose や Kubernetes のシークレットなどです。UID `65532` が読み取れる必要があります。 |
+
+この場合、サーバーはトークンを出力せず、ログに設定の名前を出します。短いトークンや推測できるトークンでは
+起動しません。最初のアカウントができると、この設定は読み取られなくなります。
+
+### ターミナルとツールセッションが起動しない場合
+
+セッション用プロファイルのないコンテナでは、コンソールは使えますが、ターミナルとツールセッションは
+拒否されます。拒否メッセージ、コンソールの最初の手順、**ユーザー** ページに、足りないオプションの名前が
+表示されます。
+
+| 足りないもの | 起きること |
+|---|---|
+| セッション用 seccomp プロファイル | どのセッションも起動しません: `operation not permitted`。 |
+| セッション用 AppArmor プロファイル（Docker が AppArmor を使用するホスト） | ユーザーが 1 人ならセッションは起動しますが、2 人目が加わるとどのセッションも起動しません。Debian 13 で 29.5 より前の Docker を使う場合は、どのセッションも起動しません。 |
+| `systempaths=unconfined` | 2 人目のユーザーが加わると、どのセッションも起動しません。 |
+
+上のブロックでコンテナを作り直してください。サーバーのデータはデータボリュームに残ります。テンプレートから
+コンテナを作るプラットフォームは AppArmor プロファイルを読み込めません。ブロックのコマンドを使って、ホスト上で
+一度読み込んでください。
 
 ## 3. マルチテナント Postgres
 
@@ -260,10 +290,9 @@ olivares dr restore --in <bundle> --data-dir <dir> --passphrase-file /path/to/pr
 
 ## 5. 運用上の注記
 
-**ヘルスはコンテナではなくホストからプローブする。** イメージは
-コンテナ内の `HEALTHCHECK` を意図的に定義していません。
-エンジンは HTTPS ポートで `/livez` と `/readyz` を公開します。これらをホスト
-（またはオーケストレータ）からプローブしてください:
+**ヘルス。** イメージのヘルスチェックは `olivares readyz` を実行します。エンジンの準備ができると、
+`docker ps` とプラットフォームに `healthy` と表示されます。エンジンは HTTPS ポートで `/livez` と
+`/readyz` にも応答するので、ホストやオーケストレータからプローブできます:
 
 ```bash
 # liveness — process is up; no dependency checks, so a store outage never restart-loops:
@@ -276,7 +305,8 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 `/readyz` の到達可能性が可用性シグナルです ── 外部監視に組み込んでください
 （[Prometheus で監視する](/how-to/monitor-with-prometheus/) を参照）。
 
-**セットアップトークンはログに一度だけ現れる。** 初回起動時、コンテナ出力に使い切りの
+**セットアップトークンはログに一度だけ現れる**（自分で決めた場合を除きます。
+[§2](#セットアップトークンを自分で決める) を参照）。初回起動時、コンテナ出力に使い切りの
 `olst_…` トークンが出力されます。バッファがローテートする前に
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`（または Compose の同等コマンド）で
 捕捉してください。最初の管理者を作成すると消費されます。
@@ -331,21 +361,62 @@ olivares.example.com {
 到達可能なのがプロキシだけになるようにしてください。gRPC 取り込みポート（`8444`）は
 コレクタ向けです。分散トポロジを運用する場合のみ、独自の TLS 経路とともに意図的に公開してください。
 
+### プロキシをコンテナで動かす
+
+専用のコンテナで動く Traefik、nginx、Caddy や、Dokploy、Coolify、Easypanel などのプラットフォームの
+プロキシは、エンジンと共有する Docker ネットワーク上で、暗号化していない HTTP でエンジンに接続できます。
+`docker-compose.yml` の代わりに `docker-compose.proxy.yml` を使ってください:
+
+```bash
+OLIVARES_PUBLIC_URL=https://olivares.example.com \
+  docker compose -f deploy/compose/docker-compose.proxy.yml up --wait --wait-timeout 120
+docker network connect olivares_default <proxy container>
+```
+
+ドメインを `http://olivares:8443` に転送してください。プラットフォームでは、リポジトリからこのファイルを選び、
+ドメインをサービス `olivares` のポート 8443 に HTTP で転送し、`OLIVARES_PUBLIC_URL` にドメインの `https://`
+アドレスを設定します。
+
+会社のネットワークや VPN などのプライベートアドレスからコンソールを開く場合は、
+`OLIVARES_LOGIN_TRUSTED_PROXIES` にプロキシのネットワークだけを設定してください。このファイルの既定値は
+すべてのプライベート範囲を信頼するため、その範囲にあるブラウザーが、失敗したサインインを数えるアドレスを
+自分で選べてしまいます。プロキシが `X-Forwarded-For` を置き換えるようにもしてください。nginx では
+`proxy_set_header X-Forwarded-For $remote_addr;` です。
+
+`docker run` では、[§2](#docker-run-を使う堅牢化) のブロックを次のように変更します:
+
+- 2 つの `-p` オプションを外します。
+- `--network <network>` を追加し、プロキシのネットワークを指定します。
+- `-e OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true` を追加します。
+- `OLIVARES_PUBLIC_URL` にプロキシの `https://` アドレスを設定します。設定しないとサーバーは起動しません。
+- `-e OLIVARES_LOGIN_TRUSTED_PROXIES=<range>` を追加し、そのネットワークの範囲を指定します。範囲は
+  `docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` で表示できます。
+
+:::caution[これらのポートは決して公開しないでください]
+ここでは、パスワードとトークンが暗号化されずに 8443 と 8444 を通ります。これらのポートに接続できるのは、
+プロキシのネットワーク上のコンテナだけにしてください。
+:::
+
+サインイン時に、サーバーがリバースプロキシを信頼していないと表示された場合は、プロキシのアドレスを
+`OLIVARES_LOGIN_TRUSTED_PROXIES` に追加し、コンテナを作り直してください。そのアドレスはサーバーのログに出ます。
+
 ## 7. アップグレード
 
 データボリュームはコンテナの置き換えをまたいで永続するため、アップグレードは次のとおりです:
 バックアップし、新しい固定タグをプルし、コンテナを作り直す。
 
 ```bash
-# 1. Back up first (see §4).
-# 2. Pull the new release and re-verify it (see §1):
+# docker run: back up first (see §4), then run the whole §2 block again with this line added right
+# before its "docker run -d". The old container is removed only once the new image is verified and
+# its session profiles are ready, and the olivares-data volume is reused. If a step fails, correct
+# what it names and run the whole block again.
+if docker container inspect olivares >/dev/null 2>&1; then docker stop olivares && docker rm olivares; fi &&
+```
+
+```bash
+# Compose: back up first (see §4), pull the new release and re-verify it (see §1):
 docker pull docker.io/olivaresai/olivares:<new-version>
-
-# docker run:
-docker stop olivares && docker rm olivares
-# re-run the §2 command with the new tag — the olivares-data volume is reused.
-
-# Compose: set OLIVARES_IMAGE to the new digest in .env, then:
+# then set OLIVARES_IMAGE to the new digest in .env, and:
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
 

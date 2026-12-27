@@ -19,8 +19,8 @@ import (
 // cannot be read grants nothing and is said as the internal failure it is: 503 «provider
 // profile assignment could not be read», as everywhere else, never «not assigned» (a 403 that
 // sends the person to ask for access they may already have) and never the 404 a refusal
-// hides behind. It holds for a key's profile (grantedProvider), for the key itself
-// (grantedKey, requireGrantedRecord) and for a subscription seat nobody owns (assignedSeat).
+// hides behind. It holds for a key's profile (ownerAccess), for the key itself
+// (grantedKey, requireRecordAccess) and for a subscription seat nobody owns (assignedSeat).
 func TestAGrantedProviderWhoseAssignmentCannotBeReadIsA503(t *testing.T) {
 	m := New(
 		WithSessionWorkspaceRoot(t.TempDir()),
@@ -40,7 +40,7 @@ func TestAGrantedProviderWhoseAssignmentCannotBeReadIsA503(t *testing.T) {
 	m.ActiveUserCount = func(context.Context, int) (int, bool, error) { return 2, true, nil }
 
 	key := h.doJSON("POST", "/v1/m/sessions/providers", admin, map[string]any{
-		"kind": "anthropic", "display_name": "Larkspur Anthropic", "api_key": "sk-ant-fixture-0123456789", "organization": true,
+		"kind": "anthropic", "display_name": "Larkspur Anthropic", "api_key": "sk-ant-fixture-0123456789", "organization": true, "shared": false,
 	}, hdr)
 	if key.code != http.StatusCreated {
 		t.Fatalf("the organization's key = %d %s", key.code, key.raw)

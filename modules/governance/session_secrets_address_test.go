@@ -161,6 +161,7 @@ func TestOnlyTheRegistrationWritesAnAnchorsHost(t *testing.T) {
 		"modules/inventory/entities.go":                   "a discovered resource: name, kind and URI, and the discovery mark alone in its metadata",
 		"modules/sessions/workspace.go":                   "a workspace's folder: its URI is workspace:<ref>",
 		"modules/sessions/ownership.go":                   "the owner of a person's own folders: no other field",
+		"modules/sessions/personal_folder.go":             "the department of a person's own folder: the workspace alone, on the Resource of that folder, every other field as it read it",
 		"core/store/scopetreetest/scopetreetest.go":       "test support only, imported by no production package: a tree of folders with a name, a kind and a workspace",
 		"modules/governance/folder_guard.go":              "a folder's grant mark: the guarded flag alone, on a row of kind folder, every other field as it read it",
 		"modules/inventory/owner_write.go":                "a resource's owner: the owner field alone, every other field as it read it; a personal owner is refused",

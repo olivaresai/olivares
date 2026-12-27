@@ -12,7 +12,13 @@
     "heading": "Composants",
     "healthy": "Tout fonctionne.",
     "healthyConfigured": "Tout ce qui est configuré fonctionne. Non configuré : {{list}}.",
-    "attention": "À vérifier : {{list}}."
+    "attention": "À vérifier : {{list}}.",
+    "dataDirectory": {
+      "apart": "Les serveurs de cette installation ne partagent pas un même répertoire de données. Les fichiers, les connexions des outils et les clés enregistrés sur l’un d’eux manquent sur les autres.",
+      "inUse": "Un autre serveur utilise encore le répertoire de données. Les sessions démarrent ici dès qu’il le libère.",
+      "unlocked": "Ce serveur ne peut pas verrouiller le répertoire de données. Les sessions démarrent ici dès qu’il le peut. Le journal du serveur en donne la cause.",
+      "guide": "Comment le partager"
+    }
   },
   "host": {
     "heading": "Hôte",
@@ -114,7 +120,10 @@
       "store": "Base de données",
       "connectors": "Connecteurs",
       "ingest": "Ingestion de données",
-      "audit_spool": "Spool d'audit"
+      "audit_spool": "Spool d'audit",
+      "data_directory": "Répertoire de données partagé",
+      "agents": "Agents",
+      "mcp_servers": "Serveurs MCP"
     },
     "status": {
       "operational": "Opérationnel",
@@ -122,7 +131,10 @@
       "degraded": "Dégradé",
       "outage": "Panne"
     },
-    "refresh": "Actualiser"
+    "refresh": "Actualiser",
+    "openIncidents_one": "{{count}} incident ouvert",
+    "openIncidents_many": "{{count}} incidents ouverts",
+    "openIncidents_other": "{{count}} incidents ouverts"
   },
   "figures": {
     "live": "Sessions en direct",
@@ -134,6 +146,10 @@
     "disk": "Disque libre",
     "diskCaption": "sur {{total}} dans {{mount}}",
     "backup": "Dernière sauvegarde",
+    "database": "Base de données",
+    "databaseDamaged": "Endommagée",
+    "databaseIntact": "Aucun dommage trouvé",
+    "databaseUnchecked": "Pas encore vérifiée",
     "noBackup": "Aucune pour l'instant",
     "noBackupCaption": "Aucune sauvegarde n'a encore été faite sur ce serveur",
     "backupOld": "Plus ancienne que votre objectif de sauvegarde",

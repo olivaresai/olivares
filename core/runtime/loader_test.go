@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 			plugins = goplugin.PluginSet{sdkplugin.OutputPluginName: &sdkplugin.OutputPlugin{Impl: &streamOutput{}}}
 		case streamSourceBinary:
 			plugins = goplugin.PluginSet{sdkplugin.SourcePluginName: &sdkplugin.SourcePlugin{Impl: &streamSource{}}}
+		case httpOutputBinary: // through the SDK, as a connector's own main does
+			sdkplugin.ServeOutput(&httpOutput{})
+			os.Exit(0)
 		}
 		goplugin.Serve(&goplugin.ServeConfig{HandshakeConfig: sdkplugin.Handshake, Plugins: plugins, GRPCServer: goplugin.DefaultGRPCServer})
 		os.Exit(0)

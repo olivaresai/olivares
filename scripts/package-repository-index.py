@@ -7,10 +7,10 @@
 R2 serves objects, not folder listings: a browser that opens https://packages.olivares.ai/stable/ gets Cloudflare's
 «404 Object not found» unless an object is stored under the folder's own key, the key that ends in a slash. This script
 writes one page per folder of the promoted publish tree, and index.html for the root: what the repository is and the
-exact commands the README gives to add it (read from the README, so the page and the README never differ), then, in each
+exact commands docs/INSTALL-OTHER-WAYS.md gives to add it (read from that file, so the two never differ), then, in each
 folder, its subfolders and its files with size and SHA-256.
 
-  render  --tree DIR --readme README.md --out DIR
+  render  --tree DIR --readme docs/INSTALL-OTHER-WAYS.md --out DIR
           Offline. Writes the pages and keys.tsv («object key<TAB>file<TAB>content type») into --out. The root page's
           key is index.html (the bare host has no key: a rewrite of / to /index.html serves it there); every other
           folder's key is <folder>/.
@@ -48,7 +48,7 @@ HTML_TYPE = "text/html; charset=utf-8"
 CACHE = "public, max-age=300"
 ROOT_KEY = "index.html"
 REPO = "https://github.com/olivaresai/olivares"
-INSTALL = f"{REPO}#install"
+INSTALL = f"{REPO}/blob/main/docs/INSTALL-OTHER-WAYS.md"
 SUPPORTED_SYSTEMS = f"{REPO}/blob/main/packaging/supported-systems.json"
 DOCS = "https://docs.olivares.ai/"
 CODE_LINKS = {

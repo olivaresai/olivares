@@ -201,8 +201,8 @@ func TestCommunityServeStartsWithoutBusinessCustody(t *testing.T) {
 }
 
 // buildCheckpointKey itself stays edition-neutral: it builds the off-box signer when
-// asked. The Community refusal lives in the boots that reach it (boot, auditVerifyBoot
-// and drReadBoot), which refuse an off-box signer with exit 9 before calling it.
+// asked. The Community refusal lives in what reaches it (boot, auditVerifyBoot, drReadBoot
+// and openDRBackupLedger), which refuses an off-box signer with exit 9 before calling it.
 func TestCommunityVerificationStillBuildsOffBoxSigner(t *testing.T) {
 	asEdition(t, "community")
 	clearOlivaresEnv(t)

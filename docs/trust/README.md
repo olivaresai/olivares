@@ -8,8 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 **Audience:** the security, compliance, procurement and architecture teams evaluating
 Olivares AI (self-hosted AI-agent server).
 **Maintained by:** Olivares AI. Contacts: `enterprise@olivares.ai` (commercial), `security@olivares.ai` (security).
-**Last revised:** 2026-08-17 (attestation status reconciled with the founder decision of
-2026-07-18; see below).
+**Last revised:** 2026-12-23.
 
 This directory is the vendor-side package a buyer's security team consumes during
 procurement: certification **readiness** (not certification claims), the third-party
@@ -18,9 +17,11 @@ answer banks, EU-procurement crosswalks, machine-readable evidence, and the
 accessibility/i18n posture.
 
 Framework catalogs, assessments, regulatory views, OSCAL export and on-demand HTML/PDF
-reports belong to Olivares AI Business Compliance Packs. Below Olivares AI Business those routes answer `501`;
-risk, residency, records management and JSON/CSV exports of stored evidence stay available. Dated source citations in this package describe their recorded snapshots;
-the catalog implementation now lives in the private edition. See [edition placement](../editions.md).
+reports belong to Olivares AI Business Compliance Packs. On Olivares AI Community every
+`/v1/m/compliance` route refuses, for reads too, and names Olivares AI Business
+(`403 edition_required`, or `501 business_required` on an upgraded server where the module
+is still on). Dated source citations in this package describe their recorded snapshots; the
+catalog itself is part of Olivares AI Business. See [edition placement](../editions.md).
 
 ## The rule on claims (read this first)
 
@@ -33,30 +34,23 @@ is reported `by_design`, never `satisfied` (Olivares AI Business framework catal
 
 ## Current attestation status (no surprises)
 
-The table below carried the header "Status today (2026-06-12)" for nine weeks, which is the one
-thing a status table must never say: *today* with a date that is not. The rows themselves did not
-change in those nine weeks, and there is a reason on the record rather than an oversight: the
-external engagements were **deferred by a founder decision on 2026-07-18**, which is why nothing
-was attested, certified, submitted or contracted meanwhile. That decision is stated in each row
-and in [what this package does not do](#what-this-package-does-not-do); it is a *deferral*, not a
-pending question, and it does not commit to a future date.
+Olivares AI holds no certification and no external report today. This table names each one.
 
-| Item | Status (reviewed 2026-08-17) |
+| Item | Status (reviewed 2026-12-23) |
 |---|---|
-| SOC 2 Type I / Type II | **Not attested. Not engaged, deferred by founder decision (2026-07-18), demand-gated.** Readiness mapping: [soc2-readiness.md](./soc2-readiness.md) |
-| ISO/IEC 27001:2022 | **Not certified. Not engaged, deferred by the same decision, demand-gated.** Readiness mapping: [iso-27001-readiness.md](./iso-27001-readiness.md) |
-| ISO/IEC 42001:2023 | **Not certified. Not engaged, deferred by the same decision, demand-gated.** Readiness mapping: [iso-42001-readiness.md](./iso-42001-readiness.md) |
+| SOC 2 Type I / Type II | **Not attested. No examination has started.** Readiness mapping: [soc2-readiness.md](./soc2-readiness.md) |
+| ISO/IEC 27001:2022 | **Not certified. No audit has started.** Readiness mapping: [iso-27001-readiness.md](./iso-27001-readiness.md) |
+| ISO/IEC 42001:2023 | **Not certified. No audit has started.** Readiness mapping: [iso-42001-readiness.md](./iso-42001-readiness.md) |
 | CSA STAR for AI (Level 1, AI-CAIQ) | **Not submitted.** Self-assessments prepared: [caiq-v4-self-assessment.md](./caiq-v4-self-assessment.md), [ai-caiq-self-assessment.md](./ai-caiq-self-assessment.md), [csa-star-ai-readiness.md](./csa-star-ai-readiness.md) |
-| Third-party penetration test | **None performed. No external test contracted, deferred by the 2026-07-18 decision, which instead directs internal automated adversarial campaigns before the public release.** Program & cadence commitment: [penetration-testing.md](./penetration-testing.md) |
+| Third-party penetration test | **None performed and none contracted.** What a test will cover and what customers receive: [penetration-testing.md](./penetration-testing.md) |
 | FIPS 140-3 | The optional FIPS build links the CMVP-**validated** Go module (cert **5247**, active). That validates the *cryptographic module*, not the product or any deployment: see `docs/SCP-09-FIPS-STIG.md`. |
 | FedRAMP / DoD ATO | **Explicitly out of scope**: see below. |
 | Accessibility (VPAT/ACR) | Self-assessed ACR published on **VPAT 2.5Rev INT** (WCAG 2.1/2.2 + Revised Section 508 + EN 301 549 V3.2.1): `docs/accessibility/VPAT-olivares-admin.md`. The automated platform-accessibility-tree pass is complete for the report's recorded surfaces; the human NVDA/JAWS/VoiceOver walkthrough remains pending and is disclosed in the report. |
-| OpenSSF Best Practices badge | Not yet registered (requires the public repository + first tagged release); criteria tracking: `docs/openssf-badge.md`. |
+| OpenSSF Best Practices badge | Registered as [project 13231](https://www.bestpractices.dev/projects/13231). The questionnaire is not answered yet, so no level is claimed. Evidence per criterion: `docs/openssf-badge.md`. |
 
 ## FedRAMP / ATO: out of scope, and why
 
-FedRAMP authorization is **not** on the near-term roadmap (deferred posture, post-v1).
-Two facts keep this from being evasive:
+Olivares AI has no FedRAMP authorization and does not pursue one, for two reasons:
 
 1. FedRAMP's own *Minimum Assessment Scope* states that software
    *"delivered separately for installation on agency systems and not operated in a
@@ -113,16 +107,5 @@ targets unless the contract says otherwise. See [SUPPORT.md](../../.github/SUPPO
 - It does **not** replace the buyer's own assessment. It is built so that
   assessment is cheap: every mapping row points at a verifiable artifact
   (an API endpoint, a signed release asset, a repo file).
-- Formal certification engagements (SOC 2 examination, ISO 27001/42001
-  certification audits) and the first third-party pen-test contract carry **real
-  recurring cost**, and each artifact marks the decision point explicitly instead
-  of implying it is done. Two states, kept apart because a reader deserves to know which one they are looking at:
-  - **Decided and recorded (2026-07-18):** no external pen-test and no SOC 2
-    examination for now (internal, automated adversarial campaigns run before the
-    public release instead) and every certification is **demand-gated**, i.e.
-    engaged when a concrete buyer requires it. This is a decision taken, not a
-    question waiting: nobody needs to re-ask it, and it names no future date.
-  - **Still the founder's to make, and unchanged by that decision:** which audit
-    firm or certification body, SOC 2 Type I-first versus straight Type II, the
-    observation window, and each paid item (a SIG subscription, CSA Valid-AI-ted
-    scoring, escrow terms). Those are named where they arise, not settled here.
+- It does **not** promise a date for a SOC 2 examination, an ISO certification
+  or a third-party penetration test. None has started, and none has a date.

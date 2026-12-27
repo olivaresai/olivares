@@ -106,12 +106,12 @@ func (b *firecrackerBackend) Preflight(ctx context.Context) error {
 	if _, err := os.Stat("/dev/kvm"); err != nil {
 		return fmt.Errorf("/dev/kvm not available (no hardware virtualization): %w", err)
 	}
-	_, code, err := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--version")
+	_, stderr, code, err := b.runner.run(ctx, "", os.Environ(), b.cfg.Binary, "--version")
 	if err != nil {
 		return fmt.Errorf("firecracker not executable: %w", err)
 	}
 	if code != 0 {
-		return fmt.Errorf("firecracker --version exited %d", code)
+		return fmt.Errorf("firecracker --version exited %d%s", code, said(stderr))
 	}
 	return nil
 }
@@ -208,7 +208,7 @@ func (b *firecrackerBackend) Execute(ctx context.Context, job Job, profile Profi
 
 	// 3) Boot the microVM (no API server; config-driven, blocking). The guest
 	// harness runs, writes result.json to the scratch drive, and the VM exits.
-	_, code, runErr := b.runner.run(ctx, instDir, os.Environ(),
+	_, stderr, code, runErr := b.runner.run(ctx, instDir, os.Environ(),
 		b.cfg.Binary, "--no-api", "--id", id, "--config-file", cfgPath)
 	if runErr != nil {
 		d, v := b.destroy(id, instDir)
@@ -217,7 +217,7 @@ func (b *firecrackerBackend) Execute(ctx context.Context, job Job, profile Profi
 	if code != 0 {
 		d, v := b.destroy(id, instDir)
 		return BackendResult{InstanceID: id, HadNIC: needNet, Destroyed: d, DestroyVerified: v},
-			fmt.Errorf("sandboxrt: firecracker exited %d", code)
+			fmt.Errorf("sandboxrt: firecracker exited %d%s", code, said(stderr))
 	}
 
 	// 4) Read the result the guest wrote to the scratch drive (BEFORE destruction).
@@ -263,7 +263,7 @@ func (b *firecrackerBackend) bootArgs(_ Profile, proxyAddr string, needNet bool)
 func (b *firecrackerBackend) destroy(id, instDir string) (destroyed, verified bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_, _, _ = b.runner.run(ctx, "", os.Environ(), b.cfg.Jailer, "--id", id, "--", "--kill")
+	_, _, _, _ = b.runner.run(ctx, "", os.Environ(), b.cfg.Jailer, "--id", id, "--", "--kill")
 	removeErr := os.RemoveAll(instDir)
 	destroyed = removeErr == nil
 	if _, err := os.Stat(instDir); err == nil {

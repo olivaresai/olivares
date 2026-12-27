@@ -95,10 +95,8 @@ func (openCodeDriver) LaunchArgs(l DriverLaunch) []string {
 }
 
 // openCodeACPPort is where OpenCode's ACP mode serves the API it calls itself (its
-// own default, 1.19.4). Behind the session proxy it is pinned and is the one port
-// the proxy environment exempts (egress.Policy.LoopbackPorts): Bun sends every
-// other request, loopback included, to the proxy, and matches NO_PROXY by host and
-// port (measured,).
+// own default, 1.19.4), pinned in the session's own network. OpenCode reaches it
+// without the proxy, as it does the session's whole loopback (measured on 1.19.6).
 const openCodeACPPort = 4096
 
 // openCode2 reports whether the --version line version is an OpenCode 2 release or later.
@@ -182,6 +180,17 @@ func (openCodeDriver) LaunchEnv(l DriverLaunch) []EnvVar {
 			"glob": "ask", "grep": "ask", "list": "ask",
 			// It starts no subagent: see the global rules below.
 			"task": "deny"}
+		if l.Preset == PresetEditsAndCommands && openCode2(l.ToolVersion) {
+			// OpenCode 2 runs every MCP tool from a program (its execute tool), and its
+			// request names that program, never the tool (acpSessionTool): the connection
+			// tools could not be told from any other. Its rules do name the tool, one by one
+			// inside the program (<server>_<tool>, measured on 2.6.6), so they carry what
+			// Claude Code's allowlist does; the session tool edge checks the grant, applies
+			// the live policy and records each use. Any other tool the program calls asks.
+			for _, name := range sessionConnectionTools() {
+				rules[sessionMCPServerName+"_"+name] = "allow"
+			}
+		}
 		// Only the build agent, pinned below with its own rules (agent configuration
 		// takes precedence over the global rules), may ask. Its read asks: live
 		// policy reviews it as a read, which every preset allows, and audits it; the file

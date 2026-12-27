@@ -316,6 +316,14 @@ var retirementSeeders = map[string]retirementSeeder{
 			"cred_name": "C", "cred_ref_kind": "env", "cred_ref": "SOURCE_C", "enabled": true,
 		}), "the user binding")
 	}},
+	// A pin names a pack an administrator installed, which this estate has none of: the row
+	// is stored as the assignment route stores it, in every build.
+	"skills.assignment.target_id": {"skills.assignment", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
+		return e.seedFenced(e.tT, "skills.assignment", model.Record{
+			"target_kind": "user", "target_id": s.id.String(), "target_version": int64(1),
+			"pack_id": model.NewID().String(), "revision_id": model.NewID().String(), "members": `["research"]`, "created_by": "test",
+		}, s.id)
+	}},
 	"models.model_access.subject_ref": {"models.model_access", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
 		// A build without the models module has no writer: the allow is stored as a
 		// downgraded engine finds it.

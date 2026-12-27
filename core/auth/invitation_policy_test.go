@@ -56,7 +56,7 @@ func TestInvitationPolicyDefaultsToSevenDaysAndFollowsTheSetting(t *testing.T) {
 		t.Fatalf("second invite: %+v, %v", second, err)
 	}
 	expiresIn(t, second.ExpiresAt.Time(), 14*24*time.Hour, "a new invitation after the policy")
-	resent, _, err := a.ResendInvite(ctx, actor, tenant, first.InviteID)
+	resent, _, err := a.ResendInvite(ctx, actor, tenant, first.InviteID, false)
 	if err != nil {
 		t.Fatalf("resend: %v", err)
 	}

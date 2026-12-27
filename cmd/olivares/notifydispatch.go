@@ -48,9 +48,9 @@ import (
 // configuration (which carries the destination's secret, by value, from a file the
 // operator controls — it is never persisted by the module).
 type notifyDestinationSpec struct {
-	Name   string            `json:"name"`
-	Kind   string            `json:"kind"`
-	Config map[string]string `json:"config"`
+	Name   string      `json:"name"`
+	Kind   string      `json:"kind"`
+	Config settingsMap `json:"config"`
 	// Tenants restricts which tenants may address this destination. It is a
 	// TRI-STATE and the three arms are not interchangeable:
 	//

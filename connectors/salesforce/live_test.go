@@ -5,6 +5,7 @@ package salesforce
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,8 +91,10 @@ func TestSalesforceDeltaListIncremental(t *testing.T) {
 	if page.NextToken != "" {
 		t.Errorf("NextToken = %q, want empty", page.NextToken)
 	}
-	if !strings.Contains(page.ResumeToken, "2026-05-20") {
-		t.Errorf("ResumeToken = %q, want date containing 2026-05-20", page.ResumeToken)
+	for sobjectType, date := range readUpTo(t, page.ResumeToken) {
+		if date != "2026-05-20T12:00:00Z" {
+			t.Errorf("%s was read up to %q, want 2026-05-20T12:00:00Z", sobjectType, date)
+		}
 	}
 
 	// Verify first record fields.
@@ -388,7 +391,65 @@ func TestSalesforceMultiObjectAndMultiPagePagination(t *testing.T) {
 	if got := strings.Join(deltaIDs, ","); got != wantIDs {
 		t.Fatalf("DeltaList IDs = %q, want %q", got, wantIDs)
 	}
-	if finalResume != "2026-06-05T00:00:00Z" {
-		t.Fatalf("final ResumeToken = %q, want 2026-06-05T00:00:00Z", finalResume)
+	if got := readUpTo(t, finalResume); !maps.Equal(got, map[string]string{
+		"Account": "2026-06-02T00:00:00Z", "Case": "2026-06-05T00:00:00Z", "Knowledge__kav": "2026-06-03T00:00:00Z",
+	}) {
+		t.Fatalf("read up to %v, want each type's own newest date", got)
+	}
+}
+
+// A type can have no OwnerId, and Salesforce refuses a request for it. The whole record then
+// says that it has no owner, which leaves its readers to the knowledge base, or it is of another
+// type, whose owner counts. An answer that says nothing about the record is an error.
+func TestSalesforceRecordWithoutOwner(t *testing.T) {
+	const price, account, gone = "01u000000000001", "001000000000001", "001000000000009"
+	for name, c := range map[string]struct {
+		id              string
+		asked           int // the status of the request for the owner of a price book entry
+		acl             string
+		denied, refused bool
+	}{
+		"a type without an owner":      {price, 400, "", false, false},
+		"a record of another type":     {account, 400, "owner:005000000000001", false, false},
+		"a record that is gone":        {gone, 400, "", true, true},
+		"the request is refused":       {price, 403, "", true, true},
+		"the service fails":            {price, 500, "", true, false},
+		"another type after a failure": {account, 500, "owner:005000000000001", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch asksOwner := r.URL.Query().Has("fields"); {
+				case strings.Contains(r.URL.Path, "/PricebookEntry/") && asksOwner:
+					http.Error(w, `[{"errorCode":"INVALID_FIELD","message":"No such column 'OwnerId'"}]`, c.asked)
+				case strings.HasSuffix(r.URL.Path, "/PricebookEntry/"+price):
+					_, _ = w.Write([]byte(`{"Id":"` + price + `","Name":"Bolt"}`))
+				case strings.HasSuffix(r.URL.Path, "/Account/"+account):
+					_, _ = w.Write([]byte(`{"Id":"` + account + `","Name":"ACME","OwnerId":"005000000000001"}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			s := New()
+			if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+				"mode": "live", "base_url": srv.URL, "credential_ref": "test-token", "sobject_types": "PricebookEntry,Account"}}); err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			res, err := s.FetchACL(context.Background(), c.id)
+			if got := strings.Join(res.ACL, ","); got != c.acl || (err != nil) != c.denied || contentsource.Refused(err) != c.refused {
+				t.Errorf("FetchACL = %q, %v; want %q, an error: %v, about this record: %v", got, err, c.acl, c.denied, c.refused)
+			}
+			if c.id == gone {
+				return
+			}
+			want := c.acl
+			if c.denied {
+				want = contentsource.NoReader
+			}
+			doc, denied, err := contentsource.FetchWithPermissions(context.Background(), s, c.id)
+			if got := strings.Join(doc.ACL, ","); err != nil || got != want || (denied != nil) != c.denied {
+				t.Errorf("the document has readers %q, denied %v, %v; want %q, denied: %v", got, denied, err, want, c.denied)
+			}
+		})
 	}
 }

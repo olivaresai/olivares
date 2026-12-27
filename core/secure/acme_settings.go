@@ -73,12 +73,16 @@ func ACMECredentialNamespace(dir string, create bool) (model.ID, error) {
 	defer os.Remove(f.Name())
 	id = model.NewID()
 	if _, err = f.WriteString(id.String()); err == nil {
-		err = f.Sync()
+		err = syncFile(f)
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return "", err
 	}
 	if err := os.Link(f.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	// The name too: what is stored under this namespace is lost with it.
+	if err := syncDir(dir); err != nil {
 		return "", err
 	}
 	return read()

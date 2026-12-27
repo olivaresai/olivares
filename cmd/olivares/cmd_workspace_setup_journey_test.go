@@ -92,7 +92,9 @@ func TestWorkspaceSetupCLIJourneyUsesEngineApprovalAndStartGuard(t *testing.T) {
 	confined := func() {
 		t.Helper()
 		_, err := run(start...)
-		if err == nil || !strings.Contains(err.Error(), "exited with status 1;") || !strings.Contains(err.Error(), "Permission denied") {
+		// Landlock says «Permission denied»; where the host gives the read-only mounts, the mount answers first.
+		if err == nil || !strings.Contains(err.Error(), "exited with status 1;") ||
+			(!strings.Contains(err.Error(), "Permission denied") && !strings.Contains(err.Error(), "Read-only file system")) {
 			t.Fatalf("approved setup was not stopped by its confinement: %v", err)
 		}
 	}

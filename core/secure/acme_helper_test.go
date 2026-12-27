@@ -26,12 +26,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-acme/lego/v4/challenge"
 	"github.com/go-acme/lego/v4/platform/config/env"
 	"golang.org/x/net/http/httpproxy"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // The test binary is also the DNS-01 helper (the engine's binary in production) and the session
@@ -181,15 +184,16 @@ func closeProvider(t *testing.T, p challenge.Provider) {
 }
 
 // The helper's environment is the allowlist and nothing else: the provider's non-secret
-// settings, fixed values, descriptor paths, CA bundle paths and a proxy without credentials. No
-// secret field's value, no PATH, HOME or shell, no proxy with user information, nothing else of
-// the engine's own environment.
+// settings, fixed values, descriptor paths, CA bundle paths, a proxy without credentials and air-gap
+// mode with its addresses. No secret field's value, no PATH, HOME or shell, no proxy with user
+// information, nothing else of the engine's own environment.
 func TestDNS01HelperEnvironmentIsAnAllowlist(t *testing.T) {
 	engine := map[string]string{
 		"PATH": "/usr/bin", "HOME": "/var/lib/olivares", "SHELL": "/bin/bash", "LEGO_DEBUG_DNS_API_HTTP_CLIENT": "true",
 		"OLIVARES_SECRET_KEY": "engine-" + dnsCanary, "AWS_SECRET_ACCESS_KEY": "engine-" + dnsCanary,
 		"SSL_CERT_FILE": "/etc/pki/tls/certs/ca-bundle.crt", "NO_PROXY": "localhost",
 		"HTTPS_PROXY": "http://user:" + dnsCanary + "@proxy.example.test:3128", "HTTP_PROXY": "http://proxy.example.test:3128",
+		airgap.EnvAirgap: "1", airgap.EnvAirgapAllowCIDRs: "10.1.0.0/16",
 	}
 	lookup := func(k string) (string, bool) { v, ok := engine[k]; return v, ok }
 	for name, def := range acmeHelperCatalog {
@@ -201,14 +205,15 @@ func TestDNS01HelperEnvironmentIsAnAllowlist(t *testing.T) {
 			}
 		}
 		got := dns01HelperEnv(name, def, values, lookup)
-		allowed := map[string]bool{dns01HelperProviderEnv: true, dns01HelperFilesEnv: true, "SSL_CERT_FILE": true, "NO_PROXY": true, "HTTP_PROXY": true}
+		allowed := map[string]bool{dns01HelperProviderEnv: true, dns01HelperFilesEnv: true, "SSL_CERT_FILE": true, "NO_PROXY": true, "HTTP_PROXY": true,
+			airgap.EnvAirgap: true, airgap.EnvAirgapAllowCIDRs: true}
 		for k := range def.fixed {
 			allowed[k] = true
 		}
 		for _, k := range def.public {
 			allowed[k] = true
 		}
-		paths := map[string]bool{}
+		paths := map[string]bool{airgap.EnvAirgap + "=1": true, airgap.EnvAirgapAllowCIDRs + "=10.1.0.0/16": true}
 		for i, f := range def.files {
 			for _, k := range f.envs {
 				allowed[k] = true
@@ -957,4 +962,33 @@ func TestDesignateRefusalQuotingTheCredentialStaysInTheHelper(t *testing.T) {
 	if len(openstack.passwords) == 0 {
 		t.Fatal("the helper never asked Keystone")
 	}
+}
+
+// The helper is a process of its own, without the engine's guard: in air-gap mode it holds the
+// fence itself. A provider outside is not asked, not even through a proxy the fence allows, and one
+// on this server is.
+func TestAirgapHoldsForTheDNS01Helper(t *testing.T) {
+	openstack := startFakeOpenStack(t, startFakeDNS(t), false)
+	var proxied atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxied.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(proxy.Close)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv(airgap.EnvAirgap, "1")
+
+	outside := designateFields(openstack, "pw-"+dnsCanary)
+	outside["OS_AUTH_URL"] = "https://192.0.2.10/v3"
+	if provider, err := BuildACMEDNSProvider("designate", outside); err == nil || provider != nil {
+		t.Error("a provider outside was configured")
+	}
+	if n := proxied.Load(); n != 0 {
+		t.Errorf("%d requests of the helper left through the proxy", n)
+	}
+	provider, err := BuildACMEDNSProvider("designate", designateFields(openstack, "pw-"+dnsCanary))
+	if err != nil {
+		t.Fatalf("a provider on this server: %v", err)
+	}
+	closeProvider(t, provider)
 }

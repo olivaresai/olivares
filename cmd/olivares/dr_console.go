@@ -46,7 +46,7 @@ func isApplianceImage(path string) bool {
 // it carries of the tools' homes (maskToolHomes), and the backup's one ledger entry counts; nil
 // masks only the sessions' run tokens.
 func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(store.ExtensionRegistry) error, quiesce func(context.Context) error, bus eventbus.Bus, storeValues func(context.Context) ([][]byte, int, error)) *api.DRConfig {
-	config := &api.DRConfig{DataDir: cfg.DataDir, EngineKind: string(engine), PassphraseFile: osGetenv("OLIVARES_DR_PASSPHRASE_FILE"), RegisterSchema: registerSchema, QuiesceStore: quiesce, Getenv: osGetenv}
+	config := &api.DRConfig{DataDir: cfg.DataDir, EngineKind: string(engine), Edition: thisEdition.name, PassphraseFile: osGetenv("OLIVARES_DR_PASSPHRASE_FILE"), RegisterSchema: registerSchema, QuiesceStore: quiesce, Getenv: osGetenv}
 	if bus != nil {
 		config.Alert = func(ctx context.Context, tenant model.TenantID, title string) error {
 			finding := sdkmodel.FindingReport{
@@ -68,8 +68,10 @@ func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(st
 		wrote, _, failed := plan.apply(work, cfg.DataDir, cipher)
 		return plan.after(cfg.DataDir, wrote, failed, thisEdition.name != "community", osGetenv)
 	}
-	config.TreeSources = func(ctx context.Context, snapshot string) ([]dr.TreeSource, []dr.NotIncluded, dr.Masking, error) {
-		sources, left, err := drTreeSources(ctx, cfg.DataDir, drStoreSnapshot{engine: engine, path: snapshot, pgRestore: drRestoreClientForDump("pg_dump")})
+	config.CheckAuditKey = checkRestoreAuditKey
+	config.NotCarried = func(m *dr.Manifest) []string { return drNotCarried(m, cfg.DataDir) }
+	config.TreeSources = func(ctx context.Context, snapshot string, keys []dr.KeyRef, license *dr.LicenseCustody) ([]dr.TreeSource, []dr.NotIncluded, dr.Masking, error) {
+		sources, left, err := drTreeSources(ctx, cfg.DataDir, drStoreSnapshot{engine: engine, path: snapshot, pgRestore: drRestoreClientForDump("pg_dump"), carriedFiles: drCarriedFileSet(cfg.DataDir, engine, "", keys, license)})
 		if err != nil {
 			return nil, nil, dr.Masking{}, err
 		}
@@ -77,7 +79,7 @@ func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(st
 		if err != nil {
 			return nil, nil, masking, err
 		}
-		return sources, append(left, homesLeft...), masking, nil
+		return sources, append(append(left, missingSealerFiles(cfg.DataDir)...), homesLeft...), masking, nil
 	}
 	config.HostTrees = func(_ context.Context, scratch string) ([]dr.TreeSource, []dr.NotIncluded, error) {
 		return drNetfolderTrees(scratch)

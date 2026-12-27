@@ -3,7 +3,7 @@ title: "Receta: políticas deny-closed (Cedar / OPA)"
 description: >-
   Cablea el punto de decisión de políticas en modo solo-restringir: un overlay
   forbid de Cedar o una política OPA permit-by-default, validada y en dry-run
-  antes de publicar — políticas que solo pueden quitar acceso, nunca ampliarlo.
+  antes de publicar: reglas que solo quitan acceso.
 sidebar:
   order: 1
 ---
@@ -11,13 +11,15 @@ sidebar:
 **Edición:** crear o editar políticas Cedar personalizadas, tanto permit como forbid, requiere Olivares AI Business. Olivares AI Community mantiene la aplicación de políticas, roles personalizados y concesiones acotadas ya almacenadas; permite leerlas y revocarlas. `DELETE /v1/m/governance/pdp/active?engine=cedar` desactiva solo la política Cedar redactada y conserva el historial, las concesiones gestionadas y las políticas adoptadas. Los roles integrados, las reglas nativas de denegación y el interruptor de emergencia siguen en Olivares AI Community. El PDP externo de esta receta solo restringe; un permit Cedar redactado puede conceder acceso dentro de su ámbito. Seleccionar ese motor externo (`OLIVARES_PDP_ENGINE`, un archivo Cedar u OPA) requiere Olivares AI Business: Olivares AI Community se niega a arrancar con un motor seleccionado.
 
 **Objetivo:** añadir restricciones basadas en atributos sobre un RBAC
-deny-by-default — por ejemplo, "nadie toca los recursos etiquetados como
-`secret`, diga lo que diga su rol".
+deny-by-default, por ejemplo, "nadie lista las claves de proveedor, diga lo que
+diga su rol".
 
-El invariante que debes tener siempre en mente: el PDP **solo restringe**. La
-decisión se compone como RBAC ∩ ABAC nativo ∩ PDP externo — una política nunca
+El invariante que debes tener siempre en mente: el PDP del servidor **solo
+restringe**. La decisión se compone como RBAC ∩ ABAC nativo ∩ PDP externo: nunca
 puede conceder lo que el modelo de roles deniega
 ([el modelo](/es/how-to/govern-and-approve/#el-seam-de-política-abacpdp-solo-restringe)).
+Una política **publicada** es distinta: sus reglas `permit` conceden acceso, así
+que escribe aquí solo reglas `forbid`.
 
 ## Cedar (embebido, principal)
 
@@ -28,32 +30,39 @@ OLIVARES_PDP_ENGINE=cedar
 OLIVARES_PDP_CEDAR_FILE=/etc/olivares/policy.cedar
 ```
 
-Una política Cedar es un **overlay forbid** — el permit base hace de "RBAC ya
-ha decidido", y tus reglas `forbid` restan:
+Escribe un **overlay forbid**: RBAC ya ha decidido, y tus reglas `forbid`
+restan:
 
 ```cedar
-permit(principal, action, resource);
+// Nadie lista las claves de proveedor, sea cual sea su rol.
+forbid(principal, action == Action::"models:keys:read", resource);
 
-forbid(principal, action, resource)
-  when { resource.kind == "credential" && resource.sensitivity == "secret" };
+// Claude Code no ejecuta estos comandos. Un comando se nombra por su primera palabra:
+// esto también detiene "terraform plan", pero no "cd infra && terraform apply".
+forbid(principal, action == Action::"claude.tool.use:use", resource)
+  when { [Resource::"terraform", Resource::"kubectl"].contains(resource) };
 ```
 
-Dos hechos de autoría, verificados contra el adaptador: `resource.kind` y
-`resource.sensitivity` están siempre presentes en la entrada de decisión
-(referenciables sin condición); cualquier otro atributo debe protegerse con
-`has()` o la regla no podrá hacer match. Un `permit` que escribas nunca puede
-ampliar la decisión.
+Dos hechos de autoría:
+
+- No hace falta ninguna regla `permit`: en el archivo de políticas del servidor
+  no añade nada, y en una política publicada da su acción a todas las personas
+  que nombra, sea cual sea su rol. `permit(principal, action, resource);` daría
+  todos los permisos a todo el mundo.
+- `resource.kind` está siempre presente en la entrada de decisión. Cualquier
+  otro atributo debe protegerse con `has`, por ejemplo `resource has tool`: un
+  `forbid` que lee un atributo que la solicitud no trae rechaza esa solicitud.
 
 ## OPA (sobre HTTP)
 
 ```bash
 OLIVARES_PDP_ENGINE=opa
 OLIVARES_PDP_OPA_URL=http://opa.internal:8181
-OLIVARES_PDP_OPA_PATH=/v1/data/olivares/decision
+OLIVARES_PDP_OPA_PATH=olivares/allow
 OLIVARES_PDP_OPA_TOKEN=<bearer-reference>     # optional
 ```
 
-Escribe el Rego **permit-by-default**:
+`OLIVARES_PDP_OPA_PATH` nombra el paquete y la regla: el servidor consulta a OPA en `/v1/data/olivares/allow`. Escribe el Rego **permit-by-default**:
 
 ```rego
 package olivares
@@ -61,8 +70,7 @@ package olivares
 default allow := true
 
 allow := false if {
-  input.resource.sensitivity == "secret"
-  endswith(input.permission, ":read")
+  input.permission == "models:keys:read"
 }
 ```
 
@@ -85,7 +93,7 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/validate" \
 # Pre-flight a decision WITHOUT audit side effects:
 curl -ks -X POST "$BASE/v1/m/governance/pdp/dry-run" \
   -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"credential","sensitivity":"secret"}}' \
+  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"keys"}}' \
         '{engine:"cedar",$source,$request}')"
 
 # Then publish (policy-admin permission):
@@ -97,9 +105,9 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 
 ## Verifica las propiedades de seguridad
 
-- Reinicia con un fichero de políticas **inválido**: el motor deshabilita solo
-  el PDP externo y lo registra — el RBAC y el ABAC nativo siguen gobernando; el
-  servidor no se cae.
+- Reinicia con un fichero de políticas **inválido**: el servidor se niega a
+  arrancar y registra el motivo. Nunca funciona sin la política que
+  configuraste.
 - Cada restricción que aplica el PDP queda **auditada** — comprueba el ledger
   tras una petición denegada.
 

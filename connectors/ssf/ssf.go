@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -45,6 +46,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -88,7 +90,15 @@ const (
 type jtiEntry struct {
 	slot      int
 	expiresAt time.Time // zero when SET omitted exp (retained until ring eviction)
+	// delivered is nil when every event of the SET reached the sink. Otherwise it
+	// holds the event types that did, and the transmitter's retry sends the rest.
+	delivered map[string]bool
 }
+
+var (
+	errSETReplayed = errors.New("ssf: replayed SET (duplicate jti)")
+	errSETInFlight = errors.New("ssf: a copy of this SET is being delivered")
+)
 
 // Source is the SSF/CAEP receiver. It satisfies sdk.SourceConnector: Gather runs
 // the inbound HTTP server and blocks until ctx is canceled, emitting a finding for
@@ -113,7 +123,8 @@ type Source struct {
 	replaySeen    map[[sha256.Size]byte]jtiEntry
 	replayRing    [][sha256.Size]byte
 	replayNext    int
-	lis           net.Listener // bound in Open (so a bind error surfaces early)
+	inFlight      map[[sha256.Size]byte]bool // SETs being delivered now; never evicted
+	lis           net.Listener               // bound in Open (so a bind error surfaces early)
 }
 
 var _ sdk.SourceConnector = (*Source)(nil)
@@ -220,7 +231,10 @@ func (s *Source) Close(context.Context) error {
 // per recognized CAEP event, answering 202 Accepted on success and 400 with an
 // SSF error body on a verification failure (RFC 8935 §2.4). A SET that fails
 // verification produces NO finding — the kill-switch is never applied on an
-// unverified signal.
+// unverified signal. A SET counts as seen only once its events are delivered: a
+// failed delivery answers 503 and the transmitter's retry is accepted. A copy that
+// arrives while the first is being delivered also gets 503, because that delivery
+// may still fail.
 func (s *Source) handle(emitCtx context.Context, sink sdk.Sink) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -239,6 +253,17 @@ func (s *Source) handle(emitCtx context.Context, sink sdk.Sink) http.HandlerFunc
 			writeSETError(w, "authentication_failed", "SET verification failed")
 			return
 		}
+		key, delivered, err := s.claimSET(set, s.clock())
+		if errors.Is(err, errSETInFlight) {
+			http.Error(w, "delivery in progress", http.StatusServiceUnavailable)
+			return
+		}
+		if err != nil {
+			writeSETError(w, "authentication_failed", "SET verification failed")
+			return
+		}
+		complete := false // stays false when a delivery fails or panics
+		defer func() { s.settleSET(key, set.Exp, delivered, complete) }()
 		emitted := true
 		for etype, raw := range set.Events {
 			ev, derr := decodeCAEPEvent(raw)
@@ -246,17 +271,20 @@ func (s *Source) handle(emitCtx context.Context, sink sdk.Sink) http.HandlerFunc
 				continue
 			}
 			f, ok := deriveFinding(etype, ev, set.SubID, set.Iss, set.Jti, s.clock())
-			if !ok {
+			if !ok || delivered[etype] {
 				continue
 			}
 			if err := sink.Emit(emitCtx, f); err != nil {
 				emitted = false
+				continue
 			}
+			delivered[etype] = true
 		}
 		if !emitted {
 			http.Error(w, "downstream unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		complete = true
 		w.WriteHeader(http.StatusAccepted)
 	}
 }
@@ -307,25 +335,54 @@ func (s *Source) verifySET(ctx context.Context, token string) (setToken, error) 
 	if len(set.Events) == 0 {
 		return setToken{}, fmt.Errorf("ssf: SET carries no events")
 	}
-	jti := strings.TrimSpace(set.Jti)
-	if jti == "" {
+	if strings.TrimSpace(set.Jti) == "" {
 		return setToken{}, fmt.Errorf("ssf: SET missing required jti")
-	}
-	if err := s.recordJTI(set.Iss, jti, set.Exp, s.clock()); err != nil {
-		return setToken{}, err
 	}
 	return set, nil
 }
 
-// recordJTI checks and records (iss, jti) in a bounded ring cache so replayed
-// SETs are rejected even when exp is omitted (RFC 8417). It is called only
-// after cryptographic signature and claim validation succeed, so
-// unauthenticated requests can never poison or evict cache entries.
-func (s *Source) recordJTI(iss, jti string, exp int64, now time.Time) error {
-	key := sha256.Sum256([]byte(iss + "\x00" + jti))
+// claimSET takes a verified SET for delivery, so two copies of it are never
+// delivered at the same time, and returns its replay key and the event types an
+// earlier, partly failed delivery already sent. A SET that was delivered is refused
+// even when it omits exp (RFC 8417). It is called only after signature and claim
+// validation succeed, so unauthenticated requests never reach the cache. The caller
+// must end a claim with settleSET.
+func (s *Source) claimSET(set setToken, now time.Time) (key [sha256.Size]byte, delivered map[string]bool, err error) {
+	key = sha256.Sum256([]byte(set.Iss + "\x00" + strings.TrimSpace(set.Jti)))
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.inFlight[key] {
+		return key, nil, errSETInFlight
+	}
+	delivered = map[string]bool{}
+	if seen, ok := s.replaySeen[key]; ok && (seen.expiresAt.IsZero() || !now.After(seen.expiresAt)) {
+		if seen.delivered == nil {
+			return key, nil, errSETReplayed
+		}
+		maps.Copy(delivered, seen.delivered)
+	}
+	if s.inFlight == nil {
+		s.inFlight = map[[sha256.Size]byte]bool{}
+	}
+	s.inFlight[key] = true
+	return key, delivered, nil
+}
+
+// settleSET ends the claim of a SET. A complete delivery records it in a bounded
+// ring cache, so a later copy is a replay. A failed one records only the events that
+// were sent, or nothing, so the transmitter's retry is accepted.
+func (s *Source) settleSET(key [sha256.Size]byte, exp int64, delivered map[string]bool, complete bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.inFlight, key)
+	if complete {
+		delivered = nil
+	} else if len(delivered) == len(s.replaySeen[key].delivered) {
+		return // nothing more was sent than the cache already says
+	}
 
 	capSize := s.replayCapacity
 	if capSize <= 0 {
@@ -335,12 +392,6 @@ func (s *Source) recordJTI(iss, jti string, exp int64, now time.Time) error {
 		s.replaySeen = make(map[[sha256.Size]byte]jtiEntry)
 		s.replayRing = make([][sha256.Size]byte, capSize)
 		s.replayNext = 0
-	}
-
-	if existing, ok := s.replaySeen[key]; ok {
-		if existing.expiresAt.IsZero() || !now.After(existing.expiresAt) {
-			return fmt.Errorf("ssf: replayed SET (duplicate jti)")
-		}
 	}
 
 	// Evict the oldest slot in the ring buffer when full.
@@ -354,9 +405,8 @@ func (s *Source) recordJTI(iss, jti string, exp int64, now time.Time) error {
 		expiresAt = time.Unix(exp, 0).UTC().Add(setLeeway)
 	}
 	s.replayRing[s.replayNext] = key
-	s.replaySeen[key] = jtiEntry{slot: s.replayNext, expiresAt: expiresAt}
+	s.replaySeen[key] = jtiEntry{slot: s.replayNext, expiresAt: expiresAt, delivered: delivered}
 	s.replayNext = (s.replayNext + 1) % capSize
-	return nil
 }
 
 // resolveKey finds the verification key for kid in the cached keyset, fetching the
@@ -415,7 +465,7 @@ func (s *Source) fetchJWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
 
 	doer := s.doer
 	if doer == nil {
-		doer = &http.Client{Timeout: timeout}
+		doer = &http.Client{Timeout: timeout, Transport: keyguard.Transport(nil)}
 	}
 	client := httpx.New(s.jwksURL, doer, nil, nil)
 	var ks jose.JSONWebKeySet

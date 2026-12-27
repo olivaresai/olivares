@@ -7,6 +7,7 @@ package sessions
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
@@ -32,6 +33,37 @@ func TestLaunchFailureKeepsTheRefusalTheStageWrote(t *testing.T) {
 	notFound := fmt.Errorf("start: %w", exec.ErrNotFound)
 	if got := launchFailedErr("Codex sandbox check", notFound).msg; !strings.HasPrefix(got, "Codex sandbox check: the tool is not installed") {
 		t.Fatalf("missing program = %q, want the install sentence under the stage's name", got)
+	}
+}
+
+// A file a stage could not find or open is the tool's program only where that program is
+// started. Every other stage said so too: an unreadable decoy credentials file read «this
+// server cannot run the tool's program; reinstall it from AI tools», which sent the
+// administrator to a tool that worked.
+func TestLaunchFailureBlamesTheToolOnlyWhereItsProgramStarts(t *testing.T) {
+	const missing, denied = ": the tool is not installed on this server; install it from AI tools, then start the session again",
+		": this server cannot run the tool's program (permission denied); reinstall it from AI tools"
+	for _, tc := range []struct {
+		err  error
+		says string
+	}{
+		{fmt.Errorf("start: %w", exec.ErrNotFound), missing},
+		{&fs.PathError{Op: "open", Path: "/srv/hidden", Err: fs.ErrNotExist}, missing},
+		{&fs.PathError{Op: "open", Path: "/srv/hidden", Err: fs.ErrPermission}, denied},
+	} {
+		for _, stage := range []string{"tool process launch", "remote tool process launch", "Codex sandbox check"} {
+			if got := launchFailedErr(stage, tc.err).msg; got != stage+tc.says {
+				t.Errorf("%s, %v = %q, want %q", stage, tc.err, got, stage+tc.says)
+			}
+		}
+		for _, stage := range []string{
+			"decoy credentials", "session MCP setup", "assigned skills delivery", "managed credentials",
+			"repository read credential", "profile programs, package registries and egress hosts", "session hook setup", "folder check",
+		} {
+			if got, want := launchFailedErr(stage, tc.err).msg, stage+" failed; the session was not started"; got != want {
+				t.Errorf("%s, %v = %q, want %q", stage, tc.err, got, want)
+			}
+		}
 	}
 }
 

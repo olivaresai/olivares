@@ -80,3 +80,68 @@ func TestProviderAddTestsTheKeyItAdded(t *testing.T) {
 		}
 	})
 }
+
+// A local Ollama has no key. `olivares provider add --kind ollama` asked for one, and the
+// engine refused the one it was given, so the command line could not add an Ollama at all.
+func TestProviderAddOllamaNeedsNoKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, probe string
+		args        []string
+		models      []string
+		baseURL     string
+		want        []string
+	}{
+		{"its own address", "ok", nil, []string{"a-model:1b"}, "http://127.0.0.1:11434",
+			[]string{"answered and listed its models", "olivares agent deploy opencode --provider prv_local"}},
+		{"another address", "ok", []string{"--base-url", "http://192.168.1.20:11434"}, []string{"a-model:1b"}, "http://192.168.1.20:11434",
+			[]string{"answered and listed its models"}},
+		{"no model yet", "ok", nil, nil, "http://127.0.0.1:11434",
+			[]string{"it has no model yet", "ollama pull <model>", "olivares provider test prv_local"}},
+		{"not running", "unreachable", nil, nil, "http://127.0.0.1:11434",
+			[]string{"did not answer", "olivares provider test prv_local"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var added map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				rec := map[string]any{"provider_ref": "prv_local", "kind": "ollama", "display_name": "Ollama", "state": "active", "base_url": tc.baseURL}
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "POST /v1/m/sessions/providers":
+					_ = json.NewDecoder(r.Body).Decode(&added)
+					w.WriteHeader(http.StatusCreated)
+				case "POST /v1/m/sessions/providers/prv_local/test":
+					rec["probe_state"] = tc.probe
+					if tc.models != nil {
+						rec["models"] = tc.models
+					}
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+				_ = json.NewEncoder(w).Encode(rec)
+			}))
+			defer srv.Close()
+			args := append([]string{"provider", "add", "--kind", "ollama", "--server", srv.URL, "--token", "t", "--tenant", "tenant-a"}, tc.args...)
+			out, errb, err := execRootStdin(t, "", args...)
+			if err != nil {
+				t.Fatalf("add: %v %s", err, errb)
+			}
+			if added["kind"] != "ollama" || added["display_name"] != "Ollama" || added["base_url"] != tc.baseURL || added["api_key"] != "" {
+				t.Fatalf("added %v, want a keyless Ollama at %s", added, tc.baseURL)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("output does not say %q:\n%s", want, out)
+				}
+			}
+			if strings.Contains(out, "credential") {
+				t.Errorf("an Ollama has no credential to speak of:\n%s", out)
+			}
+		})
+	}
+	t.Run("a key variable is refused", func(t *testing.T) {
+		_, _, err := execRootStdin(t, "", "provider", "add", "--kind", "ollama", "--key-env", "SOME_KEY", "--server", "https://127.0.0.1:1", "--token", "t", "--tenant", "tenant-a")
+		if exitcode.From(err) != exitcode.Usage || !strings.Contains(err.Error(), "no key") {
+			t.Fatalf("a key for an Ollama = %v, want a usage error", err)
+		}
+	})
+}

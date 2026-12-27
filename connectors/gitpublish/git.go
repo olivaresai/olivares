@@ -8,7 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,9 +68,11 @@ var (
 // managed local config, no hooks, no credential helper, no askpass, no
 // redirects and only the admitted protocol.
 type Executor struct {
-	git   string
-	home  string
-	start func(*exec.Cmd) error // nil: exec.Cmd.Start
+	git     string
+	home    string
+	start   func(*exec.Cmd) error // nil: exec.Cmd.Start
+	objects string                // where git writes objects; "": the repository
+	most    int                   // the bytes git may print before it is stopped; 0: any number
 }
 
 // StartWith sets how the executor starts git. The composition root uses it to run git in its own SELinux domain on the
@@ -138,6 +140,9 @@ func (x *Executor) closedEnv(header Secret, repo string) []string {
 	}
 	if repo != "" {
 		env = append(env, "GIT_DIR="+repo, "GIT_CEILING_DIRECTORIES="+filepath.Dir(repo))
+	}
+	if x.objects != "" {
+		env = append(env, "GIT_OBJECT_DIRECTORY="+x.objects)
 	}
 	if !header.IsZero() {
 		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0="+header.Reveal())
@@ -269,7 +274,7 @@ func (x *Executor) execWith(ctx context.Context, cause bool, files []*os.File, d
 	cmd.WaitDelay = 5 * time.Second
 	// Only stdout is read (porcelain status, config names, object ids). stderr is never
 	// parsed; a read's first stderr line only names why it failed.
-	var out bytes.Buffer
+	out := printed{most: x.most}
 	var tail stderrHead
 	cmd.Stdout = &out
 	if cause {
@@ -286,7 +291,21 @@ func (x *Executor) execWith(ctx context.Context, cause bool, files []*os.File, d
 	if errors.As(err, &ee) {
 		code, err = ee.ExitCode(), nil
 	}
-	return out.String(), code, tail.line(header, key), err
+	return out.kept.String(), code, tail.line(header, key), err
+}
+
+// printed keeps what git prints. Past most bytes it takes no more, which ends git, and the
+// command fails.
+type printed struct {
+	kept bytes.Buffer
+	most int
+}
+
+func (p *printed) Write(b []byte) (int, error) {
+	if p.most > 0 && p.kept.Len()+len(b) > p.most {
+		return 0, ErrContent
+	}
+	return p.kept.Write(b)
 }
 
 // run1 runs one git through the executor's start.
@@ -364,6 +383,14 @@ func admittedSSHUser(user string) bool {
 // remote; nothing is written. A failed read returns ErrHostUnavailable; an
 // unadmitted destination returns ErrDestination before git runs.
 func (x *Executor) LsRemote(ctx context.Context, r RemoteRef, symref bool, patterns ...string) (string, error) {
+	var options []string
+	if symref {
+		options = append(options, "--symref")
+	}
+	return x.lsRemote(ctx, r, options, patterns...)
+}
+
+func (x *Executor) lsRemote(ctx context.Context, r RemoteRef, options []string, patterns ...string) (string, error) {
 	if err := admittedRemote(r.Scheme, r.URL); err != nil {
 		return "", err
 	}
@@ -374,10 +401,7 @@ func (x *Executor) LsRemote(ctx context.Context, r RemoteRef, symref bool, patte
 	if r.Scheme == "ssh" && key.IsZero() {
 		return "", ErrDestination
 	}
-	args := []string{"ls-remote"}
-	if symref {
-		args = append(args, "--symref")
-	}
+	args := append([]string{"ls-remote"}, options...)
 	args = append(args, r.URL)
 	args = append(args, patterns...)
 	out, code, tail, err := x.execTail(ctx, true, x.home, "", r.Header, key, r.Scheme, args...)
@@ -617,79 +641,256 @@ func (x *Executor) PathsChanged(ctx context.Context, repo, from, to string, path
 	return false, nil
 }
 
-// maxChangedPaths bounds the paths ChangedPaths reads. A change past it is
+// maxChangedPaths bounds the paths a change is answered with. One past it is
 // refused, never truncated: a cut list could hide the path that matters.
 const maxChangedPaths = 20000
 
+// maxCompared bounds the bytes git may print of one comparison. They are held in memory, and the
+// history is the session's: a small one prints without end when a tree names one folder over and
+// over, or when commit after commit changes the same files.
+const maxCompared = 32 << 20
+
 // ChangedPaths lists, sorted and without duplicates, every path the commit to
-// changes. With sinceMergeBase it is what to adds since it left the history of
-// from: the diff against the merge base of from and to, or against from when
-// the two share no history. Without it, it is everything that differs between
-// the trees of from and to, as when a branch is moved from one commit to
-// another and what only from had goes away. A rename names both its old and
-// its new path. Both commits must be in the server repository.
+// changes. With sinceMergeBase it is what merging to into from brings: what to
+// adds since it left the history of from (the diff against their merge base, or
+// against from when the two share no history), and whatever else the merge
+// changes in from. That diff alone misses some of it once from has moved on: a
+// change to a file from renamed lands in the new name, and a merge weighs every
+// merge base where a diff is against one. Without sinceMergeBase it is
+// everything that differs between the trees of from and to, as when a branch is
+// moved from one commit to another and what only from had goes away. A rename
+// names both its old and its new path. Both commits must be in the server
+// repository, and nothing is written to it.
 func (x *Executor) ChangedPaths(ctx context.Context, repo, from, to string, sinceMergeBase bool) ([]string, error) {
 	for _, c := range []string{from, to} {
 		if _, err := x.CommitTree(ctx, repo, c); err != nil {
 			return nil, err
 		}
 	}
-	base := from
+	bases := []string{from}
 	if sinceMergeBase {
-		out, code, err := x.run(ctx, repo, Secret{}, "", "merge-base", from, to)
+		shared, err := x.mergeBases(ctx, repo, from, to)
 		if err != nil {
 			return nil, err
 		}
-		switch code {
-		case 0:
-			if base = strings.TrimSpace(out); !shaRe.MatchString(base) {
-				return nil, ErrContent
-			}
-		case 1: // no common history: everything differs
-		default:
-			return nil, ErrContent
+		if len(shared) > 0 { // with no common history everything differs
+			bases = shared
 		}
 	}
-	out, code, err := x.run(ctx, repo, Secret{}, "", "diff-tree", "-r", "-z", "--name-status", "-M", base, to)
+	own, err := x.treeDiff(ctx, repo, bases[0], to)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := eachPath(pathsOf(own)) // too many of its own are refused before any merge is made
+	if err != nil {
+		return nil, err
+	}
+	if bases[0] != from && bases[0] != to {
+		landed, made, err := x.mergedPaths(ctx, repo, from, to)
+		if err == nil && !made {
+			landed, err = x.mergedPathsAtMost(ctx, repo, from, to, bases)
+		}
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, landed...)
+	}
+	return eachPath(paths)
+}
+
+// ReplayedPaths lists, sorted and without duplicates, every path a rebase of the
+// commit to onto from can change in from. It writes each commit that to has and
+// from lacks again, merge commits left out, so what one of them changed and
+// another put back is written too: where from made the first change itself, the
+// second takes it out of from, and nothing ChangedPaths compares shows it.
+func (x *Executor) ReplayedPaths(ctx context.Context, repo, from, to string) ([]string, error) {
+	for _, c := range []string{from, to} {
+		if _, err := x.CommitTree(ctx, repo, c); err != nil {
+			return nil, err
+		}
+	}
+	written := []string{"--no-merges", to, "^" + from}
+	changes, err := x.treeChanges(ctx, repo, "log", append([]string{"--format="}, written...)...)
+	if err != nil {
+		return nil, err
+	}
+	// Where those commits left the history of from, which a branch merged into to
+	// may have done before the merge base.
+	out, code, err := x.run(ctx, repo, Secret{}, "", append([]string{"rev-list", "--boundary"}, written...)...)
 	if err != nil {
 		return nil, err
 	}
 	if code != 0 {
 		return nil, ErrContent
 	}
-	// -z: a status, then NUL, then its path; a rename or copy (R, C) has two.
-	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	seen := map[string]bool{}
-	paths := []string{}
-	add := func(p string) bool {
-		if p == "" {
-			return false
+	var bases []string
+	for line := range strings.Lines(out) {
+		if base, ok := strings.CutPrefix(strings.TrimSpace(line), "-"); ok {
+			bases = append(bases, base)
 		}
-		if !seen[p] {
-			if len(seen) == maxChangedPaths {
-				return false
-			}
-			seen[p] = true
-			paths = append(paths, p)
-		}
-		return true
 	}
-	for i := 0; out != "" && i < len(fields); {
-		n := 1
-		if strings.HasPrefix(fields[i], "R") || strings.HasPrefix(fields[i], "C") {
-			n = 2
-		}
-		if i+n >= len(fields) {
+	paths, err := x.landing(ctx, repo, from, bases, changes)
+	if err != nil {
+		return nil, err
+	}
+	return eachPath(paths)
+}
+
+// eachPath is paths sorted and without duplicates, within the bound.
+func eachPath(paths []string) ([]string, error) {
+	slices.Sort(paths)
+	if paths = slices.Compact(paths); len(paths) > maxChangedPaths {
+		return nil, ErrContent
+	}
+	return paths, nil
+}
+
+// mergeBases lists the merge bases of a and b, none when they share no history.
+// The first is the one git compares with when it takes only one.
+func (x *Executor) mergeBases(ctx context.Context, repo, a, b string) ([]string, error) {
+	out, code, err := x.run(ctx, repo, Secret{}, "", "merge-base", "--all", a, b)
+	if err != nil {
+		return nil, err
+	}
+	bases := strings.Fields(out)
+	for _, base := range bases {
+		if !shaRe.MatchString(base) {
 			return nil, ErrContent
 		}
-		for _, p := range fields[i+1 : i+1+n] {
-			if !add(p) {
-				return nil, ErrContent
+	}
+	if (code != 0 && code != 1) || (code == 0) != (len(bases) > 0) {
+		return nil, ErrContent
+	}
+	return bases, nil
+}
+
+// treeChange is one path that differs between two trees, with what git calls the
+// difference: A (added), D (deleted), M (modified) or T (another type of file).
+type treeChange struct{ status, path string }
+
+func pathsOf(changes map[treeChange]bool) []string {
+	paths := make([]string, 0, len(changes))
+	for c := range changes {
+		paths = append(paths, c.path)
+	}
+	return paths
+}
+
+// treeDiff lists what differs between the trees of a and b. A renamed file is
+// its old path deleted and its new one added, however alike the two are.
+func (x *Executor) treeDiff(ctx context.Context, repo, a, b string) (map[treeChange]bool, error) {
+	return x.treeChanges(ctx, repo, "diff-tree", "-r", a, b)
+}
+
+// treeChanges reads what a git command that compares trees prints of them, each change once.
+func (x *Executor) treeChanges(ctx context.Context, repo, command string, args ...string) (map[treeChange]bool, error) {
+	bounded := *x
+	bounded.most = maxCompared
+	out, code, err := bounded.run(ctx, repo, Secret{}, "", append([]string{command, "-z", "--no-renames", "--name-status"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, ErrContent
+	}
+	changes := map[treeChange]bool{}
+	for out != "" { // -z: a status, NUL, its path, NUL
+		status, rest, _ := strings.Cut(out, "\x00")
+		path, next, ended := strings.Cut(rest, "\x00")
+		if status == "" || path == "" || !ended {
+			return nil, ErrContent
+		}
+		if !changes[treeChange{status, path}] { // cloned: a change kept keeps nothing else git printed
+			changes[treeChange{strings.Clone(status), strings.Clone(path)}] = true
+		}
+		out = next
+	}
+	return changes, nil
+}
+
+// mergedPaths lists what merging to changes in from: git makes the merge, as the
+// host will, and every path it leaves different or in conflict counts. made is
+// false when git made none: it does so without a working tree since 2.38.
+func (x *Executor) mergedPaths(ctx context.Context, repo, from, to string) (paths []string, made bool, err error) {
+	// A merge driver is a command, and only a config that is not the managed one names one.
+	if x.CheckManagedConfig(ctx, repo) != nil {
+		return nil, false, ctx.Err()
+	}
+	// What the merge writes goes to a directory of its own, beside the server repository.
+	objects, err := os.MkdirTemp(filepath.Dir(repo), ".merge-")
+	if err != nil {
+		return nil, false, nil
+	}
+	defer os.RemoveAll(objects)
+	if os.Mkdir(filepath.Join(objects, "info"), 0o700) != nil ||
+		os.WriteFile(filepath.Join(objects, "info", "alternates"), []byte(filepath.Join(repo, "objects")+"\n"), 0o600) != nil {
+		return nil, false, nil
+	}
+	merge := *x
+	merge.objects = objects
+	// It prints the merged tree, then the paths in conflict, and exits 1 when there are any.
+	out, code, err := merge.run(ctx, repo, Secret{}, "", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", from, to)
+	if err != nil {
+		return nil, false, err
+	}
+	tree, conflicts, _ := strings.Cut(strings.TrimSuffix(out, "\x00"), "\x00")
+	if (code != 0 && code != 1) || !shaRe.MatchString(tree) {
+		return nil, false, nil
+	}
+	changed, err := merge.treeDiff(ctx, repo, from, tree)
+	if err != nil {
+		return nil, false, err
+	}
+	paths = pathsOf(changed)
+	if conflicts != "" {
+		paths = append(paths, strings.Split(conflicts, "\x00")...)
+	}
+	return paths, true, nil
+}
+
+// mergedPathsAtMost lists, without making the merge, every path merging to can
+// change in from: a clean merge changes a file only where to differs from a merge
+// base, and under the name the file has in from.
+func (x *Executor) mergedPathsAtMost(ctx context.Context, repo, from, to string, bases []string) ([]string, error) {
+	mine := map[treeChange]bool{}
+	for _, base := range bases {
+		changes, err := x.treeDiff(ctx, repo, base, to)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(mine, changes)
+	}
+	return x.landing(ctx, repo, from, bases, mine)
+}
+
+// landing lists the paths that changes, made since bases, can have once they are
+// written on from. Which file of from one it no longer has became is a guess of
+// git's, so once such a file was changed, every file from gained since counts.
+func (x *Executor) landing(ctx context.Context, repo, from string, bases []string, changes map[treeChange]bool) ([]string, error) {
+	paths := pathsOf(changes)
+	edited := map[string]bool{}
+	for c := range changes {
+		edited[c.path] = edited[c.path] || c.status != "D"
+	}
+	gained := map[string]bool{}
+	renamed := false
+	for _, base := range bases {
+		theirs, err := x.treeDiff(ctx, repo, base, from)
+		if err != nil {
+			return nil, err
+		}
+		for c := range theirs {
+			switch c.status {
+			case "A":
+				gained[c.path] = true
+			case "D":
+				renamed = renamed || edited[c.path]
 			}
 		}
-		i += 1 + n
 	}
-	sort.Strings(paths)
+	if renamed {
+		paths = slices.AppendSeq(paths, maps.Keys(gained))
+	}
 	return paths, nil
 }
 
@@ -895,84 +1096,4 @@ func classifyPorcelain(out, ref string) Result {
 		}
 	}
 	return Result{Class: Ambiguous, Reason: "no_status"}
-}
-
-// AddedLines visits only added lines of the exact commit, including a root or
-// merge commit. It reads immutable objects in the managed repository, never a
-// working tree, external diff driver, text conversion, or replacement object.
-func (x *Executor) AddedLines(ctx context.Context, repo, commit string, visit func(path, text string)) error {
-	if err := x.CheckManagedConfig(ctx, repo); err != nil {
-		return err
-	}
-	if _, err := x.CommitTree(ctx, repo, commit); err != nil {
-		return err
-	}
-	args := []string{"--literal-pathspecs", "diff-tree", "--root", "-m", "-r", "--no-commit-id", "--no-renames", "--no-ext-diff", "--no-textconv"}
-	names := append(append([]string{}, args...), "--name-only", "-z", commit, "--")
-	out, code, err := x.readDiff(ctx, repo, names...)
-	if err != nil || code != 0 {
-		return ErrContent
-	}
-	paths := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	if len(paths) > maxChangedPaths {
-		return ErrContent
-	}
-	seen := map[string]bool{}
-	for _, path := range paths {
-		if path == "" || seen[path] {
-			continue
-		}
-		seen[path] = true
-		patchArgs := append(append([]string{}, args...), "--text", "--unified=0", "-p", commit, "--", path)
-		patch, code, err := x.readDiff(ctx, repo, patchArgs...)
-		if err != nil || code != 0 {
-			return ErrContent
-		}
-		var added strings.Builder
-		hunk := false
-		for line := range strings.SplitSeq(patch, "\n") {
-			if strings.HasPrefix(line, "diff --git ") {
-				hunk = false
-			}
-			if strings.HasPrefix(line, "@@ ") {
-				hunk = true
-			}
-			if hunk && strings.HasPrefix(line, "+") {
-				added.WriteString(line[1:])
-				added.WriteByte('\n')
-			}
-		}
-		if added.Len() > 0 {
-			visit(path, added.String())
-		}
-	}
-	return nil
-}
-
-// readDiff bounds untrusted diff output before it can exhaust engine memory.
-func (x *Executor) readDiff(ctx context.Context, repo string, args ...string) (string, int, error) {
-	// #nosec G204 -- pinned executable, literal options and validated operands; no shell.
-	cmd := exec.CommandContext(ctx, x.git, append(guard(""), args...)...)
-	cmd.Dir, cmd.Env = repo, x.closedEnv(Secret{}, repo)
-	cmd.WaitDelay = 5 * time.Second
-	out := diffBuffer{}
-	cmd.Stdout = &out
-	err := x.run1(cmd)
-	if err != nil || out.full || ctx.Err() != nil {
-		return "", 1, ErrContent
-	}
-	return out.buf.String(), 0, nil
-}
-
-type diffBuffer struct {
-	buf  bytes.Buffer
-	full bool
-}
-
-func (b *diffBuffer) Write(p []byte) (int, error) {
-	if len(p) > (16<<20)-b.buf.Len() {
-		b.full = true
-		return 0, io.ErrShortWrite
-	}
-	return b.buf.Write(p)
 }

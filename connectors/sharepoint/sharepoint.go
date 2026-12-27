@@ -42,10 +42,12 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		Surfaces:    []string{"knowledge.document"},
 		ConfigFields: []sdk.ConfigField{
 			{Key: "export_path", Type: sdk.FieldString, Description: "path to a Microsoft Graph driveItem JSON file or a directory of *.json files"},
-			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the Graph app credential (e.g. azure-keyvault:sharepoint#secret); never an inline secret"},
-			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (Microsoft Graph OAuth)"},
+			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the application's client secret (e.g. azure-keyvault:sharepoint#secret), or for a Microsoft Graph access token; never an inline secret"},
+			{Key: "tenant_id", Type: sdk.FieldString, Description: "directory (tenant) ID in Microsoft Entra; needed with a client secret"},
+			{Key: "client_id", Type: sdk.FieldString, Description: "application (client) ID in Microsoft Entra; needed with a client secret"},
+			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (Microsoft Graph)"},
 			{Key: "site_id", Type: sdk.FieldString, Description: "SharePoint site ID for live mode"},
-			{Key: "drive_id", Type: sdk.FieldString, Description: "Drive ID for live mode (optional, defaults to site default drive)"},
+			{Key: "drive_id", Type: sdk.FieldString, Description: "document library (drive) ID for live mode (optional, defaults to the site's default library)"},
 		},
 	}
 }
@@ -127,6 +129,10 @@ type driveItem struct {
 	SensitivityLabel     struct {
 		DisplayName string `json:"displayName"`
 	} `json:"sensitivityLabel"`
+	// Folder, Package (a notebook) and Root are non-nil on what is not a file.
+	Folder  *struct{} `json:"folder"`
+	Package *struct{} `json:"package"`
+	Root    *struct{} `json:"root"`
 	// Deleted is non-nil when the item has been removed (delta responses only).
 	Deleted *struct {
 		State string `json:"state"`
@@ -134,14 +140,21 @@ type driveItem struct {
 }
 
 type graphPermission struct {
-	GrantedToV2 struct {
-		SiteGroup struct {
-			DisplayName string `json:"displayName"`
-		} `json:"siteGroup"`
-		Group struct {
-			DisplayName string `json:"displayName"`
-		} `json:"group"`
-	} `json:"grantedToV2"`
+	GrantedToV2 graphIdentities `json:"grantedToV2"`
+	// GrantedToIdentitiesV2 is who a sharing link was made for.
+	GrantedToIdentitiesV2 []graphIdentities `json:"grantedToIdentitiesV2"`
+	ExpirationDateTime    string            `json:"expirationDateTime"`
+}
+
+type graphIdentities struct {
+	SiteGroup graphIdentity `json:"siteGroup"`
+	Group     graphIdentity `json:"group"`
+	User      graphIdentity `json:"user"`
+}
+
+type graphIdentity struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
 }
 
 // parseExport reads the configured SharePoint export file(s) and maps each

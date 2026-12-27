@@ -30,6 +30,8 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import type { ProvisionedGroupDirectory } from '@/features/edition-slots'
+import { useProvisionedGroups } from '@/features/shared/use-stored-agent-groups'
 import { useAuth } from '@/lib/auth/context'
 import { looksLikeCredential } from '@/lib/credentials'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
@@ -166,6 +168,12 @@ function GovernancePolicyForm({
   const [escalateIn, setEscalateIn] = useState(
     String(approvalSeed.escalate_in_seconds ?? 0),
   )
+  // Business: the group that is asked once the escalation time has passed.
+  const [fallbackGroup, setFallbackGroup] = useState(
+    approvalSeed.fallback_group ?? '',
+  )
+  const groups = useProvisionedGroups(kind === 'approval', 'picker')
+  const escalates = Number(escalateIn) > 0
   const [matchAction, setMatchAction] = useState(
     approvalSeed.match?.action ?? '',
   )
@@ -242,6 +250,8 @@ function GovernancePolicyForm({
       required_approvals: Number(requiredApprovals) || undefined,
       expires_in_seconds: Number(expiresIn) || undefined,
       escalate_in_seconds: Number(escalateIn) || undefined,
+      // A group is asked only after a time: the engine refuses one without it.
+      fallback_group: (escalates && fallbackGroup) || undefined,
       match: {
         ...approvalSeed.match,
         action: matchAction.trim() || undefined,
@@ -577,6 +587,21 @@ function GovernancePolicyForm({
                     onChange={setEscalateIn}
                   />
                 </Field>
+                {escalates && groups.canChoose && (
+                  <Field
+                    className="sm:col-span-3"
+                    label={t('policyEditor.fallbackGroup')}
+                    htmlFor="pol-fallback-group"
+                    description={t('policyEditor.fallbackGroupHint')}
+                  >
+                    <GroupSelect
+                      id="pol-fallback-group"
+                      groups={groups.rows}
+                      value={fallbackGroup}
+                      onChange={setFallbackGroup}
+                    />
+                  </Field>
+                )}
               </div>
             }
           />
@@ -609,5 +634,50 @@ function GovernancePolicyForm({
         </Button>
       </DialogFooter>
     </>
+  )
+}
+
+const NO_GROUP = '__none__'
+
+/** One directory group by its name, or none. A stored value that is not in the list, a
+ * deleted group or a name two groups share, stays selected as it is written. */
+function GroupSelect({
+  id,
+  groups,
+  value,
+  onChange,
+}: {
+  id: string
+  groups: ProvisionedGroupDirectory['rows']
+  value: string
+  onChange: (ref: string) => void
+}) {
+  const { t } = useTranslation('governance')
+  const named = groups.filter(
+    (g) => g.display_name.toLowerCase() === value.toLowerCase(),
+  )
+  const chosen =
+    groups.find((g) => g.id === value) ??
+    (named.length === 1 ? named[0] : undefined)
+  return (
+    <Select
+      value={chosen?.id ?? (value || NO_GROUP)}
+      onValueChange={(v) => onChange(v === NO_GROUP ? '' : v)}
+    >
+      <SelectTrigger id={id}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_GROUP}>
+          {t('policyEditor.fallbackGroupNone')}
+        </SelectItem>
+        {groups.map((g) => (
+          <SelectItem key={g.id} value={g.id}>
+            {g.display_name || g.id}
+          </SelectItem>
+        ))}
+        {value && !chosen && <SelectItem value={value}>{value}</SelectItem>}
+      </SelectContent>
+    </Select>
   )
 }

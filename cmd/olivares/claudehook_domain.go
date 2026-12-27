@@ -46,8 +46,9 @@ func inHookDomain() (bool, error) {
 // hookDomainArgs refuses, in the hook domain, every invocation but `olivares claude-hook`.
 // The domain is entered by running this program from the command domain whatever its
 // arguments, so a codex-hook or the confinement helper would otherwise run with the hook
-// domain's network grant. main calls it before anything else runs. An unreadable context
-// denies every other command too: EACCES/EPERM never means "not in the domain".
+// domain's network grant. main calls it before anything else runs, but for the git guard and the
+// red team's confined process, which open no connection. An unreadable context denies every
+// other command too: EACCES/EPERM never means "not in the domain".
 func hookDomainArgs(args []string) error {
 	inDomain, err := inHookDomain()
 	if len(args) > 0 && args[0] == "claude-hook" {

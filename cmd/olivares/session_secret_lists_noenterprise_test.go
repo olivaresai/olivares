@@ -131,10 +131,10 @@ func TestRemovingAGrantStopsTheSessionStartedUnderItOnTheWiredEngine(t *testing.
 	secretGrantEdition(t, license.EditionEngineer)
 	d := newDepartmentEngine(t)
 	// The stub keeps the environment it was started with, in the folder it runs in.
-	stub := "#!/usr/bin/env python3\nimport json, os, sys\n" +
+	stub := "#!/usr/bin/env python3\nimport json, os, sys\n" + claudeStandInTurns +
 		"open('env.json', 'w').write(json.dumps(dict(os.environ)))\n" +
 		"print(json.dumps({'type':'system','subtype':'init','session_id':'dormant-stub'}), flush=True)\n" +
-		"for line in sys.stdin:\n" +
+		"for line in turns():\n" +
 		"    print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'ok','session_id':'dormant-stub'}), flush=True)\n"
 	if err := os.WriteFile(filepath.Join(d.s.folder, "agent.py"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
@@ -305,6 +305,67 @@ func TestSecretGrantsCLIRefusesASecretWithNoAddress(t *testing.T) {
 		if strings.Contains(text, listedSecretValue) {
 			t.Fatal("a command printed the value")
 		}
+	}
+}
+
+// register with --value-file enters the secret in the organization's store and registers it,
+// so a secret that agents use needs no console; registering again without the file keeps the
+// value, and an empty file changes nothing.
+func TestSecretGrantsRegisterEntersTheValue(t *testing.T) {
+	secretGrantEdition(t, license.EditionEngineer)
+	eng, creds := mcpSecretEngine(t)
+	secretHostsWithoutTheNetwork(eng)
+	raw, err := os.ReadFile(creds[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	elevateSession(t, eng, string(raw))
+	tenant, err := model.ParseTenantID(creds[5])
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := func(value string, args ...string) (string, error) {
+		t.Helper()
+		if value != "none" {
+			file := filepath.Join(t.TempDir(), "value")
+			if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, "--value-file", file)
+		}
+		out, errb, err := execSessionCLI(t, nil, append(append([]string{"secrets", "grants", "register", "env/facturas",
+			"--env", "FACTURAS_TOKEN", "--host", listedSecretHost}, args...), creds...)...)
+		if strings.Contains(out+errb+fmt.Sprint(err), listedSecretValue) {
+			t.Fatal("the command printed the value")
+		}
+		return out + errb, err
+	}
+	stored := func() string {
+		t.Helper()
+		value, err := eng.secretStore.Resolve(t.Context(), tenant, "env/facturas")
+		if err != nil {
+			t.Fatalf("read the organization's secret: %v", err)
+		}
+		return string(value)
+	}
+
+	if out, err := register("\n"); exitcode.From(err) != exitcode.Usage {
+		t.Fatalf("register with an empty file: err=%v out=%q, want exit %d", err, out, exitcode.Usage)
+	}
+	if out, err := register("none"); exitcode.From(err) != exitcode.Conflict {
+		t.Fatalf("register before the value is entered: err=%v out=%q, want exit %d", err, out, exitcode.Conflict)
+	}
+	if out, err := register(listedSecretValue + "\n"); err != nil || !strings.Contains(out, "Registered env/facturas") {
+		t.Fatalf("register with the value: err=%v out=%q", err, out)
+	}
+	if got := stored(); got != listedSecretValue {
+		t.Fatal("the organization's store does not hold the value of the file")
+	}
+	if _, found, err := eng.secretStore.Get(t.Context(), auth.GlobalSecretScope, "env/facturas"); err != nil || found {
+		t.Fatalf("the deployment's store holds env/facturas: found=%v err=%v", found, err)
+	}
+	if out, err := register("none"); err != nil || stored() != listedSecretValue {
+		t.Fatalf("register again without the value: err=%v out=%q", err, out)
 	}
 }
 

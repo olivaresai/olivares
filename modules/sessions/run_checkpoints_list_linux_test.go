@@ -11,16 +11,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
 
-// gitThatCountsAndRefuses puts a stand-in for git first on PATH. It appends each call's
-// arguments to state/calls and runs the real git, except while state/refuse exists: then
-// it refuses every call, as a repository that has become unreadable does.
-func gitThatCountsAndRefuses(t *testing.T, state string) {
+// gitThatRefuses puts a stand-in for git first on PATH. It runs the real git, except while
+// state/refuse exists: then it refuses every call, as a repository that has become
+// unreadable does.
+func gitThatRefuses(t *testing.T, state string) {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
 	if err != nil {
@@ -28,7 +28,6 @@ func gitThatCountsAndRefuses(t *testing.T, state string) {
 	}
 	dir := t.TempDir()
 	script := `#!/bin/sh
-echo "$*" >> '` + state + `/calls'
 if [ -e '` + state + `/refuse' ]; then
   echo "the stand-in git refuses" >&2
   exit 3
@@ -41,19 +40,13 @@ exec '` + realGit + `' "$@"
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// diffTreeCalls counts the diff-tree calls git was given since the log was last emptied.
-func diffTreeCalls(t *testing.T, state string) int {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(state, "calls"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0
-		}
-		t.Fatal(err)
-	}
+// diffTrees counts the diff-tree starts among the gits the engine started. The engine's own
+// record is read, not a file the git writes: a checkpoint git is confined to its repository's
+// directory and can write no log outside it.
+func diffTrees(starts []gitStart) int {
 	n := 0
-	for _, line := range strings.Split(string(raw), "\n") {
-		if strings.Contains(" "+line+" ", " diff-tree ") {
+	for _, g := range starts {
+		if slices.Contains(g.args, "diff-tree") {
 			n++
 		}
 	}
@@ -78,8 +71,9 @@ func filesOf(t *testing.T, v any) []string {
 // still open says its files could not be read, and the session's files are empty, not an
 // error. This is a proof test: the code already degrades, and no test held it.
 func TestTheCheckpointListAnswersWhenTheFolderSnapshotFails(t *testing.T) {
+	checkpointEveryTurn(t)
 	state := t.TempDir()
-	gitThatCountsAndRefuses(t, state)
+	gitThatRefuses(t, state)
 	n := newCheckpointNode(t)
 	n.turn("first", "v2\n")
 	n.turn("second", "v3\n")
@@ -115,8 +109,8 @@ func TestTheCheckpointListAnswersWhenTheFolderSnapshotFails(t *testing.T) {
 // and shows the change. The cost of the first and the second read in a folder of 300
 // files is logged.
 func TestTheCheckpointListKeepsWhatDiffersBetweenTwoSnapshots(t *testing.T) {
-	state := t.TempDir()
-	gitThatCountsAndRefuses(t, state)
+	checkpointEveryTurn(t)
+	starts := recordGitStarts(t)
 	n := newCheckpointNode(t)
 	for i := 0; i < 300; i++ {
 		if err := os.WriteFile(filepath.Join(n.b, "f"+strconv.Itoa(i)+".txt"), []byte("x\n"), 0o600); err != nil {
@@ -126,32 +120,25 @@ func TestTheCheckpointListKeepsWhatDiffersBetweenTwoSnapshots(t *testing.T) {
 	n.turn("first", "v2\n")
 	n.turn("second", "v3\n")
 	n.backgroundPassEnded()
-	read := func() (resp, time.Duration) {
+	// read asks for the list once, and says how many diff-trees that read started.
+	read := func() (resp, int, time.Duration) {
 		t.Helper()
+		before := len(starts())
 		start := time.Now()
 		r := n.h.do(http.MethodGet, n.base+"/checkpoints", n.admin, n.hdr)
 		took := time.Since(start)
 		if r.code != http.StatusOK {
 			t.Fatalf("checkpoints = %d %s", r.code, r.raw)
 		}
-		return r, took
+		return r, diffTrees(starts()[before:]), took
 	}
-	empty := func() {
-		t.Helper()
-		if err := os.Remove(filepath.Join(state, "calls")); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-	}
-
-	empty()
-	one, firstTook := read()
-	if got := diffTreeCalls(t, state); got == 0 {
+	one, got, firstTook := read()
+	if got == 0 {
 		t.Fatalf("the first read ran no diff-tree, so nothing was measured")
 	}
-	empty()
-	two, secondTook := read()
+	two, got, secondTook := read()
 	t.Logf("GET checkpoints in a folder of 301 files: first read %s, second read %s", firstTook, secondTook)
-	if got := diffTreeCalls(t, state); got != 0 {
+	if got != 0 {
 		t.Errorf("the second read of an unchanged folder ran diff-tree %d times, want 0", got)
 	}
 	if one.raw != two.raw {
@@ -161,9 +148,8 @@ func TestTheCheckpointListKeepsWhatDiffersBetweenTwoSnapshots(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(n.b, "a.txt"), []byte("v4\nmore\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	empty()
-	three, _ := read()
-	if got := diffTreeCalls(t, state); got == 0 {
+	three, got, _ := read()
+	if got == 0 {
 		t.Errorf("a read after a change ran no diff-tree: the change cannot have been read")
 	}
 	turns, _ := three.body["turns"].([]any)

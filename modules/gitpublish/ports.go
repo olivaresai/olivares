@@ -153,12 +153,30 @@ type Git interface {
 	// PathsChanged reports whether any CI-configuration path differs.
 	PathsChanged(ctx context.Context, repo, from, to string, paths []string) (bool, error)
 	// ChangedPaths lists the paths of the commit to: those it adds since the
-	// merge base with from, or, without sinceMergeBase, every path whose
-	// content differs between from and to.
+	// merge base with from and any other that merging it into from changes, or,
+	// without sinceMergeBase, every path whose content differs between from and to.
 	ChangedPaths(ctx context.Context, repo, from, to string, sinceMergeBase bool) ([]string, error)
+	// ReplayedPaths lists every path that writing the commits of to again on
+	// from, one after another as a rebase does, can change in from.
+	ReplayedPaths(ctx context.Context, repo, from, to string) ([]string, error)
 	Push(ctx context.Context, r gp.PushRequest) (gp.Result, error)
+	// RemoteHeads lists what every branch and tag of the remote names.
+	RemoteHeads(ctx context.Context, r gp.RemoteRef) ([]string, error)
 	// Fetch feeds commit from a session folder into the server repository.
 	Fetch(ctx context.Context, repo, source, commit string) error
+}
+
+// SecretScanner finds the credentials that a push of commit, in the repository repo, sends to a
+// remote whose branches and tags name published: in every commit the remote does not have,
+// oldest first. With published nil it reads commit alone. An error is no clean result.
+type SecretScanner func(ctx context.Context, repo, commit string, published []string) ([]FoundSecret, error)
+
+// FoundSecret is where a commit adds what looks like a credential.
+type FoundSecret struct {
+	Path string
+	// Commit is the commit that adds it. The module leaves it "" for the published commit
+	// itself: a person amends that one, and rewrites an earlier one.
+	Commit string
 }
 
 // SessionFolders resolves the folder a session run worked in, and asks the
@@ -213,9 +231,10 @@ const (
 
 // GateRequest is the publication about to be made, as a person reviews it: the
 // governed action ("gitpublish." and the effect) and target, a plan hash that
-// binds the exact request (for a push, the ref, commit and tree), and the
-// person who asks. ConsumerID is the operation id (a ship's own), so a retry of
-// one publication re-obtains its grant and a second one never spends it.
+// binds the exact request (for a push, the ref, commit and tree) to who asks
+// for it, and the person who asks. ConsumerID is the operation id (a ship's
+// own), so a retry of one publication re-obtains its grant and a second one
+// never spends it.
 type GateRequest struct {
 	Action, SubjectKind, SubjectRef, PlanHash string
 	Reason, RequestedBy, ConsumerID           string
@@ -224,6 +243,15 @@ type GateRequest struct {
 	// from: the approval is that session's request, decided by its launcher unless a
 	// policy names others. Empty for a target an administrator wrote.
 	SessionRef string
+	// LaunchedBy is the audit actor of the person who launched the session the
+	// publication comes from, when one is known: a policy may require that someone
+	// else approves.
+	LaunchedBy string
+	// Changes lists the paths the publication changes on the host. The gate asks it
+	// only when a policy decides by them. Its error is the publication's own refusal,
+	// and the gate returns it: a change nobody could read is never published for want
+	// of a policy that names it.
+	Changes func(context.Context) ([]string, error)
 }
 
 // GateDecision is the tenant's approval policy and its people's answer. Ref

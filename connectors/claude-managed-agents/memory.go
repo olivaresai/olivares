@@ -26,10 +26,16 @@ type MemoryStore struct {
 // audit stays complete. The connector reads the audit METADATA — the operation, the actor
 // attribution, and whether the version was redacted — never the content body.
 type MemoryVersion struct {
-	ID         string `json:"id"`
-	MemoryID   string `json:"memory_id"`
-	Operation  string `json:"operation"` // create | update | delete
-	Actor      string `json:"actor"`     // best-effort attribution (writes are attributed to the session)
+	ID        string `json:"id"`
+	MemoryID  string `json:"memory_id"`
+	Operation string `json:"operation"` // created | modified | deleted
+	CreatedBy struct {
+		SessionID        string `json:"session_id"`
+		APIKeyID         string `json:"api_key_id"`
+		UserID           string `json:"user_id"`
+		ServiceAccountID string `json:"service_account_id"`
+	} `json:"created_by"` // who made the change; null when the platform did not record it
+	Actor      string `json:"actor"` // actor and session_id: the shape before created_by
 	SessionID  string `json:"session_id"`
 	RedactedAt string `json:"redacted_at"`
 	Redacted   bool   `json:"redacted"`
@@ -45,57 +51,30 @@ func (v MemoryVersion) actorRef() string {
 	if a := redact.Clean(v.Actor); a != "" {
 		return a
 	}
-	if s := redact.Clean(v.SessionID); s != "" {
-		return "session:" + s
+	for _, by := range []struct{ kind, id string }{
+		{"session:", firstNonEmpty(v.CreatedBy.SessionID, v.SessionID)},
+		{"api_key:", v.CreatedBy.APIKeyID},
+		{"user:", v.CreatedBy.UserID},
+		{"service_account:", v.CreatedBy.ServiceAccountID},
+	} {
+		if id := redact.Clean(by.id); id != "" {
+			return by.kind + id
+		}
 	}
 	return "unknown"
 }
 
-type memoryStorePage struct {
-	Data    []MemoryStore `json:"data"`
-	HasMore bool          `json:"has_more"`
-	LastID  string        `json:"last_id"`
-}
-
-type memoryVersionPage struct {
-	Data    []MemoryVersion `json:"data"`
-	HasMore bool            `json:"has_more"`
-	LastID  string          `json:"last_id"`
-}
-
 // fetchMemoryStores lists the workspace's (non-archived) memory stores.
 func (c *client) fetchMemoryStores(ctx context.Context) ([]MemoryStore, error) {
-	var out []MemoryStore
-	after := ""
-	for i := 0; i < c.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		var page memoryStorePage
-		if err := c.getJSON(ctx, "/v1/memory_stores", listQuery("after_id", after), &page); err != nil {
-			return out, err
-		}
-		out = append(out, page.Data...)
-		if !page.HasMore || page.LastID == "" {
-			break
-		}
-		after = page.LastID
-	}
-	return out, nil
+	return listAll[MemoryStore](ctx, c, "/v1/memory_stores")
 }
 
-// fetchMemoryVersions lists a store's most-recent version history (newest first, a single
-// bounded page). It is the immutable audit trail; the connector scans it for redaction /
-// deletion evidence. It deliberately does NOT walk the full history every poll — the recent
-// page surfaces new erasure events; older events were already emitted with their stable
-// (created_at) ObservedAt and de-dup on re-emission.
+// fetchMemoryVersions lists a store's version history. It is the immutable audit trail; the
+// connector scans it for redaction / deletion evidence. It walks the whole retained history:
+// the list is ordered by when a version was WRITTEN, so the redaction of an old version never
+// reaches the first page. Repeated events carry their stable (created_at) time.
 func (c *client) fetchMemoryVersions(ctx context.Context, storeID string) ([]MemoryVersion, error) {
-	var page memoryVersionPage
-	path := "/v1/memory_stores/" + storeID + "/memory_versions"
-	if err := c.getJSON(ctx, path, listQuery("", ""), &page); err != nil {
-		return nil, err
-	}
-	return page.Data, nil
+	return listAll[MemoryVersion](ctx, c, "/v1/memory_stores/"+storeID+"/memory_versions")
 }
 
 // memoryStoreEdge places a memory store under its workspace in the access map.
@@ -137,7 +116,7 @@ func memoryVersionFinding(storeID string, v MemoryVersion, fallbackAt time.Time)
 			OWASPASI:    []string{asiMemoryPoison},
 			OccurredAt:  at,
 		}, true
-	case v.Operation == "delete":
+	case v.Operation == "deleted", v.Operation == "delete":
 		return model.FindingReport{
 			Kind:        findingGovernance,
 			Severity:    model.SeverityInfo,

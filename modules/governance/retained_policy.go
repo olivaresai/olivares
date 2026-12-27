@@ -26,6 +26,9 @@ const (
 	retainedCedarScopeV2 = "cedar-scope-v2"
 	// v3 retains the session permission split semantics; older readers return UNKNOWN.
 	retainedCedarScopeV3 = "cedar-scope-v3"
+	// v4 is written only when groups bind the principal without being its own, whatever else
+	// the request carries; a reader that would replay it without them returns UNKNOWN.
+	retainedCedarScopeV4 = "cedar-scope-v4"
 )
 
 var (
@@ -62,14 +65,17 @@ type retainedCedar struct {
 	// Filtered are the nodes an inheritance filter marked on the target's lineage; the
 	// replay classifies the matching permits against them exactly as the live decision did.
 	Filtered []cedar.EntityUID `json:"filtered,omitempty"`
-	Authored int64             `json:"authored_revision,omitempty"`
-	Managed  int64             `json:"managed_revision,omitempty"`
-	Adopted  int64             `json:"adopted_revision,omitempty"`
+	// Restricting are the groups that bound the principal for what they restrict only; they
+	// are not parents of the principal in Entities.
+	Restricting []cedar.EntityUID `json:"restricting,omitempty"`
+	Authored    int64             `json:"authored_revision,omitempty"`
+	Managed     int64             `json:"managed_revision,omitempty"`
+	Adopted     int64             `json:"adopted_revision,omitempty"`
 }
 
 // captureScopedCedar retains the inputs of one scoped decision. A tenant with no grant policy
 // still has to retain a request an inheritance filter decided, so it retains an empty set.
-func captureScopedCedar(ctx context.Context, state scopedTenantState, em cedar.EntityMap, req cedar.Request, usable bool, marks []cedar.EntityUID) {
+func captureScopedCedar(ctx context.Context, state scopedTenantState, em cedar.EntityMap, req cedar.Request, usable bool, marks, restricting []cedar.EntityUID) {
 	policies := cedar.NewPolicySet()
 	if state.set != nil {
 		policies = state.set.policies
@@ -81,8 +87,11 @@ func captureScopedCedar(ctx context.Context, state scopedTenantState, em cedar.E
 	if _, split := legacySessionRequest(req); split {
 		engine = retainedCedarScopeV3
 	}
+	if len(restricting) > 0 {
+		engine = retainedCedarScopeV4
+	}
 	auth.CaptureAuthorizationInputs(ctx, true, engine, retainedCedar{
-		Policies: policies, Entities: em, Request: req, GrantUsable: usable, Filtered: marks,
+		Policies: policies, Entities: em, Request: req, GrantUsable: usable, Filtered: marks, Restricting: restricting,
 		Authored: state.selection.authored, Managed: state.selection.managed, Adopted: state.selection.adopted,
 	})
 }
@@ -120,16 +129,20 @@ func evaluateRetainedAuthorization(content string, tenant model.TenantID, questi
 	for _, in := range snapshot.Scoped {
 		switch in.Engine {
 		case "none-v1":
-		case retainedCedarScopeV1, retainedCedarScopeV2, retainedCedarScopeV3:
+		case retainedCedarScopeV1, retainedCedarScopeV2, retainedCedarScopeV3, retainedCedarScopeV4:
 			var c retainedCedar
-			if err := json.Unmarshal(in.Inputs, &c); err != nil || c.Policies == nil {
+			if err := json.Unmarshal(in.Inputs, &c); err != nil || c.Policies == nil ||
+				(in.Engine == retainedCedarScopeV4) != (len(c.Restricting) > 0) {
 				return auth.EvidenceUnknown, errors.New("governance: retained Cedar inputs invalid")
 			}
-			evaluate := cedar.Authorize
-			if in.Engine == retainedCedarScopeV3 {
-				evaluate = authorizeCedar
+			var dec cedar.Decision
+			var diag cedar.Diagnostic
+			switch in.Engine {
+			case retainedCedarScopeV1, retainedCedarScopeV2:
+				dec, diag = cedar.Authorize(c.Policies, c.Entities, c.Request)
+			default:
+				dec, diag = authorizeRestricted(c.Policies, c.Entities, c.Request, c.Restricting)
 			}
-			dec, diag := evaluate(c.Policies, c.Entities, c.Request)
 			switch {
 			// A matched forbid is independently established even if an unrelated
 			// permit errored, matching the live typed evaluator's precedence.
@@ -139,7 +152,7 @@ func evaluateRetainedAuthorization(content string, tenant model.TenantID, questi
 				scoped = auth.ScopedDecision{Effect: auth.EffectForbid}
 			case snapshot.Typed != nil && len(diag.Errors) > 0:
 				return auth.EvidenceUnknown, errors.New("governance: retained typed Cedar unknown")
-			case dec == cedar.Allow && c.GrantUsable && grantAtOrBelow(c.Policies, c.Entities, c.Request, c.Filtered):
+			case dec == cedar.Allow && c.GrantUsable && grantAtOrBelow(c.Policies, c.Entities, c.Request, c.Filtered, c.Restricting):
 				scoped = auth.ScopedDecision{Effect: auth.EffectGrant}
 			}
 			scoped.InheritanceFiltered = len(c.Filtered) > 0 && scoped.Effect != auth.EffectForbid

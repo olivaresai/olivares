@@ -33,6 +33,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { roleRank } from '@/lib/auth/rbac'
+import { useKeptForm } from '@/lib/kept-text'
 import { savedViewsApi, savedViewsKeys } from './api'
 import type { SavedView, SavedViewInput } from './types'
 import './i18n'
@@ -241,6 +242,7 @@ function SaveViewDialog({
   onClose: () => void
 }) {
   const { t } = useTranslation('saved-views')
+  const kept = useKeptForm(`saved-view:${featureId}`)
   const { activeTenant } = useAuth()
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
@@ -263,6 +265,7 @@ function SaveViewDialog({
       await queryClient.invalidateQueries({
         queryKey: savedViewsKeys.list(tenant, featureId),
       })
+      kept.forget()
       onClose()
     },
   })
@@ -320,6 +323,7 @@ function SaveViewDialog({
           <Field label={t('save.viewDescription')}>
             {({ id }) => (
               <Textarea
+                kept={kept.field('description')}
                 id={id}
                 value={description}
                 maxLength={500}

@@ -7,6 +7,8 @@
 package main
 
 import (
+	"log/slog"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/runtime/sandboxrt"
 )
@@ -15,6 +17,6 @@ import (
 // withholds modules/redteam. Its registry placeholder registers the red-team tables
 // (modules/schema/redteam) and keeps the refusal the module answered (modules.json
 // refusal): a signed-in call under /v1/m/redteam answers 501 with the Business sentence,
-// and a caller who is not signed in 401. The licensed build constructs the module on the
-// sandbox engine (wire_redteam_enterprise.go).
-func newRedteamModules(*sandboxrt.Engine) []api.Module { return nil }
+// and a caller who is not signed in 401. The licensed build constructs the module on an
+// isolation runtime (wire_redteam_enterprise.go).
+func newRedteamModules(*sandboxrt.Engine, *slog.Logger) []api.Module { return nil }

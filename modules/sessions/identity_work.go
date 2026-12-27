@@ -144,11 +144,24 @@ func (m *Module) SessionActsForAgent(
 	sid string,
 	agentRef string,
 ) (bool, error) {
-	if agentRef == "" || !validCanonicalSID(sid) || m.Data == nil {
+	if agentRef == "" {
 		return false, nil
 	}
-	acts := false
-	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+	driver, _, err := m.SessionAgent(ctx, tenant, sid)
+	if err != nil {
+		return false, err
+	}
+	return driver == agentRef, nil
+}
+
+// SessionAgent reads the agent that runs this canonical session, by the same chain of
+// facts, and whether this server knows the session. A known session with no agent is a
+// person's own.
+func (m *Module) SessionAgent(ctx context.Context, tenant model.TenantID, sid string) (agentRef string, known bool, err error) {
+	if !validCanonicalSID(sid) || m.Data == nil {
+		return "", false, nil
+	}
+	err = m.Data.View(ctx, tenant, func(sc store.Scope) error {
 		target, err := resolveMerge(ctx, sc, sid)
 		if err != nil {
 			return err
@@ -169,13 +182,13 @@ func (m *Module) SessionActsForAgent(
 			}
 			return err
 		}
-		acts = run.String(colRunAgentRef) == agentRef
+		agentRef, known = run.String(colRunAgentRef), true
 		return nil
 	})
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return acts, nil
+	return agentRef, known, nil
 }
 
 // operatedRunRef reads the run ref an operated session was resolved from, and

@@ -92,7 +92,7 @@ func EnsureDataDir(dir string) error {
 		}
 		return nil
 	case errors.Is(err, fs.ErrNotExist):
-		if werr := os.WriteFile(marker, []byte(vcsExclusionHeader+vcsExclusionRule), 0o600); werr != nil {
+		if werr := writeVCSExclusion(marker, os.O_CREATE|os.O_TRUNC, vcsExclusionHeader+vcsExclusionRule); werr != nil {
 			return fmt.Errorf("secure: write VCS exclusion in %s: %w", dir, werr)
 		}
 		return nil
@@ -115,17 +115,25 @@ func excludesEverything(content []byte) bool {
 // appendVCSExclusion adds the rule to an ignore file the operator already had,
 // rather than replacing it: the file is theirs, and the exclusion is ours.
 func appendVCSExclusion(marker string, existing []byte) error {
-	f, err := os.OpenFile(marker, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err //nolint:wrapcheck // caller wraps with the directory
-	}
-	defer func() { _ = f.Close() }()
 	prefix := ""
 	if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
 		prefix = "\n"
 	}
-	_, err = f.WriteString(prefix + "\n" + vcsExclusionHeader + vcsExclusionRule)
-	return err //nolint:wrapcheck // caller wraps with the directory
+	return writeVCSExclusion(marker, os.O_APPEND, prefix+"\n"+vcsExclusionHeader+vcsExclusionRule)
+}
+
+// writeVCSExclusion writes text to the ignore file marker, opened with flags, and never where a link in its
+// place leads: the data directory is the engine's account's, and a command that root runs may be the writer.
+func writeVCSExclusion(marker string, flags int, text string) error {
+	f, err := os.OpenFile(marker, flags|os.O_WRONLY|openNoFollow, 0o600)
+	if err != nil {
+		if info, lerr := os.Lstat(marker); lerr == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link, and nothing is written where it leads: put a file in its place", marker)
+		}
+		return err //nolint:wrapcheck // caller wraps with the directory
+	}
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
 }
 
 // IsRepositoryRoot reports whether dir is the top of a git work tree (or a
@@ -151,7 +159,8 @@ func DataDirVCSWarning(dir string) string {
 
 // writeSecret writes b to path with 0600 permissions, creating parents at 0700.
 // It writes atomically (temp file + rename) so a reader never sees a partial key,
-// and it GUARANTEES the mode rather than requesting it.
+// durably (the file and its directory flushed before it returns, durable.go), and it
+// GUARANTEES the mode rather than requesting it.
 //
 // THE DEFECT THIS CLOSES, measured 2026-08-06 on the sibling `license keygen` and found
 // here by looking for the same shape. `os.WriteFile` applies its perm argument ONLY WHEN
@@ -178,51 +187,33 @@ func writeSecret(path string, b []byte) error { return writeSecretAs(path, b, -1
 // root process writing into a directory a less privileged account owns must not change
 // an owner by name afterwards: that account can put a link to a root file at the name.
 func writeSecretAs(path string, b []byte, uid, gid int) error {
+	return replaceFile(path, b, keyFilePerm, uid, gid)
+}
+
+// replaceFile is writeSecretAs for a file of mode perm, which it has from before it has its name: servers that
+// share a data directory can write the same file at the same moment, and each then checks its mode.
+func replaceFile(path string, b []byte, perm os.FileMode, uid, gid int) error {
 	dir := filepath.Dir(path)
 	if err := EnsureDir(dir); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".olivares-secret-*")
+	// The secret must survive a crash between the write and the rename; without the flush in
+	// stageSecret the rename can be durable while the bytes it published are not, and without
+	// the directory's the rename itself can be undone.
+	tmpName, err := stageSecret(dir, path, b, perm, uid, gid)
 	if err != nil {
-		return fmt.Errorf("secure: stage %s: %w", path, err)
-	}
-	tmpName := tmp.Name()
-	fail := func(format string, a ...any) error {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return fmt.Errorf(format, a...)
-	}
-	if err := tmp.Chmod(keyFilePerm); err != nil {
-		return fail("secure: set mode %04o while staging %s: %w", keyFilePerm, path, err)
-	}
-	if uid >= 0 {
-		if err := tmp.Chown(uid, gid); err != nil {
-			return fail("secure: give %s to %d:%d while staging it: %w", path, uid, gid, err)
-		}
-	}
-	if _, err := tmp.Write(b); err != nil {
-		return fail("secure: write %s: %w", path, err)
-	}
-	// The secret must survive a crash between the write and the rename; without this the
-	// rename can be durable while the bytes it published are not.
-	if err := tmp.Sync(); err != nil {
-		return fail("secure: flush %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("secure: close the staging file for %s: %w", path, err)
-	}
-	if err := assertPerm(tmpName, keyFilePerm); err != nil {
-		_ = os.Remove(tmpName)
 		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("secure: install %s: %w", path, err)
 	}
+	if err := syncDir(dir); err != nil {
+		return err
+	}
 	// The rename preserves the staging file's mode, but asserting it on the FINAL path is
 	// what makes this function's promise checkable from outside.
-	return assertPerm(path, keyFilePerm)
+	return assertPerm(path, perm)
 }
 
 // assertPerm refuses when the file on disk does not carry the mode that was promised.
@@ -251,9 +242,9 @@ func readSecret(path string) ([]byte, error) {
 		return nil, err
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("secure: refusing to read %s: permissions %o are too open (want 0600)", path, info.Mode().Perm())
+		return nil, fmt.Errorf("secure: refusing to read %s: permissions %o are too open (want 0600); repair it with: %s", path, info.Mode().Perm(), RepairCommand(path, keyFilePerm))
 	}
-	return os.ReadFile(path)
+	return readPrivateFile(path, keyFilePerm)
 }
 
 // readSharedSecret reads a SHARED secret file — one provisioned out of band and
@@ -272,7 +263,16 @@ func readSharedSecret(path string) ([]byte, error) {
 	if info.Mode().Perm()&0o007 != 0 {
 		return nil, fmt.Errorf("secure: refusing to read %s: permissions %o are world-readable (mount the Secret at 0400/0440)", path, info.Mode().Perm())
 	}
-	return os.ReadFile(path)
+	return readPrivateFile(path, 0o440)
+}
+
+// readPrivateFile is os.ReadFile, whose refusal for want of permission names the repair.
+func readPrivateFile(path string, mode fs.FileMode) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil, fmt.Errorf("secure: %w; repair it with: %s", err, RepairCommand(path, mode))
+	}
+	return b, err
 }
 
 // fileExists reports whether path exists as a regular file.

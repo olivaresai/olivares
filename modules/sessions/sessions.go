@@ -41,9 +41,8 @@ type Module struct {
 	wikiSkills         func(context.Context, api.ModuleContext, skillset.Target) (skillset.Assignment, error)
 	// folderGuard says which folders a stored grant guards (UseFolderGuard); nil guards none.
 	folderGuard FolderGuard
-	// providerFacts are the tenants whose stored provider assignment this process wrote
-	// under the edition (provider_assignment_fact.go).
-	providerFacts providerAssignmentMemo
+	// holdSweepCancel ends the legal-hold sweep and waits for it (legal_hold_enforce.go).
+	holdSweepCancel func()
 	// controls are the stored controls the composition root registered (stored_controls.go).
 	controls storedControls
 	// ownerNames reads the names of the people who own folders (UseOwnerNames); nil names none.
@@ -136,6 +135,12 @@ type Module struct {
 	managedStopAdmissionTimeout time.Duration
 	// holdGate is the legal-hold gate for folder edits (workspace_records.go); nil = no holds.
 	holdGate HoldGate
+	// holdDetachMu guards post-exit / retry hard-link detachment state per tenant across
+	// EnforceLegalHoldsReport and the background legal-hold sweep.
+	holdDetachMu      sync.Mutex
+	holdDetachPending map[model.TenantID]bool
+	holdSweptFolders  map[model.TenantID]string
+	holdNotDetached   map[model.TenantID][]NotDetachedFile
 	// scheduler drives K3 recurring session schedules (schedule_worker.go).
 	scheduler *ScheduleWorker
 
@@ -143,11 +148,16 @@ type Module struct {
 	// When nil, POST refuses requests that need a host mount or carry smb_password and only
 	// registers folders declared with host_already_mounted=true.
 	netfolderHost NetfolderHost
+	// netfolderStatus reads this host's network folders where no helper does (WithNetfolderStatus).
+	netfolderStatus func(context.Context) (map[string]NetfolderHostStatus, error)
 	// netfolderMountRoot overrides defaultNetfolderMountRoot when configured (e.g. in tests).
 	netfolderMountRoot string
 
 	mu     sync.Mutex
 	cancel func()
+	// follower is this server's part among servers that lead in turn (takeover.go), nil for a
+	// server on its own.
+	follower *follower
 }
 
 var (
@@ -236,50 +246,22 @@ func (m *Module) Init(_ context.Context, host sdk.Host) error {
 // running sessions even when the recovery of waiting launches cannot run. Start
 // never fails over that recovery (RecoverWaitingLaunchesForAllTenants), nor over
 // reading the runs a crashed engine left running as stopped (stopOrphanedRuns).
+//
+// All of it is takeOver, which a server that leads in turn with others runs when its turn comes
+// (follow), and not because it started.
 func (m *Module) Start(ctx context.Context) error {
 	if err := m.checkDependencies(); err != nil {
 		return err
 	}
 	m.reportOptionalDependencies()
-	// Before anything below restores a session: what a killed engine's runs left on disk.
-	m.sweepRunFiles()
-	// Before any run is stopped, resumed, retired or moved, and before any child starts: the
-	// homes a restore moved, then every root of people's homes (startPersonsRoots).
-	m.startPersonsRoots(ctx)
-
-	m.rt.mu.Lock()
-	m.rt.approvalWorkersStopped = false
-	m.rt.followStopped = false
-	m.rt.mu.Unlock()
-	m.rt.starts.reopen()
-	m.terminals.reopen()
-	m.restoreTerminals()
-	m.startSFTP()
 	if m.Data == nil && m.log != nil {
 		m.log.Warn("sessions: started without a data handle; live operation will not persist")
 	}
-	m.startStopSweep()
-	go m.nameRefusedFolders(ctx)
-	// Before the engine's own recovery reads a run as one it died with and resumes it.
-	m.stopRestoredRuns(ctx)
-	m.stopOrphanedRuns(ctx)
-	// Before any run is resumed: what sessions left in a shared provider profile's one
-	// home goes where no session is granted (shared_profile_home.go).
-	m.retireSharedProfileHomes(ctx)
-	// And, once and in the background, what sessions of an earlier version left of a variable the
-	// records say was forwarded, in the homes other people's sessions run in (tool_files_forwarded.go).
-	m.startForwardedValuesMask()
-	// And a subscription seat assigned to several people stays with one person or nobody.
-	m.retireSharedSeats(ctx)
-	// And any pre-upgrade non-owner setup or project-config approval on a person's own
-	// folder stops counting and surfaces a notice to the owner.
-	m.reconcileOwnedFolderApprovals(ctx)
-	// Where the organization's providers are assigned, the store says so from now on, in
-	// every license state (provider_assignment_fact.go).
-	m.recordProviderAssignment(ctx)
-	// Prepare canonical profiles for assigned organization provider keys on installed tools.
-	m.reconcileAssignedProviderProfiles(ctx)
-	m.RecoverWaitingLaunchesForAllTenants(ctx)
+	if m.follow(ctx) {
+		return nil
+	}
+	m.rt.leads.set(nil, false)
+	m.takeOver(ctx, m.sweepRunFiles, func() {})
 	return nil
 }
 
@@ -288,9 +270,10 @@ func (m *Module) Start(ctx context.Context) error {
 // resumes the runs the engine's own stop ended (resumeEngineStoppedRuns). It is best
 // effort: a tenant list or a tenant it cannot read is logged, the other tenants
 // still recover, and the next start or leader promotion tries again. Composition
-// calls it on promotion only after the module has started; Start also calls it.
+// calls it on promotion only after the module has started; takeOver also calls it. While no
+// session may start here (leaderGate) it does nothing: takeOver comes after.
 func (m *Module) RecoverWaitingLaunchesForAllTenants(ctx context.Context) {
-	if m.rt.ApprovalRecoveryTenants == nil {
+	if m.rt.ApprovalRecoveryTenants == nil || m.rt.leads.refusal() != nil {
 		return
 	}
 	tenants, err := m.rt.ApprovalRecoveryTenants(ctx)
@@ -316,10 +299,17 @@ func (m *Module) RecoverWaitingLaunchesForAllTenants(ctx context.Context) {
 // durable rows stay; a later op lazily reconciles an orphan, and resume recovers
 // the conversation), and closes the broker, ending any live SSE streams.
 func (m *Module) Stop(ctx context.Context) error {
+	m.mu.Lock()
+	turns := m.follower
+	m.follower = nil
+	m.mu.Unlock()
+	turns.stop(ctx)
 	if m.rt != nil {
 		// First, before any context the waiting starts hang on ends: each start that waits for
 		// its turn ends as the engine's own stop, and is resumed when the engine starts again.
 		m.rt.starts.shutdown()
+		m.BeginStop(ctx)
+		m.endStartWork() // joined below, with the runs' follow-up work
 	}
 	m.mu.Lock()
 	cancel := m.cancel
@@ -333,14 +323,17 @@ func (m *Module) Stop(ctx context.Context) error {
 		cancel()
 	}
 	if m.rt != nil {
+		m.stopDeferredSettlementWorker()
 		m.stopLimitResumeWorker()
 		m.stopApprovalWorkers(ctx)
 		m.stopPush(ctx)
 		m.stopStopSweep() // end the active kill-switch sweep before tearing down runs
+		m.stopLegalHoldSweep()
 		m.terminals.closeAll("shutdown")
 		m.stopSFTP()
 		stopErr := m.stopAllRuns(ctx)
 		m.awaitRunFollowUps(ctx)
+		turns.finish()
 		m.broker.close()
 		return stopErr
 	}

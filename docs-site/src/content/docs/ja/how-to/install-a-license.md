@@ -27,19 +27,20 @@ Olivares AI Enterprise 契約や 1.0.1<!-- release-fixed --> 以下のバージ�
 | 購入したもの | 届くもの | その扱い |
 |---|---|---|
 | Olivares AI Community | インストールするものはありません | すでに稼働中です。このページの手順は該当しません |
-| Olivares AI Engineer または Olivares AI Business、セルフホスト | 単独のメールで届く**アクティベーションキー**（`OAI-…`）と、ライセンスファイル `olivares-license.key` と顧客ポータルへのリンクを含む 2 通目のメール | [キーで有効化します](#キーで有効化する)。ライセンスファイルは[ライセンスファイルによる方法](#ライセンスファイルによる方法)で使います |
+| Olivares AI Engineer または Olivares AI Business、セルフホスト | **アクティベーションキー**（`OAI-…`）、添付のライセンスファイル `olivares-license.key`、顧客ポータルへのリンクを含む 1 通のメール | [キーで有効化します](#キーで有効化する)。ライセンスファイルは[ライセンスファイルによる方法](#ライセンスファイルによる方法)で使います |
 | Olivares AI Enterprise 契約による Olivares AI Business | 契約の条件に基づく**ライセンスファイル**（`olivares-license.key`） | [ライセンスファイルによる方法](#ライセンスファイルによる方法) |
 
-アクティベーションキーは一度だけ表示されます。紛失した場合は、顧客ポータルで **Licenses** を開き、**Rotate
+アクティベーションキーはこのメールにのみ記載され、再送はできません。紛失した場合は、顧客ポータルで **Licenses** を開き、**Rotate
 activation key** を選びます。ポータルは新しいキーを一度だけ表示し、古いキーは使えなくなります。ライセンスが有効な
 サーバーは、**Also release active server** も選ばない限りライセンスを保持します。キーをコマンドラインで渡したり、
 不要なファイルに保存したりしないでください。下記のコマンドはエコーなしでキーを尋ねます。
 
 ## キーで有効化する
 
-`olivares activate` は Olivares AI Community 1.0.2<!-- release-fixed --> から使えます。それより古いサーバーでは、先に Olivares AI
-Community を更新する（[パッケージからインストール](/ja/how-to/install-from-packages/#6-アップグレード)）か、
-[ライセンスファイルによる方法](#ライセンスファイルによる方法)を使ってください。サーバーには `licenses.olivares.ai` への外向き
+`olivares activate` は Olivares AI Community 1.0.2<!-- release-fixed --> から使えます。1.0.0<!-- release-fixed --> を含む、それより古いバージョンのサーバーでは
+[ライセンスファイルによる方法](#ライセンスファイルによる方法)を使います。お使いのパッケージリポジトリがすでに 1.0.2<!-- release-fixed --> 以降を
+提供している場合は、先に Olivares AI Community を更新し
+（[パッケージからインストール](/ja/how-to/install-from-packages/#6-アップグレード)）、キーで有効化できます。サーバーには `licenses.olivares.ai` への外向き
 HTTPS が必要です。ライセンス版パッケージチャネルもここから提供されます。
 
 サーバー上で:
@@ -174,6 +175,17 @@ sudo olivares activate
   `docker exec -it olivares olivares activate`）。コンテナの再起動は不要です。コマンドがコンテナ内のサーバーを
   自動的にライセンス版ビルドで再起動します（サーバープロセスが動いていない場合は次回起動時にライセンス版ビルドで
   起動します）。リリースは [Docker と Compose](#docker-と-compose) のとおりデータボリュームに保持されます。
+- **Kubernetes**（Olivares AI Business の Helm チャート）: `olivares activate` は実行しません。キーを Secret に入れ、
+  `license.activationKeySecret` に指定します。サーバーは初回起動時にアクティベートします。手順は
+  [Kubernetes で始める](/ja/tutorials/getting-started/kubernetes/) にあります。
+- **Olivares AI Server**: ライセンス用パッケージチャネルを更新し、`olivares-business` をインストールする
+  `olivares-edition.service` を起動します。最後に `Olivares AI Business is active on this Olivares AI Server.`
+  （または Engineer）と表示します。チャネルがまだパッケージを提供していない場合は、サーバーが Olivares AI Community の
+  まま動作していること、その理由、次のコマンドを表示します。ライセンスは入っており、サーバーは 6 時間ごとに再試行します。
+
+終了コード `0` は、このサーバーにライセンスが入ったことを意味します。ライセンス版ビルドへの切り替えが残っている場合は、
+出力が次の手順を示します。切り替えに失敗すると、別の終了コードで終わり、理由を表示します。ライセンスは入ったままなので、
+次回の `sudo olivares activate` にキーは不要です。
 
 コンソールからも行えます。システム管理者としてサインインし、**設定 › エディション** を開き、**ライセンスキーで
 有効化** にキーを貼り付けて **有効化して切り替え** を選びます（組織が求める場合はステップアップ確認を伴います）。
@@ -195,15 +207,18 @@ Olivares AI Business ライセンスでは、モジュールを有効にしま�
 ライセンスがすでに別のサーバーで有効な場合、`activate` は何も変更せず、その旨を表示します。そのサーバーで解放するか、
 `--transfer` でこのサーバーへ移してください（[ライセンスを別のサーバーへ移す](#ライセンスを別のサーバーへ移す)）。
 
-最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルを作成するために[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
+最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルについて[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
 
 ## 後からライセンスを追加したときに有効にするモジュール
 
-最初の起動時に Olivares AI Engineer または Olivares AI Business のライセンスがあるサーバーは、そのエディションのモジュールを
-自動で選択します。後から有効化した Olivares AI Community サーバーのように、最初にライセンスなしでインストールしたサーバーは、
-それまでのモジュールを維持するため、新しいエディションのモジュールが無効のまま残ることがあります。該当するものには
-`capabilities`、`skills`、`claude-policy`（マネージドポリシーファイル）、`eventing`（Webhook。Channels、Inbox、Handoffs にも
-必要です）があります。モジュールが無効の間、コンソールにはそのページが表示されません。
+サーバーは、そのエディションのモジュールを自動で有効にします。ライセンスがすでにある場合は最初の起動時に、後から有効化した
+Olivares AI Community サーバーのように最初にライセンスなしでインストールしたサーバーでは、`olivares activate`、再読み込み、
+または再起動でライセンスを受け取ったときに行います。エディションごとに 1 回だけ行い、モジュールを追加するだけです。その後に
+無効にしたモジュールは、再起動や更新の後も無効のままです。
+
+一部のモジュールが無効のまま残ることもあります。1.0.5<!-- release-fixed --> 以前ですでにライセンスがあったサーバーは、
+管理者が変更した選択を維持します。また `eventing`（Webhook。Channels、Inbox、Handoffs にも必要です）は、セッションが実行中の
+場合、次回の起動を待ちます。モジュールが無効の間、コンソールにはそのページが表示されません。
 
 管理者として CLI でサーバーにサインインし、モジュールを一覧表示します。`RUNNING` が `off` のものが無効です。
 
@@ -270,6 +285,28 @@ sudo zypper --non-interactive update olivares-business
 です。バイナリまたはコンテナのインストールでは、`olivares upgrade --edition business` がアクティベーション自身の
 資格情報で、ダウンロードトークンなしにアップデートを取得します。
 
+出荷時のままのシステムでは、セキュリティリリースも含め、アップデートが自動でインストールされることはありません。
+有効にする方法は[自動更新](/ja/how-to/install-from-packages/#自動更新)を参照してください。
+
+ライセンス版パッケージチャネルは現行リリースとその直前のリリースを保持します。提供を続けるべきでない直前の
+リリースは含まれません。直前のリリースに戻すには、上と同じ順序で、お使いのシステムの行を使用します。
+
+```sh
+sudo apt-get install --allow-downgrades olivares-business=<previous-version>
+```
+
+```sh
+sudo dnf downgrade olivares-business-<previous-version>
+```
+
+```sh
+sudo zypper install --oldpackage olivares-business=<previous-version>
+```
+
+古いリリースは、新しいリリースが移行したデータベースでは起動しません。インストールした後、
+[ロールバック](/ja/how-to/upgrade-and-rollback/#ロールバック)に従って、アップグレード前のバックアップを復元して
+ください。この手順は Olivares AI Server には当てはまりません。Olivares AI Server には専用の復旧手順があります。
+
 ## ライセンスを別のサーバーへ移す
 
 ライセンスは一度に 1 台のサーバーでのみ有効です。
@@ -307,10 +344,14 @@ sudo olivares activate --transfer
 
 上記の `sudo olivares deactivate`（ライセンスファイルによる方法では
 `sudo olivares license uninstall --data-dir /var/lib/olivares --yes`）が戻る方法です。サーバーは Olivares AI Community の
-機能で動き続け、有料のページとルートは `403 edition_required` を返します。データはそのまま残ります。どちらのコマンドも、
+機能で動き続け、有料のルートは作成と変更に `403 edition_required` を返します。データはそのまま残ります。どちらのコマンドも、
 ライセンスが有効にしたアドオン（`licensed-defaults`）を自動で無効にし、次回起動時に解放を監査台帳へ記録します。
 `/etc/olivares/olivares.env` に `OLIVARES_LICENSE` または `OLIVARES_LICENSE_PATH` が設定されている場合、
 `olivares license uninstall` はその行を削除するまで実行を拒否します。
+
+サーバーがライセンス版のビルドで動いている間、データを保存する有料エディションのページは、そのページのアドレスで
+開きます。エディション名を示し、保存されている内容を表示し、削除できます。アクセスマップのように答えを計算するだけの
+ページは、エディション名だけを表示します。
 
 運用者が手動で有効化、昇格、または設定したアドオンはそのまま有効に残り、そのどれかが設定されている間は Olivares AI
 Community のパッケージが起動を拒否します。効いていない保護を効いていると誰も思い込まないためです。拒否メッセージは各アドオン
@@ -319,7 +360,7 @@ Community のパッケージが起動を拒否します。効いていない保�
 つまり手動で有効にしたセルフサービスアドオンを含めて無効にするには
 `sudo olivares enterprise disable full --data-dir /var/lib/olivares --yes` を使います。Enterprise パックのアドオンは対象外
 です）。このコマンドにライセンスは不要で、用意済みの設定を保持したまま、サービスを停止したりエンジンを起動したりせずに数秒で
-完了します。書き込み途中で中断されても、マニフェストはサービスから読める状態を保ちます。
+完了します。書き込み途中で中断されても、マニフェストはサービスから読める状態を保ちます。Olivares AI Community のバイナリにも `olivares enterprise disable` があり、パッケージ切り替え後も有効なアドオンは、そのときサーバーにあるバイナリで無効にできます。そこでは、拒否メッセージが示すアドオンのキー、または `full`（Enterprise パックのアドオンを含め、アクティベーションマニフェスト内のすべてのアドオンを無効にする）を受け付けます。プリセット名やパック名は受け付けず（有効でない名前は `not on` と報告されます）、何かを有効にすることはありません。
 
 Olivares AI Server では、ライセンスを外した後に `sudo systemctl start olivares-edition.service` が戻す切り替えを行います。
 `/etc/olivares/olivares.env` にライセンス変数が残っている場合、手動で有効にしたアドオンが残っている場合、または公開リポジトリ
@@ -331,13 +372,15 @@ Olivares AI Server では、ライセンスを外した後に `sudo systemctl st
 ```sh
 sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
 sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+sudo zypper install --force-resolution "olivares=$(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
 ```
 
-1 行目は Debian と Ubuntu、2 行目は AlmaLinux、Rocky Linux、RHEL、Fedora 用です。公開の `zypper` リポジトリではなく検証済み
-のリリース `.rpm` ファイルから Olivares AI Community をインストールする openSUSE Leap では、
+1 行目は Debian と Ubuntu、2 行目は AlmaLinux、Rocky Linux、RHEL、Fedora、3 行目は openSUSE Leap 用です。
+リリースファイルからインストールし、公開リポジトリを設定していない openSUSE Leap サーバーでは、
 `sudo zypper remove olivares-business` で有料パッケージを削除してから、同じバージョンの検証済み `olivares` リリース `.rpm` を
-インストールします（[パッケージからインストールする](/ja/how-to/install-from-packages/)）。データディレクトリと設定は残りま
-す（openSUSE Leap では変更した `/etc/olivares/olivares.env` が `/etc/olivares/olivares.env.rpmsave` として保存されます）。
+インストールします（[パッケージからインストールする](/ja/how-to/install-from-packages/)）。データディレクトリと設定は残ります。
+openSUSE Leap では、変更した `/etc/olivares/olivares.env` を `zypper` がいったん `/etc/olivares/olivares.env.rpmsave` として
+保存し、`olivares` パッケージが元の場所に戻します。その後もこのファイルが残っている場合は、そこから設定をコピーしてください。
 後で再び有効化するには `sudo olivares activate` を実行すると、ライセンスの既定アドオンも再び有効になります。
 
 ## アンインストールする
@@ -353,9 +396,9 @@ sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-
 と同じく、パッケージを削除しても `/var/lib/olivares`、その設定、監査台帳、鍵は残り、サービスは停止して無効化されます。それら
 も消す場合は [パスを推測せずにアンインストールまたは移行する](/ja/how-to/install-from-packages/#7-パスを推測せずにアンインストールまたは移行する)
 を参照してください。rpm 系のシステム（openSUSE Leap を含む）では、変更した設定ファイルが `/etc/olivares/olivares.env.rpmsave`
-として残るので、そこから設定を書き戻します。後で Debian と Ubuntu でパッケージを再インストールすると、サービスは停止したまま
-で、`sudo systemctl enable --now olivares` で残したデータのまま起動します。rpm 系のシステム（openSUSE Leap を含む）では、初
-回インストールと同じく、パッケージがそのデータのままサービスを有効にして起動します。
+として残ります。後でパッケージを再インストールすると、パッケージはこのファイルを元の場所に戻し、初回インストールと同じく、
+残したデータのままサービスを有効にして起動します。Debian と Ubuntu では、無効にしていたサービスは、パッケージを purge するまで無効のままです。
+実行中でなかった場合は停止したままです。rpm 系のシステムでは、ほかのパッケージと同じく、削除するとこの設定は失われます。
 
 ## ライセンスファイルによる方法
 
@@ -417,22 +460,26 @@ curl -X POST .../v1/console/runtime/reload
 …または、コンソールの再読み込みコントロールを使用します。Alpine のコマンドはサービスを再起動し、それ以外は
 ライセンスをインプレースで再読み込みします。
 
-すでにライセンス版ビルドを実行していて、モジュールの選択が既定のままのサーバーでは、再読み込みによってエディションの
-モジュールも選択されます。これにより `eventing` が有効になる場合、実行中のセッションがなければサーバーは 1 回だけ自動的に
-再起動します。セッションが実行中の場合は何も停止せず、追加されたモジュールはサーバーの次回起動時に開始します。サービスの
-再起動でもライセンスは適用されますが、これらのモジュールは選択されません。
+すでにライセンス版ビルドを実行しているサーバーでは、再読み込みによってエディションのモジュールも有効になります。`eventing` の
+ために、実行中のセッションがなければサーバーは 1 回だけ自動的に再起動します。セッションが実行中の場合は何も停止せず、ほかの
+モジュールはすぐに有効になり、`eventing` はサーバーの次回起動時に開始します。サービスの再起動でも有効になります。
 [後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
 
 ### エンジンが検索する場所と優先順位
 
-すでに別の方法でライセンスを注入している場合、データディレクトリのファイルは 4 つの
-ソースのうち**最も優先順位が低い**ことに注意してください。エンジンは次の順で、上から
-解決します。
+すでに別の方法でライセンスを注入している場合、どのソースが優先されるかに注意してください。
+エンジンは次の順で、上から解決します。
 
-1. `--license <path>`（または構成ファイル内の `LicenseFile`）
-2. `OLIVARES_LICENSE_PATH=<path>`
-3. `OLIVARES_LICENSE=<blob>` — 環境内に直接指定したライセンス
-4. `<data-dir>/license.key` — `license install` が書き込むもの
+1. エンジンを起動するコマンドの `--license <path>`
+2. キーで有効化したサーバー（`olivares activate`）の `<data-dir>/license.key`。サーバー自身がこのファイルを更新します
+3. `OLIVARES_LICENSE_PATH=<path>`
+4. `OLIVARES_LICENSE=<blob>` — 環境内に直接指定したライセンス
+5. それ以外のサーバーの `<data-dir>/license.key` — `license install` が書き込むもの
+
+有効化より優先されるのは `--license` だけです。`olivares activate` は、稼働中のサーバーに、どのライセンスを
+使用しているかを問い合わせます。サービスが `--license` で起動している場合、有効化は保存されますが使用されません。
+コマンドはそのことを伝え、そのライセンスファイルの名前を示し、終了コード 7 で終了します。サーバーを起動する
+コマンドから `--license` を削除し、サーバーを再起動してください。キーを再度入力する必要はありません。
 
 `license install` は、これから書き込むファイルより override が優先されていることを検出できる場合に
 **拒否**します。その override の下にインストールすると、エンジンが決して読まないファイルが残り、
@@ -442,7 +489,7 @@ curl -X POST .../v1/console/runtime/reload
 :::caution[その拒否で検出できるものと、できないもの]
 このコマンドは `OLIVARES_LICENSE_PATH` と `OLIVARES_LICENSE` を**自身のプロセス環境から**読み取ります。
 すでに別プロセスとして
-稼働しているエンジンに渡された `--license` flag（または構成内の `LicenseFile` エントリ）を検出できません。
+稼働しているエンジンに渡された `--license` flag を検出できません。
 `install` と `uninstall` は、そもそも `--license` flag を受け付けません。したがって、サービスが明示的なパスで
 起動されたホストでは、どちらのコマンドも成功終了しながら、エンジンが読み取る内容を何も変更しないことがあります。
 
@@ -478,7 +525,7 @@ sudo olivares license status --data-dir /var/lib/olivares
 `status` はまた、次の有料期間がこのサーバーにどう届くかを `renewed_by` フィールドと `renewal_note` の文で示します。**設定 › エディション** にも **Renewal** として同じ内容が表示されます。
 
 - `service`: このサーバー自身がライセンスサービスでライセンスを更新します。更新されたサブスクリプションは新しいファイルも再インストールも再起動もなしに反映されるため、作業は不要です。
-- `file`: このサーバー上では何もライセンスを更新しません。ライセンスサービスに接続していないか、データディレクトリ外の override からライセンスが渡されています。インストール済みファイルは **Expires** の日付で終了し、新しい期間ごとに更新メールで届く新しいライセンスファイルが必要です。その日付より前にインストールしてください。30 日前からはすべての管理者に通知が表示されます。
+- `file`: このサーバー上では何もライセンスを更新しません。ライセンスサービスに接続していないか、データディレクトリ外の override からライセンスが渡されています。インストール済みファイルは **Expires** の日付で終了します。オンラインで購入したライセンスの更新メールにファイルは付きません。その日付より前に[このサーバーをキーで有効化](#キーで有効化する)すれば、以後はサーバー自身がライセンスを更新します。契約ライセンスでは、新しい期間ごとに新しいライセンスファイルが発行されます。その日付より前にインストールしてください。30 日前からはすべての管理者に通知が表示されます。
 
 ## 3 · Community → Business、インプレース
 
@@ -625,13 +672,13 @@ sudo olivares activate
 バイナリは変更されないままです。その後アトミックに置き換え、以前のバイナリの
 バックアップを保持します。ライセンス版ビルドは Olivares AI Community と同じバージョン番号なので、すでにそのバージョンを
 実行している場合にも使えます。適用せずに計画を確認するには、先に `--check` を実行します。この変更は
-`edition: community -> enterprise` と表示されます。
+`edition: Community -> Business` と表示されます。
 
 ```sh
 olivares upgrade --edition business --check
 ```
 
-サービスを再起動します。その後、まだ無効のモジュールを有効にします。
+サービスを再起動します。その起動時にエディションのモジュールが有効になります。無効のままのものがある場合は、
 [後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
 
 ### Business モジュールを有効にする
@@ -650,9 +697,9 @@ olivares enterprise enable <preset>
 モジュールは半端に有効化せず、準備状態に置きます。`olivares enterprise status` は有効な
 ものを報告します。サインインせずにエンジンのホストで実行する場合は、ライセンスのコマンドと同じくサービスの
 データディレクトリを指定します。deb または rpm のインストールでは
-`sudo olivares enterprise status --data-dir /var/lib/olivares` です。これらのコマンドは**商用バイナリにのみ存在します**。
-`olivares enterprise` がコマンドとして存在しない場合、まだ Olivares AI Community ビルドが稼働して
-おり、上記の切り替えは完了していません。
+`sudo olivares enterprise status --data-dir /var/lib/olivares` です。`olivares enterprise enable` と `olivares enterprise status` は**商用バイナリにのみ存在します**。
+`olivares enterprise status` がコマンドとして存在しない場合、まだ Olivares AI Community ビルドが稼働して
+おり、上記の切り替えは完了していません（Community のバイナリにあるのは、アドオンを無効にする `olivares enterprise disable` だけです）。
 
 コンソールでもファミリーごとに同じことができます。**設定 › エディション** ビューには、
 各ファミリーとオンになっているモジュール数が表示されます。**オンにする** は適用前に同じ diff を
@@ -696,7 +743,7 @@ docker exec -it olivares olivares activate
 
 有効化が拒否された場合は何も変更されません。データボリュームと実行中のサーバーはそのまま残り、コマンドが理由を表示します。
 
-- **キーが認識されませんでした。** ライセンスメールまたはカスタマーポータルでキーを確認してください。
+- **キーが認識されませんでした。** ライセンスメールでキーを確認してください。紛失した場合や置き換えた場合は、カスタマーポータルの **Licenses** で **Rotate activation key** を選び、新しいキーを作成してください。
 - **ライセンスは別のサーバーで有効です。** 別のサーバーで `olivares deactivate` を実行するか、ここで `olivares activate --transfer` を実行してください（30 日間で最大 3 回）。
 - **ライセンスサービスに接続できませんでした。** コンテナには `https://licenses.olivares.ai` への経路が必要です。経路ができたらコマンドを再実行してください。
 - **このバージョンのライセンス版ビルドは利用できません。** ライセンスサービスには、イメージのバージョンのライセンス版ビルドがまだありません。後でコマンドを再実行するか、最新リリースのイメージを使用してください。
@@ -705,7 +752,7 @@ docker exec -it olivares olivares activate
 
 このサーバーのライセンスを解放するには、`docker exec -it olivares olivares deactivate` を実行します。サーバーは Olivares AI Community の機能を提供し、データは引き続き読み取れます。イメージ自身のビルドを再び実行するには、データボリュームから `ota/` を削除してコンテナを再起動してください。
 
-最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルを作成するために[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
+最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルについて[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
 
 ## ライセンスを削除する
 
@@ -719,9 +766,13 @@ sudo olivares license uninstall --data-dir /var/lib/olivares --yes
 `--license` flag は、このコマンドからは見えません。これはコンソール自身の
 `DELETE /v1/console/license` のオフライン側です。
 
-ライセンスを削除しても、実行していたものは**何も無効になりません**。証明を取り下げる
-だけであり、元に戻すまで商用バイナリは商用バイナリとして
-動作し続けます。
+キーで有効化したサーバーでは、代わりに `sudo olivares deactivate` を使ってください。`license uninstall` の後、サーバーは
+約 1 時間以内にライセンスサービスからライセンスを再び取得します。ライセンスは削除されたものの、ライセンスが有効にした
+アドオンを無効化できなかった場合、`license uninstall` は終了コード `7` で終わります。
+
+ライセンスがなくなると、サーバーは Olivares AI Community の機能で動き続けます。有料のページとルートは
+`403 edition_required` を返し、データはそのまま残ります。ライセンス版ビルドは、
+[元に戻す](#olivares-ai-community-に戻る)までインストールされたままです。
 
 ### 組織が保存した制限は維持されます
 
@@ -751,96 +802,25 @@ Olivares AI Business がない場合と同じくアクセスできます。エ�
 
 ## Community からの移行後の Channels、Inbox、Handoffs
 
-新しい SQLite ストアでは、Engineer および Business ビルドは Channels、Inbox、Handoffs 用の 2 つの鍵ファイルを作成します。最初に Olivares AI Community で作成された SQLite ストアにはこれらが存在せず、エンジンは既存のストアにそれらを追加しません。セッションは引き続き開始できますが 3 つのモジュールは無効のままです。`eventing` モジュールが有効な間は、起動のたびにログに記録され、`sudo olivares doctor` は警告 `communication-keyrings` を表示します。このセクションでは、これら 2 つのファイルを 1 回だけ作成します。ここでのコマンドは deb または rpm パッケージインストール向けです。
+Channels、Inbox、Handoffs には、データディレクトリ（パッケージインストールでは `/var/lib/olivares`）に `communication-content-keyring.json` と `communication-cursor-keyring.json` の 2 つの鍵ファイルが必要です。最初に Olivares AI Community としてインストールしたサーバーには、これらのファイルがありません。Olivares AI Engineer と Olivares AI Business は SQLite で、`eventing` モジュールを有効にした最初の起動時に両方のファイルを作成します。手作業で作成するものはありません。古いバージョンでは作成されません。[先に更新してください](#新しいバージョンへアップデートする)。
 
-**最初に `eventing` モジュールを有効にしてください。** **設定 › モジュール** で、または管理者としてサインインして `olivares modules on eventing` を実行します。3 つのモジュールにはこれが必要で、無効の間はログも `olivares doctor` もファイルがないことを知らせません。開始するタイミングは[後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
+**1. `eventing` モジュールを有効にします。** **設定 › モジュール** で、または管理者としてサインインして `olivares modules on eventing` を実行します。3 つのモジュールにはこれが必要です。開始するタイミングは[後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
 
-**次のすべてに該当する場合にのみ新しい鍵を作成してください：**
-
-- ストアが SQLite であり、最初に Olivares AI Community で作成されたこと。
-- このサーバーで、どのエディションやバージョンでも Channels が一度も動作したことがないこと。
-- データディレクトリ（パッケージインストールでは `/var/lib/olivares`）に `communication-content-keyring.json` と `communication-cursor-keyring.json` の両方とも存在しないこと。
-- `/etc/olivares/olivares.env` に `OLIVARES_COMMUNICATION_...` 変数も `OLIVARES_KEY_WRAP` も設定されていないこと（いずれかが設定されている場合、エンジンはデータディレクトリ内のファイルを使用しません）。
-
-それ以外の場合、または不明な場合は、鍵を作成しないでください。古い鍵で封印されたメッセージは新しい鍵では読み取れません。代わりにバックアップから欠損ファイルを復元してください（このセクションの末尾を参照）。
-
-次に `sudo journalctl -u olivares | grep 'staged and not activated'` を実行してください。行が出力された場合は鍵を作成しないでください。このストアは先に有効化が必要であり、鍵を配置するとサーバーがすべてのセッションを拒否します。Olivares AI サポートにお問い合わせください。
-
-**1. サービスを停止してバックアップを取得します。** バックアップのパスフレーズは、バンドルとは別に `root` のみが読み取れるファイルに保管してください。
+**2. サーバーを確認します。**
 
 ```bash
-sudo systemctl stop olivares
-sudo install -d -m 0700 /var/backups/olivares
-sudo olivares dr backup \
-  --data-dir /var/lib/olivares \
-  --out /var/backups/olivares/before-channel-keys.drbundle \
-  --passphrase-file <passphrase-file>
-```
-
-**2. `olivares` アカウントとして両方のファイルを作成します。** このスクリプトは coreutils のみを使用します。いずれかのファイルが既に存在する場合は何も変更せずに停止し、鍵を出力することは決してありません。各キーリングはスクリプト自身の `mktemp` 一時ファイル（`.communication-content-keyring.XXXXXX` および `.communication-cursor-keyring.XXXXXX`）にモード `0600` で書き込まれ、最終ファイル名へハードリンクされた後、スクリプトの `EXIT` トラップで削除されます。
-
-```bash
-sudo -u olivares bash -euo pipefail <<'EOF'
-umask 077
-cd /var/lib/olivares
-if [ -e communication-content-keyring.json ] || [ -e communication-cursor-keyring.json ]; then
-  echo "ERROR: a communication keyring file already exists in /var/lib/olivares" >&2
-  exit 1
-fi
-ver="manual-$(date -u +%Y%m%d)-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
-tmp_content="$(mktemp ./.communication-content-keyring.XXXXXX)"
-tmp_cursor="$(mktemp ./.communication-cursor-keyring.XXXXXX)"
-cleanup_tmp() { rm -f "$tmp_content" "$tmp_cursor"; }
-trap cleanup_tmp EXIT
-{
-  printf '{\n  "format": "olivares.communication-content-keyring.v1",\n'
-  printf '  "current_seal_version": "%s-seal",\n' "$ver"
-  printf '  "current_digest_version": "%s-digest",\n' "$ver"
-  printf '  "keys": [\n'
-  printf '    { "version": "%s-seal", "root_key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" },\n'
-  printf '    { "version": "%s-digest", "root_key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" }\n  ]\n}\n'
-} > "$tmp_content"
-{
-  printf '{\n  "format": "olivares.communication-cursor-keyring.v1",\n'
-  printf '  "current_kid": "%s-cursor",\n' "$ver"
-  printf '  "keys": [\n'
-  printf '    { "kid": "%s-cursor", "key_base64": "' "$ver"
-  head -c 32 /dev/urandom | base64 -w0
-  printf '" }\n  ]\n}\n'
-} > "$tmp_cursor"
-chmod 0600 "$tmp_content" "$tmp_cursor"
-ln "$tmp_content" communication-content-keyring.json
-if ! ln "$tmp_cursor" communication-cursor-keyring.json; then
-  rm -f communication-content-keyring.json
-  exit 1
-fi
-EOF
-sudo stat -c '%n mode=%a owner=%U:%G' \
-  /var/lib/olivares/communication-content-keyring.json \
-  /var/lib/olivares/communication-cursor-keyring.json
-```
-
-両方の行が `mode=600 owner=olivares:olivares` で終わる必要があります。
-
-**3. サービスを起動して確認します。**
-
-```bash
-sudo systemctl start olivares
 sudo olivares doctor
 ```
 
 エンジンが応答するまで少し時間がかかります。`livez`、`readyz`、または `store` が失敗した場合は、少し待ってから `sudo olivares doctor` を再実行してください。`communication-keyrings` に関する結果は、これら 3 つがすべて成功したときにのみ有効です。
 
-`olivares doctor` に `communication-keyrings` が表示されなくなっている必要があります。その後 Channels を開き、メッセージを送信して読み戻し、セッションを開始してください。必ずセッションを開始してください。ファイルが存在してもエンジンがそれを使用できない場合、すべてのセッションが拒否されます。
+`olivares doctor` に `communication-keyrings` が表示されないことを確認してください。その後 Channels を開き、メッセージを送信して読み戻し、セッションを開始してください。
 
-**4. 新しいバックアップを取得して検証します。** これには両方の鍵ファイルが含まれます。大切に保管してください。ファイルを失いバックアップもない場合、それらで封印されたメッセージは二度と読み取れません。
+**3. 新しいバックアップを取得して検証します。** これには両方の鍵ファイルが含まれます。大切に保管してください。ファイルを失いバックアップもない場合、それらで封印されたメッセージは二度と読み取れません。バックアップのパスフレーズは、バンドルとは別に `root` のみが読み取れるファイルに保管してください。
 
 ```bash
 sudo systemctl stop olivares
+sudo install -d -m 0700 /var/backups/olivares
 sudo olivares dr backup \
   --data-dir /var/lib/olivares \
   --out /var/backups/olivares/after-channel-keys.drbundle \
@@ -851,9 +831,19 @@ sudo olivares dr verify \
 sudo systemctl start olivares
 ```
 
+**サーバーが鍵を作成しない場合。** ある鍵で封印されたメッセージは、別の鍵では読み取れません。そのため、サーバーは両方のファイルを作成するか、どちらも作成しないかのいずれかで、既存のファイルを置き換えることはありません。次の場合は作成しません。
+
+- 2 つのファイルのうち一方が既に存在する場合：もう一方をバックアップから復元してください。
+- このサーバーに既にチャネルがある場合（削除された組織のものを含む）：両方のファイルをバックアップから復元してください。
+- `/etc/olivares/olivares.env` に `OLIVARES_COMMUNICATION_...` 変数または `OLIVARES_KEY_WRAP` が設定されている場合：エンジンはデータディレクトリの鍵ファイルを使用しません。
+- ストアが PostgreSQL の場合、またはサーバーが 1 つのデータリージョンだけを担当する場合。
+- ストアがまだチャネルを使用できる状態にない場合：鍵があると、サーバーはすべてのセッションを拒否します。Olivares AI サポートにお問い合わせください。
+
+どちらのファイルもなく、これらの変数も設定されていない場合、理由はログに記録されます：`sudo journalctl -u olivares -b | grep 'were not created'`。このとき `sudo olivares doctor` は警告 `communication-keyrings` を表示します。
+
 **この後にセッションが拒否される場合。** エンジンは起動しますが、Channels、Inbox、Handoffs は無効のままで、すべての新しいセッションは HTTP `503` と `session communication readiness is not effective; launch denied` で失敗します。これは、2 つのファイルのうち 1 つしかない場合、`olivares` アカウントがいずれかを読み取れない場合、パーミッションが `0400`、`0440`、`0600`、`0640` 以外の場合、またはファイルが空か有効なキーリングでない場合に発生します。その際、`sudo olivares doctor` は終了コード 1 で失敗し、ファイル名と理由を示します。原因はログにも出力されます：`sudo journalctl -u olivares -b | grep 'custody is unavailable'`。`olivares doctor` がファイルは有効だが準備未完了という警告のみを表示し、ログに `staged and not activated` と記録されている場合は、下記の手順で変更を元に戻し、Olivares AI サポートにお問い合わせください。
 
-**元に戻すには（チャネルがまだ 1 つも存在しない場合のみ）：** サービスを停止し、両方のファイルを `/var/lib/olivares` から移動してから、サービスを起動します。セッションは再び開始でき、Channels は無効のままになります。
+**元に戻すには（チャネルがまだ 1 つも存在しない場合のみ）：** サービスを停止し、両方のファイルを `/var/lib/olivares` から移動してから、サービスを起動します。セッションは再び開始でき、Channels は無効のままになります。チャネルを使用できる状態のストアでは、この起動時に両方のファイルが再び作成されます。
 
 **バックアップから欠損した鍵ファイルを復元するには、** そのファイルを保持している最新のバックアップを使用します。以下のコマンドはバックアップを別のディレクトリに展開し、欠損しているファイルだけを戻します。既に存在する鍵ファイルは上書きしません。ファイルが存在しても破損している場合は、先に `/var/lib/olivares` から移動してください。ディスクにはストアと登録済みフォルダの 2 つ目のコピーを収める空き容量が必要です。
 

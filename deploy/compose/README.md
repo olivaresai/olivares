@@ -18,7 +18,7 @@ grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
 docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
 ```
 
-The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`, the one the packages print. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
+The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
 
 Then, without a shell, these four commands are the whole operator surface:
 
@@ -59,6 +59,36 @@ replacement without a restart:
 
 ```sh
 docker compose -f deploy/compose/docker-compose.yml exec olivares olivares first-boot --new-token
+```
+
+### Choose the setup token
+
+A platform that generates values can show the token to the person who installs, so that nobody
+looks for it in the log. Set at least 32 random characters, for example from
+`openssl rand -hex 32`, as `OLIVARES_SETUP_TOKEN` in `deploy/compose/.env`. The server then
+prints no token. It refuses to start with a short or guessable one, and it no longer reads the
+setting when the first account exists.
+
+A person who administers Docker can read a variable with `docker inspect`. To keep the token in
+a file, write one that the engine's user, UID 65532, can read:
+
+```sh
+sudo install -d /srv/olivares
+openssl rand -hex 32 | sudo install -o 65532 -g 65532 -m 0400 /dev/stdin /srv/olivares/setup-token
+```
+
+Then name it in a Compose secret, in an override file of your own:
+
+```yaml
+services:
+  olivares:
+    environment:
+      OLIVARES_SETUP_TOKEN_FILE: /run/secrets/olivares_setup_token
+    secrets:
+      - olivares_setup_token
+secrets:
+  olivares_setup_token:
+    file: /srv/olivares/setup-token
 ```
 
 **Compose readiness contract.** The image carries `olivares readyz`,
@@ -197,6 +227,43 @@ The container's health check follows the certificate the engine serves, so it st
 with yours: the engine publishes the chain it serves at `/var/lib/olivares/public/tls.crt`
 and the probe trusts that file.
 
+## Behind a reverse proxy that terminates TLS
+
+A proxy in a container on the same Docker host can hold the certificate and connect to the
+engine over plain HTTP: your own Traefik, nginx or Caddy, or the proxy of a platform such as
+Dokploy, Coolify or Easypanel. `docker-compose.proxy.yml` is the stack for that. It is a
+complete file, used in place of `docker-compose.yml`:
+
+```sh
+OLIVARES_PUBLIC_URL=https://olivares.example.com \
+  docker compose -f deploy/compose/docker-compose.proxy.yml up --wait --wait-timeout 120
+docker network connect olivares_default <proxy container>
+```
+
+Send the domain to `http://olivares:8443`. In a platform, choose this file from the repository,
+send your domain to the service `olivares`, port 8443, over HTTP, and set `OLIVARES_PUBLIC_URL`
+to the `https://` address of the domain.
+
+- **It publishes no port. Do not add one.** Passwords and tokens cross 8443 and 8444 without
+  encryption, so only the containers on the networks of the stack may reach them.
+- The engine refuses to start this way if `OLIVARES_PUBLIC_URL` does not start with `https://`.
+- `OLIVARES_LOGIN_TRUSTED_PROXIES` names the networks that a proxy connects from. The default in
+  this file is every private range that Docker uses. When you know the network of the proxy, set
+  its range. If the proxy connects from another address, sign-in is refused with the reason, and
+  the engine's log names the address to add.
+- If people open the console from private addresses, such as a company network or a VPN, set
+  `OLIVARES_LOGIN_TRUSTED_PROXIES` to the network of the proxy only. The default trusts every
+  private range, so a browser in one of them could choose the address that its failed sign-ins
+  count against. Make the proxy replace `X-Forwarded-For` too; in nginx:
+  `proxy_set_header X-Forwarded-For $remote_addr;`.
+- The Postgres, backup and agentops overrides layer on this file as on `docker-compose.yml`.
+- Collectors on other machines need the gRPC port. Send it through the proxy too, as HTTP/2
+  without TLS (h2c) to `olivares:8444`.
+
+To keep the TLS of the engine between the two, use `docker-compose.yml` with
+`OLIVARES_BIND=127.0.0.1` and a proxy on the host:
+[Change the port and the certificate](../../docs-site/src/content/docs/how-to/change-port-and-certificate.md#behind-a-reverse-proxy).
+
 ## Agent tools and first-session resources
 
 The engine and its child tools share a ceiling of **4 GiB RAM** and the host's
@@ -330,11 +397,14 @@ sessions, do one of these:
 
 ## Session confinement on AppArmor hosts
 
-On Linux hosts that mediate `userns_create`, Docker's `docker-default` AppArmor profile
-can refuse the user namespace needed by a provider-bound Claude Code or Codex session.
-The engine stays healthy, but starting the session fails before it reaches the project.
-Load the shipped Docker-default-derived profile with an AppArmor 4 parser **on the Docker
-daemon host**, then select it before `up`:
+Where Docker uses AppArmor (Debian and Ubuntu, among others), its `docker-default` profile
+refuses every mount in the container, and on hosts that mediate `userns_create` (Debian 13,
+Ubuntu 24.04 and later) also the user namespace every session needs: there the engine stays
+healthy, but starting a session fails before it reaches the project. From Docker 29.5 that
+profile allows the user namespace: one person's sessions start, and no session starts when the
+server has a second person. Some platforms install an older Docker. A platform that creates the
+container from a template cannot load a profile, so do this step on its host yourself. Load the shipped
+Docker-default-derived profile **on the Docker daemon host**, then select it before `up`:
 
 ```sh
 set -e
@@ -344,25 +414,29 @@ export OLIVARES_APPARMOR_PROFILE=olivares-sessions
 docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
 ```
 
-The README install block checks the kernel's AppArmor namespace feature mask. Hosts
-without this mediation keep `docker-default`. Profile load errors must be fixed before
-`up`; a selected but unloaded profile makes Docker refuse to create the container.
+The README install block asks Docker whether it uses AppArmor
+(`docker info --format '{{.SecurityOptions}}'`) and takes this step only then. Profile load
+errors must be fixed before `up`; a selected but unloaded profile makes Docker refuse to
+create the container.
 The installed file lets AppArmor load it again at boot. For later `up` commands, keep
 the export or set `OLIVARES_APPARMOR_PROFILE=olivares-sessions` in the Compose environment.
 If you use a remote Docker context, install/load it on that daemon's host and set the
-variable on the client; the client's feature mask describes only its own kernel.
+variable on the client.
 
 The profile retains [Docker's default AppArmor rules](https://github.com/moby/moby/blob/v26.1.5/profiles/apparmor/template.go)
-and adds `userns` and `mount` (the session helper's read-only bind mounts of a folder's Git
+and adds `mount` (the session helper's read-only bind mounts of a folder's Git
 hooks and configuration, and the `/proc`, `/dev/shm` and `/dev/pts` of a session's own on a
 server of two or more people, each inside the session's own mount namespace), with the profile
-and daemon signal peer names fixed for this deployment. It also refuses the paths Docker masks
+and daemon signal peer names fixed for this deployment. It names the AppArmor 3.0 feature set,
+so AppArmor 3 and 4 both load it, and neither keeps the engine from creating a session's user
+namespace. It also refuses the paths Docker masks
 in a container: Compose starts the engine with `systempaths=unconfined`, because the kernel
 refuses a session a `/proc` of its own while entries of the container's `/proc` are covered.
 `SECURITY.md` lists what was measured with the profile and without it. A host that keeps
-`docker-default` refuses every mount of that view: there a session on a server of two or more
-people is not started, and the refusal names this profile. The profile needs an AppArmor 4
-parser; a Docker host with AppArmor 3 is not supported for two or more people.
+`docker-default` refuses every mount: there a session on a server of two or more people is not
+started, and the refusal names this profile. On a server of one person, where the host still
+allows user namespaces, sessions start with less confinement, and the engine's log,
+`olivares doctor` and the console name this profile as the remedy.
 A daemon confined under a custom AppArmor profile needs that profile as an additional
 `signal (receive)` peer. This permission applies to every process in the engine container;
 it does not change the session's own Landlock or seccomp filters. Keep the non-root user,

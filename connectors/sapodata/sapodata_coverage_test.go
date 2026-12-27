@@ -5,6 +5,7 @@ package sapodata
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,7 +69,7 @@ func TestSAPODataLiveClientHelpersCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newLiveClient default: %v", err)
 	}
-	if lcDefault.authScheme != "basic" || lcDefault.baseURL != "https://sap.example.com" || lcDefault.servicePath != "/odata" {
+	if lcDefault.baseURL != "https://sap.example.com" || lcDefault.servicePath != "/odata" {
 		t.Errorf("unexpected defaults: %+v", lcDefault)
 	}
 	if got := lcDefault.entitySet(); got != "EntitySet" {
@@ -79,27 +80,6 @@ func TestSAPODataLiveClientHelpersCoverage(t *testing.T) {
 	}
 	if got, err := lcDefault.entityPath("Materials('M1')"); err != nil || got != "Materials('M1')" {
 		t.Errorf("entityPath parens = (%q, %v), want Materials('M1')", got, err)
-	}
-
-	// setAuth branches: empty token, basic, oauth2_btp.
-	authTests := []struct {
-		name   string
-		scheme string
-		token  string
-		want   string
-	}{
-		{name: "empty token", scheme: "basic", token: "", want: ""},
-		{name: "basic", scheme: "basic", token: "abc", want: "Basic abc"},
-		{name: "oauth2_btp", scheme: "oauth2_btp", token: "tok", want: "Bearer tok"},
-	}
-	for _, tc := range authTests {
-		t.Run(tc.name, func(t *testing.T) {
-			req, _ := http.NewRequest(http.MethodGet, "https://sap.example.com/test", nil)
-			(&liveClient{authScheme: tc.scheme, token: tc.token}).setAuth(req)
-			if got := req.Header.Get("Authorization"); got != tc.want {
-				t.Errorf("Authorization = %q, want %q", got, tc.want)
-			}
-		})
 	}
 
 	// validateDeltaLink branches.
@@ -230,7 +210,7 @@ func TestSAPODataLiveDeletionsFallbacksAndErrorsCoverage(t *testing.T) {
 	if _, err := errSrc.Fetch(context.Background(), "M1"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Errorf("Fetch HTTP 500 err = %v", err)
 	}
-	if _, err := errSrc.FetchACL(context.Background(), "M1"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
+	if _, err := errSrc.FetchACL(context.Background(), "M1"); !errors.As(err, new(contentsource.ReadersUnknown)) || !strings.Contains(err.Error(), "HTTP 500") || contentsource.Refused(err) {
 		t.Errorf("FetchACL HTTP 500 err = %v", err)
 	}
 

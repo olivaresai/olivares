@@ -17,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestAgentSummaryAndMessagesWorkForStoppedOpenCodeExportAndRefuseSecrets(t *testing.T) {
@@ -241,4 +242,71 @@ func TestABusyToolHomeIsOneAnswerOnEveryRoute(t *testing.T) {
 			})
 		}
 	})
+}
+
+// The routes that run a tool to read its home (the model list, a handoff, the agents' read of a
+// session's messages, the attach stream's history) answer for the server and not for the tool while
+// this server has not taken over yet: 503 with Retry-After, and the stream waits and reads again. On a
+// server that does not lead they answer that it does not. The tool runs on neither.
+func TestAServerThatMayNotRunAToolSaysSoOnEveryRouteThatReadsItsHome(t *testing.T) {
+	const busy = "this server has just taken over; try again in a moment"
+	for _, tc := range []struct {
+		name             string
+		why              error
+		code, retryAfter string
+		waits            int
+		shown            string // what the stream says at its end
+	}{
+		{"it has not taken over yet", takingOver(busy), "module_error", "10", historyBusyTries - 1, busy},
+		{"another server leads", store.ErrNotLeader, "not_leader", "", 0, "is read on the server that leads"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, runner := openCodeExportFixture(t, 0)
+			rec, err := f.m.loadRun(t.Context(), f.tenant, f.runRef)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.m.rt.leads.wait = 20 * time.Millisecond
+			f.m.rt.leads.set(tc.why, tc.retryAfter != "")
+			refused := func(route string, code int, header http.Header, raw string, words ...string) {
+				t.Helper()
+				if code != http.StatusServiceUnavailable || header.Get("Retry-After") != tc.retryAfter || !strings.Contains(raw, `"`+tc.code+`"`) {
+					t.Errorf("%s answered %d Retry-After %q %s; want 503, Retry-After %q, %s", route, code, header.Get("Retry-After"), raw, tc.retryAfter, tc.code)
+				}
+				for _, w := range words {
+					if !strings.Contains(raw, w) {
+						t.Errorf("%s does not say %q: %s", route, w, raw)
+					}
+				}
+			}
+			base := "/v1/m/sessions"
+			r := f.h.doJSON("GET", base+"/provider-profiles/"+rec.String(colRunProfileID)+"/models?refresh=true", f.admin, nil, f.hdr)
+			refused("the model list", r.code, r.header, r.raw)
+			r = f.h.doJSON("GET", base+"/runs/"+f.runRef+"/handoff", f.admin, nil, f.hdr)
+			refused("the handoff's preview", r.code, r.header, r.raw)
+			var words []string
+			if tc.retryAfter != "" {
+				words = []string{busy, "the session was stopped and can be resumed"}
+			}
+			r = f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b})
+			refused("the handoff", r.code, r.header, r.raw, words...)
+
+			f.m.rt.dropLive(f.tenant, f.runRef)
+			if rec, err = f.m.loadRun(t.Context(), f.tenant, f.runRef); err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.m.agentRunMessages(t.Context(), f.tenant, rec, messageQuery{all: true, text: true, limit: messagesTextPageMax})
+			w := httptest.NewRecorder()
+			writeRunErr(w, httptest.NewRequest(http.MethodGet, "/", nil), err)
+			refused("the agents' read", w.Code, w.Header(), w.Body.String())
+
+			r = f.h.doJSON("GET", base+"/runs/"+f.runRef+"/attach?history=1", f.admin, nil, f.hdr)
+			if n := strings.Count(r.raw, "event: history_wait"); n != tc.waits || !strings.Contains(r.raw, tc.shown) {
+				t.Errorf("the stream waited %d times, want %d, and must end with %q: %s", n, tc.waits, tc.shown, r.raw)
+			}
+			if len(runner.specs) != 0 {
+				t.Errorf("the tool ran %d times", len(runner.specs))
+			}
+		})
+	}
 }

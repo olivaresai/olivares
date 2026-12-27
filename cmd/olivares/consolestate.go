@@ -49,6 +49,8 @@ type consoleState struct {
 	// from the residue of one that ended a week ago. It is informational: this
 	// file does not prove a process is running, and first-boot says so.
 	BootedAt time.Time `json:"booted_at"`
+	// Server is the host that started: servers that share a data directory share the record.
+	Server string `json:"server,omitempty"`
 	// Browse is the address the banner printed: the declared one when the
 	// operator declared one, otherwise the bind made openable.
 	Browse string `json:"browse"`
@@ -74,14 +76,30 @@ type consoleState struct {
 	// SELinux enforces, the policy package is installed and the engine is not in olivares_t (selinux_confinement.go).
 	SELinux           string `json:"selinux,omitempty"`
 	SELinuxUnconfined bool   `json:"selinux_unconfined,omitempty"`
+	// SetupTokenFrom is the setting the deployment's own setup token came from at this boot, empty when the
+	// server made the token. It names the setting, never the token.
+	SetupTokenFrom string `json:"setup_token_from,omitempty"`
+	// NotListening is each optional part this start left out, because it could not listen on
+	// the address the part's setting gives (acquireServeListeners). olivares doctor reads it.
+	NotListening []partNotListening `json:"not_listening,omitempty"`
+}
+
+// partNotListening is an optional part of the server that does not listen, the setting that
+// gives its address, and the cause.
+type partNotListening struct {
+	Part    string `json:"part"`
+	Setting string `json:"setting"`
+	Cause   string `json:"cause"`
 }
 
 // newConsoleState builds the record from the resolved address. It takes the
 // consoleAddress AFTER withPlan, because the advice is only complete then.
 func newConsoleState(addr consoleAddress, listen, grpcListen string, insecure bool) consoleState {
+	server, _ := os.Hostname()
 	state := consoleState{
 		Version:    consoleStateVersion,
 		BootedAt:   time.Now().UTC(),
+		Server:     server,
 		Browse:     addr.URL(),
 		Declared:   addr.Declared,
 		Listen:     listen,
@@ -89,6 +107,8 @@ func newConsoleState(addr consoleAddress, listen, grpcListen string, insecure bo
 		Container:  addr.Container,
 		Insecure:   insecure,
 		Advice:     addr.AdviceAfterAddresses,
+
+		SetupTokenFrom: addr.SetupTokenFrom,
 	}
 	for _, a := range addr.Reachable {
 		state.Addresses = append(state.Addresses, a.Origin)

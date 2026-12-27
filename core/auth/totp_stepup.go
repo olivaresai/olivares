@@ -47,7 +47,9 @@ func (a *Authenticator) StepUpWithTOTP(ctx context.Context, actor Principal, cod
 	}
 	// The freshness port may refuse the step-up; asked before any transaction.
 	if err := a.requireFresh(ctx, actor.UserID); err != nil {
-		a.auditStepUpFailure(ctx, actor, "totp", "rights_data_stale")
+		if reason, refused := freshnessReason(ctx, err); refused {
+			a.auditStepUpFailure(ctx, actor, "totp", reason)
+		}
 		return err
 	}
 	var user model.User

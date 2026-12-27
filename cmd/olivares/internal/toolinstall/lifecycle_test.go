@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,6 +65,39 @@ func TestRemoveReleaseRequiresAdmissionAndKeepsOtherVersions(t *testing.T) {
 		if _, err := f.engine.Remove(context.Background(), f.root, "claude", v, func(Installed) (func(), error) { return func() {}, nil }); err == nil {
 			t.Fatalf("unsafe or absent version %q admitted", v)
 		}
+	}
+}
+
+// The last installed release comes first, whatever its number: it is the one a session starts
+// that no version selection covers. Releases installed at the same moment go by their number.
+func TestInstalledReleasesPutsTheLastInstalledFirst(t *testing.T) {
+	f := newFixture(t)
+	at := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
+	f.engine.now = func() time.Time { return at }
+	const sameMoment = "2.1.260"
+	for _, step := range []struct {
+		version string
+		after   time.Duration
+	}{{fxVersion2, 0}, {fxVersion, time.Hour}, {sameMoment, 0}} {
+		at = at.Add(step.after)
+		f.publish(step.version)
+		if _, _, err := f.install(step.version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	releases, err := f.engine.InstalledReleases(t.Context(), f.root, "claude")
+	var order []string
+	for _, in := range releases {
+		order = append(order, in.Version)
+	}
+	if want := []string{fxVersion, sameMoment, fxVersion2}; err != nil || !slices.Equal(order, want) {
+		t.Fatalf("releases = %v (%v), want %v", order, err, want)
+	}
+	if latest, ok, err := f.engine.LatestInstalled(t.Context(), f.root, "claude"); err != nil || !ok || latest.Version != fxVersion {
+		t.Fatalf("latest = %+v %v %v, want %s", latest, ok, err, fxVersion)
+	}
+	if none, err := f.engine.InstalledReleases(t.Context(), f.root, "codex"); err != nil || len(none) != 0 {
+		t.Fatalf("releases of a tool that is not installed = %+v (%v)", none, err)
 	}
 }
 

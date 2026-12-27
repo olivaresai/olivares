@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -41,21 +42,62 @@ func invisibleInName(r rune) bool {
 		unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
-// A name is held by every session that is not cleaned and carries it: a name
-// picks one session, the rule `session start` and `session rename` always kept
-// in the CLI. A cleaned session holds nothing, so its name is free again, as the
-// CLI's freeSessionNames allows. The check reads through the caller's own scope,
-// so a workspace-confined writer holds names within its workspace only: probing
-// the whole tenant from a confined context would tell it names it cannot see.
-// A member lists only their own sessions, so a name held by another person's
-// session is refused although the member never saw it: the CLI takes that
-// refusal as a taken name and offers the next one.
+// A name is held by the sessions of the same launcher that are not cleaned and carry it: a
+// name picks one of a person's sessions, the rule `session start` and `session rename`
+// always kept in the CLI. A cleaned session holds nothing, so its name is free again, as
+// the CLI's freeSessionNames allows. Another person's session holds nothing here either:
+// people list only their own sessions, so refusing that name would tell them of a session
+// they may not see. An administrator who lists sessions of several people can meet one name
+// twice, and the CLI then asks for the session's id. The check also reads through the
+// caller's own scope, so a workspace-confined writer holds names within its workspace only.
 
-// refuseHeldRunName refuses a launch or a handoff under a name a session holds,
+// runNameOwner is whose sessions a name is held among: the account a session records as its
+// launcher or, for a session no person's account is recorded on, the actor it is claimed
+// under (a credential with no account, an agent), as ownRunsOf names a caller's own runs.
+type runNameOwner struct{ launcher, claim string }
+
+// nameOwnerOfCaller is the owner of a session principal launches: the launcher and the
+// claim persistNewRun records for it.
+func nameOwnerOfCaller(principal auth.Principal) runNameOwner {
+	credential, _ := auth.QueuedCredentialFrom(principal)
+	return runNameOwner{launcher: idText(credential.UserID), claim: principal.Actor()}
+}
+
+// nameOwner is the owner of the session this launch makes.
+func (p CreateRunParams) nameOwner() runNameOwner {
+	return runNameOwner{launcher: idText(p.queuedCredential.UserID), claim: p.Actor}
+}
+
+// nameOwnerOfRun is the owner of a stored session, whoever renames it.
+func nameOwnerOfRun(rec model.Record) runNameOwner {
+	return runNameOwner{launcher: rec.String(colRunLauncherUserID), claim: rec.String(colClaimHolder)}
+}
+
+// filters are the store filters of the owner's sessions.
+func (o runNameOwner) filters() []model.Filter {
+	if o.launcher != "" {
+		return []model.Filter{eq(colRunLauncherUserID, o.launcher)}
+	}
+	own := []model.Filter{{Column: colRunLauncherUserID, Op: model.OpIsNull}}
+	if o.claim == "" {
+		return append(own, model.Filter{Column: colClaimHolder, Op: model.OpIsNull})
+	}
+	return append(own, eq(colClaimHolder, o.claim))
+}
+
+// idText is id as a session's row records it, "" for none.
+func idText(id model.ID) string {
+	if id.IsZero() {
+		return ""
+	}
+	return id.String()
+}
+
+// refuseHeldRunName refuses a launch or a handoff under a name a session of owner holds,
 // before anything is started or stopped. The write paths repeat the check under
 // the run-name lock (refuseHeldRunNameIn), where a racing writer is caught.
-func (m *Module) refuseHeldRunName(ctx context.Context, tenant model.TenantID, name string) error {
-	held, err := m.runNameHeld(ctx, tenant, name)
+func (m *Module) refuseHeldRunName(ctx context.Context, tenant model.TenantID, owner runNameOwner, name string) error {
+	held, err := m.runNameHeld(ctx, tenant, owner, name)
 	if err != nil {
 		return err
 	}
@@ -65,9 +107,9 @@ func (m *Module) refuseHeldRunName(ctx context.Context, tenant model.TenantID, n
 	return nil
 }
 
-// runNameHeld reports whether a session that is not cleaned carries name, read
+// runNameHeld reports whether a session of owner that is not cleaned carries name, read
 // through the caller's own scope.
-func (m *Module) runNameHeld(ctx context.Context, tenant model.TenantID, name string) (held bool, err error) {
+func (m *Module) runNameHeld(ctx context.Context, tenant model.TenantID, owner runNameOwner, name string) (held bool, err error) {
 	if name == "" {
 		return false, nil
 	}
@@ -76,21 +118,21 @@ func (m *Module) runNameHeld(ctx context.Context, tenant model.TenantID, name st
 		if err != nil {
 			return err
 		}
-		held, err = runNameHeldBy(ctx, repo, name, "")
+		held, err = runNameHeldBy(ctx, repo, owner, name, "")
 		return err
 	})
 	return held, err
 }
 
-// freeDerivedRunName returns base, or base-2, base-3 … when a session that is not
-// cleaned holds it: the rule `session start` keeps for the names it derives, so a
+// freeDerivedRunName returns base, or base-2, base-3 … when a session of owner that is
+// not cleaned holds it: the rule `session start` keeps for the names it derives, so a
 // default the engine makes (a handoff's "Handoff from …") never fails for a second
 // use. A name a caller chose is refused, never changed. The write paths still
 // check under the run-name lock, so a racing launch is caught there.
-func (m *Module) freeDerivedRunName(ctx context.Context, tenant model.TenantID, base string) (string, error) {
+func (m *Module) freeDerivedRunName(ctx context.Context, tenant model.TenantID, owner runNameOwner, base string) (string, error) {
 	name := base
 	for i := 2; ; i++ {
-		held, err := m.runNameHeld(ctx, tenant, name)
+		held, err := m.runNameHeld(ctx, tenant, owner, name)
 		if err != nil || !held {
 			return name, err
 		}
@@ -108,7 +150,7 @@ func (m *Module) freeDerivedRunName(ctx context.Context, tenant model.TenantID, 
 // across every process, so two renames onto one name, or a rename racing a
 // launch, cannot both pass. excludeRef drops the session's own row, so keeping
 // or re-taking the name it already has is never refused.
-func refuseHeldRunNameIn(ctx context.Context, sc store.Scope, tenant model.TenantID, name, excludeRef string) error {
+func refuseHeldRunNameIn(ctx context.Context, sc store.Scope, tenant model.TenantID, owner runNameOwner, name, excludeRef string) error {
 	if name == "" {
 		return nil
 	}
@@ -123,7 +165,7 @@ func refuseHeldRunNameIn(ctx context.Context, sc store.Scope, tenant model.Tenan
 	if err != nil {
 		return err
 	}
-	held, err := runNameHeldBy(ctx, repo, name, excludeRef)
+	held, err := runNameHeldBy(ctx, repo, owner, name, excludeRef)
 	if err != nil {
 		return err
 	}
@@ -133,15 +175,15 @@ func refuseHeldRunNameIn(ctx context.Context, sc store.Scope, tenant model.Tenan
 	return nil
 }
 
-// runNameHeldBy reports whether a session other than excludeRef carries name
+// runNameHeldBy reports whether a session of owner other than excludeRef carries name
 // and is not cleaned.
 //
-// shortcut: the name column has no index, so a free name reads the tenant's runs
-// (cleaned rows stay); a launch, rename or handoff runs at human pace, so this
-// is fine into the tens of thousands of runs. Index (tenant_id, name) through the
-// column descriptor's Indexed flag when a launch's latency shows the scan.
-func runNameHeldBy(ctx context.Context, repo store.GenericRepo, name, excludeRef string) (bool, error) {
-	filters := []model.Filter{eq(colRunName, name), {Column: colState, Op: model.OpNe, Value: stateCleaned}}
+// shortcut: the name column has no index, so a free name reads the owner's runs (cleaned
+// rows stay), found by the launcher's index; a launch, rename or handoff runs at human
+// pace, so this is fine into the tens of thousands of runs. Index (tenant_id, name) through
+// the column descriptor's Indexed flag when a launch's latency shows the scan.
+func runNameHeldBy(ctx context.Context, repo store.GenericRepo, owner runNameOwner, name, excludeRef string) (bool, error) {
+	filters := append(owner.filters(), eq(colRunName, name), model.Filter{Column: colState, Op: model.OpNe, Value: stateCleaned})
 	if excludeRef != "" {
 		filters = append(filters, model.Filter{Column: colRunRef, Op: model.OpNe, Value: excludeRef})
 	}
@@ -158,7 +200,8 @@ func heldRunNameErr(name string) error {
 	return &runErr{http.StatusConflict, fmt.Sprintf("Another session is already named %q. Choose another name, or rename that session first.", name)}
 }
 
-// runNameLockKey is the transaction lock a name's writes serialize under.
+// runNameLockKey is the transaction lock a name's writes serialize under, whoever they are
+// of: coarser than the check, never narrower.
 func runNameLockKey(tenant model.TenantID, name string) string {
 	return "sessions.run_name:" + tenant.String() + ":" + name
 }

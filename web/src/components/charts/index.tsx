@@ -206,8 +206,12 @@ export interface TrendChartProps {
   valueFormatter?: Formatter
   /** Full values in the tooltip when axis ticks use compact notation. */
   tooltipValueFormatter?: Formatter
-  /** Opt in to measured labels or integer ticks without changing other charts. */
-  yAxis?: Pick<ComponentProps<typeof YAxis>, 'width' | 'allowDecimals'>
+  /** Opt in to measured labels, integer ticks or a measure's own range (a score runs from
+   * 0 to 1) without changing other charts. */
+  yAxis?: Pick<
+    ComponentProps<typeof YAxis>,
+    'width' | 'allowDecimals' | 'domain'
+  >
   xTickFormatter?: (value: string) => string
   /** Optional horizontal reference line (e.g. a budget limit, a pass threshold). */
   reference?: { y: number; label?: string; color?: string }
@@ -284,6 +288,7 @@ export function TrendChart({
           axisLine={false}
           width={yAxis?.width ?? 56}
           allowDecimals={yAxis?.allowDecimals}
+          domain={yAxis?.domain}
         />
         <Tooltip
           content={

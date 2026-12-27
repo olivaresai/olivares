@@ -12,6 +12,7 @@
     "figures": {
       "components": "구성 요소",
       "componentsCaption": "엔진, 커넥터, 세션 도구 및 이 조직의 MCP 서버",
+      "componentsCaptionDepartment": "엔진, 커넥터 및 세션 도구",
       "signature": "서명 확인됨",
       "sbom": "SBOM 있음",
       "vulnerabilities": "취약점",
@@ -128,7 +129,7 @@
     "provenance": "출처",
     "sbom": "SBOM",
     "scorecard": "스코어카드",
-    "remediation": "교정 SLA",
+    "remediation": "교정 목표",
     "airgap": "에어갭"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "CVE 교정 SLA",
-    "description": "출하되는 아티팩트에서 도달 가능한 취약점에 대해 업스트림 수정이 제공된 시점부터의 교정 목표입니다. 첫 태그 릴리스부터 적용됩니다.",
+    "title": "CVE 교정 목표",
+    "description": "출하되는 아티팩트에서 도달 가능한 취약점에 대해 업스트림 수정이 제공된 시점부터의 교정 목표입니다. 첫 서명 릴리스부터 적용되고 있습니다. 이는 엔지니어링 관행상의 목표이며 SLA가 아닙니다.",
     "cadenceTitle": "패치 속도 주기",
     "schedule": "일정",
     "columns": {

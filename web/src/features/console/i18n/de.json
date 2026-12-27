@@ -125,12 +125,13 @@
     "removeTitle": "Lizenz entfernen?",
     "removeBody": "Dadurch wird die Lizenz für {{licensee}} entfernt und zur Community-Edition zurückgekehrt. Ihre Daten sind unversehrt; bestehende Konten werden niemals gelöscht.",
     "removeBodyGeneric": "Dadurch wird die installierte Lizenz entfernt und zur Community-Edition zurückgekehrt. Ihre Daten sind unversehrt; bestehende Konten werden niemals gelöscht.",
+    "removeBodyActivated": "Dieser Server ist mit seinem Schlüssel aktiviert und erhält seine Lizenz deshalb innerhalb von etwa einer Stunde erneut. Um die Lizenz hier zu beenden, führen Sie auf dem Server sudo olivares deactivate aus.",
     "removed": "Lizenz entfernt; zur Community-Edition zurückgekehrt.",
     "removeFailed": "Die Lizenz konnte nicht entfernt werden.",
     "notice": {
       "expiring": "Die Lizenz endet am {{date}}. Dieser Server verlängert sie nicht selbst: Installieren Sie vorher die Lizenzdatei für die nächste Laufzeit.",
       "grace": "Die signierte Verlängerungsfrist endet am {{date}}.",
-      "expired": "Lizenz abgelaufen. Nach einer signierten Nachfrist werden neue kommerzielle Vorgänge abgelehnt. Daten, Lesezugriff, Export und Sicherheitsfunktionen bleiben verfügbar.",
+      "expired": "Lizenz abgelaufen. Nach einer signierten Nachfrist werden neue kommerzielle Vorgänge abgelehnt, und der Inferenz-Proxy stoppt mitsamt seinen Schutzleitplanken und Datenregeln. Was Sie gespeichert haben, bleibt lesbar, exportierbar und löschbar.",
       "noGrace": "Diese Lizenz gewährt keine zusätzliche Nachfrist.",
       "review": "Lizenz prüfen"
     },
@@ -168,7 +169,7 @@
         "retry": "Es ist nichts zu tun: Der nächste Lauf alle sechs Stunden versucht es erneut, und die Updates des Betriebssystems laufen weiter; der Befehl versucht es sofort.",
         "bind": "Der Server ist nicht an seinen Kauf gebunden: Führen Sie den Befehl mit den Kennungen aus dem Kundenportal aus und genehmigen Sie ihn dort; der Kanal wird beim nächsten Lauf erneuert.",
         "way_back": "Der Lizenzdienst erneuert den Kanal dieses Servers nicht mehr: Die Lizenz ist abgelaufen oder wurde widerrufen. Verlängern Sie sie im Kundenportal oder kehren Sie mit dem Befehl zu Olivares AI Community zurück: Falls /etc/olivares/olivares.env eine Lizenz festlegt, entfernen Sie sie dort zuerst; sonst wird zuerst das öffentliche Repository geprüft, die Lizenz entfernt, nur die von der Lizenz selbst aktivierten Add-ons deaktiviert (selbst aktivierte Add-ons bleiben), das Community-Paket installiert und gestartet, und alle Daten bleiben erhalten.",
-        "inspect": "Die gespeicherte Statusdatei des lizenzierten Kanals konnte nicht gelesen werden; prüfen Sie die Unit-Journale für die letzte Antwort des Kanals."
+        "inspect": "Der Server konnte den Kanal nicht abfragen oder seinen gespeicherten Status nicht lesen. Suchen Sie die Ursache in den Unit-Journalen, beheben Sie sie und starten Sie dann olivares-edition.service erneut."
       },
       "since": "Seit {{date}}.",
       "effect": "Olivares AI-Updates aus dem lizenzierten Paketkanal bleiben aus, bis er wieder gelesen werden kann. Die Updates des Betriebssystems laufen weiter.",
@@ -210,7 +211,8 @@
         "reconnecting": "Dienst wird neu gestartet, Verbindung wird wiederhergestellt...",
         "preparing": "Der Server bereitet seinen Speicher vor, bevor er wieder antwortet; beim ersten Start nach einem Wechsel kann das mehrere Minuten dauern. Diese Seite fährt von selbst fort, sobald der Server antwortet (Wartezeit {{elapsed}}).",
         "done": "{{edition}} ist auf diesem Server aktiv.",
-        "waitingForRelease": "{{edition}} ist aktiviert, aber das private Paket-Repository enthält {{edition}} für die Version, die dieser Server ausführt, noch nicht. Es wurde nichts geändert: Olivares AI Community läuft weiter. Sobald diese Version veröffentlicht ist, führen Sie diesen Befehl auf dem Server aus; der Server versucht es außerdem bei jeder Verlängerung seiner Lizenz erneut.",
+        "waitingForRelease": "{{edition}} ist aktiviert, aber das private Paket-Repository enthält {{edition}} für die Version, die dieser Server ausführt, noch nicht. Es wurde nichts geändert: Olivares AI Community läuft weiter. Jetzt ist nichts zu tun: Sobald diese Version veröffentlicht ist, wechselt dieser Server bei der nächsten Verlängerung seiner Lizenz von selbst. Um dann früher zu wechseln, führen Sie diesen Befehl auf dem Server aus:",
+        "buildPending": "{{edition}} ist für diesen Server aktiviert, aber der lizenzierte Build für die Version seines Images liegt noch nicht im Datenvolume. Olivares AI Community läuft weiter, und der Server versucht es von selbst erneut. Seine letzte Antwort:",
         "stopped": {
           "network": "{{edition}} ist aktiviert, aber der letzte Wechsel zum Paket konnte das private Paket-Repository nicht erreichen, oder das Repository hat nicht geantwortet. Prüfen Sie Netzwerk, Proxy und Firewall dieses Servers; sind sie in Ordnung, ist das Repository vorübergehend nicht erreichbar. Führen Sie dann diesen Befehl auf dem Server aus; ein Schlüssel ist nicht nötig:",
           "signature": "{{edition}} ist aktiviert, aber der letzte Wechsel zum Paket wurde angehalten: Die Paketverwaltung konnte die Signatur des privaten Paket-Repositorys nicht prüfen. Führen Sie diesen Befehl auf dem Server aus, um es erneut zu versuchen; ein Schlüssel ist nicht nötig, und er zeigt die Antwort der Paketverwaltung:",
@@ -291,7 +293,7 @@
     "roleChangeTitle": "Rolle von {{name}} von {{from}} zu {{to}} ändern?",
     "roleChangeConfirm": "Rolle ändern",
     "roleGains": {
-      "owner": "Ein Eigentümer kann alles, was ein Administrator kann, und andere Eigentümer ändern oder entfernen.",
+      "owner": "Ein Eigentümer kann alles, was ein Administrator kann, und andere Eigentümer ändern oder entfernen. Wenn sich die Person noch nicht angemeldet hat, senden Sie ihr eine neue Einladung oder ein neues vorläufiges Passwort: Was sie jetzt hat, funktioniert nicht mehr.",
       "admin": "Ein Administrator kann Personen hinzufügen und entfernen, ihre Rollen ändern und die Einstellungen dieser Organisation ändern.",
       "editor": "Ein Entwickler kann Sitzungen starten und in seinen Ordnern mit Werkzeugen, dem Terminal und Git arbeiten.",
       "member": "Ein Mitglied kann Sitzungen starten und mit den Dateien der ihm gegebenen Ordner arbeiten."
@@ -410,7 +412,7 @@
     "inviteLinkBody": "Senden Sie diesen Link. Er läuft am {{date}} ab und funktioniert nur einmal. Damit wählt die Person ihr eigenes Passwort.",
     "copyLink": "Link kopieren",
     "consentRequiredTitle": "Zustimmung erforderlich",
-    "consentRequiredBody": "{{email}} hat bereits ein Konto. Es wurde nichts geändert: Das Konto tritt dieser Organisation nur bei, wenn die Person, der es gehört, zustimmt.",
+    "consentRequiredBody": "{{email}} hat bereits ein Konto. Es wurde nichts geändert: Das Konto tritt dieser Organisation nur bei, wenn die Person, der es gehört, zustimmt. Hat diese Organisation die Person entfernt und kann sie sich nicht mehr anmelden, kann ein Superadministrator sie wieder hinzufügen.",
     "consentRequiredToast": "Zustimmung erforderlich: Es wurde nichts geändert.",
     "done": "Fertig"
   },
@@ -447,10 +449,11 @@
     "save": "Konfiguration speichern",
     "saved": "SSO-Konfiguration gespeichert.",
     "savedNotUsable": "Gespeichert, aber mit diesem Anbieter kann sich noch niemand anmelden",
+    "withoutTLS": "Diese Adresse hat kein TLS: Die Anmeldedaten werden unverschlüsselt übertragen, und andere im Netzwerk können sie lesen. Verwenden Sie eine https://-Adresse.",
     "domainClaimed": {
       "title": "Diese E-Mail-Domain hat bereits eine Anmeldeinstanz",
-      "directoryNamed": "Über {{domain}} melden sich Personen bereits mit dem Verzeichnis „{{name}}“ dieser Organisation an. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Lassen Sie entweder diesen Identitätsanbieter das Verzeichnis lesen (wie die Benutzerföderation von Keycloak) und machen Sie ihn zur einzigen Anmeldung der Organisation für die Domain, oder behalten Sie das Verzeichnis und konfigurieren Sie diesen Identitätsanbieter daneben im Geltungsbereich Global.",
-      "directory": "Über {{domain}} melden sich Personen bereits mit dem Verzeichnis dieser Organisation an. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Lassen Sie entweder diesen Identitätsanbieter das Verzeichnis lesen (wie die Benutzerföderation von Keycloak) und machen Sie ihn zur einzigen Anmeldung der Organisation für die Domain, oder behalten Sie das Verzeichnis und konfigurieren Sie diesen Identitätsanbieter daneben im Geltungsbereich Global.",
+      "directoryNamed": "Über {{domain}} melden sich Personen bereits mit dem Verzeichnis „{{name}}“ dieser Organisation an. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Lassen Sie entweder diesen Identitätsanbieter das Verzeichnis lesen (wie die Benutzerföderation von Keycloak), deaktivieren Sie das Verzeichnis und speichern Sie erneut, oder behalten Sie das Verzeichnis und konfigurieren Sie diesen Identitätsanbieter daneben im Geltungsbereich Global.",
+      "directory": "Über {{domain}} melden sich Personen bereits mit dem Verzeichnis dieser Organisation an. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Lassen Sie entweder diesen Identitätsanbieter das Verzeichnis lesen (wie die Benutzerföderation von Keycloak), deaktivieren Sie das Verzeichnis und speichern Sie erneut, oder behalten Sie das Verzeichnis und konfigurieren Sie diesen Identitätsanbieter daneben im Geltungsbereich Global.",
       "providerNamed": "{{domain}} wird bereits vom Identitätsanbieter „{{name}}“ dieser Organisation beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain.",
       "provider": "{{domain}} wird bereits von einem anderen Identitätsanbieter dieser Organisation beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain.",
       "otherScope": "{{domain}} wird bereits von einem Identitätsanbieter eines anderen Geltungsbereichs beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain.",
@@ -613,6 +616,8 @@
     "addField": "Einstellung hinzufügen",
     "test": "Verbindung testen",
     "tested": "Verbindung in Ordnung.",
+    "checkSettings": "Einstellungen prüfen",
+    "settingsComplete": "Die Einstellungen sind vollständig. Es wurde nichts kontaktiert.",
     "testUnavailable": "Der Test ist nur für In-Prozess-Connectors verfügbar; dieser wird beim Speichern validiert.",
     "save": "Connector speichern",
     "saved": "Connector gespeichert und angewendet.",
@@ -844,6 +849,7 @@
     },
     "externalId": "Externe ID",
     "identityId": "Identitäts-ID",
+    "identityAdministrator": "Ein Administrator bindet einen Agenten an eine Identität.",
     "workspace": "Arbeitsbereich",
     "workspaceAdministrator": "Ein Administrator ordnet einen Agenten einer Abteilung zu.",
     "workspaceNone": "Mandantenweit",
@@ -1096,7 +1102,7 @@
       "mapRoleTitle": "{{group}} eine Rolle zuordnen",
       "mapRoleBody_one": "Ihr {{count}} aktuelles Mitglied erhält diese Rolle sofort, und wer später aus dem Verzeichnis hinzukommt, erbt sie ebenfalls.",
       "mapRoleBody_other": "Alle {{count}} aktuellen Mitglieder erhalten diese Rolle sofort, und wer später aus dem Verzeichnis hinzukommt, erbt sie ebenfalls.",
-      "roleHint": "Das Entfernen der Zuordnung schränkt nur ein und erfordert daher keine zusätzliche Autorität.",
+      "roleHint": "Das Entfernen der Zuordnung nimmt den Mitgliedern der Gruppe diese Rolle und erfordert daher eine mindestens gleich hohe Rolle.",
       "roleCeiling": "Sie können keine Rolle über Ihrem eigenen Rang vergeben. Das ist keine fehlende Berechtigung — bitten Sie jemanden mit höherem Rang um diese Zuordnung."
     },
     "modelGroups": {
@@ -1400,7 +1406,7 @@
         "denied": "Verweigert",
         "bound": "Gebunden",
         "unbound": "Nicht gebunden",
-        "baseline": "NUR BASISLINIE — die Engine führt den echten Resolver mit einem Null-Principal aus, dies ist also die deny-closed-Untergrenze. Was die eigenen Grants oder das RBAC dieses Akteurs hinzufügen würden, wird NICHT simuliert.",
+        "baseline": "Das gilt für alle. Was eigene Rollen und Freigaben dieser Person hinzufügen, ist nicht enthalten.",
         "empty": "Geben Sie eine Akteursreferenz ein, um die Engine zu fragen.",
         "kinds": {
           "agent": "Agent",
@@ -1458,7 +1464,8 @@
       "workspaces": "Die Arbeitsbereich-Liste ist unvollständig",
       "agentGroups": "Die Agentengruppen-Liste ist unvollständig",
       "agents": "Die Agentenliste ist unvollständig"
-    }
+    },
+    "opensKeyToEveryone": "Dies öffnet {{key}} für alle auf dem Server."
   },
   "entitlement": {
     "unknown": "nicht bekannt",

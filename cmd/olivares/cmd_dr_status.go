@@ -9,27 +9,36 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/dr"
 )
 
 // drStatus is the part of the engine's backup schedule this command reads, plus
 // whether every copy sits on the engine's own data disk.
 type drStatus struct {
-	Enabled          bool            `json:"enabled"`
-	Cron             string          `json:"cron"`
-	RetainDays       int             `json:"retain_days"`
-	NextRun          string          `json:"next_run,omitempty"`
-	LastRun          string          `json:"last_run,omitempty"`
-	LastRunStatus    string          `json:"last_run_status,omitempty"`
-	LastRunError     string          `json:"last_run_error,omitempty"`
-	VerifyCron       string          `json:"verify_cron,omitempty"`
-	LastVerify       string          `json:"last_verify,omitempty"`
-	LastVerifyStatus string          `json:"last_verify_status,omitempty"`
-	LastVerifyError  string          `json:"last_verify_error,omitempty"`
-	LocalTarget      string          `json:"local_target,omitempty"`
-	Offsite          json.RawMessage `json:"offsite,omitempty"`
-	SameDisk         bool            `json:"same_disk"`
+	Enabled              bool   `json:"enabled"`
+	Cron                 string `json:"cron"`
+	RetainDays           int    `json:"retain_days"`
+	NextRun              string `json:"next_run,omitempty"`
+	LastRun              string `json:"last_run,omitempty"`
+	LastRunStatus        string `json:"last_run_status,omitempty"`
+	LastRunError         string `json:"last_run_error,omitempty"`
+	LastRunFailureReason string `json:"last_run_failure_reason,omitempty"`
+	// LastRunUnknownContent and LastVerifyUnknownContent are what a backup that failed with
+	// failure_reason="unknown_content" does not carry, matching `olivares dr backup` exit 7.
+	LastRunUnknownContent    []string        `json:"last_run_unknown_content,omitempty"`
+	VerifyCron               string          `json:"verify_cron,omitempty"`
+	LastVerify               string          `json:"last_verify,omitempty"`
+	LastVerifyStatus         string          `json:"last_verify_status,omitempty"`
+	LastVerifyError          string          `json:"last_verify_error,omitempty"`
+	LastVerifyFailureReason  string          `json:"last_verify_failure_reason,omitempty"`
+	LastVerifyUnknownContent []string        `json:"last_verify_unknown_content,omitempty"`
+	LocalTarget              string          `json:"local_target,omitempty"`
+	Offsite                  json.RawMessage `json:"offsite,omitempty"`
+	SameDisk                 bool            `json:"same_disk"`
 }
 
 func drStatusCmd() *cobra.Command {
@@ -74,8 +83,14 @@ func writeDRStatus(out io.Writer, st drStatus) error {
 		p("Backups: off\n")
 	}
 	p("Last backup: %s\n", drOutcome(st.LastRun, st.LastRunStatus, st.LastRunError))
+	if line := drUnknownContentLine(st.LastRunUnknownContent); line != "" {
+		p("  %s\n", line)
+	}
 	if st.VerifyCron != "" {
 		p("Restore test: %s (UTC); last %s\n", termSafe(st.VerifyCron), drOutcome(st.LastVerify, st.LastVerifyStatus, st.LastVerifyError))
+		if line := drUnknownContentLine(st.LastVerifyUnknownContent); line != "" {
+			p("  %s\n", line)
+		}
 	} else {
 		p("Restore test: off\n")
 	}
@@ -84,6 +99,20 @@ func writeDRStatus(out io.Writer, st drStatus) error {
 		p("Add an offsite copy: set an offsite target on the console's Backups page, or copy one bundle with `olivares dr push --in <bundle> --offsite-bucket <bucket>`; keep the recovery key off this host.\n")
 	}
 	return nil
+}
+
+// drUnknownContentLine names each path a bundle does not carry and what to do, in the words
+// `olivares dr backup` uses with exit 7; "" when none.
+func drUnknownContentLine(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	unknown := make([]dr.NotIncluded, len(paths))
+	for i, p := range paths {
+		unknown[i] = dr.NotIncluded{Name: filepath.Base(p), Path: p}
+	}
+	return termSafe(fmt.Sprintf("The bundle does not carry %s of the data directory, which no version of the server declares. %s.",
+		drUnknownList(unknown), drUnknownRemedy(unknown)))
 }
 
 func drOutcome(at, status, errMsg string) string {

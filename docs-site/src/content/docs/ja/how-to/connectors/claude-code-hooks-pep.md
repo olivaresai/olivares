@@ -1,124 +1,100 @@
 ---
 title: "Claude Code のフックと強制（PEP）"
 description: >-
-  Claude Code コネクタのガバナンス側：デフォルトで観測されるフックと、PreToolUse /
-  PermissionRequest フックに deny または ask で応答するオプトインのポリシー強制ポイント。
-  すべてのゲートは finding として記録される。
+  Claude Code のコネクターが、短いルールの一覧に従って自分で応答します。ツールの呼び出しを拒否するか、Claude Code の使用者に確認します。
 sidebar:
   order: 5
 ---
 
-[Claude Code を接続する](/ja/how-to/connect-claude-code/) は *観測* 側を配線する
-（OTLP テレメトリを取り込み、アクセスエッジを出力する）。このページは
-**ガバナンス側** である。Claude Code の **フック** はツールの決定をコネクタに報告し、
-オプトインの **ポリシー強制ポイント（PEP, policy enforcement point）** はそのチャネルを
-ゲートに変える。コネクタは、合致する `PreToolUse` / `PermissionRequest` フックに対して
-`permissionDecision` を `deny` または `ask` で応答し、すべてのゲートを finding として記録する。
+このページは、ユーザーが Olivares AI の外で起動した Claude Code を対象としています。コネクター `claude` は、短いルールの一覧に従ってフックに応答できます。すべてのエディションに含まれます。
 
-デフォルトは意図的に **read-first（観測優先）** である。強制ポリシーが設定されていない場合、
-フックは *観測されるだけで、決してゲートされない*。強制は名前付きの明示的なオプトインであり、
-無効なポリシーは **起動時に失敗する** — コネクタは黙ってガバナンスなしに実行されることはない。
+もう 1 つの方法として、フック `olivares claude-hook` があります。
 
-## フックチャネルの仕組み
-
-コネクタの OTLP/HTTP レシーバー（デフォルトはループバック `127.0.0.1:4318`）は、
-`hook_path`（デフォルト **`/hooks`**）でフックエンドポイントも提供する。開発者マシン上で、
-Claude Code のフック設定がそのループバックエンドポイントへフックイベントを POST する —
-正確なフック設定の構文は Claude Code 自身のドキュメントに属する。この製品が所有するのは
-レシーバーと以下のポリシーである。
-
-同一のツール呼び出しに関するフックイベントと OTLP テレメトリは **相関付けられる**
-（`correlation_window`、デフォルト 5 秒が、一方をもう一方の到着を待たせる）。これにより、
-ゲートされたアクションとそのテレメトリは、切り離された 2 つのレコードではなく、
-一貫した 1 つのストーリーとして着地する。フックを送り続けるのに `silence_threshold`
-（デフォルト 2 分）を超えて OTLP が沈黙するセッションは、テレメトリのギャップとして
-フラグが立つ — これが回避（anti-evasion）のシグナルである。
-
-## 強制を有効にする
-
-ソースの設定（`OLIVARES_SOURCES_CONFIG`）に `enforcement` ポリシーを追加する：
-
-```json
-{
-  "sources": [{
-    "name": "claude",
-    "kind": "claude",
-    "tenant": "<tenant-id>",
-    "config": {
-      "enforcement": "{\"rules\":[{\"tool\":\"Bash\",\"decision\":\"ask\",\"reason\":\"shell needs a human\"},{\"resource_kind\":\"file\",\"mode\":\"write\",\"decision\":\"deny\"}]}"
-    }
-  }]
-}
-```
-
-ルールはツール名および/またはリソース種別とアクセスモードで合致する。決定は `deny` または
-`ask`（セッション内の人間へエスカレーションする）である。合致する `PreToolUse` /
-`PermissionRequest` フックは、その決定を Claude Code の `permissionDecision` として受け取る。
-それ以外はすべて観測されたまま通過する。各ゲートは **finding** として記録されるため、
-強制の証跡は言い伝えではなくクエリ可能である。
-
-:::note[キルスイッチはすべてに優先する]
-estate（または特定のエージェント）が
-[緊急停止](/ja/how-to/cookbook/kill-switch-drill/)下にある場合、このポリシーに関わらず
-`claude.tool.use` はガバナンス層で停止される — stop ゲートは個々のツールルールより前に
-チェックされ、フェイルクローズドで動作する。
-:::
-
-## フリートの姿勢：managed settings を観測する
-
-フックでの強制は 1 つの層である。フリート全体の層は Claude Code の
-**managed settings** ファイルであり、`managed-settings` ソースがこれを read-only で観測する：
-
-```json
-{
-  "sources": [{
-    "name": "fleet-policy",
-    "kind": "managed-settings",
-    "tenant": "<tenant-id>",
-    "config": {
-      "config_path": "/etc/claude-code/managed-settings.json",
-      "expected_policy": "{…governance-authored intent…}"
-    }
-  }]
-}
-```
-
-| キー | デフォルト | 意味 |
+| | コネクター（このページ） | フック `olivares claude-hook` |
 |---|---|---|
-| `config_path` | `/etc/claude-code/managed-settings.json`（Linux） | ホスト上の稼働中の managed-settings ファイル（macOS: `/Library/Application Support/ClaudeCode/…`） |
-| `scope` | OS ホスト名 | 帰属スコープ（ホスト ID / ディストリビューション名） |
-| `expected_policy` | — | 任意の作成済み意図。設定すると、コネクタは **ドリフト**（permitted ポリシー対 observed 設定）を報告する。空 = 観測のみ |
+| 判断するもの | コネクターのルール。全員に同じルールが適用されます。 | サーバー。Claude Code の使用者に応じて判断します。 |
+| 各ユーザーに必要なもの | Claude Code の設定に入れるフック。 | トークンと 2 つの変数。 |
+| 承認とキルスイッチ | 使いません。 | 使います。 |
+| 応答がないとき | フックに `"onFailure": "block"` がなければ、ツールは実行されます。 | ツールは実行されません。 |
 
-`claude` ソース上の関連するオプトイン観測機能：`managed_mcp_path`（managed-MCP
-allowlist の評価順序をモデル化し、name のみの allow エントリにフラグを立てる）と
-`sandbox_path`（サンドボックスのロックダウン設定に関する姿勢 finding）— どちらも read-only で、
-ファイルを指定するまではオフである。
+チームで使う場合は、2 つ目の方法を選んでください。手順は[Claude Code を統合する](/ja/how-to/integrations/claude-code/)にあります。2 つを組み合わせないでください。2 つ目の方法がインストールするファイルは、ユーザーが追加したフックを無効にします。
 
-## コンソールで見えるもの
+## 有効にする
 
-**管理ポリシー** は作成と truth-loop の画面である。意図したポリシー、ホストが実際に
-持っている設定、そしてその間のドリフトを表示する。ゲートとテレメトリギャップの finding は
-**Security** に着地し、セッション自体は **Sessions** で引き続き見える：
+1. [Claude Code を統合する](/ja/how-to/integrations/claude-code/)の手順で、コネクター `claude` を追加します。
+2. コネクターを編集し、**設定を追加** を選択します。設定名は `enforcement`、値はルールです。
 
-<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="管理ポリシービュー — ポリシー作成とフリートの姿勢を 1 か所に。" />
-<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="管理ポリシービュー — ポリシー作成とフリートの姿勢を 1 か所に。" />
+   ```json
+   {
+     "rules": [
+       { "tool": "Bash", "decision": "ask", "reason": "シェルコマンドは人が判断します" },
+       {
+         "resource_kind": "file",
+         "mode": "write",
+         "decision": "deny",
+         "reason": "このコンピューターは読み取り専用です"
+       }
+     ]
+   }
+   ```
 
-## 正直な限界
+3. **コネクタを保存** を選択します。ルールが正しくない場合、コネクターは起動せず、**ステータス** は **失敗** になります。
+4. 1 人のユーザーに適用する場合は、`~/.claude` フォルダーの `settings.json` にフックを追加します。コンピューターの全員に適用する場合は、管理対象の設定ファイルに追加します。Linux では `/etc/claude-code/managed-settings.json` です。
 
-- **PEP はフックが報告するものをゲートする。** フックが設定されていないホストはゲートされない —
-  欠落が見えるようにフリートを
-  [managed-settings 観測機能](#フリートの姿勢managed-settings-を観測する)と組み合わせ、
-  盲点にならないよう
-  [カーネルバックストップ](/ja/how-to/connectors/ebpf-tetragon/)と組み合わせること。
-- **`ask` はセッション内の人間に委ねる** — これはロックではなく摩擦である。
-  `deny` がロックである。
-- **サブプロセスはここでは対象外である**（フックは Claude Code 自身のツール呼び出しに対して
-  発火する）。テレメトリ env が何に到達し何に到達しないかは
-  エンタープライズ OTel ページ (Olivares AI Business)を参照。
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [
+         {
+           "hooks": [
+             {
+               "type": "http",
+               "url": "http://127.0.0.1:4318/hooks",
+               "timeout": 10,
+               "onFailure": "block"
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
 
-## 関連
+`onFailure` には Claude Code 2.1.295 以降が必要です。指定しないと、コネクターが応答しないときにツールが実行されます。コネクターに `auth_token` がある場合、フックはそれを送信する必要があります。Claude Code のドキュメントの [HTTP hook fields](https://code.claude.com/docs/en/hooks#http-hook-fields) を参照してください。
 
-- [Claude Code を接続する](/ja/how-to/connect-claude-code/) — 観測側。
-- Claude Code のエンタープライズ OTel (Olivares AI Business) —
-  フリートのテレメトリ、ラベル、トレーシング。
-- [ガバナンスと承認](/ja/how-to/govern-and-approve/) — PEP が接続する認可モデル。
+`OLIVARES_SOURCES_CONFIG` のファイルでコネクターを設定する場合は、ルールを 1 つの文字列として `config.enforcement` に書きます。
+
+## ルール
+
+最初に一致したルールで決まります。どのルールにも一致しない場合、Claude Code は自分の権限設定に従って続行します。
+
+| フィールド | 内容 |
+|---|---|
+| `tool` | ツールの名前、または先頭部分と `*`。例: `Bash`、`mcp__*`。 |
+| `resource_kind` | ツールが扱う対象。`file`、`shell`、`http.url`、`web.search`、`mcp.tool`、`agent.task` のいずれか。 |
+| `mode` | `read` または `write`。ファイル用とウェブ用のツールだけが値を持ちます。 |
+| `decision` | `deny` または `ask`。`ask` では、Claude Code が使用者に確認します。 |
+| `reason` | Claude Code が表示する文。 |
+
+ルールで省略したフィールドは、すべてに一致します。必須なのは `decision` だけです。
+
+## コンソールに表示されるもの
+
+管理者が **セッション** でセッションを開くと、`deny` と `ask` がそれぞれ **チェック** に表示されます。セッションがフックを呼び出し続けているのにテレメトリーが 2 分間届かない場合も、同じ一覧に表示されます。Olivares AI Engineer では、これらの検出結果が **セキュリティ** にもまとまります。
+
+## 設定ファイルを見張る
+
+次の 3 つの設定は、サーバーのコンピューターにあるファイルを読み取るだけで、見つけたことを報告します。
+
+| コネクター | 設定 | 報告する内容 |
+|---|---|---|
+| `managed-settings` | `config_path` | 管理対象の設定ファイルがない、読み取れない、または `expected_policy` と異なる。 |
+| `claude` | `managed_mcp_path` | MCP サーバーが名前だけで許可されている。 |
+| `claude` | `sandbox_path` | サンドボックスの設定により、コマンドがサンドボックスの外で実行できる。 |
+
+報告は、Olivares AI Engineer のページである **セキュリティ** に表示されます。Olivares AI Community には、これを表示するページがありません。Olivares AI Engineer では、コンソールの **管理ポリシー** で管理対象の設定ファイルを検証し、書き込むこともできます。
+
+## 制限
+
+- ルールが適用されるのは、設定にフックがある Claude Code だけです。ユーザーは自分のファイルからフックを削除できますが、管理対象の設定ファイルからは削除できません。
+- ルールが確認するのはツールの呼び出しです。Claude Code が起動したプログラムのその後の動作は確認しません。エージェントをフォルダー内にとどめるには、Olivares AI でセッションを開始してください。

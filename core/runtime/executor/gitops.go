@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,7 +29,8 @@ import (
 //
 //   - Plan: render the desired manifest and DIFF it against what is currently
 //     committed at the target path. Absent => create. Changed => update.
-//     Present-and-equal => an EMPTY diff (idempotent noop). A teardown => delete.
+//     Present-and-equal => an EMPTY diff (idempotent noop), once it is pushed too.
+//     A teardown => delete.
 //   - Apply (forward): copy the rendered manifest into the path, `git add/commit/push`.
 //   - Apply (destroy): remove the manifest from the path, `git add/commit/push`.
 //   - Rollback: `git revert` the apply commit and push. Reversible=true — a GitOps
@@ -257,6 +259,9 @@ func (g *GitOpsBackend) gitopsRenderManifest(d Desired) string {
 	w("    app.kubernetes.io/name: " + gitopsYAMLScalar(name) + "\n")
 	w("    app.kubernetes.io/managed-by: olivares-ai\n")
 	w("    olivares.ai/subject-kind: " + gitopsYAMLScalar(gitopsSanitizeLabel(d.SubjectKind)) + "\n")
+	if d.Tenant != "" {
+		w("    " + ownerMark + ": " + gitopsYAMLScalar(d.Tenant) + "\n")
+	}
 	w("spec:\n")
 	w(fmt.Sprintf("  replicas: %d\n", replicas))
 	w("  selector:\n")
@@ -299,6 +304,23 @@ func (g *GitOpsBackend) gitopsRenderManifest(d Desired) string {
 		}
 	}
 	return b.String()
+}
+
+// gitopsOwner reads back the owner a manifest names ("" for none). Its labels come before the
+// spec, where a definition's own words begin.
+func gitopsOwner(manifest string) string {
+	for line := range strings.Lines(manifest) {
+		if strings.HasPrefix(line, "spec:") {
+			break
+		}
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || strings.Trim(strings.TrimSpace(key), `"'`) != ownerMark {
+			continue
+		}
+		value, _, _ = strings.Cut(value, " #")
+		return strings.Trim(strings.TrimSpace(value), `"'`)
+	}
+	return ""
 }
 
 // gitopsParseSecretRef maps a "<scheme>:<locator>" secret reference to a native k8s
@@ -383,7 +405,7 @@ func (g *GitOpsBackend) DestroyPlan(ctx context.Context, d Desired, cred Credent
 	return g.plan(ctx, d, cred, IntentDestroy)
 }
 
-func (g *GitOpsBackend) plan(_ context.Context, d Desired, _ Credential, intent Intent) (Plan, error) {
+func (g *GitOpsBackend) plan(ctx context.Context, d Desired, _ Credential, intent Intent) (Plan, error) {
 	if strings.TrimSpace(g.cfg.WorkdirRoot) == "" {
 		return Plan{}, errors.New("executor: gitops WorkdirRoot is not configured (operator must provision a local clone); refusing to act")
 	}
@@ -391,17 +413,40 @@ func (g *GitOpsBackend) plan(_ context.Context, d Desired, _ Credential, intent 
 	ref := g.gitopsManifestPath(d)
 	rendered := g.gitopsRenderManifest(d)
 
-	committed, exists, rerr := gitopsReadCommitted(abs)
+	committed, exists, rerr := g.gitopsReadOwn(d)
 	if rerr != nil {
 		return Plan{}, rerr
 	}
 
+	// A manifest from before 1.0.6 names no owner. That alone is no change: the owner is
+	// written with the next one.
+	unmarked := d
+	unmarked.Tenant = ""
+	// A run whose push failed leaves the clone as wanted. That is "no changes" only once
+	// the remote has it too; until then it is a change, and Apply finishes it.
+	settled := exists && (gitopsEqual(committed, rendered) || gitopsEqual(committed, g.gitopsRenderManifest(unmarked)))
 	if intent == IntentDestroy {
-		if !exists {
+		settled = !exists
+	}
+	unpushed := false
+	if settled {
+		var uerr error
+		if unpushed, uerr = g.gitopsUnpushed(ctx, ref); uerr != nil {
+			return Plan{}, uerr
+		}
+		settled = !unpushed
+	}
+
+	if intent == IntentDestroy {
+		if settled {
 			// Already absent — nothing to tear down (idempotent noop).
 			return Plan{Runtime: g.Kind(), Intent: intent, Diff: NewDiff(nil, nil, nil, true, "", "no changes (manifest already absent from git)")}, nil
 		}
-		del := ChangeItem{Action: "delete", Kind: "kubernetes.deployment", Ref: ref, Detail: "remove manifest from git (controller prunes the workload)", Destructive: true}
+		detail := "remove manifest from git (controller prunes the workload)"
+		if unpushed {
+			detail = "push the removal that only the local clone has (controller prunes the workload)"
+		}
+		del := ChangeItem{Action: "delete", Kind: "kubernetes.deployment", Ref: ref, Detail: detail, Destructive: true}
 		diff := NewDiff(nil, nil, []ChangeItem{del}, true,
 			"git revert the removal commit to restore the manifest",
 			"gitops destroy: 1 delete")
@@ -425,7 +470,7 @@ func (g *GitOpsBackend) plan(_ context.Context, d Desired, _ Credential, intent 
 		diff := NewDiff([]ChangeItem{create}, nil, nil, true,
 			"git revert the apply commit to undo", "gitops apply: 1 create")
 		return Plan{Runtime: g.Kind(), Intent: intent, Diff: diff, Handle: staged, workdir: g.cfg.WorkdirRoot}.WithCleanup(cleanup), nil
-	case gitopsEqual(committed, rendered):
+	case settled:
 		// Present and equal — idempotent noop (an already-applied spec yields empty).
 		return Plan{Runtime: g.Kind(), Intent: intent, Diff: NewDiff(nil, nil, nil, true, "", "no changes (committed manifest matches desired)")}, nil
 	default:
@@ -433,11 +478,25 @@ func (g *GitOpsBackend) plan(_ context.Context, d Desired, _ Credential, intent 
 		if serr != nil {
 			return Plan{}, serr
 		}
-		update := ChangeItem{Action: "update", Kind: "kubernetes.deployment", Ref: ref, Detail: "commit updated manifest to git"}
+		detail := "commit updated manifest to git"
+		if unpushed {
+			detail = "push the manifest that only the local clone has"
+		}
+		update := ChangeItem{Action: "update", Kind: "kubernetes.deployment", Ref: ref, Detail: detail}
 		diff := NewDiff(nil, []ChangeItem{update}, nil, true,
 			"git revert the apply commit to restore the prior manifest", "gitops apply: 1 update")
 		return Plan{Runtime: g.Kind(), Intent: intent, Diff: diff, Handle: staged, workdir: g.cfg.WorkdirRoot}.WithCleanup(cleanup), nil
 	}
+}
+
+// gitopsReadOwn reads the committed manifest of d. Plan, DestroyPlan and Observe all read
+// here, so here one that is not d's organization's is refused.
+func (g *GitOpsBackend) gitopsReadOwn(d Desired) (content string, exists bool, err error) {
+	content, exists, err = gitopsReadCommitted(g.gitopsAbsPath(d))
+	if err == nil && exists {
+		err = checkOwner(d, "manifest "+strconv.Quote(g.gitopsManifestPath(d)), gitopsOwner(content))
+	}
+	return content, exists, err
 }
 
 // gitopsReadCommitted reads the manifest currently on disk at abs (the operator-
@@ -460,6 +519,44 @@ func gitopsReadCommitted(abs string) (content string, exists bool, err error) {
 // no secret is involved (manifests reference secrets, never carry them).
 func gitopsEqual(a, b string) bool {
 	return strings.TrimRight(a, "\n") == strings.TrimRight(b, "\n")
+}
+
+// gitopsUnpushed reports whether the clone's state of a manifest has yet to reach the
+// remote: it is not committed (the commit failed, or the server stopped before it), or
+// the remote's branch, as the last push or fetch saw it, does not have it. It only reads
+// the clone, so it needs no credential.
+func (g *GitOpsBackend) gitopsUnpushed(ctx context.Context, rel string) (bool, error) {
+	env, cleanup, err := g.childEnv(Credential{})
+	if err != nil {
+		return false, err
+	}
+	defer cleanup()
+	git := func(args ...string) ([]byte, int, error) {
+		return g.runner.run(ctx, g.cfg.WorkdirRoot, env, g.cfg.Binary, args...)
+	}
+	out, code, err := git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored", "--", rel)
+	if err != nil || code != 0 {
+		return false, commandFailed("gitops status", code, err)
+	}
+	if len(out) > 0 {
+		return true, nil
+	}
+	tracking := "refs/remotes/" + g.cfg.Remote + "/" + strings.TrimPrefix(g.cfg.Branch, "refs/heads/")
+	_, code, err = git("diff-tree", "-r", "--quiet", tracking, "HEAD", "--", rel)
+	if err != nil {
+		return false, commandFailed("gitops diff-tree", code, err)
+	}
+	if code == 0 || code == 1 {
+		return code == 1, nil
+	}
+	// There is no such branch: nothing was pushed to it yet, or the remote is given as a
+	// URL and git keeps no record of it. A path that no commit touched has nothing to
+	// push. Any other is pushed again, which changes nothing on a remote that has it.
+	out, code, err = git("rev-list", "-n", "1", "--all", "--", rel)
+	if err != nil || code != 0 {
+		return false, commandFailed("gitops rev-list", code, err)
+	}
+	return len(out) > 0, nil
 }
 
 // --- staged-plan handle ----------------------------------------------------------
@@ -553,9 +650,18 @@ func (g *GitOpsBackend) Apply(ctx context.Context, p Plan, cred Credential) (Res
 	if relErr != nil {
 		rel = targetAbs
 	}
-	// Stage the change (`add -A` covers both an added and a removed tracked file).
-	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "add", "-A", "--", rel); e != nil || code != 0 {
-		return Result{}, fmt.Errorf("executor: gitops add failed (exit %d)", code)
+	// Stage the change. A run that finishes an earlier one may find it committed already:
+	// `add` would refuse a path that git no longer has, and `commit` an empty commit.
+	stage := []string{"add", "-A", "--", rel}
+	if destroy {
+		stage = []string{"rm", "--cached", "--quiet", "--ignore-unmatch", "--", rel}
+	}
+	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, stage...); e != nil || code != 0 {
+		return Result{}, commandFailed("gitops "+stage[0], code, e)
+	}
+	_, staged, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "diff", "--cached", "--quiet", "--no-ext-diff", "--", rel)
+	if e != nil || staged > 1 {
+		return Result{}, commandFailed("gitops diff", staged, e)
 	}
 	verb := "apply"
 	if destroy {
@@ -567,11 +673,13 @@ func (g *GitOpsBackend) Apply(ctx context.Context, p Plan, cred Credential) (Res
 		"-c", "user.email=" + g.cfg.AuthorEmail,
 		"commit", "-m", msg,
 	}
-	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, commitArgs...); e != nil || code != 0 {
-		return Result{}, fmt.Errorf("executor: gitops commit failed (exit %d)", code)
+	if staged == 1 {
+		if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, commitArgs...); e != nil || code != 0 {
+			return Result{}, commandFailed("gitops commit", code, e)
+		}
 	}
 	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "push", g.cfg.Remote, "HEAD:"+g.cfg.Branch); e != nil || code != 0 {
-		return Result{}, fmt.Errorf("executor: gitops push failed (exit %d)", code)
+		return Result{}, commandFailed("gitops push", code, e)
 	}
 	return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
 }
@@ -590,10 +698,10 @@ func (g *GitOpsBackend) Rollback(ctx context.Context, p Plan, cred Credential) (
 	defer cleanup()
 	dir := g.cfg.WorkdirRoot
 	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "revert", "--no-edit", "HEAD"); e != nil || code != 0 {
-		return Result{}, fmt.Errorf("executor: gitops revert failed (exit %d)", code)
+		return Result{}, commandFailed("gitops revert", code, e)
 	}
 	if _, code, e := g.runner.run(ctx, dir, env, g.cfg.Binary, "push", g.cfg.Remote, "HEAD:"+g.cfg.Branch); e != nil || code != 0 {
-		return Result{}, fmt.Errorf("executor: gitops push (rollback) failed (exit %d)", code)
+		return Result{}, commandFailed("gitops push (rollback)", code, e)
 	}
 	return Result{Applied: p.Diff.Items(), Detail: "rolled back via git revert"}, nil
 }
@@ -680,8 +788,15 @@ func (g *GitOpsBackend) writeAskpass() (path string, cleanup func(), err error) 
 // delegated to the controller and is not visible from the engine. When configured, it
 // GETs the Argo CD Application or the Flux Kustomization (read-only) using the
 // short-lived credential as the Bearer and maps sync/health to InSync/Drift. We NEVER
-// fake in-sync.
+// fake in-sync. The status of a manifest that is not d's organization's is refused.
 func (g *GitOpsBackend) Observe(ctx context.Context, d Desired, cred Credential) (RealState, error) {
+	if strings.TrimSpace(g.cfg.WorkdirRoot) != "" {
+		if _, _, err := g.gitopsReadOwn(d); errors.Is(err, ErrNotOwned) {
+			return RealState{}, err
+		} else if err != nil {
+			return RealState{Observable: false, Detail: "the committed manifest cannot be read"}, nil
+		}
+	}
 	if strings.TrimSpace(g.cfg.StatusBaseURL) == "" {
 		return RealState{
 			Observable: false,

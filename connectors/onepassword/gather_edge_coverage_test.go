@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 )
@@ -48,7 +49,7 @@ func TestOnePasswordCloseClockAndTransportCoverage(t *testing.T) {
 	if s.clock().IsZero() {
 		t.Fatal("default clock returned zero time")
 	}
-	if s.transport() != http.DefaultClient {
+	if s.transport() != keyguard.DefaultClient {
 		t.Fatal("default transport must be http.DefaultClient")
 	}
 	custom := &errDoerCoverage{}

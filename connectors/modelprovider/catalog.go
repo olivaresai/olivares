@@ -331,12 +331,13 @@ type DataResidency struct {
 type ExternalKeyRef struct {
 	// ID is the provider's external-key reference (an ekey_ id), never the key value.
 	ID string
-	// Provider is the cloud KMS the key lives in ("aws_kms","gcp_kms","azure_keyvault").
+	// Provider is the cloud KMS the key lives in ("aws","gcp","azure").
 	Provider string
 	// Name is the operator-assigned display label (empty if none).
 	Name string
 	// State is the key lifecycle/validation state the provider reports
-	// ("active","validating","invalid","disabled"); empty if unknown.
+	// ("active","validating","invalid","disabled"); empty if unknown. Anthropic's list
+	// does not say it.
 	State string
 	// LastValidatedAt is when the provider last completed the validate round-trip
 	// (encrypt/decrypt within the documented bound); zero if never/unknown.

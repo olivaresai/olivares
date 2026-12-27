@@ -17,8 +17,8 @@ import (
 )
 
 // A session has network access when its launch reaches any host beyond its bound
-// provider: what its network policy names besides the provider's own hosts, a secret's
-// address, its own container network, or no boundary at all.
+// provider. One that gets a network does, whatever its policy names; one held to its listed
+// hosts does when the policy names a host besides the provider's own, or a secret's address.
 func TestLaunchReachesBeyondProvider(t *testing.T) {
 	provider := []string{"https://api.anthropic.com"}
 	for _, tc := range []struct {
@@ -28,23 +28,33 @@ func TestLaunchReachesBeyondProvider(t *testing.T) {
 	}{
 		{"no boundary: the host network", nil, true},
 		{"offline", &egress.Policy{Offline: true}, false},
-		{"its provider only", &egress.Policy{Providers: provider, Controls: []string{"http://127.0.0.1:7777/hook"}}, false},
-		{"a package registry", &egress.Policy{Providers: append(append([]string{}, provider...), "https://registry.npmjs.org")}, true},
-		{"a listed host", &egress.Policy{Providers: provider, PublicProviders: []string{"https://example.com"}}, true},
-		{"a destination granted on the run", &egress.Policy{Providers: provider, Granted: []string{"https://example.com:443"}}, true},
-		{"a secret's address", &egress.Policy{Providers: provider, Secrets: []egress.SecretDoor{{Name: "s", Address: "https://api.example.com"}}}, true},
+		// A session bound to its provider: a host its policy does not name passes through its proxy
+		// and by its route all the same.
+		{"its provider only", &egress.Policy{Providers: provider, Controls: []string{"http://127.0.0.1:7777/hook"}}, true},
 		{"its own container network", &egress.Policy{Providers: provider, OwnNetwork: true}, true},
 		// A launch held to no host reaches the organization's network, as a launch with
 		// no boundary did: the organization's policy rules ask it as one with network access.
 		{"held to no host", &egress.Policy{Open: true, Controls: []string{"http://127.0.0.1:7777/hook"}}, true},
 		{"held to no host, its gateway declared", &egress.Policy{Open: true, Tunnels: []string{"https://127.0.0.1:8443/v1"}}, true},
+		// Held to the hosts its policy names, it reaches those alone.
+		{"held to its provider", &egress.Policy{ListedOnly: true, Providers: provider, Controls: []string{"http://127.0.0.1:7777/hook"}}, false},
+		{"held, a package registry", &egress.Policy{ListedOnly: true, Providers: append(append([]string{}, provider...), "https://registry.npmjs.org")}, true},
+		{"held, a listed host", &egress.Policy{ListedOnly: true, Providers: provider, PublicProviders: []string{"https://example.com"}}, true},
+		{"held, a destination granted on the run", &egress.Policy{ListedOnly: true, Providers: provider, Granted: []string{"https://example.com:443"}}, true},
+		{"held, a secret's address", &egress.Policy{ListedOnly: true, Providers: provider, Secrets: []egress.SecretDoor{{Name: "s", Address: "https://api.example.com"}}}, true},
+		{"held, a managed credential", &egress.Policy{ListedOnly: true, Providers: provider, Listeners: []*egress.Listener{{Address: "127.0.0.2:40100"}}}, true},
 	} {
 		if got := launchReachesBeyondProvider(tc.final, providerHosts(&egress.Policy{Providers: provider})); got != tc.beyond {
 			t.Errorf("%s: beyond = %v, want %v", tc.name, got, tc.beyond)
 		}
 	}
-	// A tool on its own login reaches its vendor's hosts: those are its provider's, not beyond.
-	own := &egress.Policy{Providers: []string{"https://a.example"}, PublicProviders: []string{"https://b.example"}}
+	// A tool on its own login: its vendor's hosts are its provider's, not beyond, and it gets the
+	// network as any session does.
+	own := egress.VendorPolicy([]string{"https://a.example", "https://b.example"})
+	if !launchReachesBeyondProvider(own, providerHosts(own)) {
+		t.Error("an own-login launch, which gets the network, counted as one without network access")
+	}
+	own.ListedOnly = true
 	if launchReachesBeyondProvider(own, providerHosts(own)) {
 		t.Error("an own-login launch's vendor hosts counted as beyond its provider")
 	}

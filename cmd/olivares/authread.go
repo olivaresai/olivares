@@ -28,7 +28,11 @@ type authReadEngine struct {
 func (e *authReadEngine) Close() error { return e.reader.Close() }
 
 func authReadBoot(cmd *cobra.Command, dataDir, engineName, dsn string) (*authReadEngine, error) {
-	cfg, _, err := offlineStoreConfig(cmd, dataDir, engineName, dsn, "")
+	at, err := serviceStore(cmd, bootConfig{DataDir: dataDir, Engine: engineName, DSN: dsn, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	cfg, _, err := offlineStoreConfig(cmd, dataDir, at.Engine, at.DSN, "")
 	if err != nil {
 		return nil, err
 	}

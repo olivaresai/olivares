@@ -93,8 +93,11 @@ func (a *Authenticator) ChangeOwnPassword(ctx context.Context, actor Principal, 
 			return err
 		}
 	}
-	match, err := VerifyPassword(current, user.PasswordHash)
-	if err != nil || !match {
+	match, err := checkPassword(ctx, current, user.PasswordHash)
+	if err != nil {
+		return err
+	}
+	if !match {
 		outcome = loginFailed
 		return ErrCurrentPasswordIncorrect
 	}
@@ -104,7 +107,7 @@ func (a *Authenticator) ChangeOwnPassword(ctx context.Context, actor Principal, 
 	if user.PasswordChangeRequired && next == current {
 		return ErrPasswordUnchanged
 	}
-	hash, err := HashPassword(next)
+	hash, err := hashPassword(ctx, next)
 	if err != nil {
 		return err
 	}

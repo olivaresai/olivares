@@ -60,6 +60,12 @@ func TestAgentEligibleForWorkRequiresLiveLifecycleAndSponsor(t *testing.T) {
 		t.Fatalf("blocked agent = %v, %v; want false, nil", eligible, err)
 	}
 
+	register("agent:work:quarantined", "human:work:quarantined")
+	editLifecycle(t, h, tenant, "agent:work:quarantined", model.Record{"quarantine": byRule})
+	if eligible, err := h.gov.AgentEligibleForWork(ctx, tenant, "agent:work:quarantined"); err != nil || eligible {
+		t.Fatalf("quarantined agent = %v, %v; want false, nil", eligible, err)
+	}
+
 	register("agent:work:offboarded", "human:work:offboarded")
 	offboardWorkAgent(t, h, tenant, tok, "agent:work:offboarded")
 	if eligible, err := h.gov.AgentEligibleForWork(ctx, tenant, "agent:work:offboarded"); err != nil || eligible {
@@ -88,6 +94,7 @@ func TestAgentEligibleForWorkRequiresLiveLifecycleAndSponsor(t *testing.T) {
 		{ref: "agent:work:orphaned"},
 		{ref: "agent:work:invalid-sponsor"},
 		{ref: "agent:work:blocked"},
+		{ref: "agent:work:quarantined"},
 		{ref: "agent:work:offboarded"},
 		{ref: "agent:work:ambiguous-sponsor"},
 	} {

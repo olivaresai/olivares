@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +19,11 @@ vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
 )
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't1', can: () => true }),
+  useAuth: () => ({
+    activeTenant: 't1',
+    can: () => true,
+    principal: { kind: 'user', actor: 'user:ana', user_id: 'ana' },
+  }),
 }))
 vi.mock('@/lib/api/sessions/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/sessions/api')>()),
@@ -23,6 +34,7 @@ vi.mock('@/lib/api/sessions/api', async (orig) => ({
     readFile: vi.fn(),
     writeFile: vi.fn(),
     statFile: vi.fn(),
+    moveFile: vi.fn(),
   },
 }))
 vi.mock('@/components/ui/code-editor', () => ({
@@ -54,6 +66,7 @@ import type {
   FileReadResponse,
   WorkspaceDTO,
 } from '@/lib/api/sessions/types'
+import { clearSessionDrafts } from '@/lib/session-drafts'
 import { WorkspaceBrowser } from './workspace-browser'
 import { WorkspacesPanel } from './workspaces-panel'
 
@@ -94,6 +107,7 @@ function show(url?: string) {
 }
 
 beforeEach(() => {
+  clearSessionDrafts()
   fakeRouter.reset('/workspaces')
   vi.clearAllMocks()
   vi.mocked(agentOpsApi.listFiles).mockImplementation(async (_ws, params) => ({
@@ -448,6 +462,195 @@ describe('WorkspaceBrowser save preconditions', () => {
       expect(screen.queryByRole('button', { name: 'Save' })).toBeNull(),
     )
     expect(agentOpsApi.writeFile).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an edit that was not saved', () => {
+  const URL = '/workspaces?file=README.md'
+  const button = (name: string) => screen.findByRole('button', { name })
+  /** Opens the file, changes it, and leaves as a reload or an expired sign-in does. */
+  async function typeAndLeave() {
+    const user = userEvent.setup()
+    vi.mocked(agentOpsApi.readFile).mockImplementation(async (_ws, path) => ({
+      ...text(path, '# Original\n'),
+      etag: '"e1"',
+    }))
+    show(URL)
+    await user.click(await button('Source'))
+    await user.click(await button('Edit'))
+    await user.click(await button('Change draft'))
+    cleanup()
+    return user
+  }
+
+  it('is offered when the file opens again, and saves over the version it started from', async () => {
+    const user = await typeAndLeave()
+    vi.mocked(agentOpsApi.writeFile).mockResolvedValue({
+      path: 'README.md',
+      size: 1,
+      sha256: 'x',
+      created: false,
+      etag: '"e2"',
+    })
+    show(URL)
+    expect(await screen.findByTestId('kept-edit')).toHaveTextContent(
+      'You have changes to this file that were not saved.',
+    )
+    // One clear choice: Edit, which would start over the file, waits for it.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    await user.click(await button('Continue editing'))
+    expect(screen.getByTestId('editor')).toHaveTextContent(
+      'changed during save',
+    )
+    await user.click(await button('Save'))
+    await waitFor(() => expect(agentOpsApi.writeFile).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(agentOpsApi.writeFile).mock.calls[0]![3]?.version).toBe(
+      '"e1"',
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull(),
+    )
+    // Saved: nothing is left to offer.
+    cleanup()
+    show(URL)
+    await button('Source')
+    expect(screen.queryByTestId('kept-edit')).toBeNull()
+  })
+
+  // A file's version ends with the server's process (modules/sessions/workspace_precondition.go):
+  // the save was refused as «changed on the server» over a file nobody had touched.
+  it('saves after the server restarted, over the file it started from', async () => {
+    let engine = 1
+    let sha256 = 'original'
+    vi.mocked(agentOpsApi.readFile).mockImplementation(async (_ws, path) => ({
+      ...text(path, '# Original\n'),
+      etag: `"engine-${engine}"`,
+      sha256,
+    }))
+    vi.mocked(agentOpsApi.writeFile).mockImplementation(
+      async (_ws, path, _content, { version }) => {
+        if (version !== `"engine-${engine}"`)
+          throw new ApiError(412, 'precondition_failed', 'The file changed.')
+        return { path, size: 1, sha256: 'x', created: false, etag: '"new"' }
+      },
+    )
+    vi.mocked(agentOpsApi.statFile).mockResolvedValue(entry('README.md'))
+    const user = userEvent.setup()
+    const type = async () => {
+      show(URL)
+      await user.click(await button('Source'))
+      await user.click(await button('Edit'))
+      await user.click(await button('Change draft'))
+      cleanup()
+      engine += 1
+    }
+
+    await type()
+    show(URL)
+    await user.click(await button('Continue editing'))
+    await user.click(await button('Save'))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull(),
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(agentOpsApi.writeFile).toHaveBeenCalledTimes(2)
+    cleanup()
+
+    // Another person's change made in the meantime is still never written over.
+    await type()
+    sha256 = 'changed by another person'
+    show(URL)
+    await user.click(await button('Continue editing'))
+    await user.click(await button('Save'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This file changed on the server since you opened it.',
+    )
+    expect(agentOpsApi.writeFile).toHaveBeenCalledTimes(3)
+  })
+
+  it('is gone once the person discards it', async () => {
+    const user = await typeAndLeave()
+    show(URL)
+    await user.click(await button('Discard changes'))
+    expect(screen.queryByTestId('kept-edit')).toBeNull()
+    cleanup()
+    show(URL)
+    await button('Source')
+    expect(screen.queryByTestId('kept-edit')).toBeNull()
+  })
+
+  it('can still be copied when the file cannot be read any more', async () => {
+    const user = await typeAndLeave()
+    vi.mocked(agentOpsApi.readFile).mockRejectedValue(
+      new ApiError(404, 'not_found', 'missing'),
+    )
+    show(URL)
+    const offer = await screen.findByTestId('kept-edit')
+    await user.click(
+      within(offer).getByRole('button', { name: 'Copy my text' }),
+    )
+    expect(await navigator.clipboard.readText()).toContain(
+      'changed during save',
+    )
+  })
+
+  // Back leaves the edit of a file open while another file is shown: moving that one
+  // opened it in the editor with the text of the first.
+  it('follows its own file to a new name, and is never put over another', async () => {
+    vi.mocked(agentOpsApi.statFile).mockRejectedValue(
+      new ApiError(404, 'not_found', 'missing'),
+    )
+    vi.mocked(agentOpsApi.moveFile).mockResolvedValue({ moved: true })
+    const user = userEvent.setup()
+    const moveTo = async (name: string) => {
+      await user.click(await button('Move / rename'))
+      const dialog = await screen.findByRole('dialog')
+      const to = within(dialog).getByRole('textbox')
+      await user.clear(to)
+      await user.type(to, name)
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Move / rename' }),
+      )
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    show('/workspaces?path=docs&file=docs/README.md')
+    await button('Source')
+    await user.click(await screen.findByText('other.md'))
+    await user.click(await button('Source'))
+    await user.click(await button('Edit'))
+    await user.click(await button('Change draft'))
+
+    act(() => fakeRouter.back())
+    await screen.findByRole('heading', { name: 'docs/README.md', level: 2 })
+    await moveTo('docs/moved.md')
+    await screen.findByRole('heading', { name: 'docs/moved.md', level: 2 })
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+
+    await user.click(await screen.findByText('other.md'))
+    await user.click(await button('Continue editing'))
+    await moveTo('docs/renamed.md')
+    expect(await screen.findByTestId('editor')).toHaveTextContent(
+      'changed during save',
+    )
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    cleanup()
+    show('/workspaces?path=docs&file=docs/renamed.md')
+    expect(await screen.findByTestId('kept-edit')).toBeInTheDocument()
+  })
+
+  it('asks before the tab closes, only while something is unsaved', async () => {
+    const user = userEvent.setup()
+    const leaves = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return !event.defaultPrevented
+    }
+    show(URL)
+    await user.click(await button('Source'))
+    await user.click(await button('Edit'))
+    expect(leaves()).toBe(true)
+    await user.click(await button('Change draft'))
+    expect(leaves()).toBe(false)
   })
 })
 

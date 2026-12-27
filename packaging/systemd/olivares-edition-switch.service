@@ -9,8 +9,13 @@ ConditionPathExists=!/usr/libexec/olivares/olivares-entitled-repo
 After=network-online.target
 Wants=network-online.target
 RequiresMountsFor=/var/lib/olivares
-StartLimitIntervalSec=600
-StartLimitBurst=3
+# No start rate limit. olivares-edition-switch.path starts this oneshot on each license change, one
+# run at a time, and a start the limit refuses would fail the path unit itself
+# (unit-start-limit-hit): it would stop watching until reset-failed or a reboot, and every later
+# license change would go unseen. The switch is idempotent, never writes the files the path unit
+# watches, and has no Restart=, so it cannot start itself in a loop; a flood of changes is bounded by
+# the path unit's trigger limit (systemd's TriggerLimitIntervalSec=/TriggerLimitBurst= defaults).
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

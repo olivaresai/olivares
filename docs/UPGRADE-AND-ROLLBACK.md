@@ -66,7 +66,7 @@ service); `--check` still shows the plan, and `--target` still replaces a path y
 
 ## 1. Versioning and the image coordinate
 
-Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.5`<!-- /release -->, image tags <!-- release -->`:1.0.5`<!-- /release --> and `:latest`;
+Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.6`<!-- /release -->, image tags <!-- release -->`:1.0.6`<!-- /release --> and `:latest`;
 FIPS/STIG variants are Olivares AI Business artifacts. See [versioning](../INSTALL.md#versioning).
 
 The official registry is **Docker Hub**:
@@ -85,11 +85,11 @@ digest**; a tag is mutable, a digest is exactly what you verified:
 
 <!-- release -->
 ```sh
-cosign verify docker.io/olivaresai/olivares:1.0.5 \
+cosign verify docker.io/olivaresai/olivares:1.0.6 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # then resolve and use the digest you verified (same value on either registry):
-crane digest docker.io/olivaresai/olivares:1.0.5   # -> sha256:<…>
+crane digest docker.io/olivaresai/olivares:1.0.6   # -> sha256:<…>
 ```
 <!-- /release -->
 
@@ -295,14 +295,16 @@ docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-diges
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json && # the new release's session profiles
 test -s olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
-docker stop olivares && docker rm olivares && # the named data volume is NOT removed
+if docker container inspect olivares >/dev/null 2>&1; then
+  docker stop olivares && docker rm olivares # the named data volume is NOT removed
+fi &&
 docker run -d --restart unless-stopped --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
   --security-opt systempaths=unconfined \
@@ -310,6 +312,8 @@ docker run -d --restart unless-stopped --name olivares --hostname olivares -p 12
   docker.io/olivaresai/olivares@sha256:<new-digest> \
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
+If a step fails, correct what it names and run the whole block again: it stops at the first failure, and
+a container already removed is not a failure.
 (`--listen :8443` listens dual-stack inside the container; the `-p 127.0.0.1:…` host mapping
 keeps it loopback-only on the host.)
 
@@ -493,6 +497,13 @@ On a Postgres HA release (`replicaCount>1`) this is a rolling update: the Statef
 replaces pods one at a time, the advisory lock serializes any migration, and the leader
 election keeps a single active writer throughout.
 
+> **Several replicas, chart up to version 1.0.5<!-- release-fixed -->:** each replica keeps its data
+> directory in an `emptyDir` volume, so this command deletes people's files, the sign-ins and
+> conversations of their tools and the keys of the second factor with the pods. First
+> [move the data directory to shared storage](https://docs.olivares.ai/how-to/high-availability/#move-running-replicas-to-one-data-directory).
+> The chart of later versions refuses the upgrade until then, and changes
+> nothing on the cluster.
+
 **Then verify:**
 ```sh
 curl -fsSk https://127.0.0.1:8443/readyz && echo OK
@@ -503,16 +514,31 @@ olivares migrate status --data-dir /var/lib/olivares    # confirm the new versio
 
 ## 5. Rollback: roll back the binary, not the schema
 
-> **Login enforcement.** Once a deployment has run an artifact that carries the login
-> enforcement component, rolling back to one that does not, while require-SSO or the
-> login-surface IP allow-list is still configured, refuses at startup, before any listener
-> is acquired. See `LOGIN-ENFORCEMENT-OPERATIONS.md` (Olivares AI Business) §6
-> and §7 before planning that downgrade.
+> **Login enforcement.** Before you go back to a build that cannot enforce require-SSO or the
+> login-surface IP allow-list, turn both off in Olivares AI Business. If one of them is still
+> stored, an Olivares AI Community server starts, opens sign-in only to administrators, and
+> answers everyone else with `503 login_enforcement_unavailable`. A superadmin reads what is
+> stored with `olivares governance restrictions show login-posture` and lifts it with
+> `olivares governance restrictions lift login-posture --yes`, which opens sign-in to everyone.
+> For a superadmin who signs in only through single sign-on, `olivares admin password` on the
+> host sets a one-time password. Releases before 1.0.2<!-- release-fixed --> refuse to start
+> instead.
 
 An older binary refuses to open a store whose core or module schema version exceeds the
 newest one it ships, and exits with code 15 before it writes anything. This applies even
 to adjacent releases and additive migrations. Reinstalling the old binary or image does
 not undo a schema advance; do not edit migration history or bypass the refusal.
+
+Exit code 15 means the engine refused startup for a permanent condition that restarting
+the same binary cannot cure — including a schema ahead of the binary, a PostgreSQL package
+upgrade without `--admin-dsn`, or a permanent store-guard refusal (an incompatible edition
+or guard history, invalid bootstrap receipts, a divergent guard control-plane shape or
+function, a broken or operator-blocked guard gate, a receipt conflict, or an unsupported
+PostgreSQL major version). The packaged systemd unit sets `RestartPreventExitStatus=15` so
+it stops instead of restart-looping; after you fix the underlying cause, start the service
+explicitly with `sudo systemctl start olivares`. Transient database or guard-ledger read
+errors (such as a dropped connection, failover, or a concurrent change between reads) keep
+exit code 1 so systemd retries automatically.
 
 Going back after an upgrade means restoring the backup taken before it: an earlier build cannot refuse a
 store a newer one migrated, so never start it on upgraded data.
@@ -685,9 +711,10 @@ cannot silently drift from the code:
   to one connection). A restart is a brief, **full availability gap** for its duration
   (seconds): there is no second node to take over. No data is lost: the data directory
   persists across the restart.
-- **Postgres active-passive HA** (`replicaCount>1` + a shared audit signing key). Restarting
-  the **leader** is a fast handoff: it resigns, `/readyz` drains it, and a hot standby
-  acquires leadership via the Postgres advisory-lock elector and serves. The design is
+- **Postgres active-passive HA** (`replicaCount>1` + a shared audit signing key and one data
+  directory that all servers mount). Restarting the **leader** is a fast handoff: it ends its
+  sessions and resigns, `/readyz` drains it, and a hot standby acquires leadership via the Postgres
+  advisory-lock elector, serves, and continues the sessions that ran. The design is
   CP-over-AP (*at most one* active writer ever, even at the cost of a few seconds of
   unavailability on a hard crash) so the signed audit hash-chain can never fork. Restart
   standbys freely; restart the leader to trigger an intentional failover.
@@ -709,17 +736,18 @@ it.
   license to change behavior**, it never blocks a boot on a license check, and it runs
   air-gapped (see [`LICENSING.md`](../LICENSING.md)). It *does*
   install, display and hot-apply the license **artifact** (so you can stage it before the
-  swap), but the only consumer of an attested claim is the licensed build. A capability of
-  Olivares AI Engineer or Olivares AI Business refuses new work in the Community binary with
-  `403 edition_required` naming the edition; what you stored stays readable where the
-  module's reference page says so.
+  swap), but the only consumer of an attested claim is the licensed build. The Community
+  binary does not carry the capabilities of Olivares AI Engineer and Olivares AI Business. It
+  refuses them, reads included, with `403 edition_required`, which names the edition. What you
+  stored with them stays in the database and in `olivares dr backup`, and the licensed binary
+  reads it again ([How a capability is placed](editions.md#how-a-capability-is-placed) gives
+  the exceptions).
 - **The licensed binary** serves both Olivares AI Engineer and Olivares AI Business. The installed license determines its capabilities, including any agreed under an Olivares AI Enterprise contract. This build reads the
   **same** store and config. Where this section says «Business build», it means this licensed build,
-  and an Engineer license upgrades the same way. Without a valid license it runs **identically** to community:
-  the add-ons stay inactive, and since the licensing decision of 2026-07-27 there are no
-  "community caps" left for it to fall
-  back to (user accounts are unlimited in every edition), so it is a safe drop-in *first*,
-  license *after*.
+  and an Engineer license upgrades the same way. Without a valid license it runs the capabilities of
+  Olivares AI Community and refuses new work of the ones above it. What you stored with those
+  stays readable, and you can export and remove it. User accounts are unlimited in every
+  edition. It is therefore a safe drop-in *first*, license *after*.
 
 **The upgrade from Community to the licensed build is therefore: stop, swap the binary (same version),
 start: one restart.** The license itself needs no restart (below).
@@ -758,13 +786,13 @@ build (exit 2, before any download, `--check` included): the channel carries Oli
 edition. The refusal names `olivares upgrade --edition business`, the way to the licensed build with a license. A target
 that reports no edition upgrades as before. Olivares AI Business is cut from the same version as
 Olivares AI Community, so `upgrade --enterprise` on an Olivares AI Community binary installs the Olivares AI Business build of the
-version it already runs: the plan prints `edition: community -> enterprise`, `status: upgrade available`,
+version it already runs: the plan prints `edition: Community -> Business`, `status: upgrade available`,
 and `-o json` carries `edition_current` and `edition_available`. An Olivares AI Business binary over the same
 Olivares AI Business version is up to date. Anti-rollback and `min_version` read versions, so they apply
 unchanged to this move. The running binary answers for itself; another `--target` is asked with
 `<target> version -o json`. A target that does not report its edition (a build from before this
 check) cannot be told from Olivares AI Community, so the licensed route installs the Olivares AI Business build over it
-(`edition:   unknown -> enterprise`, `edition_current` is `unknown`); the same command run again
+(`edition:   unknown -> Business`, `edition_current` is `unknown`); the same command run again
 finds the Olivares AI Business build and is up to date, provided that build reports its edition (every build
 from this change on does; an Olivares AI Business build cut before it does not, and is moved again by every run
 that names it with `--target` until a newer build replaces it). `edition_current` and `edition_available` are empty
@@ -819,7 +847,7 @@ olivares upgrade --enterprise --connect --data-dir /var/lib/olivares  # connecte
 
   <!-- release -->
   ```bash
-  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.5
+  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.6
   ```
   <!-- /release -->
 
@@ -857,7 +885,8 @@ olivares upgrade --enterprise --connect --data-dir /var/lib/olivares  # connecte
   `Authorization` header, **never the query string, argv or a redirect**: set it with `--token`
   or the `OLIVARES_UPGRADE_TOKEN` environment variable (the systemd timer reads the latter from an
   `EnvironmentFile`, so no download token ever appears in a unit's command line). After an
-  enterprise upgrade, restart and run `olivares enterprise enable <preset>`.
+  enterprise upgrade, restart the service. To turn on more add-ons than the license does by
+  itself, run `olivares enterprise enable <preset>` (Activation, below).
 - **`--download-protocol`** (enterprise) selects the gated download protocol: `release-v1` (the
   default first-party flow) resolves ONE consistent `{version, set, manifest, signature}` tuple and
   corroborates it on every request, so the manifest, its signature and the artifact are one
@@ -923,9 +952,11 @@ current Olivares AI Business release with `olivares upgrade --enterprise`, and r
 
 ### Activation: `olivares enterprise enable <preset>` (buying turns something ON)
 
-A commercial binary starts **byte-identical to community**: its add-ons are opt-in and
-fail-inert, each gated by its own `OLIVARES_*_CONFIG`. So a fresh upgrade adds capability but
-no behavior change until you turn something on. The activation pack does that in one step,
+Without a valid license, the commercial binary turns on no add-on. When it first runs with an
+Olivares AI Business license, it turns on the add-ons that the license includes and that are
+safe without your input: `olivares enterprise status` lists them as `active`, with the preset
+`licensed-defaults`. A server where you already used `enable` or `disable` keeps your choice.
+The other add-ons stay off until you turn them on. The activation pack does that in one step,
 governed and auditable:
 
 ```bash
@@ -935,21 +966,25 @@ olivares enterprise promote <add-on>       # activate a staged add-on after fill
 olivares enterprise disable <preset>       # symmetric; keeps the staged config files
 ```
 
-Presets are cumulative: **`starter`** (reporting, PQC posture, onboarding, threat-intel),
-**`regulated`** (+ RTBF depth, retention floors, WORM archive, legal-hold, incident loop),
-**`full`** (+ the content/hook firewalls, the egress / computer-use / render / elicitation
-gates, credential minter, login enforcement). `enable` writes a governed **activation
-manifest** (`<data-dir>/enterprise-activation.json`) and materialises each add-on's config
-under `<data-dir>/enterprise-activation.d/`. **The rule is enforced:** an add-on activates only
-when its default is safe without operator input; controls that need a **secret** (WORM
-archive, incident routing, credential minter) or a **policy review** (computer-use, render
-inspection) are **staged**: a template you fill and `promote`, never silently
-pretended-active. The full add-on→config table is generated from the catalog
-(`olivares enterprise catalog`).
+Each preset includes the one before it: **`starter`** (reporting, PQC posture, onboarding,
+threat intelligence, NIS 2 incident classification, tool pinning), **`regulated`** (+ RTBF depth,
+retention floors, WORM archive, legal-hold reconciliation, incident loop), **`full`** (+ the
+add-ons of AI Runtime Security, Compliance Packs and Identity & Scale, such as the content and
+hook firewalls, the egress, computer-use, render and elicitation gates, and login enforcement).
+The credential minter is in no preset: it needs an Olivares AI Enterprise contract.
 
-Activation is applied at the **next engine restart** (add-ons are wired at boot: unlike a
-license, which hot-applies for term and entitlement changes). The console surfaces the same table plus a
-preview-diff enable in **Settings › Edition** (superadmin + AAL3).
+`enable` writes a governed **activation manifest** (`<data-dir>/enterprise-activation.json`) and
+each add-on's config under `<data-dir>/enterprise-activation.d/`. An add-on activates only when
+its default is safe without operator input. One that needs a **secret** (WORM archive, incident
+routing, credential minter) or a **policy review** (computer-use, render inspection) is
+**staged**: it stays off until you fill or review its template and run `promote`.
+`olivares enterprise catalog` lists every add-on with its config.
+
+Sign the CLI in to a running server first (`olivares login`). The server then applies the change
+by itself: at once when the add-on can follow it, and with a graceful restart when it cannot.
+Without that sign-in, or with the server stopped, the change applies at the next start. The
+console shows the same table and the same diff in **Settings › Edition**. A superadmin can read
+it; a change also needs an AAL3 step-up.
 
 ### Installing / changing a license: multi-surface, hot-applied
 
@@ -965,16 +1000,21 @@ A **renewal or a fresh install applies live: zero downtime.** The console instal
 hot-applies immediately; a file install applies on the next `SIGHUP` /
 `systemctl reload` / runtime-reload API (the same triggers that reconcile sources), or on
 the next start. User accounts are never part of the entitlement: they are unlimited in every
-edition (licensing decision of 2026-07-27), so no install, renewal, expiry or removal can cap them. *The license file is managed in the data dir; if a `--license`/`OLIVARES_LICENSE*`
+edition, so no install, renewal, expiry or removal can cap them. *The license file is managed in the data dir; if a `--license`/`OLIVARES_LICENSE*`
 override is set, it OUTRANKS the data-dir file and the console/CLI install is refused (the
 license is managed out-of-band): never a silently shadowed file.*
 
 ### Expiry and downgrade: graceful, never destructive
 
-- **Expiry / invalidation.** The engine **does not crash or lose data**. It reverts to
-  community behavior (commercial add-ons go read-only/off), logs a `WARN`, and the console
-  shows a renewal banner. To restore it, bring the renewed license to the engine; how
-  depends on how the license got there:
+- **Expiry / invalidation.** The engine **does not crash or lose data**. After any signed
+  grace, the capabilities above Olivares AI Community refuse new work, and the answer says why.
+  What you stored with them stays readable, and you can export and remove it. A restriction that
+  your organization stored keeps holding. The engine logs a `WARN`, and the console shows a
+  renewal banner. To restore the edition, bring the renewed license to the engine; how depends
+  on how the license got there:
+  - *Activated with your key* (`olivares activate`): there is nothing to do. The server renews
+    the license by itself while it can reach the license service
+    ([What renews the license](https://docs.olivares.ai/how-to/install-a-license/#what-renews-the-license)).
   - *Connected* (`olivares license connect`): there is no file to fetch and nothing to do.
     While it runs, the commercial engine refreshes the credential installed in its data
     directory with the license service by itself, halfway to the credential's end and at
@@ -988,34 +1028,53 @@ license is managed out-of-band): never a silently shadowed file.*
     the data-dir file.
   - *Installed from a file* (`olivares license install`, or the console), on a server that
     does not connect: the server has no way to learn of the renewal (`renewed_by: file`).
-    Each term is a new license file: the renewal email carries it, and from 30 days before
-    the installed file ends the console tells every administrator to install it. Install it
-    before that date; the console applies it at once, a file install on the next reload or
-    start. Such a server gets no signed grace: a grace reaches only a connected server.
+    From 30 days before the installed file ends, the console tells every administrator. The
+    renewal email of a license bought online carries no file: run `olivares activate` with your
+    key before that date, and the server renews the license by itself from then on. Under a
+    contract, each term is a new license file. Install it before that date; the console applies
+    it at once, a file install on the next reload or start. A server that uses a file gets no
+    signed grace: a grace reaches only a connected server.
 
   **Your user accounts are untouched**: they are unlimited in every edition, so a lapse
   never caps, disables or deletes one.
 - **Downgrade-acknowledge (inert).** The `acknowledge=true` round-trip is still accepted by
-  the API and the console, but nothing triggers it any more: since the 2026-07-27
-  licensing decision no license entitles
-  fewer user accounts, so there is no seat downgrade to confirm.
+  the API and the console, but nothing triggers it: no license limits the number of user
+  accounts, so there is no seat downgrade to confirm.
 
 ### Schema parity makes the swap safe
 
-Both binaries register the **identical** schema: same tables, columns, indexes and
-migrations, through the **same** module chain (no tag-gated fork). It is enforced in CI, and you
-can check it yourself the same way CI does: diff `olivares migrate manifest` between the two
-builds and expect no difference, so a binary swap in **either** direction can never land in a
-partial-upgrade state.
+Both binaries register the **identical** schema for their modules: same tables, columns, indexes
+and migrations, through the **same** module chain (no tag-gated fork). It is enforced in CI, and
+you can check it yourself the same way CI does: diff `olivares migrate manifest` between the two
+builds and expect no difference. The licensed build also keeps a few tables of its own, which it
+creates when it starts. The Community binary leaves them as they are. A binary swap in **either**
+direction can therefore never land in a partial-upgrade state.
 
 ### Rollback commercial build → community
 
-Roll back the **binary, not the schema** (§5), within one edition. A community **server** starts on a data
-directory that a commercial build has written and keeps every stored row; what community does not offer
-answers 501, and the commercial binary opens the directory again unchanged. Its store admission compares the
-stored history with the histories it was built with, a commercial build's among them. A directory with any other
-history is refused before login and changed in nothing; `olivares dr backup` and `olivares dr verify` of the
-community build open and export it. User accounts are unaffected.
+Swap only the binary, for the community one of the same version; the schema stays as it is (§5). A
+community **server** starts on a data directory that a commercial build has written and keeps every stored
+row. It refuses the capabilities above it with an answer that names the edition, and the commercial binary
+opens the directory again unchanged. User accounts are unaffected.
+
+Before the swap:
+
+- Release the license: `olivares deactivate`, or `olivares license uninstall --yes` when you installed a file.
+  The add-ons that the license turned on by itself go off with it.
+- Turn off the add-ons that you turned on yourself: `olivares enterprise disable <add-on>`. Olivares AI Community
+  refuses to start while a protection that it cannot enforce is configured, and the message names it.
+
+[Return to Olivares AI Community](https://docs.olivares.ai/how-to/install-a-license/#return-to-olivares-ai-community)
+gives the commands for each kind of installation.
+
+After the swap, run `olivares governance restrictions show`. It lists the stored protections that the community
+build cannot enforce. The server refuses what each one governs until an administrator lifts it. Some stored
+settings, such as budgets and spend limits, stop applying
+([Where the product differs](editions.md#where-the-product-differs-from-this-page-today)).
+
+The store admission of the community build compares the stored history with the histories it was built with, a
+commercial build's among them. A directory with any other history is refused before login and changed in nothing;
+`olivares dr backup` and `olivares dr verify` of the community build open and export it.
 
 ---
 
@@ -1030,26 +1089,14 @@ community build open and export it. User accounts are unaffected.
 | **`stable`** (default) | Every general-availability release on the current line. | The default: current features + fixes. |
 | **`security`** | Only security releases (may be published out-of-band, ahead of a feature release). | Operators who want the smallest change surface but must take security fixes fast. |
 
-**There is no `lts` line, and this section used to say there was.** `lts` is still a value
-`release.ValidChannel` accepts: the constant is declared in `core/release/manifest.go` and
-`--channel lts` therefore passes validation, but no `lts` manifest is produced or published,
-so following it asks an update host for an object that is not there. Security support is
-**term-only** with `general_backports: false`; a
-frozen-line arrangement exists only as a per-contract item on an enterprise order form, with
-its anchor version and its window written into that contract, and never as a global policy
-this page could state on its behalf.
+**There is no `lts` line.** The command accepts `--channel lts`, but no `lts` manifest is produced
+or published, so the update host has nothing to answer. A security fix ships in the next
+release, and earlier releases get no backport
+([Supported versions](../SECURITY.md#supported-versions)). A frozen line exists only when an
+Olivares AI Enterprise contract says so, with its version and its window.
 
-What this page promised until 2026-08-16, and what was actually true:
-
-| It said | Measured |
-|---|---|
-| A **12-month** support window from LTS designation | No window is implemented anywhere. It was a live delegation that the later canon withdraws. |
-| `eol_at` **surfaced in the console** | `grep -rniE '\blts\b\|eol_at\|eolAt' web/src` → **0 matches**. The console shows no such date. |
-| Olivares AI Enterprise LTS builds delivered through **"the private repo granted by your subscription"** | No such repo is granted by any subscription. This was the costly one: a buyer could cite it to demand backport builds that are not produced. |
-| `eol_at` fencing the window | `core/release/manifest.go:638-640` passes a past `eol_at` through `warn(...)`, never `refuse(...)`. It is a note on a manifest, not a bound. |
-
-`eol_at` is still carried and still printed by `--check` when a manifest sets it. Read it as
-what the code makes it: a declaration, with nothing enforcing it.
+When a manifest sets an end-of-life date (`eol_at`), `--check` prints it. The date is a note, and
+nothing enforces it.
 
 **Anti-rollback across channels.** Version comparison is by semantic version, not by
 channel, so switching `--channel` never downgrades silently: a lower target still requires
@@ -1072,19 +1119,20 @@ An upgrade installs a new binary; running it requires a **restart**. How much (i
 downtime that restart costs depends on the topology:
 
 - **HA (recommended for zero downtime).** Behind a load balancer with `replicaCount>1`
-  (Postgres + a shared audit signing key), do a **rolling restart**: upgrade and restart one
-  node at a time. `/readyz` drains the node being replaced and the load balancer routes
-  around it, so the fleet never has an accept gap. This is the same mechanism as the Helm
-  rolling update (§4) and the durable-bus HA design.
+  (Postgres, a shared audit signing key and one shared data directory), do a **rolling restart**:
+  upgrade and restart one node at a time, the leader last. `/readyz` drains the node being
+  replaced and the load balancer routes around it, so the fleet never has an accept gap. Running
+  sessions stop with the leader, and the next leader continues them. This is the same mechanism as
+  the Helm rolling update (§4) and the durable-bus HA design.
 
   > **On Kubernetes, mind the readiness layout.** With the leader-only readiness layout
-  > (the Helm chart today, and the operator's `spec.haRouting: Legacy`) a StatefulSet
+  > (`Legacy`, the operator's default and an option of the Helm chart) a StatefulSet
   > *rolling update* cannot finish on its own: the replaced pod comes back as a standby,
   > never becomes Ready, and never satisfies the update barrier, so drive that restart pod
-  > by pod (highest ordinal first, leader last). The operator's
-  > `spec.haRouting: LeaderRouting` removes the constraint: readiness becomes
+  > by pod (highest ordinal first, leader last). In Olivares AI Business, `LeaderRouting` (the Helm
+  > chart's default, and `spec.haRouting` of the operator) removes the constraint: readiness becomes
   > `/pod-readyz` (pod health) and client traffic follows a leader-selecting Service, so
-  > `kubectl rollout` completes unattended. See `docs/HA-LEADER-ROUTING.md`.
+  > `kubectl rollout` completes unattended.
 
 - **Single node, overlapping handover (`--reuse-port`).** Start the engine with
   `olivares serve --reuse-port` (Linux/BSD: it binds listeners with `SO_REUSEPORT`). To hand
@@ -1178,7 +1226,7 @@ release is available, with a **security** badge when the available release carri
 security fix. The check is read-only: it never changes the binary (that stays the operator's
 explicit `olivares upgrade`).
 
-It is **air-gap safe**: with no endpoint configured the engine makes **no outbound calls**.
+It is **air-gap safe**: with no endpoint configured, the indicator makes **no outbound call**.
 The console explains why **Check now** is unavailable and offers **Update instructions**,
 which can be read without a network request. Use an official release with an embedded OTA
 verification key, set `OLIVARES_UPDATE_ENDPOINT` to an approved signed channel in the service

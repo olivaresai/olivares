@@ -154,7 +154,7 @@ PY
 
 run_host() {
 	local repo="$1" gpgkey="$2" expect="$3" image="$4" package_name="$5" baseurl="$6" version="$7"
-	local evidence_file="$8" staging_id="$9" private_origin="${10}" private_origin_set="${11}"
+	local evidence_file="$8" staging_id="$9" private_origin="${10}" private_origin_set="${11}" previous="${12}"
 	# The host reads the private origin from its flag only, never from its own environment.
 	local CLIENT_PRIVATE_ORIGIN=""
 	if [[ -n "$private_origin_set" ]]; then
@@ -217,7 +217,7 @@ run_host() {
 	scripts=$(client_root)
 	templates=$(cd -- "$(client_root)/../packaging/repositories" && pwd)
 	local docker_args=(run --rm --security-opt no-new-privileges
-		--env CLIENT_PACKAGE="$package_name" --env CLIENT_VERSION="$version"
+		--env CLIENT_PACKAGE="$package_name" --env CLIENT_VERSION="$version" --env CLIENT_PREVIOUS="$previous"
 		--env OLIVARES_DNF_REPO_TEMPLATE=/opt/olivares-template/dnf-repo.template
 		--volume "$gpgkey:/pinned/repository-key.asc:ro"
 		--volume "${scripts}:/opt/olivares-client:ro"
@@ -256,9 +256,28 @@ run_host() {
 	fi
 }
 
+# go_back_and_forth PACKAGE VERSION PREVIOUS: on a host with PACKAGE VERSION from the olivares repository, the command
+# of the upgrade guide takes it back to the PREVIOUS release the repository keeps, and a plain upgrade to VERSION again.
+go_back_and_forth() {
+	local package="$1" version="$2" previous="$3" step wanted
+	local -a repositories=(--enablerepo=olivares --setopt=olivares.skip_if_unavailable=False)
+	[[ -n "${CLIENT_BASEURL:-}" ]] || repositories=(--disablerepo='*' "${repositories[@]}")
+	for step in "downgrade $package-$previous" "upgrade $package"; do
+		wanted="$version"
+		[[ "$step" != downgrade* ]] || wanted="$previous"
+		# shellcheck disable=SC2086  # the command and its one package
+		dnf5 -y "${repositories[@]}" $step || return 1
+		[[ "$(rpm -q --qf '%{VERSION}' "$package")" == "$wanted" ]] || {
+			printf 'dnf-repository-client: refused — dnf5 %s left %s\n' "$step" "$(rpm -q "$package")" >&2
+			return 1
+		}
+	done
+	printf 'dnf-repository-client: %s went back from %s to %s and forward again\n' "$package" "$version" "$previous"
+}
+
 run_inside() {
 	local expect="$1" package_name="$2" repo="$3" gpgkey="$4" out_dir="$5"
-	local baseurl="${CLIENT_BASEURL:-}" version="${CLIENT_VERSION:-}"
+	local baseurl="${CLIENT_BASEURL:-}" version="${CLIENT_VERSION:-}" previous="${CLIENT_PREVIOUS:-}"
 	if [[ -n "$baseurl" ]]; then
 		[[ -z "$repo" ]] && { [[ "$baseurl" =~ $REVIEWED_BASEURL ]] || private_baseurl_ok "$baseurl"; } || {
 			printf 'dnf-repository-client: could not check — the inside baseurl is not the reviewed origin\n' >&2
@@ -384,6 +403,7 @@ run_inside() {
 			printf 'dnf-repository-client: refused — installed %s is not version %s\n' "$package_name" "$version" >&2
 			exit 1
 		fi
+		[[ -z "$previous" ]] || go_back_and_forth "$package_name" "$version" "$previous" || exit 1
 	else
 		outcome=refused
 	fi
@@ -398,7 +418,7 @@ run_inside() {
 
 main() {
 	local inside=0 expect="install" repo="" gpgkey="" image="$FEDORA_44_IMAGE" package_name=""
-	local baseurl="" version="" evidence_file="" staging_id="" out_dir="" private_origin="" private_origin_set=""
+	local baseurl="" version="" previous="" evidence_file="" staging_id="" out_dir="" private_origin="" private_origin_set=""
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
 		--repo) repo="${2:-}"; shift 2 ;;
@@ -409,6 +429,7 @@ main() {
 		--baseurl) baseurl="${2:-}"; shift 2 ;;
 		--private-origin) private_origin="${2-}"; private_origin_set=1; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
+		--previous) previous="${2:-}"; shift 2 ;;
 		--evidence-file) evidence_file="${2:-}"; shift 2 ;;
 		--staging-id) staging_id="${2:-}"; shift 2 ;;
 		--inside) inside=1; shift ;;
@@ -416,7 +437,7 @@ main() {
 		--check-repo-info) check_repo_info "${2:-}"; exit $? ;;
 		-h | --help)
 			printf '%s\n' "usage: dnf-repository-client.sh (--repo ABS | --baseurl REVIEWED_HTTPS/\$basearch | --private-origin http(s)://PRIVATE-ADDRESS[:PORT]) --gpgkey ABS" \
-				"       [--expect install|refuse] [--image DIGEST] [--package NAME] [--version MAJOR.MINOR]" \
+				"       [--expect install|refuse] [--image DIGEST] [--package NAME] [--version MAJOR.MINOR.PATCH [--previous MAJOR.MINOR.PATCH]]" \
 				"       [--evidence-file ABS --staging-id run-N-attempt-N] [--inside]"
 			exit 0
 			;;
@@ -427,11 +448,17 @@ main() {
 	install | refuse) ;;
 	*) printf 'dnf-repository-client: could not check — --expect must be install or refuse\n' >&2; exit 2 ;;
 	esac
+	if [[ -n "$previous" ]]; then
+		[[ "$expect" == install && -n "$version" ]] && [[ "$previous" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+			printf 'dnf-repository-client: could not check — --previous MAJOR.MINOR.PATCH goes with --expect install and --version\n' >&2
+			exit 2
+		}
+	fi
 	if [[ "$inside" -eq 1 ]]; then
 		run_inside "$expect" "$package_name" "$repo" "$gpgkey" "$out_dir"
 	else
 		run_host "$repo" "$gpgkey" "$expect" "$image" "$package_name" "$baseurl" "$version" "$evidence_file" "$staging_id" \
-			"$private_origin" "$private_origin_set"
+			"$private_origin" "$private_origin_set" "$previous"
 	fi
 }
 

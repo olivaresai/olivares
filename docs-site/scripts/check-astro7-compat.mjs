@@ -4,7 +4,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit
 // liability: see DISCLAIMER.md at the repository root.
 //
-// test:astro7-compat — bounded Astro 7.3.3 / Starlight 0.42 assertions on the
+// test:astro7-compat — bounded Astro 7.4.14 / Starlight 0.42 assertions on the
 // lockfile, config and built dist/. Exit 0 clean, 1 finding, 2 could not look.
 
 import { readFile } from 'node:fs/promises'
@@ -45,12 +45,21 @@ const resolved = {
   satteri: pkgVersion('@astrojs/markdown-satteri'),
 }
 
-if (resolved.astro !== '7.3.3') fail(`astro resolved ${resolved.astro}, 7.3.3 is required`)
+if (resolved.astro !== '7.4.14') fail(`astro resolved ${resolved.astro}, 7.4.14 is required`)
 if (resolved.starlight !== '0.42.0') fail(`starlight resolved ${resolved.starlight}, 0.42.0 is required`)
 if (resolved.openapi !== '0.26.2') fail(`starlight-openapi resolved ${resolved.openapi}, 0.26.2 is required`)
 if (resolved.versions !== '0.10.1') fail(`starlight-versions resolved ${resolved.versions}, 0.10.1 is required`)
 if (resolved.sitemap !== '3.7.4') fail(`@astrojs/sitemap resolved ${resolved.sitemap}, 3.7.4 is required`)
-if (resolved.satteri !== '0.4.1') fail(`@astrojs/markdown-satteri resolved ${resolved.satteri}, 0.4.1 is required`)
+if (resolved.satteri !== '0.4.10') fail(`@astrojs/markdown-satteri resolved ${resolved.satteri}, 0.4.10 is required`)
+
+// astro and @astrojs/mdx each ask for this processor. When their ranges do not meet, npm locks a
+// second copy, which builds the .mdx pages with another version than the .md pages, and the
+// version above does not show it.
+const lock = JSON.parse(await readFile(here('../package-lock.json'), 'utf8'))
+const processors = Object.keys(lock.packages).filter((p) => p.endsWith('node_modules/@astrojs/markdown-satteri'))
+if (processors.length !== 1) {
+  fail(`@astrojs/markdown-satteri must be locked once, found: ${processors.join(', ') || 'none'}`)
+}
 
 const config = await readFile(here('../astro.config.mjs'), 'utf8')
 if (!/^[\t ]*compressHTML:\s*true,?$/m.test(config)) {
@@ -99,6 +108,18 @@ if (!es.includes('lang="es"')) fail('Spanish quickstart does not declare lang=es
 if (!es.includes('sl-mt-banner')) fail('the translation notice is missing in /es/start/quickstart/')
 if (!es.includes('Traducci\u00f3n autom\u00e1tica')) {
   fail('the translation notice does not keep the Spanish text')
+}
+
+const ru = await html('ru/start/quickstart/index.html')
+if (!ru.includes('lang="ru"')) fail('Russian quickstart does not declare lang=ru')
+if (!/unicode-range:[^;}"]*U\+0400-045F/i.test(ru)) {
+  fail('Russian quickstart declares no Cyrillic @font-face unicode-range (check font subsets in astro.config.mjs)')
+}
+const fontsDir = `${DIST}/_astro/fonts`
+if (!existsSync(fontsDir)) fail('dist/_astro/fonts is missing')
+const fontFiles = readdirSync(fontsDir).filter((n) => n.endsWith('.woff2'))
+if (fontFiles.length < 16) {
+  fail(`dist/_astro/fonts has ${fontFiles.length} woff2 files, expected at least 16 (all Fontsource subsets)`)
 }
 
 if (existsSync(`${DIST}/2026-06`)) fail('the retired 2026-06 snapshot is built again; it must answer 301 through public/_redirects')

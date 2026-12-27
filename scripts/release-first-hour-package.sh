@@ -92,7 +92,12 @@ docker cp "$package" "$host:/var/tmp/olivares.$format"
 # 1. Install as IT does. The output is what apt or dnf shows (and apt keeps in term.log).
 in_host "$install" > "$evidence/install.log" 2>&1 || { echo 'the package did not install' >&2; cat "$evidence/install.log" >&2; exit 1; }
 step install-prints-no-token bash -c "! grep -q 'olst_' '$evidence/install.log'"
-step install-prints-address grep -q "https://${host}[^ ]*:8443/setup" "$evidence/install.log"
+# The address is this host's own on the network, or its name where the image has no `ip`. The browser opens the one printed.
+address=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$host")
+printed=$(sed -n 's#.*\(https://[^ /]*:8443\)/setup.*#\1#p' "$evidence/install.log" | tail -n 1)
+expected="https://$address:8443"
+in_host 'command -v ip >/dev/null' || expected="https://$(in_host 'hostname -f'):8443"
+step install-prints-address test "$printed" = "$expected"
 step install-prints-token-command grep -qF "sudo olivares first-boot --data-dir=/var/lib/olivares --new-token" "$evidence/install.log"
 step service-enabled-and-active in_host 'systemctl is-enabled olivares && systemctl is-active olivares'
 ready=no
@@ -124,7 +129,7 @@ browse() {
     --volume "$root/web:/harness:ro" --volume "$root/scripts/fixtures/package-upgrade:/spec:ro" \
     --volume "$work:/run/first-hour" --volume "$evidence:/artifacts" --workdir /spec \
     --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --env NODE_PATH=/harness/node_modules \
-    --env "FIRST_HOUR_URL=https://$host:8443" --env FIRST_HOUR_PHASE="$phase" \
+    --env "FIRST_HOUR_URL=$printed" --env FIRST_HOUR_PHASE="$phase" \
     --env FIRST_HOUR_DIR=/run/first-hour \
     "$browser_image" node /harness/node_modules/@playwright/test/cli.js test first-admin.spec.cjs \
     --workers=1 --retries=0 --reporter=list --output "/artifacts/browser-$phase"

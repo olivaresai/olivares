@@ -1,0 +1,89 @@
+{
+  "python_version": "3.12.16",
+  "release_tag": "20261215",
+  "uv_image": "ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff",
+  "uv_bin_sha256": {
+    "amd64": "783ddacbd62bce7d3201bd1d0c2287ac3aa63813ce91f97292c83f26d6227a26",
+    "arm64": "13a1f11b0b6fd0bb18b5798fe10043e5933d77a8e0e761a9926d7f3b2394b35a"
+  },
+  "archives": {
+    "amd64": {
+      "platform": "x86_64-unknown-linux-gnu",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad"
+    },
+    "arm64": {
+      "platform": "aarch64-unknown-linux-gnu",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "377068f63325422b75679c9c1b3f9a73d5630ea545b289cfe4bc6b969dfd1c20"
+    }
+  },
+  "runtime_components": [
+    {
+      "name": "cpython",
+      "version": "3.12.16",
+      "spdx_license": "PSF-2.0",
+      "license_file": ""
+    },
+    {
+      "name": "python-build-standalone",
+      "version": "20261215",
+      "spdx_license": "MPL-2.0",
+      "license_file": "python-build-standalone-LICENSE.txt"
+    },
+    {
+      "name": "openssl",
+      "version": "3.5.10",
+      "spdx_license": "Apache-2.0",
+      "license_file": "openssl-LICENSE.txt"
+    },
+    {
+      "name": "libffi",
+      "version": "3.8.3",
+      "spdx_license": "MIT",
+      "license_file": "libffi-LICENSE.txt"
+    },
+    {
+      "name": "expat",
+      "version": "2.11.0",
+      "spdx_license": "MIT",
+      "license_file": "expat-COPYING.txt"
+    },
+    {
+      "name": "libedit",
+      "version": "20260512-3.1",
+      "spdx_license": "BSD-3-Clause",
+      "license_file": "libedit-COPYING.txt"
+    },
+    {
+      "name": "mpdecimal",
+      "version": "4.0.0",
+      "spdx_license": "BSD-2-Clause",
+      "license_file": "mpdecimal-COPYRIGHT.txt"
+    },
+    {
+      "name": "zlib",
+      "version": "1.4",
+      "spdx_license": "Zlib",
+      "license_file": "zlib-LICENSE.txt"
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "spdx_license": "bzip2-1.0.6",
+      "license_file": "bzip2-LICENSE.txt"
+    },
+    {
+      "name": "xz",
+      "version": "5.8.5",
+      "spdx_license": "0BSD",
+      "license_file": "xz-COPYING.txt"
+    },
+    {
+      "name": "sqlite",
+      "version": "3.55.0",
+      "spdx_license": "blessing",
+      "license_file": "sqlite-blessing.txt"
+    }
+  ]
+}

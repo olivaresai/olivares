@@ -12,6 +12,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -262,6 +264,83 @@ func TestServeListenerAcquisitionUnwindsInReverse(t *testing.T) {
 	})
 }
 
+// An optional part whose address cannot be used is left out, and only that part: the
+// listeners before and after it are held, and the log names the part, its setting and the
+// cause. SO_REUSEPORT would let two listeners of this process share an address, so the later
+// one is left out there too.
+func TestServeListenersLeaveOutAnOptionalPart(t *testing.T) {
+	_, taken := bindAnnounceOccupy(t)
+	shared := bindAnnounceFreeAddr(t)
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	specs := []serveListenerSpec{
+		{name: "http", addr: "127.0.0.1:0", http: true},
+		{name: "grpc", addr: "127.0.0.1:0"},
+		{name: "first", part: "first part", configKey: "FIRST.listen", addr: shared, http: true},
+		{name: "second", part: "second part", configKey: "SECOND.listen", addr: shared, http: true},
+		{name: "third", part: "third part", configKey: "THIRD.listen", addr: taken, http: true},
+		{name: "hook", addr: "127.0.0.1:0", http: true},
+		{name: "fourth", part: "fourth part", configKey: "FOURTH.listen", addr: "127.0.0.1:0", http: true},
+	}
+	owned, err := acquireServeListeners(context.Background(), bindServeListener, specs, true, log)
+	if err != nil {
+		t.Fatalf("acquisition = %v, want the server's own listeners held", err)
+	}
+	t.Cleanup(func() { _ = owned.closeAll() })
+	var held []string
+	for i, spec := range owned.specs {
+		held = append(held, spec.name)
+		if port := owned.listeners[i].Addr().(*net.TCPAddr).Port; port == 0 {
+			t.Errorf("%s holds no port", spec.name)
+		}
+	}
+	if want := []string{"http", "grpc", "hook", "first", "fourth"}; !slices.Equal(held, want) || len(owned.listeners) != len(want) {
+		t.Fatalf("held %v (%d listeners), want %v", held, len(owned.listeners), want)
+	}
+	if len(owned.leftOut) != 2 || owned.leftOut[0].part != "second part" || !strings.Contains(owned.leftOut[0].err.Error(), "first (FIRST.listen)") ||
+		owned.leftOut[1].part != "third part" || !errors.Is(owned.leftOut[1].err, syscall.EADDRINUSE) {
+		t.Fatalf("left out %+v, want the second part (the first one's address) and the third (a taken one)", owned.leftOut)
+	}
+	for _, want := range []string{"level=ERROR", `part="second part"`, "setting=SECOND.listen", `part="third part"`, "addr=" + taken} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the log does not say %q:\n%s", want, logged.String())
+		}
+	}
+	if got, want := servingStatus(8443, owned.leftOut), "Serving: the console listens on port 8443. Not listening: second part, third part; olivares doctor says why."; got != want {
+		t.Errorf("status line %q, want %q", got, want)
+	}
+	if got := servingStatus(8443, nil); got != "Serving: the console listens on port 8443." {
+		t.Errorf("status line with every listener held: %q", got)
+	}
+}
+
+// A start that is canceled while a part binds stops: it is not taken for that part's own fault.
+func TestServeListenersCanceledAtAPart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var addrs []string
+	bind := func(ctx context.Context, addr string, reuse bool) (net.Listener, error) {
+		if len(addrs) == 1 {
+			cancel()
+			return nil, ctx.Err()
+		}
+		lis, err := bindServeListener(ctx, addr, reuse)
+		if err == nil {
+			addrs = append(addrs, lis.Addr().String())
+		}
+		return lis, err
+	}
+	owned, err := acquireServeListeners(ctx, bind, []serveListenerSpec{
+		{name: "http", addr: "127.0.0.1:0", http: true},
+		{name: "first", part: "first part", addr: "127.0.0.1:0", http: true},
+		{name: "second", part: "second part", addr: "127.0.0.1:0", http: true},
+	}, false, serveListenersLogger())
+	if owned != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("acquisition = %v, %v; want the cancellation", owned, err)
+	}
+	requireBindAnnounceRebindable(t, "canceled at a part", addrs...)
+}
+
 // TestServeBindAnnounceCancellationAtFinalBind cancels during the final real bind of
 // an actual runEngine: the post-acquisition check must refuse the announcement.
 func TestServeBindAnnounceCancellationAtFinalBind(t *testing.T) {
@@ -421,7 +500,7 @@ func TestServeListenerTLSAndHTTP2OverAcquiredListener(t *testing.T) {
 	}
 	addr := owned.listeners[0].Addr().String()
 	errCh := make(chan error, 1)
-	go serveHTTP(srv, owned.listeners[0], false, log, errCh)
+	go serveHTTP(srv, owned.listeners[0], false, errCh)
 
 	for _, tc := range []struct {
 		name  string
@@ -513,7 +592,7 @@ func TestServeListenerEarlyServeTLSFailureClosesWhileGRPCDrainBlocked(t *testing
 		t.Fatalf("the gRPC Watch stream did not become active: %v", err)
 	}
 
-	go serveHTTP(httpSrv, owned.listeners[0], false, log, errCh)
+	go serveHTTP(httpSrv, owned.listeners[0], false, errCh)
 
 	fixtureCtx, cancelFixture := context.WithCancel(context.Background())
 	defer cancelFixture()

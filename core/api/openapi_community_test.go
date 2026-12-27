@@ -170,10 +170,11 @@ func TestCommunityPublishesFollowsThePlacement(t *testing.T) {
 // answers only with its refusal stub: the three remediation routes of a stored non-human
 // identity, and every route of connections (X8), break-glass (R22), shared
 // vaults (X7), tool version rings (FL4), the directory roster sync (I5), access requests (R23),
-// session and folder sharing (K4), a work item's session attachments (K2), the completion of a
-// stored source removal and the inbound SCIM server (I7). The gate refuses
-// none of them in any build, so the licensed build keeps serving them as it does today; the
-// two M7 rows sit under a placed prefix and are open routes of the gate for that reason.
+// session and folder sharing (K4), a work item's session attachments (K2), FinOps' stored
+// definitions and records (U4b, U5), the completion of a stored source removal and the inbound
+// SCIM server (I7). The gate refuses none of them in any build, so the licensed build keeps
+// serving them as it does today; the two M7 rows sit under a placed prefix and are open routes
+// of the gate for that reason.
 func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
 	var got []string
 	for _, r := range communityUndescribed {
@@ -209,6 +210,10 @@ func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
 		"GET HEAD DELETE /v1/m/sessions/schedules",
 		"GET HEAD DELETE /v1/m/sessions/bridges",
 		"GET HEAD DELETE /v1/m/governance/routine-policies",
+		"GET HEAD DELETE /v1/m/finops/cost-centers",
+		"GET HEAD DELETE /v1/m/finops/model-rates",
+		"GET HEAD /v1/m/finops/outcomes",
+		"GET HEAD /v1/m/finops/statements",
 		"GET HEAD DELETE /v1/m/governance/pdp",
 		"GET HEAD DELETE /v1/m/governance/rbac/inheritance-filters",
 		"POST /v1/m/sourcescope/posture-requests/{id}/reject",

@@ -692,6 +692,11 @@ func (a *Authenticator) CompleteTOTPLogin(ctx context.Context, pendingToken, cod
 	token, sess, err := a.mintSession(ctx, &loginAttempt{ip: pending.ip}, user, pending.scope,
 		"auth.login", method, []string{"totp"}, activate, txVerifierForTOTP(ctx, pending))
 	if err != nil {
+		// The code was right and is not spent: the person sends it again when the rights
+		// data answers (503 rights_data_unavailable says so), not the password.
+		if errors.Is(err, ErrRightsDataUnavailable) {
+			rearm()
+		}
 		return "", model.AuthSession{}, err
 	}
 	outcome = loginSucceeded
@@ -1026,6 +1031,11 @@ func (a *Authenticator) FinishTOTPEnrolmentForLogin(ctx context.Context, pending
 	token, sess, err := a.mintSession(ctx, &loginAttempt{ip: pendingLogin.ip}, user, pendingLogin.scope,
 		"auth.login", enrolMethod, []string{"totp"}, activate, txVerifierForTOTP(ctx, pendingLogin))
 	if err != nil {
+		// As in CompleteTOTPLogin: the same activation works when the rights data answers.
+		if errors.Is(err, ErrRightsDataUnavailable) {
+			a.totpStores().putLogin(selector, pendingLogin)
+			a.totpStores().putEnrol(selector, enroll)
+		}
 		return "", model.AuthSession{}, nil, err
 	}
 	a.auditTOTPActivate(user, enroll)
@@ -1178,15 +1188,20 @@ func (a *Authenticator) TOTPStatusOf(ctx context.Context, accountID model.ID) (T
 }
 
 // TOTPStatusInTenant reports a member's factor only after checking membership
-// in the same auth view. The API supplies membership:read authority.
-func (a *Authenticator) TOTPStatusInTenant(ctx context.Context, tenant model.TenantID, accountID model.ID) (TOTPStatus, error) {
+// in the same auth view. The API supplies membership:read authority. An actor
+// placed in a department reads its people only, as the member roster shows it;
+// anyone else answers as an account that is not a member.
+func (a *Authenticator) TOTPStatusInTenant(ctx context.Context, actor Principal, tenant model.TenantID, accountID model.ID) (TOTPStatus, error) {
 	if tenant.IsZero() || tenant.IsSystem() {
 		return TOTPStatus{}, ErrInvalidToken
 	}
+	department, confined := actor.ConfinedWorkspaceIn(tenant)
 	return a.totpStatusChecked(ctx, accountID, func(as store.AuthScope) error {
-		if _, member, err := membershipOf(ctx, as, accountID, tenant); err != nil {
+		membership, member, err := membershipOf(ctx, as, accountID, tenant)
+		if err != nil {
 			return err
-		} else if !member {
+		}
+		if !member || confined && membership.WorkspaceID != department {
 			return store.ErrNotFound
 		}
 		return nil

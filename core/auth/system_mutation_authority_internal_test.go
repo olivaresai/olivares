@@ -476,7 +476,7 @@ func TestSystemAuthoritySealGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "e9fc11cad18246999c3d128903a7b6fcd6a1f52bcd112c32ec0d020ba7fd63d4"
+	const want = "73fb21634a29495deca06ce32feaa8fa761b765704cca171fa575bfa17c689ae"
 	if got := hex.EncodeToString(seal[:]); got != want {
 		t.Fatalf("engine-system seal = %s, want %s", got, want)
 	}

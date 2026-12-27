@@ -338,6 +338,7 @@ func TestApprovalCommunityLineAndKeepsDisabledPolicyCoverage(t *testing.T) {
 		{name: "change_class selector is business", spec: approvalSpec{Match: approvalMatch{ChangeClass: "sensitive"}}, want: false},
 		{name: "sensitive_paths is business", spec: approvalSpec{SensitivePaths: []string{"auth/**"}}, want: false},
 		{name: "require_other_than_launcher is business", spec: approvalSpec{RequireOtherThanLauncher: true}, want: false},
+		{name: "fallback_group is business", spec: approvalSpec{EscalateInSeconds: 60, FallbackGroup: "On call"}, want: false},
 		{name: "change_record binding is business", spec: approvalSpec{ChangeRecord: &changeRecordSpec{System: "jira", Key: "CHG-101"}}, want: false},
 	}
 	for _, tc := range communityCases {
@@ -509,14 +510,15 @@ func TestABACEvaluatorFailClosedAndTenantIsolationCoverage(t *testing.T) {
 		}
 	})
 
-	t.Run("transient store error fails open and is not cached", func(t *testing.T) {
-		e := &evaluator{data: errModuleData{err: errors.New("store offline")}}
+	t.Run("store error fails closed and is not cached", func(t *testing.T) {
+		offline := errors.New("store offline")
+		e := &evaluator{data: errModuleData{err: offline}}
 		d, err := e.Evaluate(ctx, auth.Request{Tenant: tenantA, Permission: "agent:write"})
-		if err != nil || !d.Allow || d.Reason != "policy load unavailable" {
-			t.Fatalf("Evaluate on store error = %+v, %v; want allow (policy load unavailable)", d, err)
+		if !errors.Is(err, offline) || d.Allow {
+			t.Fatalf("Evaluate on store error = %+v, %v; want a refusal with the store's error", d, err)
 		}
 		if _, cached := e.cache[tenantA]; cached {
-			t.Fatal("transient store error must not be cached")
+			t.Fatal("a store error must not be cached")
 		}
 	})
 

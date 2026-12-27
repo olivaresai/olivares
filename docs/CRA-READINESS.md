@@ -19,8 +19,8 @@ first EU market placement.
 | Area | Current status | Operator / maintainer action |
 |---|---|---|
 | CRA applicability | Olivares AI is a product with digital elements. Obligations apply upon EU market placement. | Maintain Article 14 readiness for GA release lines distributed in the EU. |
-| Reporting regime | Article 14 reporting applies from 2026-09-11, or from launch day if the product is first placed on the EU market after that date. | T0 is set by a prompt initial assessment reaching reasonable certainty: procedure in [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) §0-1. |
-| Reporting channel | **One** electronic submission via the ENISA single reporting platform, through the Spain main-establishment coordinator endpoint, simultaneously accessible to ENISA (Art 14(7), 16(1)). | O16: prepare EU Login in advance; coordinator validation happens with the first real notification: ENISA advises against any earlier registration or validation, and no live procedure is published today. |
+| Reporting regime | Article 14 reporting has applied since 2026-09-11, or applies from launch day if the product is first placed on the EU market after that date. | T0 is set by a prompt initial assessment reaching reasonable certainty: procedure in [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) §0-1. |
+| Reporting channel | **One** electronic submission through the ENISA single reporting platform, open since 2026-09-11, to the coordinator for Spain, INCIBE-CERT. ENISA has access to it at the same time (Art 14(7), 16(1)). | Prepare EU Login in advance. Register, and start the validation, only with the first real notification, as ENISA advises: [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) §2. |
 | User notification | After becoming aware, inform impacted users and, where appropriate, all users; where necessary give corrective or mitigating measures they can deploy, in an easily processable structured machine-readable format where appropriate. If the manufacturer does not inform users in a timely manner, a notified coordinator CSIRT may do so where proportionate and necessary to prevent or mitigate impact (Art 14(8)). | Make and record a prompt, risk-based scope/content/channel decision; use the existing incident communications process. |
 | Support period | Security fixes follow the active published release line. The support period is declared per substantially modified version from expected use; five years is a statutory safeguard unless expected use is shorter, not the default. | Declare each EU-market release line and its end of support at placement; re-confirm with counsel. |
 | Secure updates | Signed releases, patch releases, rollback guidance, and release verification already exist. | Keep the release notes header and `scripts/verify-release.sh` path intact. |
@@ -49,8 +49,8 @@ pack. They remain watch items, not current claims.
 
 Awareness (T0) is not a discretionary choice: it is the earliest UTC instant at which a
 **prompt initial assessment** of the signal reaches a **reasonable degree of certainty**
-that one of the two Article 14 triggers below is met (Commission guidance C(2026) 5252,
-Annex ¶211-215). The raw intake/detection timestamp is recorded separately from T0, and a
+that one of the two Article 14 triggers below is met (Commission guidance C/2026/6013,
+¶211-215). The raw intake/detection timestamp is recorded separately from T0, and a
 negative or watch decision is recorded with the same rigour as a positive one. The
 operational procedure (record format, deadline computation, submission steps) lives in
 [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md); this section keeps the decision criteria
@@ -98,23 +98,24 @@ Reporting deadlines:
 ### Channel and prerequisite
 
 CRA reporting is **one electronic submission** through the ENISA single reporting
-platform (SRP): the manufacturer selects the endpoint of the coordinator CSIRT of its
-main establishment (Spain) and the filing is simultaneously accessible to ENISA
-(Art 14(7), 16(1)). There is no separate parallel filing to ENISA, and
-pre-registration is not the milestone: ENISA's guidance is to prepare an **EU Login** in advance and to
-initiate manufacturer validation only when a specific real notification is needed:
-validation runs in parallel with the report and does not block submission. O16 is
-therefore a readiness chain (EU Login, offline payloads, live-route verification at the
-release gate: see [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) §8), not a
-registration milestone. As of 2026-07-28 the live SRP URL and the Spain coordinator list
-were **not yet published**. This document does **not** claim that O16 is done.
+platform (SRP), <https://portal.cra-srp.enisa.europa.eu>, open since 2026-09-11. The
+manufacturer selects the coordinator CSIRT of its main establishment. For Spain that is
+INCIBE-CERT, which the platform shows as "CSIRT Spain". ENISA has access to the report at the
+same time (Art 14(7), 16(1)), so there is no separate filing to ENISA.
+
+There is no registration in advance either. ENISA's guidance is to prepare an **EU Login**
+and to start the manufacturer validation only when there is a real notification to send: the
+validation runs in parallel with the report and does not block it. What to prepare is the
+readiness chain in [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) §8 (EU Login, offline
+payloads, verification of the route at the release gate). This document does **not** claim
+that the chain is complete.
 
 ## Templates
 
-Shaped to the ENISA SRP field map (SRP FAQ Q16, as consulted 2026-07-28): fields differ
-by **stage** and by **flow**, CVSS is optional unless the live form requires it, and the
-sensitivity assessment is captured at 24 h where possible and is obligatory-if-available
-at 72 h. The live platform form controls at submission time.
+Shaped to ENISA's SRP Glossary, as updated on 2026-12-21: the fields differ by **stage**
+and by **flow**, and the sensitivity assessment is captured at 24 h where possible and is
+obligatory-if-available at 72 h. The Glossary has no CVSS field: give the score in the
+description of the severity. The live form of the platform prevails at submission time.
 
 ### Template: early warning (≤24h)
 
@@ -128,16 +129,17 @@ Common (obligatory):
 - Manufacturer / steward name and contact:
 - Product name / affected version(s) / release line:  Olivares AI /
 - Title of the notification:
+- Summary (known facts so far, short; analysis belongs to the 72h notification):
+- Date and time you became aware (UTC):
 
 Member States where the product is known to be made available (required if known):
 
 INCIDENT FLOW ONLY (obligatory):
-- Unlawful or malicious acts suspected:  yes / no / unknown
+- Unlawful or malicious acts suspected:  yes (describe) / no / unknown
 
 Optional at this stage:
 - Product type/category:
 - Sensitivity indication (what is sensitive and why):
-- Known facts so far (short; analysis belongs to the 72h notification):
 ```
 
 ### Template: notification (≤72h)
@@ -167,6 +169,8 @@ INCIDENT FLOW (obligatory):
 
 Delayed-dissemination request (optional, reasoned — Art 16(2), DR (EU) 2026/881):
 - Requested delay + justified cybersecurity ground + strictly necessary period:
+- Particularly exceptional circumstances (vulnerability flow only): which of the
+  three conditions, and the facts:
 
 Optional:
 - CVSS v3.1 vector:
@@ -187,6 +191,8 @@ Clock anchor (record the exact UTC instant):
 
 Common:
 - Manufacturer / product / version identification:
+- Corrective or mitigating measures taken:
+- Measures users can take:
 
 VULNERABILITY FLOW (obligatory):
 - Description of the vulnerability, including severity and impact:
@@ -231,15 +237,11 @@ Supporting record (internal, retained):
    authority proposes compulsory publicity in that interval.
 5. After becoming aware, impacted users, and where appropriate all users, are informed
    with the measures they can deploy (Art 14(8); targeted communication is acceptable,
-   and it never waits for the public advisory). Use
-   `STATUS-AND-INCIDENT-COMMS.md` (Olivares AI Engineer) for the user
-   communications process and cadence instead of duplicating templates here.
+   and it never waits for the public advisory).
 
 ## Support-period declarations
 
-> **Updated 2026-07-28** against the commercial model v4
-> (the internal commercial decision of 2026-07-27: term-only Commercial grants, no earned
-> fallback), the internal CRA obligation audit of 2026-07-28, and the
+> **Updated 2026-07-28** against the
 > Commission's final guidance C(2026) 5252 of 27 July 2026, whose support-period
 > chapter states the five-year minimum "operates only as a safeguard" and is "not to
 > be considered as the default": the period is determined per substantially modified
@@ -266,7 +268,7 @@ The declared structure, re-confirm with counsel at first release:
   Olivares AI Enterprise line requires a post-term security channel.
 - Security updates issued during any support period remain retrievable for at least
   ten years from issue (Article 13(9)) without granting executable entitlement.
-- Security fixes are delivered according to the SLA in [`SECURITY.md`](../SECURITY.md).
+- Security fixes follow the remediation targets in [`SECURITY.md`](../SECURITY.md).
 
 | Release line | First placed on EU market | End of support |
 |---|---|---|
@@ -297,16 +299,16 @@ commitment.
   work.
 - No ENISA reporting-platform registration claim.
 - No certification claim.
-- No release history or support matrix claim beyond the empty table above.
+- No release history or support matrix claim beyond the table above.
 
 ## Ledger of claims
 
 | Claim | Status |
 |---|---|
-| Olivares AI is ready to evaluate CRA reporting readiness. | The pack and [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) exist; O16 remains incomplete because internal checklist completion is unverified and the official live route remains an external dependency. |
+| Olivares AI is ready to evaluate CRA reporting readiness. | The pack and [`CRA-ART14-RUNBOOK.md`](CRA-ART14-RUNBOOK.md) exist, and the official route is open. That the readiness chain of the runbook (§8) is complete is not claimed. |
 | Article 14 reporting applies prior to EU market placement of a GA release line. | Not claimed. Obligations attach upon EU market placement of each active release line. |
 | First EU market placement after 2026-09-11 must be treated as reporting-live from launch day. | Claimed as the conservative launch rule for this project. |
-| ENISA platform / coordinator CSIRT registration is complete. | Not claimed. Prepare EU Login in advance; manufacturer validation begins with a specific real notification. O16 remains INCOMPLETE until internal readiness evidence is recorded and the official live route is verified. |
+| ENISA platform / coordinator CSIRT registration is complete. | Not claimed. Prepare EU Login in advance; registration and manufacturer validation begin with a specific real notification. |
 | Support period for future EU-market major release lines defaults to 5 years. | Not claimed; each substantially modified version's period will be declared from expected use, subject to the statutory five-year safeguard and shorter-expected-use exception. |
 
 ## Primary sources
@@ -319,38 +321,35 @@ commitment.
   2026-07-01 as consulted 2026-07-27): §4.5.2 subscription-tied support period,
   §4.2.5 tailor-made carve-out, §4.3.2 latest-version escape:
   <https://ec.europa.eu/newsroom/dae/redirection/document/122331>
-- Commission guidance C(2026) 5252 final of 27 July 2026 (non-binding; support-period
-  chapter: five years as safeguard not default, period per substantially modified
-  version). Consulted 2026-07-27; full adjudication for this product in the internal CRA
-  obligation audit of 2026-07-28 (maintainer copy, not shipped).
-- Enforcement machinery facts (designated authorities register, Article 54
-  corrective-first sequence, Article 64(10) narrow micro/small relief): recorded with
-  access dates in the same audit and its contrast panel.
-- ENISA, single reporting platform FAQ (platform status, EU Login, validation, field
-  map; consulted 2026-07-28):
-  <https://www.enisa.europa.eu/topics/product-security-and-certification/single-reporting-platform-srp>
+- Commission guidance C/2026/6013, Official Journal of 2026-11-17, first published on
+  2026-07-27 as C(2026) 5252 (non-binding; five years as safeguard not default ¶126, period per
+  substantially modified version ¶128, awareness ¶211-215). Those paragraphs were read on
+  2026-12-23: <https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:C_202606013>
+- ENISA, single reporting platform (SRP), read on 2026-12-23:
+  [overview](https://www.enisa.europa.eu/topics/product-security/vulnerability-services/eu-incident-response-and-cyber-crisis-management/single-reporting-platform-srp),
+  [FAQ](https://www.enisa.europa.eu/topics/product-security/vulnerability-services/eu-incident-response-and-cyber-crisis-management/single-reporting-platform-srp/frequently-asked-questions),
+  [SRP Glossary](https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2),
+  [list of coordinators](https://www.enisa.europa.eu/topics/product-security/vulnerability-services/eu-incident-response-and-cyber-crisis-management/single-reporting-platform-srp/list-of-csirts-designated-as-coordinators)
+- INCIBE-CERT, reporting under the CRA, read on 2026-12-23:
+  <https://www.incibe.es/en/incibe-cert/about-us/reporting-vulnerabilities-incidents-CRA>
 - Commission Delegated Regulation (EU) 2026/881 (delayed-dissemination conditions):
   <https://eur-lex.europa.eu/eli/reg_del/2026/881/oj/eng>
 - Regulation (EEC, Euratom) 1182/71 (time-period rules: hour clocks include weekends
   and holidays): <https://eur-lex.europa.eu/eli/reg/1971/1182/1971-06-08/eng>
-- Full Article 14/16 mechanics research with per-claim URLs and access dates: internal
-  audit of 2026-07-28 (maintainer copy, not shipped).
 
-CRA article references used here include Articles 13, 14, 16, 17, 54, 64, 69, and 71.
+CRA article references used here include Articles 13, 14, 16, 17, 63, 69, and 71.
 
 ## Verification and watch
 
-Last re-verification: 2026-07-28 (Article 14/16 mechanics adjudicated against primary
-sources: see the research audit above)
+Legal text read: 2026-07-28. The ENISA and INCIBE-CERT pages and the paragraphs of the
+Commission guidance cited here: 2026-12-23.
 
 Watch items:
 
-- ENISA SRP page: publication of the live platform URL and the Member-State coordinator
-  CSIRT list (both pending at the cutoff).
-- Spain's enacted CRA designations (coordinator CSIRT, market-surveillance authority):
-  only a draft Royal Decree was identified in the reviewed official sources at the cutoff;
-  never cite the draft as law.
+- ENISA's SRP FAQ, SRP Glossary and list of coordinators, which change: verify the templates
+  against the Glossary before a real report.
+- The Spanish act that designates the coordinator, and Spain's market-surveillance authority:
+  only a draft Royal Decree was identified on 2026-07-28; never cite the draft as law.
 - Any Article 14(10) implementing act on notification formats → re-verify templates.
-- 2026-09-11: Article 14 reporting obligations apply.
 - 2027-12-11: conformity assessment, CE marking, and technical documentation
   obligations apply.

@@ -5,6 +5,7 @@ package claudeapi
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -40,6 +41,23 @@ func TestCountTokens_ParsesAndOmitsRuntimeParams(t *testing.T) {
 		if strings.Contains(d.lastBody, banned) {
 			t.Errorf("count_tokens body carried runtime param %s: %s", banned, d.lastBody)
 		}
+	}
+}
+
+// A system prompt sent as text is counted with the rest of the prompt.
+func TestCountTokens_CountsATextSystemPrompt(t *testing.T) {
+	d := &routeDoer{routes: map[string]string{
+		"POST /v1/messages/count_tokens": `{"input_tokens":12}`,
+	}}
+	var req MessageRequest
+	if err := json.Unmarshal([]byte(`{"system":"SYSTEM-CANARY","messages":[{"role":"user","content":"hello"}]}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newInf(d, model.GatewayDirect).CountTokens(context.Background(), req); err != nil {
+		t.Fatalf("CountTokens: %v", err)
+	}
+	if !strings.Contains(d.lastBody, `"system":[{"type":"text","text":"SYSTEM-CANARY"}]`) {
+		t.Errorf("the system prompt was not counted: %s", d.lastBody)
 	}
 }
 

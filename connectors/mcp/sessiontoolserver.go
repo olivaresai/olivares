@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -41,10 +42,13 @@ type SessionToolServerConfig struct {
 	// DataFlow is the reversible-token seam (dataflow.go); nil leaves arguments and
 	// results untouched.
 	DataFlow ToolDataFlow
+	// Pins holds the tools of the server to the pins the organization approved for them,
+	// under SessionToolPinKey; nil checks none.
+	Pins KeptToolPins
 }
 
-// SessionToolServer applies the SAME tool policy, approval and durable effect
-// journal as the external OAuth resource server to an internal exact session.
+// SessionToolServer applies the SAME tool policy, approval, approved tool pins and
+// durable effect journal as the external OAuth resource server to an internal exact session.
 // It is deliberately not an http.Handler; authentication belongs to its host.
 type SessionToolServer struct{ server *ResourceServer }
 
@@ -67,6 +71,7 @@ func NewSessionToolServer(cfg SessionToolServerConfig) (*SessionToolServer, erro
 		revisionMode: revisionModeLegacy, upstreamRevision: LegacyRevision, instanceID: instance,
 		apps: apps, consent: denyConsentStore{},
 		dataFlow: cfg.DataFlow, flowServer: cfg.ServerID,
+		keptPins: cfg.Pins, pinKey: func(tool string) string { return SessionToolPinKey(cfg.ServerID, tool) },
 	}
 	if rs.gate == nil {
 		rs.gate = denyApprovalGate{}
@@ -79,9 +84,61 @@ func (s *SessionToolServer) CallTool(w http.ResponseWriter, r *http.Request, ide
 		s.server.writeRPCError(w, http.StatusForbidden, id, rpcAccessDenied, "exact session required")
 		return
 	}
+	s.server.handleToolsCall(r.Context(), w, r, rsRequest{JSONRPC: "2.0", ID: id, Method: "tools/call", Params: params}, s.token(identity))
+}
+
+func (s *SessionToolServer) token(identity SessionToolIdentity) validatedToken {
 	token := validatedToken{Subject: identity.Subject, ClientID: identity.ClientID, Scopes: map[string]struct{}{}, Roles: map[string]struct{}{}, Issuer: "session-runtime", Audience: []string{s.server.resource}, TokenType: "opaque", Binding: "bearer"}
 	for _, scope := range identity.Scopes {
 		token.Scopes[scope] = struct{}{}
 	}
-	s.server.handleToolsCall(r.Context(), w, r, rsRequest{JSONRPC: "2.0", ID: id, Method: "tools/call", Params: params}, token)
+	return token
+}
+
+// ChangedTools returns the names whose listed definition is not the one their approved pin
+// names, or whose definition or pin cannot be read: a session's list leaves them out, as the
+// gateway's does.
+func (s *SessionToolServer) ChangedTools(ctx context.Context, identity SessionToolIdentity, names []string) map[string]bool {
+	rs, changed := s.server, map[string]bool{}
+	if rs.keptPins == nil {
+		return changed
+	}
+	var fetched bool
+	var fetchErr error
+	tok := s.token(identity)
+	for _, name := range names {
+		tool, fp := rs.pinToolName(name), ""
+		held, err := rs.keptPins.HoldsPin(ctx, rs.tenant, tool)
+		if err == nil && !held {
+			rs.clearListDropAudit(name)
+			continue
+		}
+		action := PinListDropLoadError
+		if err == nil {
+			if !fetched {
+				fetched, fetchErr = true, rs.fetchToolsListForPin(ctx, gatedCall{tok: tok, tool: name})
+			}
+			if obs, _, observed := rs.lookupObservedTool(name); fetchErr != nil || !observed {
+				action = PinListDropNoDefinition // the server did not say what the tool is now
+			} else {
+				fp = obs.pinFP
+				dec, err := rs.keptPins.VerifyKeptPin(ctx, rs.tenant, tool, fp)
+				switch {
+				case err != nil:
+				case dec.Allowed:
+					rs.clearListDropAudit(name)
+					continue
+				case dec.RefusalKind == PinRefusalUnreadable:
+					action = PinListDropUnreadable
+				default:
+					action = PinListDropDrifted
+				}
+			}
+		}
+		changed[name] = true
+		if rs.shouldAuditListDrop(name, string(action)+":"+fp) {
+			rs.auditTraced(ctx, tok, "tools/list", "", false, listDropAuditMessage(action, name, fp), "", "MCP04", "")
+		}
+	}
+	return changed
 }

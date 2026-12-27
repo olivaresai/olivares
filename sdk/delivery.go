@@ -236,6 +236,11 @@ func NewDeliveryError(report DeliveryReport, err error) *DeliveryError {
 	return &DeliveryError{Report: report, Err: err}
 }
 
+// ErrTLSRequired is what an output connector returns, wrapped, when it sent nothing
+// because the destination offers no TLS. The engine records this reason, so an operator
+// reads what to change instead of a plain failure.
+var ErrTLSRequired = errors.New("the destination offers no TLS")
+
 // ReportFor extracts the verdict from an error returned by Notify. An error that
 // carries no report is OutcomeIndeterminate: the connector told us the delivery
 // did not succeed but not what the destination did, so nothing may be assumed

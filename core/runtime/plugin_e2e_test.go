@@ -86,6 +86,26 @@ func TestOutOfProcessSourcePlugin(t *testing.T) {
 	}
 }
 
+// TestCloudQueuePluginKeepsTheServersAirgapFence: the cloud queue connectors are the ones the
+// product ships that speak HTTP from a process of their own.
+func TestCloudQueuePluginKeepsTheServersAirgapFence(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH; skipping out-of-process plugin build")
+	}
+	bin := filepath.Join(execCapableDir(t), "cloudqueue-output")
+	build := exec.Command("go", "build", "-o", bin, "github.com/olivaresai/olivares/connectors/cloudqueue/cmd/cloudqueue-output")
+	build.Dir = filepath.Join("..", "..")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build plugin: %v\n%s", err, out)
+	}
+	deliverBehindTheFence(t, bin, func(url string) map[string]string {
+		return map[string]string{
+			"provider": "aws", "access_key_id": "AKIDEXAMPLE", "secret_access_key": "not-a-secret",
+			"egress_target": "arn:aws:sns:us-east-1:111122223333:out", "sns_endpoint": url, "timeout": "2s",
+		}
+	})
+}
+
 // TestOneSourcePluginBinaryBacksTwoNamedSources is the out-of-process half of the
 // "several sources of one kind" acceptance: the SAME first-party plugin binary is
 // loaded TWICE under two registration names.

@@ -125,12 +125,13 @@
     "removeTitle": "Remove the license?",
     "removeBody": "This removes the license for {{licensee}} and reverts to the Community edition. Your data is intact; existing accounts are never deleted.",
     "removeBodyGeneric": "This removes the installed license and reverts to the Community edition. Your data is intact; existing accounts are never deleted.",
+    "removeBodyActivated": "This server is activated with its key, so it gets its license again within about an hour. To end the license here, run sudo olivares deactivate on the server.",
     "removed": "License removed; reverted to the Community edition.",
     "removeFailed": "Could not remove the license.",
     "notice": {
       "expiring": "License ends on {{date}}. This server does not renew it by itself: install the license file for the next term before then.",
       "grace": "Signed renewal grace ends on {{date}}.",
-      "expired": "License expired. After any signed grace, new commercial operations are refused. Data, reading, export and security protections remain available.",
+      "expired": "License expired. After any signed grace, new commercial operations are refused. The inference proxy stops too, with its guardrails and data rules. What you stored stays readable, exportable and removable.",
       "noGrace": "This license grants no additional grace.",
       "review": "Review license"
     },
@@ -168,7 +169,7 @@
         "retry": "Nothing needs doing: the next run, every six hours, tries again, and the operating system's updates go on meanwhile; the command tries now.",
         "bind": "The server is not bound to its purchase: run the command with the identifiers the customer portal shows and approve it there; the channel is renewed at the next run.",
         "way_back": "The licensing service no longer renews this server's channel: the license has ended or was revoked. Renew it in the customer portal, or return the server to Olivares AI Community with the command: if /etc/olivares/olivares.env sets a license, remove it there first; otherwise the public repository is checked first, the license is removed, the add-ons the license turned on by itself are turned off (any add-on you enabled stays), the Community package takes its place and starts, and the data stays.",
-        "inspect": "The entitled channel's recorded status file could not be read; inspect the unit journals for the last channel answer."
+        "inspect": "The server could not ask the channel, or could not read its recorded state. Look for the cause in the unit journals, put it right, then start olivares-edition.service again."
       },
       "since": "Since {{date}}.",
       "effect": "Olivares AI updates from the entitled package channel stop until it is read again. The operating system's updates go on.",
@@ -210,7 +211,8 @@
         "reconnecting": "Restarting service, reconnecting...",
         "preparing": "The server prepares its store before it answers again, which can take several minutes on the first start after a switch. This page continues on its own when the server answers (waiting {{elapsed}}).",
         "done": "{{edition}} is active on this server.",
-        "waitingForRelease": "{{edition}} is activated, but the private package repository does not hold {{edition}} for the version this server runs yet. Nothing was changed: Olivares AI Community keeps running. Once that release is published, run this command on the server; the server also tries again each time its license renews.",
+        "waitingForRelease": "{{edition}} is activated, but the private package repository does not hold {{edition}} for the version this server runs yet. Nothing was changed: Olivares AI Community keeps running. Nothing is needed now: once that release is published, this server switches by itself when its license renews. To switch sooner then, run this command on the server:",
+        "buildPending": "{{edition}} is activated for this server, but the licensed build for its image's version is not in the data volume yet. Olivares AI Community keeps running, and the server keeps trying by itself. Its last answer:",
         "stopped": {
           "network": "{{edition}} is activated, but the last switch to its package could not reach the private package repository, or the repository did not answer. Check this server's network, proxy and firewall; if they are fine, the repository is down for now. Then run this command on the server; it needs no key:",
           "signature": "{{edition}} is activated, but the last switch to its package stopped: the package manager could not verify the signature of the private package repository. Run this command on the server to try again; it needs no key and shows the package manager's answer:",
@@ -291,7 +293,7 @@
     "roleChangeTitle": "Change the role of {{name}} from {{from}} to {{to}}?",
     "roleChangeConfirm": "Change role",
     "roleGains": {
-      "owner": "An owner can do everything an administrator can, and change or remove other owners.",
+      "owner": "An owner can do everything an administrator can, and change or remove other owners. If they have not signed in yet, send them a new invitation or temporary password: the one they have stops working.",
       "admin": "An administrator can add and remove people, change their roles and change this organization's settings.",
       "editor": "A developer can start sessions and work with tools, the terminal and Git in their folders.",
       "member": "A member can start sessions and work with the files of the folders given to them."
@@ -410,7 +412,7 @@
     "inviteLinkBody": "Send them this link. It expires on {{date}} and works only once. They use it to choose their own password.",
     "copyLink": "Copy link",
     "consentRequiredTitle": "Consent required",
-    "consentRequiredBody": "{{email}} already has an account. Nothing was changed: the account joins this organization only if its holder consents.",
+    "consentRequiredBody": "{{email}} already has an account. Nothing was changed: the account joins this organization only if its holder consents. If this organization removed the person and they can no longer sign in, a superadmin can add them back.",
     "consentRequiredToast": "Consent required: nothing was changed.",
     "done": "Done"
   },
@@ -447,10 +449,11 @@
     "save": "Save configuration",
     "saved": "SSO configuration saved.",
     "savedNotUsable": "Saved, but people cannot sign in with this provider yet",
+    "withoutTLS": "This address has no TLS: what people sign in with travels unencrypted, and others on the network can read it. Use an https:// address.",
     "domainClaimed": {
       "title": "This email domain already has a sign-in authority",
-      "directoryNamed": "{{domain}} already signs people in through this organization's directory “{{name}}”. One email domain has one sign-in authority: either let this identity provider read the directory (as Keycloak's user federation does) and make it the organization's only sign-in for the domain, or keep the directory and configure this identity provider in the Global scope beside it.",
-      "directory": "{{domain}} already signs people in through this organization's directory. One email domain has one sign-in authority: either let this identity provider read the directory (as Keycloak's user federation does) and make it the organization's only sign-in for the domain, or keep the directory and configure this identity provider in the Global scope beside it.",
+      "directoryNamed": "{{domain}} already signs people in through this organization's directory “{{name}}”. One email domain has one sign-in authority: either let this identity provider read the directory (as Keycloak's user federation does), disable the directory and save again, or keep the directory and configure this identity provider in the Global scope beside it.",
+      "directory": "{{domain}} already signs people in through this organization's directory. One email domain has one sign-in authority: either let this identity provider read the directory (as Keycloak's user federation does), disable the directory and save again, or keep the directory and configure this identity provider in the Global scope beside it.",
       "providerNamed": "{{domain}} is already claimed by this organization's identity provider “{{name}}”. One email domain has one sign-in authority: remove the domain there first, or use another domain.",
       "provider": "{{domain}} is already claimed by another identity provider of this organization. One email domain has one sign-in authority: remove the domain there first, or use another domain.",
       "otherScope": "{{domain}} is already claimed by an identity provider of another scope. One email domain has one sign-in authority: remove the domain there first, or use another domain.",
@@ -621,6 +624,8 @@
     "addField": "Add setting",
     "test": "Test connection",
     "tested": "Connection OK.",
+    "checkSettings": "Check the settings",
+    "settingsComplete": "The settings are complete. Nothing was contacted.",
     "testUnavailable": "Test is available only for in-process connectors; this one is validated when you save.",
     "save": "Save connector",
     "saved": "Connector saved and applied.",
@@ -844,6 +849,7 @@
     },
     "externalId": "External ID",
     "identityId": "Identity ID",
+    "identityAdministrator": "An administrator binds an agent to an identity.",
     "workspace": "Workspace",
     "workspaceAdministrator": "An administrator places an agent in a department.",
     "workspaceNone": "Tenant-wide",
@@ -1096,7 +1102,7 @@
       "mapRoleTitle": "Map a role to {{group}}",
       "mapRoleBody_one": "Every one of its {{count}} current member gains this role immediately, and anyone the directory adds later inherits it too.",
       "mapRoleBody_other": "All {{count}} of its current members gain this role immediately, and anyone the directory adds later inherits it too.",
-      "roleHint": "Clearing the mapping only narrows access, so it never needs extra authority.",
+      "roleHint": "Clearing the mapping takes its role away from the group's members, so it needs a role at least as high.",
       "roleCeiling": "You cannot grant a role above your own rank. This is not a missing permission — ask someone more senior to make this mapping."
     },
     "modelGroups": {
@@ -1400,7 +1406,7 @@
         "denied": "Denied",
         "bound": "Bound",
         "unbound": "Not bound",
-        "baseline": "BASELINE only — the engine runs the real resolver with a zero principal, so this is the deny-closed floor. What this actor's own grants or RBAC would add is NOT simulated.",
+        "baseline": "This is what applies to anybody. What this person's own roles and grants add is not included.",
         "empty": "Enter an actor reference to ask the engine.",
         "kinds": {
           "agent": "agent",
@@ -1458,7 +1464,8 @@
       "workspaces": "The workspace list is incomplete",
       "agentGroups": "The agent-group list is incomplete",
       "agents": "The agent list is incomplete"
-    }
+    },
+    "opensKeyToEveryone": "This opens {{key}} to everyone on the server."
   },
   "entitlement": {
     "unknown": "not known",

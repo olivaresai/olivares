@@ -7,13 +7,17 @@
     "note": {
       "contractName": "Olivares AI Enterprise (按合同约定)",
       "line": "{{capability}} 属于 {{edition}}。请在<0>设置 > 版本</0>中添加许可证，或访问 <1>{{destination}}</1>。",
+      "lineSeveral": "{{capability}} 属于 {{edition}}。请在<0>设置 > 版本</0>中添加许可证，或访问 <1>{{destination}}</1>。",
       "lineUnnamed": "此功能属于 {{edition}}。请在<0>设置 > 版本</0>中添加许可证，或访问 <1>{{destination}}</1>。",
       "lineAsk": "{{capability}} 属于 {{edition}}。请联系管理员。",
+      "lineAskSeveral": "{{capability}} 属于 {{edition}}。请联系管理员。",
       "lineUnnamedAsk": "此功能属于 {{edition}}。请联系管理员。",
       "notActivated": "此许可证有效，但尚未在此服务器上激活。请在此服务器上运行以下命令激活：",
       "notActivatedAsk": "此许可证有效，但尚未在此服务器上激活。请联系管理员。",
       "readsBelow": "已保存的数据仍可读取和导出。",
-      "tag": "属于 {{edition}}"
+      "tag": "属于 {{edition}}",
+      "lineHeld": "{{capability}}：属于 {{edition}}。此服务器的版本是 {{held}}。请访问 <1>{{destination}}</1>。",
+      "lineUnnamedHeld": "此功能属于 {{edition}}。此服务器的版本是 {{held}}。请访问 <1>{{destination}}</1>。"
     },
     "capabilities": {
       "connections": "注册连接并授予",
@@ -84,6 +88,11 @@
     "learnMore": "了解更多",
     "openMenu": "打开菜单",
     "help": "打开此视图的文档"
+  },
+  "kept": {
+    "unsent": "你在此处输入的文本尚未发送。",
+    "restore": "恢复",
+    "discard": "丢弃"
   },
   "states": {
     "loading": "加载中…",

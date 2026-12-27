@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 )
@@ -45,7 +46,7 @@ func newHTTPDriver(cfg Config, name DriverName, protocol Protocol, path string, 
 	}
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	return &httpDriver{
 		name:     name,

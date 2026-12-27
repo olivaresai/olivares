@@ -91,7 +91,6 @@ const KNOWN_UNCAPPED_ROUTES: Record<string, Record<string, string>> = {
     read: 'Pagination unclassified on 2026-11-28 (typed from the contract, seen once the ratchet read the contract)',
   },
   'claude-policy': {
-    listVersions: 'Pagination unclassified on 2026-08-28',
     pdpVersions: 'Pagination unclassified on 2026-08-28',
     threadEvents: 'Pagination unclassified on 2026-08-28',
   },
@@ -250,6 +249,8 @@ const KNOWN_UNCAPPED_ROUTES: Record<string, Record<string, string>> = {
     allDecisions: 'Pagination unclassified on 2026-08-28',
     decisions: 'Pagination unclassified on 2026-08-28',
     policies: 'Pagination unclassified on 2026-08-28',
+    providers:
+      'modules/voice/conversation.go: handleListProviders ignores the request, answers every option the voice settings give (cmd/olivares/voicedispatch.go Options) in one response and never sets has_more',
     sessions: 'Pagination unclassified on 2026-08-28',
   },
   work: {
@@ -260,6 +261,10 @@ const KNOWN_UNCAPPED_ROUTES: Record<string, Record<string, string>> = {
 /** Lists that left a feature's api.ts for a file the Community export withholds: the same
  * ratchet and the same declared debt, read where the tree holds the file. */
 const MOVED_UNCAPPED_ROUTES: Record<string, Record<string, string>> = {
+  'claude-policy/managed-api.ts': {
+    listVersions:
+      'modules/governance/revision.go: revisionHistory drains every storage page of the surface via listAll (helpers.go) and answers the complete history in one response, without the documents',
+  },
   'console/roles-filters-api.ts': {
     listInheritanceFilters:
       'modules/governance/inheritance_filter.go: handleListInheritanceFilters drains every storage page via listAll (helpers.go); inheritance_filter_list_test.go proves 1001 sorted rows, no client pagination and tenant isolation',
@@ -485,8 +490,14 @@ const NOTICES: NoticeRow[] = [
   {
     feature: 'finops',
     client: 'finopsApi',
-    views: ['features/finops/finops-view.tsx'],
-    labelled: ['features/finops/finops-view.tsx'],
+    views: [
+      'features/finops/finops-view.tsx',
+      'features/finops/model-rates-section.tsx',
+    ],
+    labelled: [
+      'features/finops/finops-view.tsx',
+      'features/finops/model-rates-section.tsx',
+    ],
     extension: 'finops',
   },
   {

@@ -8,10 +8,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI runs on your own hosts and builds a map of
-what every agent can touch. That makes a vendor flaw equivalent to a customer
-breach, so the product is designed to pass an enterprise pentest from day one, and
-the threat model is published, not hidden.
+Olivares AI runs **on your own infrastructure** and starts the AI tools that your teams use. A defect in it is a breach of your own systems, so the threat model is public. No third party has tested the product yet: [Trust & procurement](/explanation/security/trust-and-procurement/) says what is attested today and what is not.
 
 <Aside type="caution" title="This is a defensive document">
 This page describes **trust boundaries and mitigations**. It deliberately does **not**
@@ -43,15 +40,7 @@ evidence.
 - **Minimal data.** The graph stores **relations** (origin → resource, read/write,
   source, confidence, timestamp) **never** payloads, SQL bodies, secrets or PII.
   *What is not stored cannot leak.*
-- **Self-hosted = no vendor in the data path.** There is no mandatory telemetry and no
-  outbound calls to Olivares AI by default, and Olivares AI is outside the observation and enforcement paths. The vendor
-  is reached only when you ask it for something (`olivares upgrade`, or a subscription download
-  of commercial modules and their updates) never as a side effect of running, and
-  `olivares upgrade --endpoint` points even that at a mirror the customer runs. What crosses the
-  customer's perimeter is what the customer configures to cross it: calls to their model
-  APIs, the SIEM/webhook outputs they wire, an external embedding provider if they
-  provision one. Those are third parties the customer chose; the claim above is about
-  **this** vendor, and does not extend to them.
+- **Self-hosted: Olivares AI is not in the data path.** The company is outside the observation and enforcement paths. There is no mandatory telemetry. Olivares AI Community never calls Olivares AI. Olivares AI Engineer and Olivares AI Business bought online renew their license with `licenses.olivares.ai`, and an Olivares AI Enterprise contract can include a license that needs no call. [What leaves your network](/explanation/security/security-model/#self-hosted-what-crosses-the-customer-perimeter) lists every case. If a paid license cannot renew, its capabilities stop when the 72-hour lease ends, and the rest of the server keeps working. The services that you connect are third parties that you chose; this statement does not cover them.
 
 ## Assets
 
@@ -64,7 +53,7 @@ evidence.
 | **Panel credentials** | Access means seeing the customer's entire agent estate. |
 
 Because the access graph is the most sensitive asset, **viewing it is a privileged
-action** (granted from the *editor* role upward, **never** to the lowest *viewer*
+action** (granted from the *admin* role upward, **never** to the lowest *viewer*
 role) **scoped to the tenant**, and **every read is audited**. Defense in layers:
 privilege, tenant isolation, and self-audit.
 

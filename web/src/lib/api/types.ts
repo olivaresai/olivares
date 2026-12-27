@@ -76,6 +76,8 @@ export interface ServerInfo {
   /** Background jobs this node composes but cannot run, and why ("no_tenant_inventory":
    * PostgreSQL that cannot list every tenant). Absent: every job runs. */
   jobs_not_running?: JobNotRunning[]
+  /** The last check of the server's own database file found damage. Absent otherwise. */
+  database_damaged?: boolean
   /** The build edition ("community" for the default build); absent on an embedder that
    * does not name it. A build fact, never a license or entitlement. */
   edition?: string
@@ -111,6 +113,14 @@ export interface ServerInfo {
    * invite_delivery_unavailable, so the console asks for delivery "link" and shows
    * the link once. Absent when invitations are mailed. */
   invite_delivery_unavailable?: boolean
+  /** Local document conversion is unavailable on this host: non-image document
+   * attachments answer 422 until olivares-documents is installed or Landlock confinement
+   * is available. Absent when available. */
+  document_conversion_unavailable?: boolean
+  /** Stable machine code explaining why document conversion is unavailable
+   * (converter_missing or confinement_unavailable). Carries no host path or layout. */
+  document_conversion_unavailable_code?:
+    'converter_missing' | 'confinement_unavailable'
   /** The built-in roles this server gives a person, in rank order: `member` only where the
    * edition gives it. Absent on an engine from before the field. */
   roles?: Role[]

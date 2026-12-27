@@ -44,11 +44,14 @@ type persistedDRSchedule struct {
 	// Disarming takes effect at the persisted instant, never a process-local timer.
 	DualControlDisarmAt string `json:"dual_control_disarm_effective_at,omitempty"`
 	// The disarmer remains subject to the gate after the delay and across restarts.
-	DualControlDisarmBy string `json:"dual_control_disarm_requested_by,omitempty"`
-	LastRun             string `json:"last_run,omitempty"`
-	LastRunStatus       string `json:"last_run_status,omitempty"`
-	LastRunError        string `json:"last_run_error,omitempty"`
-	OffsiteLock         string `json:"offsite_lock,omitempty"`
+	DualControlDisarmBy  string `json:"dual_control_disarm_requested_by,omitempty"`
+	LastRun              string `json:"last_run,omitempty"`
+	LastRunStatus        string `json:"last_run_status,omitempty"`
+	LastRunError         string `json:"last_run_error,omitempty"`
+	LastRunFailureReason string `json:"last_run_failure_reason,omitempty"`
+	// LastRunUnknownContent is drSchedule.LastRunUnknownContent.
+	LastRunUnknownContent []string `json:"last_run_unknown_content,omitempty"`
+	OffsiteLock           string   `json:"offsite_lock,omitempty"`
 	// Since is when the engine seeded the default schedule: before any run, the
 	// cadences count from it, so a fresh install does not back up at its first tick.
 	Since string `json:"since,omitempty"`
@@ -207,6 +210,8 @@ func (s *Server) loadDRSchedule(ctx context.Context, seed bool) error {
 		d.OffsiteLock = p.OffsiteLock
 		d.Since = p.Since
 		d.LastRunError = p.LastRunError
+		d.LastRunFailureReason = p.LastRunFailureReason
+		d.LastRunUnknownContent = p.LastRunUnknownContent
 	})
 	return nil
 }
@@ -224,21 +229,23 @@ func (s *Server) saveDRSchedule(ctx context.Context, sched drSchedule) error {
 func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action string, extra ...*model.AuditDraft) error {
 	requireDualControl := sched.RequireDualControl
 	p := persistedDRSchedule{
-		LastBundle:           sched.LastBundle,
-		LastBackup:           sched.LastBackup,
-		drProtection:         sched.drProtection,
-		drVerificationResult: sched.drVerificationResult,
-		Enabled:              sched.Enabled,
-		Cron:                 sched.Cron,
-		RetainDays:           sched.Retain,
-		RequireDualControl:   &requireDualControl,
-		DualControlDisarmAt:  sched.DisarmAt,
-		DualControlDisarmBy:  sched.DisarmBy,
-		LastRun:              sched.LastRun,
-		LastRunStatus:        sched.LastRunStatus,
-		OffsiteLock:          sched.OffsiteLock,
-		Since:                sched.Since,
-		LastRunError:         sched.LastRunError,
+		LastBundle:            sched.LastBundle,
+		LastBackup:            sched.LastBackup,
+		drProtection:          sched.drProtection,
+		drVerificationResult:  sched.drVerificationResult,
+		Enabled:               sched.Enabled,
+		Cron:                  sched.Cron,
+		RetainDays:            sched.Retain,
+		RequireDualControl:    &requireDualControl,
+		DualControlDisarmAt:   sched.DisarmAt,
+		DualControlDisarmBy:   sched.DisarmBy,
+		LastRun:               sched.LastRun,
+		LastRunStatus:         sched.LastRunStatus,
+		OffsiteLock:           sched.OffsiteLock,
+		Since:                 sched.Since,
+		LastRunError:          sched.LastRunError,
+		LastRunFailureReason:  sched.LastRunFailureReason,
+		LastRunUnknownContent: sched.LastRunUnknownContent,
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -279,7 +286,13 @@ func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action
 // test from the ledger without the console.
 func drVerifyAuditMeta(sched drSchedule) map[string]any {
 	meta := map[string]any{"status": sched.LastVerifyStatus, "bundle": sched.LastBundle, "verified_at": sched.LastVerify}
-	if sched.LastVerifyStatus == drJobCompleted {
+	if sched.LastVerifyFailureReason != "" {
+		meta["failure_reason"] = sched.LastVerifyFailureReason
+	}
+	if len(sched.LastVerifyUnknownContent) > 0 {
+		meta["unknown_content"] = sched.LastVerifyUnknownContent
+	}
+	if drVerifyRestored(sched) {
 		meta["rto_ms"] = sched.LastVerifyRTOMillis
 		meta["rto_target_ms"] = int64(sched.RTOMinutes) * 60_000
 		meta["rto_exceeded"] = sched.rtoExceeded()
@@ -372,6 +385,8 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 	claimed.LastRun = now.Format(time.RFC3339)
 	claimed.LastRunStatus = drJobRunning
 	claimed.LastRunError = ""
+	claimed.LastRunFailureReason = ""
+	claimed.LastRunUnknownContent = nil
 	if err := s.saveDRSchedule(ctx, claimed); err != nil {
 		return false, fmt.Errorf("dr schedule: claim due instant: %w", err)
 	}
@@ -379,42 +394,59 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 
 	passphrase, err := s.drSchedulePassphrase()
 	if err != nil {
-		s.recordScheduledRun(ctx, now, drJobFailed, err.Error())
+		s.recordScheduledRun(ctx, now, drJobFailed, err.Error(), "", nil)
 		return false, fmt.Errorf("dr schedule: %w", err)
 	}
 	if err := s.drSvc.ensureBackupDir(); err != nil {
-		s.recordScheduledRun(ctx, now, drJobFailed, err.Error())
+		s.recordScheduledRun(ctx, now, drJobFailed, err.Error(), "", nil)
 		return false, fmt.Errorf("dr schedule: backup dir: %w", err)
 	}
 
 	job := s.drSvc.jobs.create(drJobBackup, "scheduled backup")
 	s.runBackup(ctx, job.ID, passphrase, "scheduled backup", drScheduleActor)
 	done, ok := s.drSvc.jobs.get(job.ID)
-	if !ok || done.Status != drJobCompleted {
+	// When undeclared data-dir content was present, runBackup wrote and kept the bundle
+	// (matching `olivares dr backup` exit 7) and ended the job as failed with
+	// failure_reason="unknown_content". Replicate/retain the written bundle and record
+	// the scheduled run as failed with the reason and omitted paths.
+	bundleWritten := ok && (done.Status == drJobCompleted || (done.Status == drJobFailed && done.FailureReason == drFailureUnknownContent && done.BundleID != ""))
+	if !bundleWritten {
 		msg := "job disappeared from tracker"
 		if ok && done.Error != "" {
 			msg = done.Error
 		}
-		s.recordScheduledRun(ctx, now, drJobFailed, msg)
+		s.recordScheduledRun(ctx, now, drJobFailed, msg, "", nil)
 		return false, fmt.Errorf("dr schedule: backup failed: %s", msg)
 	}
 
 	s.drSvc.setSchedule(func(d *drSchedule) { d.LastBundle = done.BundleID; d.LastBackup = done.StartedAt })
+	// An earlier bundle, here or offsite, may be the only copy of what this one lacks.
+	prune := len(done.notCarried) == 0
+	if !prune {
+		s.log.Warn("dr: retention skipped, no earlier backup is deleted: this backup does not carry what not_carried lists, and an earlier one may be the only copy; `olivares doctor` says what is lost and how to recover",
+			"bundle", done.BundleID, "not_carried", done.notCarried)
+	}
 	var offsiteErr error
 	if sched.Offsite != nil {
 		var lock string
-		lock, offsiteErr = s.replicateScheduledBackup(ctx, sched.Offsite, done.BundlePath, now)
+		lock, offsiteErr = s.replicateScheduledBackup(ctx, sched.Offsite, done.BundlePath, now, prune)
 		if lock != "" {
 			s.drSvc.setSchedule(func(d *drSchedule) { d.OffsiteLock = lock })
 		}
 	}
 	// Copy outages must not suspend the local retention policy.
-	s.applyScheduleRetention(sched.Retain, done.BundleID, now)
+	if prune {
+		s.applyScheduleRetention(sched.Retain, done.BundleID, now)
+	}
 	if offsiteErr != nil {
-		s.recordScheduledRun(ctx, now, drJobFailed, offsiteErr.Error())
+		s.recordScheduledRun(ctx, now, drJobFailed, offsiteErr.Error(), done.FailureReason, done.UnknownContent)
 		return false, fmt.Errorf("dr schedule: offsite copy: %w", offsiteErr)
 	}
-	s.recordScheduledRun(ctx, now, drJobCompleted, "")
+	s.recordScheduledRun(ctx, now, done.Status, done.Error, done.FailureReason, done.UnknownContent)
+	if done.Status == drJobFailed {
+		s.log.Warn("dr: scheduled backup failed (unknown_content); bundle kept", "job", job.ID, "bundle", done.BundleID, "paths", done.UnknownContent)
+		return true, nil
+	}
 	s.log.Info("dr: scheduled backup completed", "job", job.ID, "bundle", done.BundleID, "retain_days", sched.Retain)
 	return true, nil
 }
@@ -444,11 +476,13 @@ func (s *Server) drSchedulePassphrase() (string, error) {
 // recordScheduledRun stores the outcome of a scheduled run (memory + estate).
 // A persistence failure is logged, never escalated: the run itself already
 // succeeded or failed on its own merits.
-func (s *Server) recordScheduledRun(ctx context.Context, now time.Time, status, errMsg string) {
+func (s *Server) recordScheduledRun(ctx context.Context, now time.Time, status, errMsg, failureReason string, unknown []string) {
 	s.drSvc.setSchedule(func(d *drSchedule) {
 		d.LastRun = now.UTC().Format(time.RFC3339)
 		d.LastRunStatus = status
 		d.LastRunError = errMsg
+		d.LastRunFailureReason = failureReason
+		d.LastRunUnknownContent = unknown
 	})
 	if err := s.saveDRSchedule(ctx, s.drSvc.scheduleSnapshot()); err != nil {
 		s.log.Warn("dr: could not persist scheduled-run bookkeeping", "err", err)

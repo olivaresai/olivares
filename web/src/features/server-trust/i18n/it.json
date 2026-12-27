@@ -1,7 +1,7 @@
 {
   "trust": {
     "title": "Fidati di questo server",
-    "expected": "Confronta queste impronte con quelle che ti ha dato il tuo team IT prima di fidarti di questo server.",
+    "expected": "Prima di fidarti di questo server, confronta queste impronte con quelle che ha mostrato insieme al suo token di configurazione. Se lo ha installato un'altra persona, chiedile a lei.",
     "what": "Un'autorità di certificazione è l'organizzazione di cui un computer si fida per garantire un sito web. Qui è il server stesso, quindi ogni computer va informato una volta di fidarsi.",
     "download": "Scarica il certificato",
     "system": "Il tuo sistema",
@@ -28,8 +28,8 @@
         "s4": "Chiudi la finestra e inserisci la password."
       },
       "linux": {
-        "s1": "Chiedi al tuo team IT di aggiungere il file scaricato ai certificati attendibili del sistema.",
-        "s2": "Può usare i comandi sotto Per l'IT.",
+        "s1": "Aggiungi il file scaricato ai certificati attendibili del sistema. Se questo computer è gestito da un'altra persona, chiedi a lei di farlo.",
+        "s2": "I comandi sono sotto Per l'IT.",
         "s3": "Chrome e Chromium tengono anche un elenco nel tuo account: esegui tu stesso il comando per Chrome e Chromium di Per l'IT, poi riavvia il browser."
       },
       "firefox": {
@@ -52,7 +52,7 @@
         "s4": "Attiva l'attendibilità completa per il certificato."
       }
     },
-    "compare": "Queste sono le impronte di questo server. Il tuo team IT legge le stesse nel pannello di avvio del server; confronta con quelle che ti ha dato, mai solo con questa pagina.",
+    "compare": "Queste sono le impronte di questo server. Confrontale con quelle che il server ha mostrato nel proprio terminale, mai solo con questa pagina.",
     "limited": "Solo questo server: {{names}}",
     "unlimited": "Emessa prima di questa versione e non limitata al nome di questo server.",
     "reload": "Poi chiudi il browser e riapri l'indirizzo. «Non sicuro» scompare dalla barra degli indirizzi. Un avviso ignorato viene ricordato finché il browser non si chiude.",
@@ -70,9 +70,9 @@
     "noneBody": "Questo server usa un certificato di un'altra autorità, come quella della tua azienda. I computer che si fidano di quell'autorità si fidano già di questo server.",
     "noneHttp": "Questo server funziona senza HTTPS, quindi non ha alcun certificato da installare.",
     "signIn": "Vai all'accesso",
-    "check": "Il sistema mostra qui l'impronta SHA-256 del certificato. Deve corrispondere a quella SHA-256 che ti ha dato il tuo team IT. Se non corrisponde, fermati e avvisalo.",
-    "checkSha1": "Windows mostra qui solo l'impronta SHA-1. Deve corrispondere a quella SHA-1 che ti ha dato il tuo team IT. Se non corrisponde, fermati e avvisalo.",
-    "checkAndroid": "Apri il certificato installato in Credenziali attendibili, poi Utente. La sua impronta SHA-256 deve corrispondere a quella che ti ha dato il tuo team IT. Se non corrisponde, rimuovi il certificato e avvisalo."
+    "check": "Il sistema mostra qui l'impronta SHA-256 del certificato. Deve corrispondere a quella SHA-256 mostrata dal server. Se non corrisponde, fermati e avvisa chi ha installato il server.",
+    "checkSha1": "Windows mostra qui solo l'impronta SHA-1. Deve corrispondere a quella SHA-1 mostrata dal server. Se non corrisponde, fermati e avvisa chi ha installato il server.",
+    "checkAndroid": "Apri il certificato installato in Credenziali attendibili, poi Utente. La sua impronta SHA-256 deve corrispondere a quella mostrata dal server. Se non corrisponde, rimuovi il certificato e avvisa chi ha installato il server."
   },
   "address": {
     "description": "L'indirizzo che si digita per aprire questo server.",
@@ -164,7 +164,7 @@
     "whereIntro": "Sul server. Viene mostrato una sola volta e il server ne conserva solo un hash. Usa la riga del tuo tipo di installazione:",
     "wherePackage": "Un pacchetto .deb o .rpm: il journal non mostra mai il token, quindi questo comando, come root, ne crea uno e lo stampa una volta nel tuo terminale. Ne crea uno nuovo finché non esiste un amministratore.",
     "whereOpenrc": "Un pacchetto OpenRC (Alpine): il primo avvio lo ha scritto nel log del server, che solo root legge.",
-    "whereContainer": "Un container: il log del suo primo avvio lo contiene. Con Compose, usa docker compose logs olivares al posto di docker logs olivares.",
+    "whereContainer": "Un container: il log del suo primo avvio lo contiene. Con Compose, usa docker compose logs olivares al posto di docker logs olivares. Se il token è stato scelto durante l’installazione, il log nomina la sua impostazione: OLIVARES_SETUP_TOKEN o OLIVARES_SETUP_TOKEN_FILE.",
     "lost": "Hai perso il token di un container? Finché non esiste un amministratore, questo comando ne stampa un altro:",
     "whereServer": "Olivares AI Server: come amministratore dell'host, alla console della macchina o via SSH. Senza amministratore dell'host, la schermata di accesso mostra il token.",
     "emailPlaceholder": "tu@esempio.com",

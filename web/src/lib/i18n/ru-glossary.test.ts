@@ -118,6 +118,8 @@ const LATIN_OK = new Set([
     : []),
   'sandbox:scenarios.create.subjectKindPlaceholder',
   'rate-limits:caveats.managedAgents',
+  // The Compliance API keeps its product name, as in the other languages.
+  'platforms:surfaces.apiSupportDescription',
   // The agent artifacts registry is Engineer: its navigation labels join `nav` only where the
   // tree holds its folder (features/agent-artifacts/i18n/ru/nav.json).
   ...(HOLDS_EDITION_FOLDERS

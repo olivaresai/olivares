@@ -5,20 +5,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # Third-party penetration testing: program, cadence, remediation
 
-> **Status: no third-party penetration test has been performed.** The project is
-> pre-release; saying otherwise would be fabrication. This document is the
-> *committed program* (what will run, when, at what scope, and what customers
-> receive), plus the remediation workflow findings flow into. Contracting the first
-> test is an explicit, budgeted founder decision (see end).
+> **Status: no third-party penetration test has been performed, and none is
+> contracted.** There is no date for the first one. This document says what the test
+> will cover, what customers will receive, and how findings are fixed.
 
-## Commitment & cadence
+## When a test runs
 
-| Trigger | Commitment |
+| Trigger | What runs |
 |---|---|
-| **Before first commercial GA** | One scoped third-party penetration test of the server (budget permitting: internal planning estimate US$5–15k for a scoped engagement; if not affordable pre-launch, contracted from first revenue and disclosed as such). |
-| **Annual** | Full-scope re-test every 12 months once commercially available. |
+| **First test** | One scoped third-party penetration test of the server. It has no date yet. |
+| **Annual** | A full-scope re-test every 12 months after the first test. |
 | **Event-driven re-test** | After material architectural change: new authentication surface, multi-tenancy/RLS changes, new network-exposed component, multi-region/HA topology changes, cryptographic custody changes. |
-| **Continuous (already running)** | Blocking `govulncheck` (reachability call-graph) + secret scanning on every change; weekly rebuild from patched base + grype/trivy re-scan + SBOM/VEX refresh; in-product adversarial red-team module exercised against the platform's own guardrail surfaces. These complement, never substitute for, the third-party test. |
+| **Continuous (already running)** | On every change: secret scanning, static analysis (`gosec`) and `govulncheck` on the dependencies that the change touches. On every release: `govulncheck` over the whole product. Every week: the container image is scanned with grype and trivy. These checks do not replace the third-party test. |
 
 ## Scope (what the first engagement covers)
 
@@ -36,7 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
    the in-catalog threat model (T1–T15).
 6. **License/entitlement:** offline Ed25519 license forgery attempts.
 
-Methodology: gray-box (source available, the product is source-public), aligned to
+Methodology: gray-box (the source of Olivares AI Community is public), aligned to
 OWASP WSTG/ASVS for the web/API surface. Out of scope: customer deployments,
 social engineering, physical, volumetric DoS (mirrors `SECURITY.md` scope).
 
@@ -50,8 +48,8 @@ social engineering, physical, volumetric DoS (mirrors `SECURITY.md` scope).
 
 ## Remediation workflow (findings → fixed, on the clock)
 
-Pen-test findings enter **the same published remediation SLA as CVEs**
-(`SECURITY.md §Vulnerability remediation SLA`):
+Pen-test findings follow **the same published remediation targets as CVEs**
+(`SECURITY.md` §Vulnerability remediation targets). They are targets, not an SLA:
 
 | Severity (CVSS v3.1) | Target to a patched, signed release |
 |---|---|
@@ -68,15 +66,7 @@ source:       <firm> engagement <date>, report ref <ref>
 severity:     CVSS <score> (<vector>)
 component:    <module/path>
 status:       open → triaged → fix-in-review → released (<version>) → re-tested
-clock:        starts at report delivery; target per table above
+clock:        starts when we confirm the finding; target per table above
 disclosure:   GHSA/OSV advisory if the finding affects released artifacts
 verification: <test/commit/re-test evidence>
 ```
-
-## Founder decision required
-
-1. **Contract the first scoped test** (~US$5–15k): firm selection, timing relative
-   to first GA. Recommendation on record: scoped test **before** launch if budget
-   allows, otherwise first-revenue-funded.
-2. Whether to additionally run a **public VDP-only period** first (cheaper,
-   already supported by `SECURITY.md` safe harbor) before the paid engagement.

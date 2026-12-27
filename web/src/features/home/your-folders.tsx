@@ -50,26 +50,29 @@ function FolderRow({
   focusOnReveal?: boolean
 }) {
   const { t } = useTranslation('home')
+  const nameId = useId()
   const levelId = useId()
   const throughId = useId()
+  const startId = useId()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const focusOnMount = useRef(focusOnReveal)
   useEffect(() => {
     if (focusOnMount.current) buttonRef.current?.focus()
   }, [])
-  const name = label
   return (
     <li className="border-b border-border last:border-b-0">
       {/* THE WHOLE ROW IS THE TARGET, 44 px high at phone width: it opens
-          New session on this folder. The level is a word and the button's
-          description, never a colour alone. It says what a session may do
-          there by the rule the New session form uses: a read-only mount is
-          read only, and every other mount writes. */}
+          New session on this folder. The level is a word, never a colour
+          alone. It says what a session may do there by the rule the New
+          session form uses: a read-only mount is read only, and every other
+          mount writes. The button is named by every word it shows, in order,
+          so a voice command that says any of them presses it (WCAG 2.5.3).
+          The spaces keep its words apart for what reads them (a voice
+          control, axe-core); the flex row draws none. */}
       <button
         type="button"
         ref={buttonRef}
-        aria-label={t('folders.startIn', { folder: name })}
-        aria-describedby={`${levelId} ${throughId}`}
+        aria-labelledby={`${nameId} ${levelId} ${throughId} ${startId}`}
         onClick={(event) =>
           useNewSessionDialog.setState({
             open: true,
@@ -82,22 +85,27 @@ function FolderRow({
       >
         <Folder aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         {label !== folder.root_path ? (
-          <span className="min-w-0 truncate text-body text-foreground">
+          <span
+            id={nameId}
+            className="min-w-0 truncate text-body text-foreground"
+          >
             {label}
           </span>
         ) : (
-          <PathText value={folder.root_path} copy={false} />
-        )}
+          <span id={nameId} className="flex min-w-0">
+            <PathText value={folder.root_path} copy={false} />
+          </span>
+        )}{' '}
         <Tag id={levelId} className="shrink-0">
           {sessionWrites(folder.mount_mode)
             ? t('folders.canWork')
             : t('folders.readOnly')}
-        </Tag>
+        </Tag>{' '}
         {FolderThrough ? (
           <FolderThrough folder={folder} id={throughId} />
-        ) : null}
+        ) : null}{' '}
         <span
-          aria-hidden
+          id={startId}
           className={cn(
             buttonVariants({ variant: 'secondary', size: 'sm' }),
             'ml-auto shrink-0',

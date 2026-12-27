@@ -1,26 +1,266 @@
 ---
 title: "Начало работы в Kubernetes (Helm)"
 description: >-
-  Разверните Olivares AI в Kubernetes с помощью поставляемого Helm-чарта — от
-  безопасной одноузловой конфигурации по умолчанию до Postgres, active-passive HA
-  с общим ключом подписи аудита, зашифрованных DR-резервных копий по CronJob и
-  DaemonSet коллекторов.
+  Установите Olivares AI в Kubernetes с помощью Helm-чарта: один сервер со
+  встроенной базой данных, ваша лицензия и первый администратор, а затем настройки
+  для PostgreSQL, нескольких реплик, резервных копий, коллекторов и мониторинга.
 sidebar:
   order: 3
 ---
 
-This deployment capability is distributed with Olivares AI Business. See [editions](https://olivares.ai/pricing).
+import { Aside } from '@astrojs/starlight/components'
+
+Helm-чарт входит в [Olivares AI Business](https://olivares.ai/pricing). Это руководство устанавливает один сервер со
+встроенной базой данных SQLite на постоянном томе, активирует его и открывает консоль. Разделы после первого
+необязательны: добавляйте только то, что вам нужно.
+
+Вам понадобятся:
+
+- кластер с Kubernetes 1.25 или новее, `kubectl` и Helm 3;
+- `olivares-chart_<version>.tgz` со страницы **Downloads** портала клиента;
+- ваш ключ активации, сохранённый в файле `activation-key.txt`.
 
 ## 1. Установка по умолчанию (один узел, SQLite)
 
+Создайте namespace и поместите ключ активации в Secret:
+
+```sh
+kubectl create namespace olivares
+kubectl -n olivares create secret generic olivares-activation \
+  --from-file=activation-key=./activation-key.txt
+```
+
+Запишите свои настройки в файл `olivares-values.yaml`:
+
+```yaml
+license:
+  activationKeySecret: olivares-activation
+```
+
+Установите чарт с этим файлом и дождитесь запуска сервера:
+
+```sh
+helm upgrade --install olivares ./olivares-chart_<version>.tgz -n olivares -f olivares-values.yaml
+kubectl -n olivares rollout status statefulset/olivares-core --timeout=10m
+```
+
+Сохраните этот файл. Каждое следующее изменение и каждое обновление до нового чарта выполняются той же командой
+`helm upgrade` со всем файлом. Настройка, которой нет в файле, возвращается к значению чарта по умолчанию.
+
+Прочитайте в журнале одноразовый токен установки и перенаправьте порт консоли на свой компьютер:
+
+```sh
+kubectl -n olivares logs statefulset/olivares-core | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+kubectl -n olivares port-forward svc/olivares-core 8443:8443
+```
+
+Откройте `https://localhost:8443`, введите токен и создайте первого администратора. Сервер использует сертификат
+собственного центра сертификации, пока вы не дадите ему свой: в Secret с `tls.crt` и `tls.key`, который вы указываете в
+`tls.existingSecret`.
+
+Сервер — это один под с томом на 8 Gi, доступный только изнутри кластера: порт 8443 для консоли и API, порт 8444 для
+gRPC. Под запрашивает 250m CPU и 512Mi памяти, его пределы — 2 CPU и 4Gi (`core.resources`). Если квота namespace
+разрешает меньше, Kubernetes не создаст под.
+
+В рабочей среде закрепите образ через `image.digest` и меняйте это значение при каждом обновлении. Как проверить образ и
+узнать его digest, показано в разделе [Развёртывание с Docker](/ru/how-to/docker-deployment/).
+
+<Aside type="danger" title="Сохраняйте том">
+На томе хранятся база данных и ключи, которыми подписывается журнал аудита. Задавайте `core.persistence.enabled` равным
+`false` только для пробной установки, которую не жалко удалить.
+</Aside>
+
 ## 2. Postgres (многоарендный)
+
+Сервер может хранить данные в вашем PostgreSQL версий 15–18. Решите это до первого запуска: чарт не переносит данные из
+SQLite в PostgreSQL.
+
+Создайте базу данных и две её роли с машины, на которой есть программа `olivares` и доступ к PostgreSQL:
+
+```sh
+olivares db init --superuser-dsn file:./superuser.dsn \
+  --app-password-file ./app-password \
+  --admin-role olivares_admin --admin-password-file ./admin-password
+```
+
+В трёх файлах находятся адрес суперпользователя PostgreSQL, которым пользуется только эта команда, и новый пароль для
+каждой роли. Сервер работает под ролью `olivares_app`, а защита на уровне строк разделяет данные организаций. Он не
+запустится, если эта роль — суперпользователь или может обходить защиту на уровне строк. `olivares_admin` читает данные
+всех организаций для задач, которые охватывают их все, например для резервного копирования.
+
+Запишите оба адреса в файл `olivares-pg.env`, кодируя специальные символы паролей через знак процента:
+
+```text
+dsn=postgres://olivares_app:<password>@db.example:5432/olivares?sslmode=verify-full
+admin-dsn=postgres://olivares_admin:<password>@db.example:5432/olivares?sslmode=verify-full
+```
+
+```sh
+kubectl -n olivares create secret generic olivares-pg --from-env-file=olivares-pg.env
+```
+
+Добавьте это в `olivares-values.yaml` и выполните команду `helm upgrade` из раздела 1:
+
+```yaml
+core:
+  engine: postgres
+postgres:
+  dsnSecret: olivares-pg
+  adminDsnKey: admin-dsn
+```
 
 ## 3. Active-passive HA
 
+<Aside type="caution" title="Пока используйте один сервер">
+При нескольких серверах файлы, беседы и входы инструментов остаются на том сервере, который их записал, и обновление
+может их удалить. Мы работаем над исправлением. До тех пор оставьте `core.replicaCount` равным `1`.
+</Aside>
+
+В этой схеме несколько реплик используют одну базу данных PostgreSQL. Одна из них работает, а другая принимает работу,
+когда первая останавливается. Чарту нужны такие настройки:
+
+| Настройка | Что это |
+|---|---|
+| `core.engine: postgres` | Общая база данных из [раздела 2](#2-postgres-многоарендный) |
+| `core.replicaCount` | Число реплик, обычно 3 |
+| `core.auditSigningKeySecret` | Secret с элементом `audit-signing.key`, чтобы все реплики подписывали журнал аудита одним ключом |
+| `core.secretStoreKey.existingSecret` | Secret с элементом `secret-store.key`, чтобы все реплики могли открыть сохранённые учётные данные. Резервные копии не содержат этот ключ: храните его копию |
+
 ## 4. Плановые зашифрованные резервные копии
+
+С SQLite сервер и так ежедневно делает резервную копию на собственном томе
+([Резервное копирование и восстановление](/ru/how-to/backup-and-restore/)). Чарт может также запускать задание, которое
+пишет зашифрованные резервные копии на другой том. Поместите надёжную парольную фразу в Secret:
+
+```sh
+kubectl -n olivares create secret generic olivares-backup \
+  --from-file=passphrase=./backup-passphrase.txt
+```
+
+Добавьте это в `olivares-values.yaml` и выполните команду `helm upgrade` из раздела 1:
+
+```yaml
+backup:
+  enabled: true
+  kekSecret: olivares-backup
+  destination:
+    existingClaim: olivares-backups
+```
+
+`olivares-backups` — это PersistentVolumeClaim, который создаёте вы. Без `existingClaim` его создаст чарт, а
+`helm uninstall` удалит его вместе с резервными копиями. Задание запускается каждые 6 часов (`backup.schedule`) и хранит
+резервные копии за 14 дней (`backup.retentionDays`).
+
+Запустите его один раз сейчас и прочитайте, чем оно закончилось:
+
+```sh
+kubectl -n olivares create job --from=cronjob/olivares-core-backup backup-now
+kubectl -n olivares wait --for=condition=complete job/backup-now --timeout=10m
+kubectl -n olivares logs job/backup-now
+```
+
+Скопируйте резервные копии за пределы кластера, а парольную фразу храните в другом месте. Без неё их никто не восстановит.
+
+<Aside type="caution" title="С PostgreSQL это задание пока не создаёт резервных копий">
+Оно завершается ошибкой и ничего не записывает. Мы работаем над исправлением. До тех пор делайте резервную копию базы
+данных средствами вашего PostgreSQL и снимок тома сервера, на котором хранятся его ключи и файлы.
+</Aside>
 
 ## 5. DaemonSet коллекторов (распределённый приём данных)
 
+Коллектор на каждом узле читает указанные вами источники и отправляет серверу то, что видит. Портов он не открывает.
+Публичный образ не запускает коллекторы: сначала укажите лицензированный образ, как описано в конце
+[раздела 6](#6-olivares-ai-engineer-и-business).
+
+Сервер и коллекторы проверяют сертификаты друг друга. Создайте эти Secret:
+
+| Secret | Элементы | Что в нём |
+|---|---|---|
+| `olivares-tls` | `tls.crt`, `tls.key` | Сертификат сервера, действительный для имени `olivares-core` |
+| `olivares-core-ca` | `ca.crt` | Центр сертификации, подписавший сертификат сервера |
+| `olivares-collector-tls` | `tls.crt`, `tls.key` | Сертификат, который предъявляют коллекторы |
+| `olivares-collector-ca` | `ca.crt` | Центр сертификации, подписавший сертификат коллекторов |
+| `olivares-ingest` | `token` | Токен API с ролью `admin`, полученный командой `olivares tokens issue --name collectors --role admin` |
+
+Добавьте это в `olivares-values.yaml` и выполните команду `helm upgrade` из раздела 1:
+
+```yaml
+tls:
+  existingSecret: olivares-tls
+  grpcClientCaSecret: olivares-collector-ca
+collectors:
+  enabled: true
+  ingestTokenSecret: olivares-ingest
+  clientTlsSecret: olivares-collector-tls
+  coreCaSecret: olivares-core-ca
+  sourcesConfig: |
+    {"sources": [], "identity": []}
+```
+
+`collectors.sourcesConfig` принимает тот же JSON, что и [Подключение источника](/ru/how-to/connect-a-source/). Если в нём
+есть учётные данные, поместите его в Secret с элементом `sources.json` и укажите этот Secret в
+`collectors.sourcesConfigSecret`.
+
+## 6. Olivares AI Engineer и Business
+
+Редакцию определяет не образ: публичный образ запускает Olivares AI Community, пока сервер не активирован. Если
+`license.activationKeySecret` задан, как в разделе 1, сервер при первом запуске активируется ключом, скачивает в свой том
+данных лицензированную сборку для версии образа, проверяет её и запускает. Это может занять несколько минут. Ключ никогда
+не сохраняется.
+
+Чтобы активировать уже установленный релиз, создайте Secret из раздела 1, добавьте настройку в свой файл и снова
+выполните команду `helm upgrade`. Эта команда показывает редакцию и лицензию:
+
+```sh
+kubectl -n olivares exec statefulset/olivares-core -- \
+  olivares license status --data-dir /var/lib/olivares
+```
+
+В консоли то же самое показывает **Настройки › Редакция**. Лицензия продлевается сама, пока сервер работает, и
+сохраняется при перезапуске пода. После `helm upgrade` на новую версию сервер скачивает лицензированную сборку этой
+версии, прежде чем начать обслуживание. Пока эта сборка недоступна, он запускает ту лицензированную сборку, что у него
+есть.
+
+Лицензия действует одновременно на одном сервере. Все реплики релиза считаются этим сервером: у них общий идентификатор
+в Secret `<release>-instance-id`, который чарт создаёт при установке и сохраняет при обновлениях. Другой релиз с тем же
+ключом получит отказ.
+
+`helm template` и контроллеры GitOps рендерят чарт без доступа к кластеру. Для них создайте идентификатор сами и укажите
+его в `license.instanceIdSecret`:
+
+```sh
+kubectl -n olivares create secret generic olivares-instance-id \
+  --from-literal=instance-id="$(openssl rand -hex 32)"
+```
+
+Сервер работает без прав root с корневой файловой системой только для чтения и запускает лицензированную сборку из тома
+данных. Если ваша политика разрешает только исполняемые файлы из образов вашего реестра или если вы используете
+коллекторы, скачайте архив лицензированного образа той же версии со страницы **Downloads**, загрузите его командой
+`docker load -i`, отправьте в свой реестр и укажите его в `image.repository` и `image.digest`. Активация и продление не
+меняются, и сервер ничего не скачивает.
+
+С оператором Kubernetes задайте `spec.activation.keySecret` в `ControlPlane`. Оператор создаёт идентификатор
+`<name>-instance-id`. Файл лицензии в `core.licenseSecret` или в `OLIVARES_LICENSE` через `spec.configRef` объекта
+`ControlPlane` продолжает работать, а с ключом активации он тоже продлевается.
+
 ## Мониторинг
 
+Сервер публикует метрики Prometheus по адресу `/metrics` на порту 8443. Если в кластере есть Prometheus Operator, чарт
+может сам создать `ServiceMonitor`:
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true
+```
+
+Чтобы защитить метрики токеном, поместите `OLIVARES_METRICS_TOKEN` в Secret, указанный в `core.envFromSecret`, и передайте
+Prometheus тот же токен через `metrics.serviceMonitor.bearerTokenSecret`. Метрики и оповещения перечислены в разделе
+[Мониторинг с Prometheus](/ru/how-to/monitor-with-prometheus/).
+
 ## Следующие шаги
+
+- [Установка лицензии](/ru/how-to/install-a-license/): продление, перенос лицензии на другой сервер и модули Business
+- [Обновление и откат](/ru/how-to/upgrade-and-rollback/)
+- [Резервное копирование и восстановление](/ru/how-to/backup-and-restore/)
+- [Подключение источника](/ru/how-to/connect-a-source/)

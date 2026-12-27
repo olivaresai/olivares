@@ -163,7 +163,7 @@ fi
 
 # --- file discovery ----------------------------------------------------------
 # Prefer git (fast, respects .gitignore); fall back to find for non-git trees
-# (e.g. a release tarball running the same gate). Newline-delimited output.
+# (e.g. a release tarball running the same gate). NUL-delimited output: git quotes no name in it.
 #
 # NO PATHSPEC, NO -name FILTER, in either branch. The filter used to live HERE, which is what
 # made "not listed" indistinguishable from "not source"; it now lives in classify(), where
@@ -173,14 +173,13 @@ fi
 # happen — there is now one listing, and it is the classifier.
 list_files() {
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -c core.quotepath=off ls-files --cached --others --exclude-standard
+    git ls-files -z --cached --others --exclude-standard
   else
     find . \
       \( -path './vendor' -o -path '*/vendor' \
          -o -name node_modules -o -name dist -o -name build -o -name target \
          -o -name .astro -o -path './.git' \) -prune -o \
-      -type f -print \
-      | sed 's|^\./||'
+      -type f -print0
   fi
 }
 
@@ -216,7 +215,7 @@ is_excluded_path() {
 # defect with more typing: whatever the author forgot would land in "data" and stay quiet.
 # `unknown` is what makes forgetting LOUD.
 #
-# Echoes exactly one of: source | data | unknown.
+# Sets `kind` to exactly one of: source | data | unknown. (Set, not echoed: a `$(…)` is a process per file.)
 #
 #   source  — the SPDX header is read and must match the module map below.
 #   data    — deliberately NOT header-checked. Each group carries its reason. Most of these
@@ -237,32 +236,34 @@ classify() {
   case "$1" in
     # Anaconda executes these Kickstart recipes, including their post-install scripts.
     # PowerShell executes the Windows installer and its tests.
-    appliance/images/anaconda/*.ks|*.ps1) echo source; return ;;
+    appliance/images/anaconda/*.ks|*.ps1) kind=source; return ;;
     # Vendored ONNX model weights are protobuf data; their MIT license is in REUSE.toml.
-    web/src/features/dictation/model/onnx/*.onnx) echo data; return ;;
+    web/src/features/dictation/model/onnx/*.onnx) kind=data; return ;;
     # ASCII-armored OpenPGP public keys verified byte for byte against pinned fingerprints; REUSE.toml licenses them.
-    appliance/images/kiwi/channel-keys/*.asc) echo data; return ;;
+    appliance/images/kiwi/channel-keys/*.asc) kind=data; return ;;
     scripts/fixtures/package-upgrade/records-v1/*.line|scripts/fixtures/package-upgrade/records-v1/*.record)
-      echo data; return ;;
+      kind=data; return ;;
     # The built-in skills catalog archives hold third-party upstream bytes under their own
     # licenses, so no inline header can be added. REUSE.toml licenses them, and
     # scripts/skills-catalog.py rebuilds them from the pinned commits.
     modules/skills/builtin/*.tar.gz)
-      echo data; return ;;
+      kind=data; return ;;
     # This template renders the shipped DNF repository configuration and already
     # carries its source license header. Other template formats remain unknown.
     packaging/repositories/dnf-repo.template)
-      echo source; return ;;
+      kind=source; return ;;
   esac
   case "$base" in
     # ---- SOURCE -------------------------------------------------------------
     # C test fixtures are compiled programs and use their directory's inline license header.
-    *.c) echo source; return ;;
+    *.c) kind=source; return ;;
+    # Go assembly sources (including test helpers) are compiled programs and use their directory's inline license header.
+    *.s) kind=source; return ;;
     # Go, the TypeScript/JavaScript family INCLUDING the ESM/CJS spellings, markup and
     # styles, Python, Java, shell. .mjs/.cjs/.mts/.cts were the 2026-08-14 blind spot;
     # they are written out rather than globbed so the family is visible to a reader.
     *.go|*.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.html|*.css|*.py|*.java|*.sh|*.awk)
-      echo source; return ;;
+      kind=source; return ;;
     # `.awk` came in on 2026-08-30 and is SOURCE for the same reason as `.sh`: they are programs, not data
     # — `scripts/lib/sigpipe-m2.awk` analyzes shell lines and decides whether a pipeline counts as
     # debt. It was uncovered by the first file that used the extension: until then the gate
@@ -274,7 +275,7 @@ classify() {
     # proto 2/2, lua 1/1, astro 1/1 — zero MISSING, zero MISMATCH, zero ORPHAN). The tree
     # was already treating them as source; only the gate was not.
     *.sql|*.rego|*.tf|*.proto|*.lua|*.astro)
-      echo source; return ;;
+      kind=source; return ;;
     # `.cedar` and `.allow` entered 2026-09-02 (V269-02) and are SOURCE, decided
     # file by file rather than by analogy — which is what this classify() asks for.
     #
@@ -291,44 +292,44 @@ classify() {
     # tree was treating them as source and only the gate was not — the same shape recorded
     # for .awk above.
     *.cedar|*.allow)
-      echo source; return ;;
+      kind=source; return ;;
     # REUSE sidecars carry their companion file's licensing metadata. Check the
     # identifier rather than treating the sidecar as unclassified or silent data.
-    *.license) echo source; return ;;
+    *.license) kind=source; return ;;
     # ---- NOT SOURCE, by NAME ------------------------------------------------
     # Container/build recipes and project metadata. `Dockerfile.*` covers the five variants
     # (release, fips, stig, agentops, ebpf-source) whose suffixes are NOT extensions.
-    Dockerfile|Dockerfile.*|Containerfile|Makefile|Taskfile.yml|CODEOWNERS) echo data; return ;;
+    Dockerfile|Dockerfile.*|Containerfile|Makefile|Taskfile.yml|CODEOWNERS) kind=data; return ;;
     # License/notice texts and legal boilerplate: REUSE.toml marks these CC0-1.0 precisely
     # so nobody demands a licence header for a licence.
-    LICENSE|NOTICE|DCO|CLA.md|LICENSING.md) echo data; return ;;
+    LICENSE|NOTICE|DCO|CLA.md|LICENSING.md) kind=data; return ;;
     # ---- NOT SOURCE, by extension -------------------------------------------
     # Prose and docs (licensed by the REUSE.toml repo-wide and docs-site/** annotations).
-    *.md|*.mdx|*.txt) echo data; return ;;
+    *.md|*.mdx|*.txt) kind=data; return ;;
     # pip-compile dependency inputs are data like requirements.txt, not programs.
-    requirements.in) echo data; return ;;
+    requirements.in) kind=data; return ;;
     # Structured data, config and manifests — including the Go module metadata and Citation File Format (.cff).
-    *.json|*.json5|*.jsonc|*.jsonl|*.jsonlog|*.ndjson|*.yaml|*.yml|*.toml|*.xml|*.cff) echo data; return ;;
-    *.mod|*.sum|*.work|*.example|*.conf|*.service|*.webmanifest|*.node-version) echo data; return ;;
+    *.json|*.json5|*.jsonc|*.jsonl|*.jsonlog|*.ndjson|*.yaml|*.yml|*.toml|*.xml|*.cff) kind=data; return ;;
+    *.mod|*.sum|*.work|*.example|*.conf|*.service|*.webmanifest|*.node-version) kind=data; return ;;
     # systemd socket, path and timer units are shipped source with their own header: REUSE.toml lists no unit glob.
-    *.socket|*.path|*.timer) echo source; return ;;
-    *.rules) echo source; return ;;  # polkit rules are JavaScript polkitd runs; they carry a // header.
-    *.te|*.if|*.fc|*.spec) echo source; return ;;  # SELinux policy module sources and the rpm spec that builds them; # headers.
-    *.repo|*.preset) echo source; return ;;  # the image's DNF repository file and systemd preset; # headers.
-    *.desktop) echo source; return ;;  # XDG desktop autostart entries carry inline # headers.
-    *.action) echo source; return ;;  # libdnf5 actions files: the plugin runs their commands and skips # lines; # headers.
-    *.nsi|*.nsh) echo source; return ;;  # NSIS Windows installer scripts and language headers carry inline ; headers.
+    *.socket|*.path|*.timer) kind=source; return ;;
+    *.rules) kind=source; return ;;  # polkit rules are JavaScript polkitd runs; they carry a // header.
+    *.te|*.if|*.fc|*.spec) kind=source; return ;;  # SELinux policy module sources and the rpm spec that builds them; # headers.
+    *.repo|*.preset) kind=source; return ;;  # the image's DNF repository file and systemd preset; # headers.
+    *.desktop) kind=source; return ;;  # XDG desktop autostart entries carry inline # headers.
+    *.action) kind=source; return ;;  # libdnf5 actions files: the plugin runs their commands and skips # lines; # headers.
+    *.nsi|*.nsh) kind=source; return ;;  # NSIS Windows installer scripts and language headers carry inline ; headers.
     # Tabular/log FIXTURES and captured evidence: connector testdata, audit patches.
-    *.csv|*.csvlog|*.tsv|*.log|*.patch|*.baseline|*.unpublished-baseline) echo data; return ;;
+    *.csv|*.csvlog|*.tsv|*.log|*.patch|*.baseline|*.unpublished-baseline) kind=data; return ;;
     # Build stamps: a line of digest + count written by a build task, consumed by a gate.
     # DATA, and the reason is that a header would change the file: `bundle-source.stamp` is
     # compared byte for byte against a freshly computed digest, so prepending an SPDX line
     # would make the comparison fail forever. A marker is a marker, not a program — the same
     # call as `.olivares-public-export` below. Licensed by the REUSE.toml repo-wide annotation.
-    *.stamp) echo data; return ;;
+    *.stamp) kind=data; return ;;
     # Keys and signed blobs. A public key with a comment header stops being that key. `.asc` is an armored OpenPGP
     # public key: the image's package-repository keys, licensed in REUSE.toml (appliance/images/kiwi/channel-keys).
-    *.pub|*.pem|*.mcpb|*.asc) echo data; return ;;
+    *.pub|*.pem|*.pem.b64|*.mcpb|*.asc) kind=data; return ;;
     # CAPTURED WIRE PAYLOADS. Same call as the keys above and for the same reason: these are the
     # exact bytes a NAMED binary emitted, replayed byte for byte by a test, so prepending an SPDX
     # line would stop them being that payload — a protobuf with a comment in front does not
@@ -336,18 +337,18 @@ classify() {
     # connectors/grok/testdata/otlp-traces-grok-1.0.5-*.bin, the OTLP export of
     # `grok 1.0.5 (5115b46bc9)`. Licensed by the REUSE.toml repo-wide annotation.
     # Binary assets: images, fonts, video, archives, subtitles.
-    *.bin) echo data; return ;;
-    *.png|*.svg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.ttf|*.eot) echo data; return ;;
-    *.mp4|*.webm|*.vtt|*.srt|*.zip|*.gz|*.tgz|*.bz2|*.pdf|*.thumbnail) echo data; return ;;
+    *.bin) kind=data; return ;;
+    *.png|*.svg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.ttf|*.eot) kind=data; return ;;
+    *.mp4|*.webm|*.vtt|*.srt|*.zip|*.gz|*.tgz|*.bz2|*.pdf|*.thumbnail) kind=data; return ;;
     # Tool dotfiles (.gitignore, .gitattributes, .dockerignore, .helmignore,
     # .prettierignore, .editorconfig): all named in the REUSE.toml repo-wide annotation.
     *.gitignore|*.gitattributes|*.dockerignore|*.helmignore|*.prettierignore|*.editorconfig)
-      echo data; return ;;
+      kind=data; return ;;
     # The curation pipeline's own stamp. Not in this repository at all — it exists only in a
     # curated export tree, which is the second tree this gate runs in, and the `unknown`
     # bucket found it on its FIRST live run there (2026-08-14): a marker file is a marker,
     # not a program. Worth keeping as the record of what the third answer is for.
-    .olivares-public-export) echo data; return ;;
+    .olivares-public-export) kind=data; return ;;
     # SCAFFOLD TEMPLATES — and this one is a DECISION, not an oversight, so it is written
     # down here instead of being left to silence. sdk/scaffold/templates/*.tmpl and the Helm
     # _helpers.tpl render into SOMEBODY ELSE'S project: README.md.tmpl, gitignore.tmpl and
@@ -359,7 +360,7 @@ classify() {
     # Measured 2026-08-14: 8 of the 11 .tmpl carry a header, 3 do not, and the 3 are the
     # three that render into the user's project. Promoting .tmpl to `source` would have made
     # this gate demand the header that decision forbids.
-    *.tmpl|*.tpl) echo data; return ;;
+    *.tmpl|*.tpl) kind=data; return ;;
     # ---- EXTENSION-LESS: a CONTENT test, not a name test --------------------
     # No dot in the basename. Guessing from the name is how .githooks/pre-push and
     # .githooks/commit-msg — two real shell programs, both AGPL-headed — sat outside every
@@ -369,22 +370,41 @@ classify() {
     # PLACEHOLDER, VERSION, a fuzz corpus seed — measured: 23 of the 25 today).
     *.*)
       # Has an extension and matched no rule above. THE THIRD ANSWER.
-      echo unknown; return ;;
+      kind=unknown; return ;;
     *)
       if [ "$(head -n 1 "$1" 2>/dev/null | cut -c1-2)" = '#!' ]; then
-        echo source
+        kind=source
       else
-        echo data
+        kind=data
       fi
       return ;;
   esac
 }
 
-# Generated-content sniff (first 30 lines) for files not caught by name.
-is_generated_content() {
-  head -n 30 "$1" 2>/dev/null | grep -Eq \
-    'Code generated .*DO NOT EDIT|@generated|Autogenerated by|DO NOT EDIT\.'
+# What the first 30 lines of the source files say, read by one awk rather than several processes per file:
+# `path<TAB>generated` for a file its generator marks (the ones not caught by name), and `path<TAB>id<TAB>identifier`
+# for the first line that carries the license tag.
+# awk reads bytes here (LC_ALL=C), so what is text is said by hand: `chars` is a run of UTF-8 characters, never a NUL.
+# A stray byte inside the generator's mark is no mark, and an identifier on a line that is not text is not one: both
+# stay red whatever the locale is.
+HEAD_AWK='
+BEGIN {
+  t = "[\200-\277]"
+  chars = "([\001-\177]|[\302-\337]" t "|\340[\240-\277]" t "|[\341-\354\356\357]" t t "|\355[\200-\237]" t \
+    "|\360[\220-\277]" t t "|[\361-\363]" t t t "|\364[\200-\217]" t t ")*"
 }
+FNR == 1 { file = FILENAME; sub(/^\.\//, "", file); generated = identified = 0 }
+FNR > 30 { nextfile }
+!generated && (/@generated|Autogenerated by|DO NOT EDIT\./ || (/Code generated .*DO NOT EDIT/ && $0 ~ ("Code generated " chars "DO NOT EDIT"))) {
+  print file "\tgenerated"; generated = 1
+}
+!identified && (i = index($0, "License-Identifier:")) {
+  rest = $0
+  do { rest = substr(rest, i + 19) } while ((i = index(rest, "License-Identifier:")) > 0)
+  sub(/^[ \t\r\f\v]+/, "", rest); sub(/[ \t\r\f\v*].*$/, "", rest)
+  if ($0 !~ ("^" chars "$")) rest = "(the line is not text)"
+  print file "\tid\t" rest; identified = 1
+}'
 
 # Binary assets carry no text header, so the holder reader skips them instead of reading
 # a megabyte "line" of an image or an archive. Every one of these is `data` in classify().
@@ -600,16 +620,16 @@ INTERNAL_EVIDENCE_TREE='assessments'
 expected_id() {
   case "$1" in *.license) set -- "${1%.license}" ;; esac
   if [ "$1" = "$INTERNAL_DEBT" ]; then
-    echo "LicenseRef-Olivares-Commercial"
+    want="LicenseRef-Olivares-Commercial"
     return
   fi
   case "$1" in
-    core/*|modules/*|web/*|appliance/*) echo "AGPL-3.0-only" ;;
-    cmd/*)                             echo "AGPL-3.0-only" ;;
-    docs-site/*|docs/*)                echo "AGPL-3.0-only" ;;
-    terraform-provider-olivares/*)     echo "AGPL-3.0-only" ;;
-    operator/*)                        echo "AGPL-3.0-only" ;;
-    scripts/*)                         echo "AGPL-3.0-only" ;;
+    core/*|modules/*|web/*|appliance/*) want="AGPL-3.0-only" ;;
+    cmd/*)                             want="AGPL-3.0-only" ;;
+    docs-site/*|docs/*)                want="AGPL-3.0-only" ;;
+    terraform-provider-olivares/*)     want="AGPL-3.0-only" ;;
+    operator/*)                        want="AGPL-3.0-only" ;;
+    scripts/*)                         want="AGPL-3.0-only" ;;
     # ⛔ `test/` ENTERS THE MAP, and it is not an exception: it is the same AGPL as the rest of the open
     # tree. Added on 2026-08-30 when integrating batch 2-f, when two new fixtures
     # (`test/fixtures/git-env/*.sh`, of the git-env isolation work) came out ORPHAN («source file outside
@@ -617,9 +637,9 @@ expected_id() {
     # An ORPHAN does not say «bad license»: it says «I do not know which tree this file is for», and the
     # answer here is the same as for `scripts/`. The commercial part stays bounded by its own
     # branch (`enterprise/`, `commercial/`), which is above and wins.
-    test/*)                            echo "AGPL-3.0-only" ;;
-    sdk/*|connectors/*|clients/*)      echo "Apache-2.0" ;;
-    examples/bring-your-own-protocol/*) echo "Apache-2.0" ;;
+    test/*)                            want="AGPL-3.0-only" ;;
+    sdk/*|connectors/*|clients/*)      want="Apache-2.0" ;;
+    examples/bring-your-own-protocol/*) want="Apache-2.0" ;;
     # Added 2026-08-01 when the scan learned to read shell. Every one of these
     # directories ALREADY declared a licence unanimously in its files — the map
     # simply had no rule, so the gate called them orphans and could not check
@@ -628,12 +648,12 @@ expected_id() {
     # bring-your-own-protocol 1/1 each. These entries record what the tree says;
     # they do not relicense anything. Keep them BELOW the more specific
     # bring-your-own-protocol rule — first match wins in a case statement.
-    examples/*)                        echo "AGPL-3.0-only" ;;
-    deploy/*|oscap/*|packaging/*)      echo "AGPL-3.0-only" ;;
-    .github/*)                         echo "AGPL-3.0-only" ;;
+    examples/*)                        want="AGPL-3.0-only" ;;
+    deploy/*|oscap/*|packaging/*)      want="AGPL-3.0-only" ;;
+    .github/*)                         want="AGPL-3.0-only" ;;
     # packaging/email/* is covered by packaging/* and scripts/githooks/* by scripts/*.
-    packaging/email/*)                 echo "AGPL-3.0-only" ;;
-    scripts/githooks/*)                echo "AGPL-3.0-only" ;;
+    packaging/email/*)                 want="AGPL-3.0-only" ;;
+    scripts/githooks/*)                want="AGPL-3.0-only" ;;
     # Added 2026-08-17, by the same method as the two blocks above: the agent hooks under .claude/
     # became the first licensed files in that directory, and without a rule the gate called them
     # orphans — meaning it could not check them AT ALL, which is the failure this map exists to
@@ -641,8 +661,8 @@ expected_id() {
     # there ever ships, and the identifier RECORDS that rather than granting anything. Measured
     # before writing: 2/2 files carry LicenseRef-Olivares-Internal.
     # The shared-vault screenshots are internal evidence. Their sidecars license the images.
-    .claude/tdd/4283/*.png)             echo "LicenseRef-Olivares-Commercial" ;;
-    .claude/*)                         echo "LicenseRef-Olivares-Commercial" ;;
+    .claude/tdd/4283/*.png)             want="LicenseRef-Olivares-Commercial" ;;
+    .claude/*)                         want="LicenseRef-Olivares-Commercial" ;;
     # Added 2026-09-18, by the same method and for the same reason as `.claude/*` above: an
     # acceptance probe — the script that MEASURES an oracle — became the first source file
     # tracked under the internal evidence tree, and without a rule the gate called it an
@@ -650,10 +670,10 @@ expected_id() {
     # whole entry in the exporter's top-level blocklist, so nothing under it ever ships
     # and the identifier RECORDS that rather than granting anything. Internal evidence
     # files take LicenseRef-Olivares-Commercial.
-    "$INTERNAL_EVIDENCE_TREE"/*)       echo "LicenseRef-Olivares-Commercial" ;;
-    commercial/*)                      echo "LicenseRef-Olivares-Commercial" ;;
-    cloud/*)                           echo "LicenseRef-Olivares-Commercial" ;;
-    *)                                 echo "" ;;
+    "$INTERNAL_EVIDENCE_TREE"/*)       want="LicenseRef-Olivares-Commercial" ;;
+    commercial/*)                      want="LicenseRef-Olivares-Commercial" ;;
+    cloud/*)                           want="LicenseRef-Olivares-Commercial" ;;
+    *)                                 want="" ;;
   esac
 }
 
@@ -669,13 +689,21 @@ unknown_exts=''  # space-separated, deduplicated, for the report
 tmplist="$(mktemp)"
 holder_walk="$(mktemp)"   # every walked file that may carry a header: its holder lines are read (check_holders)
 holder_need="$(mktemp)"   # the source files checked below: each must name a holder
-trap 'rm -f "$tmplist" "$tmplist.kept" "$holder_walk" "$holder_need" "$holder_walk".*' EXIT
+trap 'rm -f "$tmplist" "$tmplist".* "$holder_walk" "$holder_need" "$holder_walk".*' EXIT
 # With --files only the named paths are checked (the pre-push hook passes the files a push
 # changes); otherwise the whole tree is, and the population floor below applies.
 if [ "$files_mode" = 1 ]; then
-  printf '%s\n' "$@" >"$tmplist"
+  printf '%s\000' "$@" >"$tmplist.z"
+  tr '\000' '\n' <"$tmplist.z" >"$tmplist"
 else
-  list_files >"$tmplist"
+  list_files >"$tmplist.z"
+  tr '\000' '\n' <"$tmplist.z" | sed 's|^\./||' >"$tmplist"
+fi
+# From here on a name is one line, and one field of a tab-separated record.
+odd="$(tr '\n\000' '\001\n' <"$tmplist.z" | LC_ALL=C grep "$(printf '[\001\t]')" | head -n 1 | tr '\001\t' '??')"
+if [ -n "$odd" ]; then
+  echo "SPDX check CANNOT LOOK: a file name holds a tab or a newline (shown as ?): $odd" >&2
+  exit 2
 fi
 # THE EDITION (the Community source): a file the export's edition gate withholds (placed above Community) is judged by
 # scripts/check-spdx-edition.py, which expects LicenseRef-Olivares-Commercial, not by the directory map below.
@@ -690,15 +718,18 @@ if [ -n "${SPDX_EDITION_WITHHELD:-}" ]; then
   mv "$tmplist.kept" "$tmplist"
 fi
 
+: >"$tmplist.source"; : >"$tmplist.heads"
+TAB="$(printf '\t')"
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   [ -f "$f" ] || continue
   is_excluded_path "$f" && continue
   is_binary_name "$f" || printf '%s\n' "$f" >>"$holder_walk"
 
-  kind="$(classify "$f")"
+  classify "$f"
   case "$kind" in
-    data) continue ;;
+    data) ;;
+    source) printf '%s\n' "$f" >>"$tmplist.source" ;;
     unknown)
       # Report the file AND remember the extension, so the message names the decision that
       # has to be made once instead of the hundred files that need it.
@@ -708,13 +739,23 @@ while IFS= read -r f; do
       case " ${unknown_exts} " in
         *" ${e} "*) : ;;
         *) unknown_exts="${unknown_exts}${e} " ;;
-      esac
-      continue ;;
+      esac ;;
   esac
+done <"$tmplist"
 
-  is_generated_content "$f" && continue
+if [ -s "$tmplist.source" ]; then
+  # `./` before a relative path: awk reads an argument with a `=` as an assignment.
+  sed 's|^[^/]|./&|' "$tmplist.source" | tr '\n' '\000' | LC_ALL=C xargs -0 awk "$HEAD_AWK" >"$tmplist.heads" || {
+    echo "SPDX check CANNOT LOOK: the header reader (awk) failed over the source files, so no header was judged." >&2
+    exit 2
+  }
+fi
+awk -F '\t' '
+  FILENAME == ARGV[1] { if ($2 == "generated") generated[$1] = 1; else id[$1] = $3; next }
+  !($0 in generated) { print $0 "\t" id[$0] }' "$tmplist.heads" "$tmplist.source" >"$tmplist.judged"
 
-  want="$(expected_id "$f")"
+while IFS="$TAB" read -r f got; do
+  expected_id "$f"
   if [ -z "$want" ]; then
     printf 'ORPHAN   %s  (source file outside core/modules/web/sdk/connectors)\n' "$f"
     orphan=$((orphan + 1))
@@ -724,10 +765,6 @@ while IFS= read -r f; do
   checked=$((checked + 1))
   printf '%s\n' "$f" >>"$holder_need"
 
-  got="$(head -n 30 "$f" 2>/dev/null \
-        | sed -n 's/.*License-Identifier:[[:space:]]*\([^[:space:]*]*\).*/\1/p' \
-        | head -n 1)"
-
   if [ -z "$got" ]; then
     printf 'MISSING  %s  (no license identifier; expected %s)\n' "$f" "$want"
     missing=$((missing + 1))
@@ -735,7 +772,7 @@ while IFS= read -r f; do
     printf 'MISMATCH %s  (found %s; expected %s)\n' "$f" "$got" "$want"
     mismatch=$((mismatch + 1))
   fi
-done <"$tmplist"
+done <"$tmplist.judged"
 
 # THE DEBT RATCHET. An exception that outlives its subject is a permanent hole: the file
 # moves to the private overlay, this entry stays, and the next file created at exactly that

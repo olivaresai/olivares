@@ -72,6 +72,10 @@ const (
 	// secretWithheldAddress: the secret's address is one the server never sends a secret
 	// to, or does not resolve from this server.
 	secretWithheldAddress = "address"
+	// secretWithheldEngineer and secretWithheldBusiness: the grant is of a shape the running
+	// edition does not give a secret through, and that edition is the least that does.
+	secretWithheldEngineer = "needs_engineer"
+	secretWithheldBusiness = "needs_business"
 )
 
 // secretUseTimeout bounds the questions one use asks: the grant and the store.
@@ -302,7 +306,7 @@ func (m *Module) settleGrantedSecrets(ctx context.Context, tenant model.TenantID
 		granted: p.asks.grantedSecrets, valueKey: valueKey, used: map[string][sha256.Size]byte{}, told: map[string]bool{}}
 	for i := range p.grantedSecretEnv {
 		ref := &p.grantedSecretEnv[i]
-		if ref.Withheld == secretWithheldNobodyToAsk {
+		if ref.Withheld == secretWithheldNobodyToAsk || ref.belowEdition() {
 			m.warnf("sessions: granted secret withheld from launch",
 				"run_ref", runRef, "secret", ref.Secret, "grant", ref.Grant, "env", ref.Env,
 				"host", ref.Host, "reason", ref.Withheld, "detail", secretWithheldWords(*ref))

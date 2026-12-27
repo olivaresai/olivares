@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -49,7 +50,8 @@ type PrincipalRef struct {
 // session principal carries the user's full membership set (roles AND directory
 // groups); a token principal carries only its single bound grant (least
 // privilege — a token is never the user's whole membership set, so it carries no
-// group memberships either).
+// group memberships either). The groups of the token's person bind it all the same:
+// they travel apart, in a list that only restricts (RestrictingGroupsIn).
 type Principal struct {
 	// Kind is whether this is a user (session) or a token.
 	Kind PrincipalKind
@@ -130,6 +132,13 @@ type Principal struct {
 	// privilege) and for a synthetic ScopedPrincipal.
 	groups map[model.TenantID][]string
 
+	// restricting maps each tenant to groups that bind the principal without its
+	// being in them: for a token, those its person (and the person it acts for) is in
+	// now. Whatever refuses, stops, limits or requires reads it (RestrictingGroupsIn);
+	// nothing is ever granted from it. Empty for a session, whose groups already bind
+	// it, and for a credential no person holds.
+	restricting map[model.TenantID][]string
+
 	// audiences is the set of resource indicators / audiences a delegated
 	// (token-exchanged) credential is bound to (RFC 8707/8693). It is empty for a
 	// session and for an ordinary (non-exchanged) token. A resource server checks
@@ -176,6 +185,10 @@ type Principal struct {
 	// durable session/token row. Synthetic, lookup, PEP, local and delegation
 	// principals therefore have no reusable credential reference.
 	credentialRef PrincipalRef
+	// scheduleLaunchRun is the one run a schedule-launch credential was issued
+	// for (schedulelaunch.go). Only scheduleLaunchPrincipal sets it; Mint refuses
+	// to launch any other run with it.
+	scheduleLaunchRun string
 	// sessionOrigin is installed only by the in-process session issuer.
 	sessionOrigin *sessionPrincipalOrigin
 	// evidence carries private, tenant-bound provenance installed only by
@@ -185,9 +198,10 @@ type Principal struct {
 	// the later K3 composition cut.
 	evidence principalEvidenceProvenance
 	// rightsStale is set only by the Authenticator when the freshness port says
-	// the data granting this session's rights is past its instant (freshness.go).
+	// the data granting this session's rights is past its instant, or does not answer
+	// (freshness.go).
 	// It refuses the administrative step-up and changes nothing else.
-	rightsStale bool
+	rightsStale rightsMark
 
 	// excluded holds every tenant the account, or this one session, was removed
 	// from and has not been re-admitted to. The builders drop the grant, groups,
@@ -204,6 +218,10 @@ type Principal struct {
 	// the account. A grant snapshot older than the floor does not authorize the
 	// principal there.
 	floors map[model.TenantID]int64
+	// agents are the agents a stored token acts as or was obtained through. The
+	// auth view that rebuilds the principal names them; the path that opened the
+	// view asks agentsMayAct about them once it has closed (agentstanding.go).
+	agents []credentialAgent
 }
 
 // Ref returns the opaque, exact credential reference for an authenticated
@@ -244,6 +262,15 @@ func (p Principal) Audiences() []string {
 // ActAs returns the principal this (delegated) credential acts on behalf of, and
 // whether it is a delegation at all.
 func (p Principal) ActAs() (model.ID, bool) { return p.actAs, !p.actAs.IsZero() }
+
+// Person returns the account of the person this credential speaks for: the one a delegated
+// token acts for, or the one it belongs to. It is zero when no person is behind it.
+func (p Principal) Person() model.ID {
+	if person, delegated := p.ActAs(); delegated {
+		return person
+	}
+	return p.UserID
+}
 
 // Actor returns the audit-actor string for this principal: "user:<id>",
 // "token:<id>", or "local:<path>:<subject>" for a locally authenticated
@@ -299,9 +326,10 @@ func (p Principal) RoleIn(tenant model.TenantID) (string, bool) {
 // confined to (Membership.WorkspaceID), and whether it is confined at all. A
 // confined principal may act ONLY within that workspace — the scoped engine forbids
 // any action targeting another workspace, overriding its tenant-wide RBAC role. A
-// tenant-wide membership (WorkspaceID zero), an ordinary token, and a synthetic
-// principal are never confined (ok=false). A private communication-session token
-// is the exception: its durable server-authored workspace is a hard confinement.
+// tenant-wide membership (WorkspaceID zero) and a synthetic principal are never
+// confined (ok=false). An ordinary token is confined as its owner, and the person it
+// acts for, are now (withTokenMembership); a private communication-session token by
+// its own durable server-authored workspace.
 func (p Principal) ConfinedWorkspaceIn(tenant model.TenantID) (model.ID, bool) {
 	ws, ok := p.confined[tenant]
 	return ws, ok && !ws.IsZero()
@@ -337,9 +365,10 @@ func (p Principal) OrganizationAdminIn(tenant model.TenantID) bool {
 
 // withConfinements returns a copy of the principal carrying the per-tenant workspace
 // confinements resolved from server-authoritative facts (a defensive copy;
-// empty leaves the principal unconfined). It is unexported: loadGrants supplies
-// membership confinements and the private communication-session parser supplies
-// its durable token binding; request input can supply neither.
+// empty leaves the principal unconfined). It is unexported: loadGrants and
+// withTokenMembership supply membership confinements and the private
+// communication-session parser supplies its durable token binding; request input can
+// supply neither.
 func (p Principal) withConfinements(confined map[model.TenantID]model.ID) Principal {
 	if len(confined) == 0 {
 		return p
@@ -470,7 +499,8 @@ func (p Principal) IsMember(tenant model.TenantID) bool {
 // tenant — the user's direct groups plus every group they are nested under
 // (S256) — as a defensive copy (nil when none). Each id materializes a Cedar
 // `Group::"<id>"` principal parent, so a scoped grant whose subject is a group
-// matches every member. A token/synthetic principal carries none.
+// matches every member. A token/synthetic principal carries none. What grants asks
+// this list; what refuses, stops, limits or requires asks RestrictingGroupsIn.
 func (p Principal) GroupsIn(tenant model.TenantID) []string {
 	src := p.groups[tenant]
 	if len(src) == 0 {
@@ -478,6 +508,23 @@ func (p Principal) GroupsIn(tenant model.TenantID) []string {
 	}
 	out := make([]string, len(src))
 	copy(out, src)
+	return out
+}
+
+// RestrictingGroupsIn returns the groups that bind the principal in tenant: what the
+// organization forbids, stops, limits or requires for any of them holds for the principal.
+// For somebody signed in it is GroupsIn. An API token is in no group, so for a token it is
+// the groups of its person as they are now, and of the person it acts for; a grant to one of
+// those groups still gives the token nothing, because a grant asks GroupsIn. The result is a
+// defensive copy (nil when none).
+func (p Principal) RestrictingGroupsIn(tenant model.TenantID) []string {
+	own := p.groups[tenant]
+	out := p.GroupsIn(tenant)
+	for _, id := range p.restricting[tenant] {
+		if !slices.Contains(own, id) {
+			out = append(out, id)
+		}
+	}
 	return out
 }
 
@@ -508,6 +555,22 @@ func newPrincipal(kind PrincipalKind, userID, credID model.ID, superadmin bool, 
 		}
 	}
 	return Principal{Kind: kind, UserID: userID, CredID: credID, Superadmin: superadmin, DisplayName: name, grants: g, groups: grp}
+}
+
+// withRestrictingGroups returns p bound by groups it is not in, in place of the ones it was
+// bound by (RestrictingGroupsIn), on a fresh copy of the lists.
+func (p Principal) withRestrictingGroups(groups map[model.TenantID][]string) Principal {
+	p.restricting = nil
+	for tenant, ids := range groups {
+		if len(ids) == 0 {
+			continue
+		}
+		if p.restricting == nil {
+			p.restricting = make(map[model.TenantID][]string, len(groups))
+		}
+		p.restricting[tenant] = slices.Clone(ids)
+	}
+	return p
 }
 
 // ExcludedFrom reports whether the principal is excluded from tenant: its
@@ -601,6 +664,15 @@ func (p Principal) keepTenants(keep func(model.TenantID) bool) Principal {
 			}
 		}
 		p.groups = groups
+	}
+	if p.restricting != nil {
+		restricting := make(map[model.TenantID][]string, len(p.restricting))
+		for tenant, ids := range p.restricting {
+			if keep(tenant) {
+				restricting[tenant] = append([]string(nil), ids...)
+			}
+		}
+		p.restricting = restricting
 	}
 	if p.confined != nil {
 		confined := make(map[model.TenantID]model.ID, len(p.confined))

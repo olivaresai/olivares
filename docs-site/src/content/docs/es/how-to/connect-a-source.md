@@ -151,7 +151,7 @@ Si has configurado un fichero, corrige la ruta, los permisos de lectura o el JSO
 
 ## Dónde se ejecuta esto
 
-El data plane — los collectors que ejecutan estas fuentes — **siempre se ejecuta en la infraestructura del cliente**, ya sea el servidor un único binario self-hosted, un despliegue distribuido o air-gapped. La fuente observa localmente y el motor ingiere. No hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce: llamadas a tus API de modelos, las salidas SIEM/webhook que conectas y un proveedor externo de embeddings si aprovisionas uno. Consulta [Self-hosting](/es/how-to/self-hosting/) y [Instalación air-gap](/es/how-to/air-gap-install/) para las topologías de despliegue.
+Los colectores que ejecutan estas fuentes **siempre se ejecutan en tu propia infraestructura**, tanto si el servidor es un único binario como si es un despliegue distribuido o air-gapped. No hay telemetría obligatoria. Olivares AI Community nunca llama a Olivares AI. Olivares AI Engineer y Olivares AI Business comprados en línea renuevan su licencia con `licenses.olivares.ai`, y un contrato de Olivares AI Enterprise puede incluir una licencia que no necesita ninguna llamada. [Qué sale de tu red](/es/explanation/security/security-model/#autoalojado-el-cliente-decide-qué-cruza-su-perímetro) recoge todos los casos. Consulta [Self-hosting](/es/how-to/self-hosting/) y [Instalación air-gap](/es/how-to/air-gap-install/) para las topologías de despliegue.
 
 ## Relacionado
 

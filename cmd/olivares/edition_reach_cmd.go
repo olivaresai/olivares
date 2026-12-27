@@ -8,3 +8,7 @@ import "github.com/spf13/cobra"
 
 // Each optional client registers its constructor only in builds that carry it.
 var optionalRootCommands []func() *cobra.Command
+
+// communityRootCommands are the root commands only an Olivares AI Community build registers: a
+// paid build registers its own of the same name (thisEdition.rootCommands).
+var communityRootCommands []func() *cobra.Command

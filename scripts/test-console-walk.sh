@@ -193,6 +193,11 @@ for run in 2 1 0 driver driver-hosted; do
   [ "${expected}" != 0 ] || failed=false
   grep -qx "failed=${failed}" "${TMP}/workflow-${run}/output" \
     || fail "nightly did not classify walk result ${expected} (${runner}) as failed=${failed}"
+  # A walk that could not look (2, a missing driver or browser included) says so, and its issue does not say «failed».
+  blind=1
+  case "${expected}" in 0 | 1) blind=0 ;; esac
+  [ "$(grep -cx 'blind=true' "${TMP}/workflow-${run}/output")" = "${blind}" ] \
+    || fail "nightly did not tell walk result ${expected} (${runner}) from one that could not look"
   if [ "${expected}" = 2 ]; then
     grep -q 'console-walk: cannot load playwright' "${TMP}/workflow-${run}/log" \
       || fail "the workflow's exit-2 test did not reach the real loader refusal"

@@ -1,306 +1,169 @@
 ---
 title: Glossar
 description: >-
-  Das Vokabular des Produkts, präzise: die Access Map und ihre Ehrlichkeitsachsen,
-  die Beobachtungsarten, die Governance-Primitive und die operativen
-  Begriffe — jeder so definiert, wie die Engine ihn tatsächlich verwendet.
+  Die Wörter, die Olivares AI in der Konsole, auf der Befehlszeile und in dieser Dokumentation
+  verwendet, jedes in ein oder zwei Sätzen erklärt.
 ---
 
-Begriffe werden so definiert, wie die Engine sie verwendet — mehrere sind bewusst
-enger als ihre Branchenverwendung, und die Enge ist der Punkt.
+Das sind die Wörter der Konsole, der Befehlszeile und dieser Dokumentation. Die erste Liste enthält
+die Wörter der täglichen Arbeit, die zweite die der Zugriffskarte und der Konnektoren.
 
-### Access Map (R/RW-Map)
+## Tägliche Arbeit
 
-Modul IIIs Graph von **Origins** (Agents, Identities, Sessions) und den
-**Resources**, die sie berühren, jede Kante klassifiziert nach [Modus](#mode) und getaggt
-mit ihrer [Signalquelle](#signal-source), [Attribution](#attribution-konfidenz)
-und [Coverage-Stufe](#coverage-stufe). Eine zentrale differenzierte Fähigkeit — eines der 32
-Module, nicht das ganze Produkt. Siehe [Was ist Olivares AI?](/de/start/what-is-olivares-ai/).
+### Sitzung
 
-### Aktuierungszustände: `v1` / `on-demand` / `seam`
+Ein Gespräch mit einem KI-Werkzeug in einem Arbeitsbereich. Sie läuft auf dem Server weiter, wenn
+Sie den Browser schließen. Siehe [Sitzungen](/de/reference/modules/ii-sessions/).
 
-Die drei ehrlichen Zustände der *handelnden* Hälfte jedes Moduls. **`v1`** — live im
-Standard-Binary ohne Provisioning. **`on-demand`** — gebaut und verdrahtet,
-aber deny-closed oder degradiert, bis ein Operator es provisioniert (Deploy
-apply/retire, Orchestration fire, Voice dispatch). **`seam`** — ein deklariertes
-Interface ohne Backend. Der [Modul-Katalog](/de/reference/modules/overview/)
-markiert jedes Modul; ein Regression-Guard in CI hält die Tabelle ehrlich.
+### Arbeitsbereich
+
+Ein Ordner auf dem Server, in dem Sitzungen arbeiten. Sie registrieren ihn einmal unter
+**Arbeitsbereiche** und wählen ihn dann für jede Sitzung aus.
+
+### KI-Werkzeug
+
+Ein offizielles Programm, das in einer Sitzung die Arbeit erledigt, zum Beispiel Claude Code,
+Antigravity oder OpenCode. Siehe [Unterstützte Werkzeuge](/de/reference/supported-tools/).
 
 ### Agent
 
-Ein AI-System (ein Coding-Agent, ein Service-Agent, ein orchestrierter Workflow-
-Schritt), governt als First-Class-Entity, verschieden von der
-[Identity](#identity--nhi) (Credential), als die er läuft. Das Binden von Agents an
-Identities ist es, was [Attribution](#attribution-konfidenz) schärft.
+Die KI, die in einer Sitzung handelt: Sie liest Dateien, führt Befehle aus und nimmt Änderungen vor.
 
-### Agent-Sprawl
+### Anbieter
 
-Der Analystenbegriff für AI-Agents, Copilots und MCP-Server, die sich über eine
-Organisation ausbreiten, schneller als irgendjemand ein Inventar führt — unbekannte
-Agents mit unbekanntem Zugriff. Es ist das Problem, das die
-[Access Map](#access-map-rrw-map) und Discovery sichtbar machen sollen.
+Wer das KI-Modell betreibt: ein Unternehmen wie Anthropic, Google oder OpenAI oder ein Programm auf
+Ihrem eigenen Rechner wie Ollama.
 
-### AI TRiSM
+### Anbieterprofil
 
-*AI Trust, Risk and Security Management* — ein Framework, **geprägt und besessen von
-Gartner**, zur Governance des Trusts, Risikos und der Security von AI. Wir mappen unsere
-Fähigkeiten auf seine **Themen** (Governance, Runtime-Inspektion, Runtime-
-Enforcement, Information-Governance); wir **reproduzieren nicht** Gartners exaktes
-Modell, behaupten keine Konformität und implizieren keine Befürwortung — die Taxonomie ist Gartners
-proprietäre Forschung.
+Ein KI-Werkzeug mit eigenen Einstellungen und eigener Anmeldung auf dem Server. Mit zwei Profilen
+kann dasselbe Werkzeug mit zwei Konten arbeiten.
 
-### Approval (HITL)
+### Berechtigung
 
-Eine governte Anfrage, eine gegatete Action durchzuführen, eröffnet **deny-closed und
-zeitlich begrenzt**, gebunden an den exakten Plan, entschieden von autorisierten Menschen mit
-Separation-of-Duty und serverseitig durchgesetzter Expiry, und aufgezeichnet im
-[Ledger](#audit-ledger). Siehe das [Rezept](/de/how-to/cookbook/hitl-approvals/).
+Was eine Sitzung tun darf, ohne Sie zu fragen, von **Nur lesen** bis **Vollzugriff**. Siehe
+[Sitzungsberechtigungen](/de/reference/permission-modes/).
 
-### Attribution (Konfidenz)
+### Genehmigung
 
-Wie fest ein beobachteter Zugriff an ein *bestimmtes* Origin gebunden ist:
-**`attributed`** (eine Per-Agent-Identität ist im Trail) oder
-**`approximate`** (abgeleitet — ein geteilter Service-Account, ein lossy Store, ein
-Kernel-Prozess, noch nicht an einen Agenten gebunden). Die Map zeigt das Level, statt
-Gewissheit zu fabrizieren; die Konsole rendert attribuierte Kanten zudem als
-*fest*. Das Upgraden der Attribution ist ein Identitätsproblem:
-SSO/SCIM & Identitätsquellen (Olivares AI Business).
+Ihre Antwort, wenn ein Agent vor einer Aktion fragt: einmal genehmigen, für diese Sitzung genehmigen
+oder ablehnen. Siehe [Genehmigungen](/de/how-to/cookbook/hitl-approvals/).
 
-### Audit-Ledger
+### Not-Aus (Kill-Switch)
 
-Der append-only, hash-chained Record jeder Governance-Entscheidung und jedes
-privilegierten Reads, geschützt durch Ed25519-Signaturen — jeder Record trägt
-`seq`, `prev_hash`, `hash`, `sig`, sodass das Umschreiben der Historie kryptografisch
-detektierbar ist. Er enthält niemals PII. Exponiert als Pull-Export, Push-Sink
-und Offline-Verifikation (`olivares audit verify`).
+Er stoppt Agenten sofort: alle, einen einzelnen oder die einer Person, einer Gruppe, eines Anbieters
+oder eines Servers. Siehe [Not-Aus](/de/how-to/cookbook/kill-switch-drill/).
 
-### Break-Glass
+### Signiertes Protokoll (Ledger)
 
-Eine governte, auditierte Notfall-Elevation für *bestimmte* gegatete Actions —
-bewusst **nicht** für alles verfügbar: das Wieder-Aktivieren eines
-[Kill-Switches](#kill-switch) oder das Finalisieren des Lifecycles einer Identität kann niemals
-break-glass-t werden.
+Die signierte Liste dessen, was auf dem Server geschehen ist: wer was wann getan hat. Die Konsole
+nennt sie **Hauptbuch**. `olivares audit verify` zeigt, ob jemand sie verändert hat.
 
-### Checkpoint
+### Rolle
 
-Ein signierter Anker über die Ledger-Chain eines Tenants, geschrieben nach Abschluss der
-Einrichtung, bei jedem Start der Engine, in einem Intervall (Standard 1h) und beim
-sauberen Herunterfahren. Eine **Off-Box**-Kopie des Checkpoints und des Public Keys ist
-das, was die Verifikation nach einer Host-Kompromittierung angreifer-resistent macht.
+Was eine Person auf dem Server tun darf. Ein **Betrachter** liest. Ein **Mitglied** (Olivares AI
+Business) arbeitet nur in den Ordnern, die ihm zugewiesen sind, mit Sitzungen und dem Dateibrowser.
+Ein **Entwickler** liest und schreibt in der ganzen Organisation. Ein **Administrator** verwaltet
+auch Personen und Einstellungen. Ein **Eigentümer** hat alle Berechtigungen.
 
-### Collector
+### Organisation
 
-Der push-only Edge-Prozess (`olivares collector`), der
-[Sources](#source) nahe den beobachteten Systemen ausführt und Beobachtungen an den
-Core über gRPC pusht (optional mTLS). Collectors haben **keinen Inbound-Listener**. Der Collector ist ein Olivares AI Business-Feature.
+Die Personen, Arbeitsbereiche, Schlüssel und das Protokoll, die zusammengehören. Die API nennt sie
+`tenant`. Mehrere Organisationen auf einem Server gehören zu Olivares AI Enterprise.
 
-### Cooperative Path
+### Passkey
 
-Beobachtung, die davon abhängt, dass der Agent berichtet — OTLP-Telemetrie, Hooks.
-Höchste Genauigkeit wenn vorhanden, strukturell umgehbar, weshalb der
-[Kernel-Backstop](#kernel-backstop) und das Store-native Audit daneben existieren.
+Eine Anmeldung mit Fingerabdruck, Gesicht oder PIN Ihres Geräts, ohne Passwort.
 
-### Coverage-Stufe
+### Einrichtungs-Token
 
-Die Genauigkeit des Signals einer *Resource*, orthogonal zur Attribution:
-**clean** (natives Audit klassifiziert R/W wortgetreu — pgAudit, CloudTrail),
-**lossy** (Kanten landen, aber ungenau), **opaque / impossible passively**
-(keine nutzbare passive Audit-Oberfläche — das Produkt sagt das, statt zu raten);
-**mixed** markiert eine Kante, die aus mehr als einer Stufe gebaut ist.
+Der Code, der den ersten Administrator anlegt. Der Server zeigt ihn beim ersten Start an. Er beginnt
+mit `olst_` und gilt nur einmal.
 
-### Demo-Estate
+### API-Schlüssel
 
-Das synthetische Estate `serve --seed-demo` lädt durch den **realen** Event-
-Bus (nur Loopback, Public-Source-Tree-Passwort, lehnt Non-Loopback-
-Binds ab). Ein Lernwerkzeug, niemals ein Installationspfad.
+Ein Geheimnis, das ein Skript anstelle eines Passworts verwendet. Er beginnt mit `olvk_`, und Sie
+können ihn jederzeit widerrufen. Siehe
+[API-Schlüssel](/de/how-to/manage-service-account-api-keys-scopes-and-zero-downtime-rotation/).
 
-### Destination (Output-Connector)
+### Worktree
 
-Die Auslieferungshälfte des Connector-Katalogs: Slack, Teams, PagerDuty,
-Webhook, Splunk HEC, ServiceNow, Jira, E-Mail und Peers — sie liefern
-Findings und Benachrichtigungen aus und haben keine Coverage-Stufe, weil sie nichts
-beobachten.
+Eine zweite Arbeitskopie eines Git-Repositorys auf einem eigenen Branch. Zwei Sitzungen in zwei
+Worktrees ändern nicht dieselben Dateien.
 
-### DR-Bundle / KEK
+### Modul
 
-Das verschlüsselte, **ledger-continuity-safe** Backup, das `olivares dr backup`
-erzeugt; versiegelt unter einem Key-Encryption-Key (passphrase-derived oder
-KMS-provided), der separat von den Bundles reisen muss.
-Siehe [Backup & Restore](/de/how-to/backup-and-restore/).
+Ein Teil des Servers, den ein Administrator unter **Einstellungen > Module** ein- oder ausschaltet.
+Siehe [Module](/de/reference/modules/).
 
-### Drift (Least-Privilege-Drift)
+### Edition
 
-Der Diff zwischen [Permitted und Observed](#permitted-vs-observed): die Lücke
-zwischen gewährtem und ausgeübtem Zugriff. Drei Klassen — **unexpected access**
-(beobachtet, nie gewährt), **unused grant** (gewährt, nie beobachtet),
-**reconciliation pending** (beobachtet, Identity-Link ungelöst).
-Triage-Rezept (Olivares AI Engineer).
+Was Ihr Server enthält: Olivares AI Community, Engineer, Business oder Enterprise. Siehe [Open Core
+und Lizenzierung](/de/explanation/open-core-and-licensing/).
 
-### Edge / Cost / Finding
+### Sicherungspaket (Bundle)
 
-Das **geschlossene Set** der Beobachtungsarten, die eine Source emittieren kann: eine Zugriffs-
-Relation, ein Usage-Kostenfakt oder ein Detective-Finding. Geschlossen per Design — ein
-Connector kann keine neuen Arten erfinden, was den Minimal-Data-
-Contract durchsetzbar hält.
+Eine verschlüsselte Datei mit den Daten und den Schlüsseln des Servers. Ohne den
+Wiederherstellungsschlüssel kann niemand sie öffnen. Bewahren Sie ihn deshalb an einem anderen Ort
+auf. Siehe [Sichern und wiederherstellen](/de/how-to/backup-and-restore/).
 
-### Estate
+## Zugriffskarte und Konnektoren
 
-Alles, was du in einem Deployment governst: die Agents, Identities, MCP-
-Server, Modelle, Resources und ihre Relationen, über all deine
-Organisationen hinweg.
+### Zugriffskarte
 
-### Finding
+Sie zeigt, welcher Agent welche Ressource liest oder schreibt, zum Beispiel eine Datei, eine
+Datenbank oder einen Dienst. Teil von Olivares AI Engineer.
 
-Eine Guardrail- / Posture- / Red-Team- / Forensik-Beobachtung, die einen Hash
-jedes sensiblen Details statt des Details trägt. Geroutet auf der Notification-Schiene
-und zu SIEM-Sinks (Olivares AI Business).
+### Zuordnung
 
-### Guardian Agent
+Wie sicher die Zugriffskarte weiß, welcher Agent gehandelt hat. **Exakt**: Der Agent hat eine eigene
+Identität. **Näherungsweise**: Das Konto wird gemeinsam genutzt. **Unbekannt**: Die Ressource
+zeichnet nicht auf, wer sie genutzt hat.
 
-**Gartners** Begriff für AI, die *andere* AI-Agents überwacht oder bei ihnen interveniert.
-Olivares AI liefert das **Governance-Ergebnis** der Kategorie — beobachten,
-permitted-vs-observed diffen, deny-closed gaten, immutable aufzeichnen — aber als
-**Beobachtung außerhalb des Datenpfads und Inline-Durchsetzung mit deny-closed**,
-ohne ein wachendes LLM. Verwaltete Claude-Code-Hooks hängen vom Engine-PEP ab;
-ein unerreichbarer PEP verweigert geregelte Tool-Aufrufe. Kontrastiere den In-Product-[Guardian-Loop](#guardian-loop).
+### Abweichung (Drift)
 
-### Guardian-Loop
+Der Unterschied zwischen dem, was Agenten dürfen, und dem, was sie getan haben: ein unerwarteter
+Zugriff, ein erlaubter, aber nie genutzter Zugriff oder einer, über den der Server noch nicht
+entscheiden kann.
 
-Eine Governance-Regel, die Findings beobachtet und Containment automatisch
-einsetzt — einschließlich des [Kill-Switches](#kill-switch) — wobei der
-Auto-Pfad durch genau dasselbe Gate geht wie ein menschlicher Stop.
+### Identität
 
-### Identity / NHI
+Eine Person oder ein Programm mit eigenen Anmeldedaten, etwa ein Dienstkonto. Die zweite Art heißt
+auch nicht-menschliche Identität (NHI).
 
-Ein credential-tragender Principal: menschlich oder **Non-Human-Identity** (Service-
-Accounts, Workload-Identities, API-Keys, Agent-Identities). Roster kommen
-aus Identitätsquellen (Olivares AI Business); ihr Binden
-an Agents ist die Brücke von Beobachtung zu Governance.
+### Bestand (Estate)
 
-### Kernel-Backstop
+Alles, was der Server kennt: Agenten, Identitäten, Modelle, Ressourcen und wie sie voneinander
+abhängen. Die Konsole zeigt ihn unter **Ressourcen**.
 
-Der non-cooperative Beobachtungspfad: Tetragon erfasst Kernel-File-/Network-
-Events außerhalb der Kontrolle des Agenten; die `ebpf`-Source konsumiert seinen Export.
-Immer [`approximate`](#attribution-konfidenz), bis eine Identity den Prozess
-an einen Agenten bindet. Siehe [eBPF/Tetragon](/de/how-to/connectors/ebpf-tetragon/).
+### Befund
 
-### live_ref
+Etwas, das dem Server aufgefallen ist und das sich eine Person ansehen sollte, zum Beispiel ein
+Geheimnis in einem Befehl.
 
-Die vom Server vergebene Identität **einer** Live-Session-Zeile. Olivares AI <!-- release -->1.0.5<!-- /release -->
-schlüsselt Beobachtung nach `(Beobachtungsumfang, externe ID)`, damit zwei
-Anbieter-Homes, die dieselbe Session-ID bekanntgeben, zwei Zeilen bleiben.
-Konsolen- und API-Reads, die „diese Zeile“ meinen, nutzen `live_ref`, nicht
-die bloße Anbieter-ID. Bloße External-ID-Routen sind Legacy und antworten nur
-die Legacy-Zeile. Siehe
-[Live-Betrieb und Sessions](/reference/modules/ii-sessions/).
+### Konnektor
 
-### Kill-Switch
+Ein Programm, das den Server mit einem anderen System verbindet. Eine Quelle liest daraus, zum
+Beispiel das Audit-Log einer Datenbank. Ein Ziel (`sink`) sendet dorthin, zum Beispiel eine
+Nachricht an Slack.
 
-Der Estate- (oder Per-Agent-) Notfall-Stop: ein Admin-Tier-Aufruf killt jede
-governte Aktuierung, fail-closed; das Wieder-Aktivieren erfordert zwei verschiedene Menschen
-plus ein Post-Review, ohne Break-Glass drumherum.
-[Drill-Rezept](/de/how-to/cookbook/kill-switch-drill/).
+### Abdeckung
 
-### MCP-Annotation
+Wie viele der tatsächlichen Lese- und Schreibzugriffe eine Quelle sehen kann. **Sauber**: alle.
+**Verlustbehaftet**: einen Teil. **Undurchsichtig**: keine. **Gemischt**: mehrere Quellen, von denen
+jede einen anderen Teil sieht.
 
-Ein selbst-deklarierter `readOnlyHint` / `destructiveHint` eines Servers — **untrusted gemäß
-der MCP-Spezifikation**, aufgenommen nur als declared-capability-Hinweis
-(`approximate`, weder beobachtet noch permitted), bestätigt und niemals
-allein vertraut. Siehe [MCP-Governance](/de/how-to/connectors/mcp-governance/).
+### Kollektor
 
-### Minimal Data
+Ein Programm, `olivares collector`, das neben den beobachteten Systemen läuft und dem Server sendet,
+was es sieht. Es öffnet keinen Port. Teil von Olivares AI Business.
 
-Die Wire-Level-Eigenschaft, dass Beobachtungen Identifikatoren und
-Klassifizierungen tragen, niemals Payloads, SQL-Bodies, Prompts, Secrets oder PII. Eine
-Eigenschaft des Connector-Vokabulars, kein Setting.
+### MCP-Server
 
-### Mode
+Ein Programm, das Agenten über das Model Context Protocol weitere Werkzeuge gibt. Was es über seine
+eigenen Werkzeuge sagt, etwa `readOnlyHint`, ist ein Hinweis und kein Beweis.
 
-Die Read/Write-Klassifizierung einer Kante: `read`, `write`, `readwrite` oder
-`unknown` — wortgetreu aus dem Signal übernommen und **niemals abgeleitet**; `unknown`
-ist eine ehrliche Antwort, keine fehlende.
+### Notfallzugriff (Break-Glass)
 
-### Observed / Permitted
-
-Siehe [Permitted vs Observed](#permitted-vs-observed).
-
-### Opaque Tokens
-
-Die Credentials des Produkts: zufällige, widerrufbare, serverseitig validierte Tokens
-(`olvs_…`-Sessions, `olvk_…`-API-Keys, `olst_…` der One-Time-Setup-Token) —
-bewusst keine JWTs, sodass der Besitz eines Signing-Keys niemals Zugriff
-prägen kann.
-
-### Organization (Tenant)
-
-Die Isolationsgrenze. Jeder Modul-Read und -Write ist tenant-scoped; auf
-Postgres backstoppt Row-Level-Security es (die Engine weigert sich, als
-Rolle zu laufen, die RLS umgehen könnte).
-
-### Provider-Profil (provider profile)
-
-Die dauerhafte Identität **einer** konfigurierten Anbieterinstanz auf **einer**
-Ausführungsumgebung: Treiber, besitzende Umgebung und die kanonischen
-`config_home` / `user_home`, unter denen ein gestartetes Kind läuft.
-Konfigurations- und Speicheridentität, nie ein authentifiziertes Anbieterkonto.
-Homes müssen bereits existieren; die Registrierung installiert nicht und
-meldet sich nicht an. Der Start nennt `provider_profile_ref`. Siehe
-[Eine Anbieter-Session betreiben](/how-to/operate-provider-sessions/).
-
-### Permitted vs Observed
-
-Die zwei Hälften, die die Access Map diffed: **permitted**-Kanten kommen aus deklarierten
-Grants und Policy; **observed**-Kanten aus Telemetrie und nativem Audit. Der
-Diff ist [Drift](#drift-least-privilege-drift).
-
-### Sealed Admission
-
-Das deny-closed Trust-Gate für Out-of-Process-Connector-Plugins: gepinnter
-Digest + Sigstore-Attestation, verifiziert gegen vom Operator gepinnte Trust-
-Anchors, ohne Escape-Hatch.
-Siehe [Einen Connector bauen](/de/how-to/build-a-connector/).
-
-### Setup-Token
-
-Der einmal verwendbare `olst_…`-Token, der bei der ersten Boot auf stdout gedruckt wird — die gesamte
-Bootstrap-Credential-Story; es gibt keine Default-Credentials. Nur sein Hash
-wird gespeichert.
-
-### Signal Source
-
-Welcher Observer eine Kante erzeugte: `pg_audit`, `cloudtrail`, `otel`, `ebpf`,
-`mcp_annotation`, ein deklarierter Policy-Grant, ein A2A-Signal. Provenienz wird
-niemals zusammengefasst: ein pgAudit-READ und ein MCP-Hinweis sind nicht dieselbe Evidence.
-
-### Sink
-
-Eine Eventing-Subscription, die Events an ein SIEM in dessen Dialekt
-ausliefert (Splunk HEC, Sentinel DCR, Datadog, New Relic oder ein generischer HMAC-signierter
-Webhook), in OCSF/CEF/LEEF/syslog/OTLP/JSON.
-Siehe Push zu SIEM (Olivares AI Business).
-
-### SLI / SLO
-
-Ein **SLI** misst das Verhalten eines Dienstes, etwa die Verfügbarkeit über
-`/readyz`, den Request-Erfolg oder die p99-Latenz von API und Ingest. Ein **SLO**
-legt dafür einen Zielwert über ein angegebenes Zeitfenster fest, etwa 28 Tage.
-Die veröffentlichten Single-Node- und HA-Ziele bleiben Ziele; ihre beobachtete
-Erreichung benötigt Messungen für diese Bereitstellung und dieses Zeitfenster.
-Eine vertragliche Servicezusage ist eine gesonderte, ausdrückliche Verpflichtung.
-Siehe [Monitoring](/de/how-to/monitor-with-prometheus/).
-
-### Source
-
-Ein Beobachtungs-Connector: er `Open`t mit Config, `Gather`t Beobachtungen
-in den Sink der Engine und `Close`t. Engine-owned Scheduling, Minimal-Data-
-Vokabular, Apache-2.0, importiert niemals den Core.
-Siehe [Eine Quelle anbinden](/de/how-to/connect-a-source/).
-
-### Stop-Gate
-
-Der Enforcement-Check, den jede governte Aktuierung gegen den
-[Kill-Switch](#kill-switch)-State macht — vor jedem anderen Gate geprüft, fail-
-**closed**: Ein Stop-Check, der nicht gelesen werden kann, verweigert die Aktion.
-Auch die Budget-Zulassung der Engine-Gates verweigert, wenn sie ihr Ledger nicht
-lesen kann; nur der Session-Start wendet seine eigene konfigurierbare
-Verfügbarkeitshaltung an.
+Eine Berechtigung, die eine Person für kurze Zeit und mit einer Begründung erhält. Sie kann Agenten
+nach einem Not-Aus nicht wieder starten. Teil von Olivares AI Business.

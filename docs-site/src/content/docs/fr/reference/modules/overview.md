@@ -119,7 +119,7 @@ d'actionnement.
 |---|---|---|
 | Qualité, évaluations et tests (Olivares AI Engineer) | — | Juge LLM calibré + un contrôle de régression CI bloquant ; juge hors ligne → SKIPPED, jamais un succès silencieux. |
 | Bac à sable d'agents (Olivares AI Engineer) | à la demande | Environnement sûr pour tester les agents avant la production ; l'isolation OS réelle (gVisor/Firecracker) est à la demande. |
-| Red-teaming et tests adversariaux (Olivares AI Business) | à la demande | Batterie adversariale soumise au consentement ; DÉGRADÉ — jamais un faux succès — jusqu'à ce qu'un runtime de bac à sable soit provisionné. |
+| Red-teaming et tests adversariaux (Olivares AI Business) | live | Batterie adversariale soumise au consentement contre vos propres agents ; une exécution qui n'a rien testé est DÉGRADÉE — jamais un faux succès. |
 
 ### Plateforme et intégrations
 
@@ -136,8 +136,7 @@ refuse au plafond, le routeur de notifications dispatche) ; `à la demande` /
 mais reste **fermé par défaut ou dégradé jusqu'à ce qu'un opérateur le
 provisionne** via une configuration d'environnement (deploy, une fonction Olivares AI Business, répond `501` dans Olivares AI Community et `503`
 jusqu'à ce qu'un exécuteur existe ; le dispatch orchestration/voice est fermé par
-défaut jusqu'à configuration ; le red-team s'exécute en mode DÉGRADÉ jusqu'à ce
-qu'un runtime de bac à sable soit provisionné ; l'exécution de modèle et les
+défaut jusqu'à configuration ; l'exécution de modèle et les
 embeddings sémantiques renvoient `503` jusqu'à ce qu'un identifiant soit
 provisionné) ; `PARTIAL` = la surface est réelle mais contrôlée/opt-in ou ne
 revendique pas d'aval vérifié (l'écouteur du proxy d'inférence est opt-in et par

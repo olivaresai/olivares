@@ -83,7 +83,8 @@ type componentEvidenceDTO struct {
 // first-party connectors it embeds, the tools a session runs and the organization's MCP
 // servers) with the verdict on its installed evidence: signature, provenance, SBOM and
 // vulnerability scan, verified against the installation's signed release receipt. A
-// component with no evidence is not read, and nothing unverified carries a count. Reading it
+// component with no evidence is not read, and nothing unverified carries a count. A person
+// placed in a department reads every component but the organization's MCP servers. Reading it
 // writes nothing.
 func (s *Server) handleAttestationComponents(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	src := s.componentEvidence
@@ -112,10 +113,12 @@ func (s *Server) handleAttestationComponents(w http.ResponseWriter, r *http.Requ
 	}
 	// The organization's MCP servers: a registry entry names an address or a command, not an
 	// installed executable, so there is nothing local to hash; with no evidence of their own
-	// they read as not read.
+	// they read as not read. An entry names no department, so a person placed in one is shown
+	// none, as on the modules' routes (store.ConfineWorkspaceWith).
+	_, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant)
 	err := s.st.View(r.Context(), mc.Tenant, func(sc store.Scope) error {
 		cursor, listed := "", 0
-		for listed < maxEvidenceMCPServers {
+		for !confined && listed < maxEvidenceMCPServers {
 			page, next, err := sc.MCPServers().List(r.Context(), model.Query{Limit: 100, Cursor: cursor})
 			if err != nil {
 				return err

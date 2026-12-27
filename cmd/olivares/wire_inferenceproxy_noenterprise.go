@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 // The inference proxy, its egress rules and its device grants are part of Olivares AI
@@ -25,11 +26,19 @@ type inferenceProxyWiring struct{}
 
 func (*inferenceProxyWiring) modules() []api.Module { return nil }
 
+func (*inferenceProxyWiring) useGuardrails([]api.Module) {}
+
+func (*inferenceProxyWiring) reportListening(func() bool, func(string) bool) {}
+
+func (*inferenceProxyWiring) bindApprovers(auth.Approvers) {}
+
 func (*inferenceProxyWiring) bindAsk(*bootState) {}
 
 func (*inferenceProxyWiring) bindChat(*bootState) {}
 
 func (*inferenceProxyWiring) recordNoProxy() {}
+
+func (*inferenceProxyWiring) withdrawProxy() {}
 
 // buildClaudeMessagesProxyServer mounts no inference proxy in a Community build: serve
 // asks for it only when the running edition includes the proxy, and this build's never

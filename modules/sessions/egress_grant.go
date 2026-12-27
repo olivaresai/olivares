@@ -24,7 +24,7 @@ import (
 // once, on the addresses it pins; nothing is resolved here.
 func applyEgressGrants(p *CreateRunParams, spec *LaunchSpec) {
 	policy := spec.NetworkPolicy
-	if len(p.egressGrants) == 0 || policy == nil || policy.Offline || policy.OwnNetwork || policy.Open || len(policy.Providers) == 0 {
+	if len(p.egressGrants) == 0 || !policy.Closed() || policy.Offline || len(policy.Providers) == 0 {
 		return
 	}
 	policy.Granted = append(policy.Granted, p.egressGrants...)

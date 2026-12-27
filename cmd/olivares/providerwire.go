@@ -23,6 +23,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/local"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/core/model"
@@ -246,6 +247,7 @@ const (
 	providerDialOwned  = "a person's own provider record may connect to public addresses only"
 	providerDialVendor = "this provider record may connect to public addresses only: an internal address is for an administrator's record of a model server on the organization's own network"
 	providerDialLocal  = "this record is priced as a model server on the organization's own network, at no cost, but its address is not on that network"
+	providerDialAirgap = "this server is in air-gap mode: it connects to a provider only on this server itself or at an address in " + airgap.EnvAirgapAllowCIDRs
 )
 
 // check decides one concrete address.
@@ -322,15 +324,29 @@ func newProviderTransport(rule providerDialRule) providerTransport {
 		}
 		return guarded.DialContext(ctx, network, addr)
 	}
-	return providerTransport{base: base, rule: rule}
+	// The dialer above replaced the one the default transport came with, and the air-gap fence
+	// with it: put the fence back in front of both ways out.
+	return providerTransport{base: airgap.GuardTransport(base), rule: rule}
 }
 
 // RoundTrip sends req. Through a proxy the proxy resolves the endpoint, so every address the
 // endpoint's name has here is decided first; directly, the dial decides the one it connects to.
+// In air-gap mode there is no proxy, and the fence decides every address before the rule does.
 func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	proxy, err := t.base.Proxy(req)
-	if err != nil {
-		return nil, err
+	resp, err := t.roundTrip(req)
+	if errors.Is(err, airgap.ErrAirgapEgressBlocked) {
+		return nil, &providerDialRefusal{providerDialAirgap}
+	}
+	return resp, err
+}
+
+func (t providerTransport) roundTrip(req *http.Request) (*http.Response, error) {
+	var proxy *url.URL
+	if t.base.Proxy != nil {
+		var err error
+		if proxy, err = t.base.Proxy(req); err != nil {
+			return nil, err
+		}
 	}
 	if proxy != nil {
 		ips, err := lookupProviderHost(req.Context(), req.URL.Hostname())

@@ -7,6 +7,7 @@
 package confine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -90,7 +91,7 @@ func probeCommand(ctx context.Context, args []string) (*exec.Cmd, error) {
 }
 
 func runMountsProbe(hide bool) error {
-	return runProbe(func(ctx context.Context, dir string) (*exec.Cmd, error) {
+	return runProbe("", func(ctx context.Context, dir string) (*exec.Cmd, error) {
 		if hide {
 			if err := os.Mkdir(filepath.Join(dir, "keep"), 0o700); err != nil {
 				return nil, err
@@ -100,14 +101,17 @@ func runMountsProbe(hide bool) error {
 	})
 }
 
-// runProbe runs the probe command makes on a directory of its own.
-func runProbe(command func(context.Context, string) (*exec.Cmd, error)) error {
-	// The helper mounts this directory, so only this process can remove it.
-	dir, err := os.MkdirTemp("", "olivares-mounts-probe-")
-	if err != nil {
-		return err
+// runProbe runs the probe command makes on dir, or on a directory of its own when dir is empty.
+func runProbe(dir string, command func(context.Context, string) (*exec.Cmd, error)) error {
+	if dir == "" {
+		// The helper mounts this directory, so only this process can remove it.
+		made, err := os.MkdirTemp("", "olivares-mounts-probe-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(made)
+		dir = made
 	}
-	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(context.Background(), probeBound)
 	defer cancel()
 	cmd, err := command(ctx, dir)
@@ -118,7 +122,11 @@ func runProbe(command func(context.Context, string) (*exec.Cmd, error)) error {
 		if ctx.Err() != nil {
 			return fmt.Errorf("the namespace probe did not end within %s: %w", probeBound, err)
 		}
-		if reason := strings.TrimSpace(string(out)); reason != "" {
+		reason := strings.TrimSpace(string(out))
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == mountRefusedExit {
+			return &mountRefusal{cmp.Or(reason, "the mount call was refused")}
+		}
+		if reason != "" {
 			return fmt.Errorf("%w: %s", err, reason)
 		}
 		return err
@@ -251,7 +259,7 @@ var probeRecursive = func() error {
 	if recursiveOK {
 		return nil
 	}
-	err := runProbe(func(ctx context.Context, dir string) (*exec.Cmd, error) {
+	err := runProbe("", func(ctx context.Context, dir string) (*exec.Cmd, error) {
 		return probeCommand(ctx, []string{mountsRecursiveProbeArg, dir})
 	})
 	recursiveOK = err == nil
@@ -298,8 +306,11 @@ func ProbeCover(dir string) error {
 // (a plugin jail hides the user manager the same way). On a host without namespaces it
 // leaves cmd unchanged and returns an error wrapping ErrMountsUnavailable; any other
 // error is the caller's fault.
-func WrapMounts(cmd *exec.Cmd, m Mounts) error {
-	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide)+len(m.Isolate)+len(m.Copies)+len(m.Over) == 0 {
+func WrapMounts(cmd *exec.Cmd, m Mounts) error { return wrapMounts(cmd, m, probeMounts) }
+
+// wrapMounts is WrapMounts; probe says whether this host lets a child mount.
+func wrapMounts(cmd *exec.Cmd, m Mounts, probe func() error) error {
+	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide)+len(m.Isolate)+len(m.Copies)+len(m.Over)+len(m.Own) == 0 && m.Rest == nil {
 		return nil
 	}
 	if len(cmd.Args) < 3 || cmd.Args[1] != HelperArg {
@@ -325,6 +336,9 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 	for _, o := range m.Over {
 		paths = append(paths, o.Source, o.Target)
 	}
+	for _, c := range m.Own {
+		paths = append(paths, c.File.Path, c.In)
+	}
 	for _, c := range m.Copies {
 		paths = append(paths, c.Path)
 		for _, f := range c.Files {
@@ -333,12 +347,15 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 			}
 		}
 	}
+	if m.Rest != nil {
+		paths = slices.Concat(paths, m.Rest.Writable, m.Rest.ReadOnly, m.Rest.Files)
+	}
 	for _, path := range paths {
 		if !filepath.IsAbs(path) {
 			return fmt.Errorf("confine: %q is not an absolute path", path)
 		}
 	}
-	if err := probeMounts(); err != nil {
+	if err := probe(); err != nil {
 		return fmt.Errorf("%w: %v", ErrMountsUnavailable, err)
 	}
 	if len(m.Hide)+len(m.Isolate)+len(m.Copies) > 0 && len(UserBusDirs()) == 0 {
@@ -369,6 +386,8 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 			Isolate:       append(slices.Clone(earlier.Isolate), m.Isolate...),
 			Copies:        append(slices.Clone(earlier.Copies), m.Copies...),
 			Over:          append(slices.Clone(earlier.Over), m.Over...),
+			Own:           append(slices.Clone(earlier.Own), m.Own...),
+			Rest:          cmp.Or(m.Rest, earlier.Rest),
 		}
 		rest, slot = cmd.Args[4:], at
 	}
@@ -885,8 +904,12 @@ func createIn(n Node) error {
 }
 
 // IsMountsProbe reports whether args are the helper's namespace probe: the flag
-// and the empty directory the probe may mount.
+// and the empty directory the probe may mount; the one of a child's read-only mounts names after it
+// the network mounts that do not answer.
 func IsMountsProbe(args []string) bool {
+	if len(args) >= 2 && args[0] == mountsRestProbeArg {
+		return true
+	}
 	return len(args) == 2 && (args[0] == mountsProbeArg || args[0] == mountsHideProbeArg || args[0] == mountsRecursiveProbeArg || args[0] == mountsCoverProbeArg)
 }
 
@@ -943,6 +966,17 @@ func RunMountsProbe(args []string) int {
 			return 126
 		}
 		return 0
+	}
+	if args[0] == mountsRestProbeArg {
+		err := tryRest(args[1], args[2:])
+		if err == nil {
+			return 0
+		}
+		fmt.Fprintln(os.Stderr, err)
+		if call := (*mountError)(nil); errors.As(err, &call) && (errors.Is(call.err, unix.EPERM) || errors.Is(call.err, unix.EACCES)) {
+			return mountRefusedExit
+		}
+		return 126
 	}
 	if err := applyMounts(probeLayer(args)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -1035,8 +1069,20 @@ func MountsFD(args []string) (int, bool) {
 
 func applyMounts(m Mounts) error {
 	// A bind mount must not propagate to the host's mount namespace.
-	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
-		return fmt.Errorf("make the mount namespace private: %w", err)
+	if err := privateNamespace(); err != nil {
+		return err
+	}
+	if m.Rest != nil {
+		enter, err := holdWorkingDir()
+		if err != nil {
+			return err
+		}
+		if err := m.Rest.apply(); err != nil {
+			return err
+		}
+		if err := enter(); err != nil {
+			return err
+		}
 	}
 	for _, iso := range m.Isolate {
 		if err := isolateDir(iso); err != nil {
@@ -1062,6 +1108,10 @@ func applyMounts(m Mounts) error {
 		if err := bindTreeFiles(root); err != nil {
 			return err
 		}
+	}
+	// After the read-only binds: one that holds a file of these would make its copy read-only too.
+	if err := showOwnCopies(m.Own); err != nil {
+		return err
 	}
 	for _, path := range m.Hide {
 		if err := hide(path); err != nil {
@@ -1095,7 +1145,7 @@ func coverWithCopies(c DirCopy) (retErr error) {
 		return fmt.Errorf("cover %s: %w", c.Path, err)
 	}
 	defer unix.Close(dir)
-	restoreLabel, err := setCoverFileCreateLabel(SSHCoverSELinuxType)
+	restoreLabel, err := setFileCreateLabel(SSHCoverSELinuxType)
 	if err != nil {
 		return fmt.Errorf("cover %s: %w", c.Path, err)
 	}

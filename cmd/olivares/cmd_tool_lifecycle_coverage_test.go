@@ -127,13 +127,23 @@ func TestToolPinCmdTable(t *testing.T) {
 		wantErrPart string
 		wantOutPart string
 		wantKey     string
-		wantVal     string
+		wantVal     any
 		wantVersion string
 	}{
 		{
-			name:        "requires workspace or agent",
+			name:        "requires a target",
 			flags:       []string{"--version", "0.1.0"},
-			wantErrPart: "choose --workspace or --agent",
+			wantErrPart: "choose --workspace, --agent or --organization",
+		},
+		{
+			name:        "rejects the organization beside a workspace",
+			flags:       []string{"--organization", "--workspace", "default", "--version", "0.1.0"},
+			wantErrPart: "choose --organization alone",
+		},
+		{
+			name:        "rejects the organization beside an agent",
+			flags:       []string{"--organization", "--agent", "ag-1", "--clear"},
+			wantErrPart: "choose --organization alone",
 		},
 		{
 			name:        "requires version or clear",
@@ -162,6 +172,15 @@ func TestToolPinCmdTable(t *testing.T) {
 			wantKey:     "agent_ref",
 			wantVal:     "ag-1",
 			wantVersion: "",
+		},
+		{
+			name:        "selects a version for the organization",
+			flags:       []string{"--organization", "--version", "0.1.0"},
+			status:      http.StatusOK,
+			wantOutPart: "Session tool version saved.",
+			wantKey:     "organization",
+			wantVal:     true,
+			wantVersion: "0.1.0",
 		},
 		{
 			name:        "server rejection surfaces error",
@@ -208,7 +227,7 @@ func TestToolPinCmdTable(t *testing.T) {
 				t.Fatalf("stdout = %q, want substring %q", out, tc.wantOutPart)
 			}
 			if gotBody[tc.wantKey] != tc.wantVal || gotBody["version"] != tc.wantVersion {
-				t.Fatalf("body = %#v, want %s=%q version=%q", gotBody, tc.wantKey, tc.wantVal, tc.wantVersion)
+				t.Fatalf("body = %#v, want %s=%v version=%q", gotBody, tc.wantKey, tc.wantVal, tc.wantVersion)
 			}
 		})
 	}

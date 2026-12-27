@@ -1210,6 +1210,41 @@ func StoredHomesOverPeoplesHomes(ctx context.Context, dataDir string, tenants []
 	for _, root := range folders {
 		m.nameHomesFolder(root)
 	}
+	stored, err := storedProfileHomes(ctx, tenants, profileRows)
+	if err != nil {
+		return nil, err
+	}
+	for _, prof := range stored {
+		if root := m.namedPersonsRoot(prof); root != "" {
+			_ = m.persons.nameFor(root, personsEntryDepth, nil, keeperOf(prof))
+		} else if prof.OwnerRef == "" && (prof.State == ProfileRetired || prof.AuthSource != AuthSourceManagedInjection) {
+			if root := m.namedHomePersonsDir(prof); root != "" && personsDirHasEntries(root) {
+				_ = m.persons.nameFor(root, personsEntryDepth, nil, keeperOf(prof))
+			}
+		}
+	}
+	var out []HomeOverPeoplesHomes
+	for _, prof := range stored {
+		if prof.State == ProfileRetired {
+			continue
+		}
+		o := m.peoplesHomesOverlapWith(prof, stored)
+		if o == nil {
+			o = m.nestedNamedHome(prof)
+		}
+		if o == nil {
+			o = m.profileHomeServerDataOverlap(prof)
+		}
+		if o != nil {
+			out = append(out, HomeOverPeoplesHomes{Tenant: prof.Tenant, Profile: prof.Ref, Name: prof.DisplayName, Field: o.field, Home: o.home, Clause: o.clause})
+		}
+	}
+	return out, nil
+}
+
+// storedProfileHomes reads the provider profiles of tenants, with the fields of
+// SharedProfileHomesProjection.
+func storedProfileHomes(ctx context.Context, tenants []model.TenantID, profileRows folderView) ([]ProviderProfile, error) {
 	var stored []ProviderProfile
 	for _, tenant := range tenants {
 		q := model.Query{Limit: accountNamePageSize}
@@ -1240,36 +1275,51 @@ func StoredHomesOverPeoplesHomes(ctx context.Context, dataDir string, tenants []
 			q.Cursor = page.Cursor
 		}
 	}
-	for _, prof := range stored {
-		if root := m.namedPersonsRoot(prof); root != "" {
-			_ = m.persons.nameFor(root, personsEntryDepth, nil, keeperOf(prof))
-		} else if prof.OwnerRef == "" && (prof.State == ProfileRetired || prof.AuthSource != AuthSourceManagedInjection) {
-			if root := m.namedHomePersonsDir(prof); root != "" && personsDirHasEntries(root) {
-				_ = m.persons.nameFor(root, personsEntryDepth, nil, keeperOf(prof))
-			}
+	return stored, nil
+}
+
+// NamedProfileHomes is a stored provider profile with a home outside the folders this server makes
+// homes in.
+type NamedProfileHomes struct {
+	Tenant     model.TenantID
+	Profile    string
+	Name       string
+	ConfigHome string
+	UserHome   string
+}
+
+// StoredNamedHomes lists every stored provider profile of tenants, not retired, with a home that
+// lies in none of the folders where the server of the data directory dataDir makes homes: someone
+// named it by path. A new profile takes such a home from an administrator alone
+// (errHomesNeedAdministrator); a stored one keeps it, and the store does not say who named it.
+func StoredNamedHomes(ctx context.Context, dataDir string, tenants []model.TenantID, profileRows folderView) ([]NamedProfileHomes, error) {
+	stored, err := storedProfileHomes(ctx, tenants, profileRows)
+	if err != nil {
+		return nil, err
+	}
+	made := DataDirHomesFolders(dataDir)
+	if accounts, err := accounthome.Root(dataDir, ""); err == nil {
+		made = append(made, accounts)
+	}
+	for i, root := range made { // a home is stored with its links resolved (canonicalHome)
+		if resolved, err := plannedAccountRoot(root); err == nil {
+			made[i] = resolved
 		}
 	}
-	var out []HomeOverPeoplesHomes
+	named := func(home string) bool {
+		return home != "" && !slices.ContainsFunc(made, func(root string) bool { return pathWithin(home, root) })
+	}
+	var out []NamedProfileHomes
 	for _, prof := range stored {
-		if prof.State == ProfileRetired {
-			continue
-		}
-		o := m.peoplesHomesOverlapWith(prof, stored)
-		if o == nil {
-			o = m.nestedNamedHome(prof)
-		}
-		if o == nil {
-			o = m.profileHomeServerDataOverlap(prof)
-		}
-		if o != nil {
-			out = append(out, HomeOverPeoplesHomes{Tenant: prof.Tenant, Profile: prof.Ref, Name: prof.DisplayName, Field: o.field, Home: o.home, Clause: o.clause})
+		if prof.State != ProfileRetired && prof.HomeMode != AccountHomeManaged && (named(prof.ConfigHome) || named(prof.UserHome)) {
+			out = append(out, NamedProfileHomes{Tenant: prof.Tenant, Profile: prof.Ref, Name: prof.DisplayName, ConfigHome: prof.ConfigHome, UserHome: prof.UserHome})
 		}
 	}
 	return out, nil
 }
 
 // SharedProfileHomesProjection contains the provider profile fields doctor reads for
-// SharedHomesInFolders and StoredHomesOverPeoplesHomes.
+// SharedHomesInFolders, StoredHomesOverPeoplesHomes and StoredNamedHomes.
 func SharedProfileHomesProjection() model.EntityDescriptor {
 	return model.EntityDescriptor{Kind: providerProfileKind, Table: providerProfileTable, Fields: []model.FieldSpec{
 		{Name: colPPRef, Kind: model.KindText}, {Name: colPPEnvRef, Kind: model.KindText},

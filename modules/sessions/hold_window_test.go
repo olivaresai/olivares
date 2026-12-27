@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
@@ -34,6 +35,27 @@ type holdWindowEnv struct {
 	tenant model.TenantID
 	admin  string
 	gate   *holdtest.SubjectGate
+	probe  requestProbe
+}
+
+// requestProbe runs fn inside a request of its caller, with that request's own context: the API
+// marks the request of a person placed in a department, and the store then answers what they see.
+type requestProbe struct {
+	fn  func(context.Context) error
+	err error
+}
+
+func (*requestProbe) APINamespace() string { return "holdprobe" }
+
+func (*requestProbe) Permissions() []auth.Permission {
+	return []auth.Permission{"holdprobe:request:read"}
+}
+
+func (p *requestProbe) APIRoutes(reg api.RouteRegistrar) {
+	reg.Handle("GET", "/run", "holdprobe:request:read", func(w http.ResponseWriter, r *http.Request, _ api.ModuleContext) {
+		p.err = p.fn(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 // holdWindowBackends runs fn on SQLite and, where a PostgreSQL server is configured, on it.
@@ -78,7 +100,7 @@ func newHoldWindowEnvPool(t *testing.T, postgres bool, maxConns int) *holdWindow
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.h = newHarnessOnStore(t, m, st, nil)
+	env.h = newHarnessOnStore(t, m, st, nil, func(o *api.Options) { o.Modules = append(o.Modules, &env.probe) })
 	gate.Records.Store(holdtest.Records(api.NewModuleData(st)))
 	env.admin = env.h.adminLogin()
 	env.tenant = env.h.createOrg(env.admin, "hold-window")
@@ -241,6 +263,85 @@ func TestNoLegalHoldTheDestructionsStillRun(t *testing.T) {
 					t.Fatalf("%s with no hold = %d %s, material kept=%v; want 200 and the material gone", c.op, r.code, r.raw, material())
 				}
 			})
+		})
+	}
+}
+
+// A person confined to a department changes the files of its folder, and every hold of the
+// organization still stops the change: one on that folder, and one on a folder of another
+// department that holds it, which the person never sees.
+func TestAPersonConfinedToADepartmentChangesItsFilesUnderEveryHold(t *testing.T) {
+	for _, held := range []string{"the department's folder", "another department's folder above it"} {
+		t.Run(held, func(t *testing.T) {
+			env := newHoldWindowEnv(t, false)
+			finance := workAPICreateWorkspace(t, env.h, env.tenant, "finance")
+			legal := workAPICreateWorkspace(t, env.h, env.tenant, "legal")
+			person := workAPIRoleTokenIn(t, env.h, env.admin, env.tenant, auth.RoleEditor, "olivia@hold-window.test", finance)
+			above := t.TempDir()
+			root := filepath.Join(above, "finance")
+			if err := os.Mkdir(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			register := func(path string, department model.ID) string {
+				t.Helper()
+				r := env.h.doJSON("POST", "/v1/m/sessions/workspaces", env.admin,
+					map[string]any{"root_path": path, "workspace_id": department.String()}, tenantHdr(env.tenant))
+				if r.code != http.StatusCreated {
+					t.Fatalf("register the folder = %d %s", r.code, r.raw)
+				}
+				return r.body["workspace_ref"].(string)
+			}
+			folders := map[string]string{
+				"another department's folder above it": register(above, legal),
+				"the department's folder":              register(root, finance),
+			}
+			files := "/v1/m/sessions/workspaces/" + folders["the department's folder"] + "/files"
+			changes := []struct {
+				what string
+				do   func() resp
+			}{
+				{"replaces a file", func() resp {
+					return env.h.do("PUT", files+"/raw?path=a.md", person, tenantHdr(env.tenant))
+				}},
+				{"moves a file", func() resp {
+					return env.h.doJSON("POST", files+"/move", person, map[string]string{"from": "a.md", "to": "b.md"}, tenantHdr(env.tenant))
+				}},
+				{"deletes a file", func() resp {
+					return env.h.do("DELETE", files+"?path=a.md", person, tenantHdr(env.tenant))
+				}},
+			}
+			page := func() {
+				t.Helper()
+				if err := os.RemoveAll(filepath.Join(root, "b.md")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "a.md"), []byte("page"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if r := env.h.do("PUT", files+"/raw?path=new.md", person, tenantHdr(env.tenant)); r.code != http.StatusOK {
+				t.Errorf("nothing is held: a person of the department writes a new file = %d %s, want 200", r.code, r.raw)
+			}
+			for _, c := range changes {
+				page()
+				if r := c.do(); r.code != http.StatusOK {
+					t.Errorf("nothing is held: a person of the department %s = %d %s, want 200", c.what, r.code, r.raw)
+				}
+			}
+
+			page()
+			if err := holdtest.Place(context.Background(), env.h.st, env.tenant, holdtest.Subject(holdSubjectFolder, folders[held])); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range changes {
+				if r := c.do(); !refusedForHold(r) {
+					t.Errorf("under a hold on %s a person of the department %s = %d %s, want 423 legal_hold", held, c.what, r.code, r.raw)
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(root, "a.md")); err != nil || string(b) != "page" {
+				t.Errorf("the held file is now %q, %v; want it unchanged", b, err)
+			}
 		})
 	}
 }

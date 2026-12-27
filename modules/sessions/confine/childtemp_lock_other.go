@@ -13,3 +13,13 @@ func lockChildTemp(string) (*os.File, error) { return nil, nil }
 
 // waitChildTemp has nothing to wait for where flock does not exist.
 func waitChildTemp(*os.File) error { return nil }
+
+// openNoFollow adds nothing where the system has no such flag.
+const openNoFollow = 0
+
+// unlockChildTemp closes f, which holds nothing where flock does not exist.
+func unlockChildTemp(f *os.File) {
+	if f != nil {
+		_ = f.Close()
+	}
+}

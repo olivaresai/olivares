@@ -145,8 +145,8 @@ describe('a bookmarked page this edition does not include', () => {
   })
 })
 
-describe('a bookmarked Engineer page shows its line once per capability, then a quiet tag', () => {
-  it('shows the Engineer line on the first visit to /knowledge and only the quiet edition tag on the second', async () => {
+describe('a bookmarked Engineer page says its whole line on every visit', () => {
+  it('says the Engineer line on the first visit to /knowledge and on the second', async () => {
     await renderAt('/knowledge')
     expect(
       screen.getByRole('heading', { name: 'Knowledge' }),
@@ -160,16 +160,16 @@ describe('a bookmarked Engineer page shows its line once per capability, then a 
     expect(
       screen.getByRole('heading', { name: 'Knowledge' }),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.queryByText(/is part of|Ask an administrator/)).toBeNull()
-    expect(screen.getByText('Olivares AI Engineer')).toBeInTheDocument()
+    // The line stands in for the page: a tag alone would read as an empty page.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Knowledge is part of Olivares AI Engineer. Ask an administrator.',
+    )
     cleanup()
 
-    // A different capability still gets its full line on its first visit.
     await renderAt('/usage')
     expect(screen.getByRole('heading', { name: /Usage/ })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Usage and limits is part of Olivares AI Engineer.',
+      'Usage and limits are part of Olivares AI Engineer.',
     )
   })
 })

@@ -184,6 +184,15 @@ func newOllamaServer(t *testing.T) (call func(string, string, any) (int, map[str
 	return call, f
 }
 
+// mustStartOllama asks for the start and fails with the answer when it is refused: a test that only waits for
+// "running" would say, two minutes later, that the row is still "stopped".
+func mustStartOllama(t *testing.T, call func(string, string, any) (int, map[string]any), body any) {
+	t.Helper()
+	if code, st := call("POST", "/v1/m/agenttools/ollama/start", body); code != 202 {
+		t.Fatalf("start = %d %v, want 202", code, st)
+	}
+}
+
 func waitOllama(t *testing.T, call func(string, string, any) (int, map[string]any), want string) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(testHangBound)
@@ -249,7 +258,7 @@ func TestOllamaStartsAnswersIsRegisteredAndStopsWithTheEngine(t *testing.T) {
 
 func TestOllamaDownloadsAModelWithItsProgress(t *testing.T) {
 	call, _ := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	code, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "qwen2.5:0.5b"})
 	if code != 202 || p["state"] != "running" || p["model"] != "qwen2.5:0.5b" {
@@ -294,7 +303,7 @@ func pullUntil(t *testing.T, call func(string, string, any) (int, map[string]any
 // The installed list carries what each model takes on disk, from Ollama's own tags.
 func TestOllamaStatusReportsEachModelsSize(t *testing.T) {
 	call, _ := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "qwen2.5:0.5b"})
 	pullUntil(t, call, p["id"].(string), "succeeded")
@@ -309,7 +318,7 @@ func TestOllamaStatusReportsEachModelsSize(t *testing.T) {
 // frees the slot for another download, and is safe to repeat.
 func TestOllamaCancelsADownloadAndTellsOllama(t *testing.T) {
 	call, f := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "hang:1"})
 	id := p["id"].(string)
@@ -359,7 +368,7 @@ func TestOllamaCancelsADownloadAndTellsOllama(t *testing.T) {
 func TestOllamaCancelAfterDownloadSuccessDoesNotMarkItFailed(t *testing.T) {
 	call, f := newOllamaServer(t)
 	org := seedOrg(t, f.store, "Second", "second")
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]string{"tenant_id": org.String()})
+	mustStartOllama(t, call, map[string]string{"tenant_id": org.String()})
 	waitOllama(t, call, "running")
 
 	gate := make(chan struct{})
@@ -397,7 +406,7 @@ func TestOllamaCancelAfterDownloadSuccessDoesNotMarkItFailed(t *testing.T) {
 // Canceling a download that already finished changes nothing: it stays succeeded.
 func TestOllamaCancelOfAFinishedDownloadKeepsItSucceeded(t *testing.T) {
 	call, _ := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "qwen2.5:0.5b"})
 	id := p["id"].(string)
@@ -410,7 +419,7 @@ func TestOllamaCancelOfAFinishedDownloadKeepsItSucceeded(t *testing.T) {
 // A failed download says what Ollama last said, never only a generic line.
 func TestOllamaFailedDownloadKeepsOllamasLastLine(t *testing.T) {
 	call, _ := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	for model, want := range map[string]string{
 		"bad:1":    "Ollama: pull model manifest: file does not exist",
@@ -432,7 +441,7 @@ func TestOllamaRemovesAnInstalledModelAndRecordsIt(t *testing.T) {
 	call, _ := newOllamaServer(t)
 	_, caller := call("GET", "/v1/auth/whoami", nil)
 	actor, _ := caller["actor"].(string)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "qwen2.5:0.5b"})
 	pullUntil(t, call, p["id"].(string), "succeeded")
@@ -456,7 +465,7 @@ func TestOllamaRemovesAnInstalledModelAndRecordsIt(t *testing.T) {
 
 func TestOllamaReadOnlyControlPlaneDoesNotRemoveModels(t *testing.T) {
 	call, f := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "qwen2.5:0.5b"})
 	pullUntil(t, call, p["id"].(string), "succeeded")
@@ -473,7 +482,7 @@ func TestOllamaReadOnlyControlPlaneDoesNotRemoveModels(t *testing.T) {
 
 func TestOllamaRemoveKeepsOllamasFailureAndTheInstalledModel(t *testing.T) {
 	call, _ := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "busy:1"})
 	pullUntil(t, call, p["id"].(string), "succeeded")
@@ -490,7 +499,7 @@ func TestOllamaRemoveKeepsOllamasFailureAndTheInstalledModel(t *testing.T) {
 
 func TestOllamaStatusSaysWhenTheModelListCannotBeRead(t *testing.T) {
 	call, f := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	if err := os.WriteFile(filepath.Join(f.models, "..", "tags-failure"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -510,7 +519,7 @@ func TestOllamaRemoveRefusesWhatItCannotDo(t *testing.T) {
 	if code, _ := call("DELETE", "/v1/m/agenttools/ollama/models", map[string]string{"model": "qwen2.5:0.5b"}); code != 409 {
 		t.Fatalf("remove while stopped = %d, want 409", code)
 	}
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	for _, bad := range []string{"", "-rm", "a b", "../../x"} {
 		if code, _ := call("DELETE", "/v1/m/agenttools/ollama/models", map[string]string{"model": bad}); code != 400 {
@@ -528,7 +537,7 @@ func TestOllamaRemoveRefusesWhatItCannotDo(t *testing.T) {
 func TestOllamaReportsProviderSyncFailuresWithoutLosingModelFacts(t *testing.T) {
 	call, f := newOllamaServer(t)
 	org := seedOrg(t, f.store, "Second", "second")
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]string{"tenant_id": org.String()})
+	mustStartOllama(t, call, map[string]string{"tenant_id": org.String()})
 	waitOllama(t, call, "running")
 	f.mu.Lock()
 	f.registerErr = errors.New("provider probe unavailable")
@@ -556,7 +565,7 @@ func TestOllamaReportsProviderSyncFailuresWithoutLosingModelFacts(t *testing.T) 
 
 func TestOllamaStopEndsTheServiceAndKeepsTheModels(t *testing.T) {
 	call, f := newOllamaServer(t)
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	if code, st := call("POST", "/v1/m/agenttools/ollama/stop", nil); code != 200 || st["state"] != "stopped" {
 		t.Fatalf("stop = %d %v", code, st)
@@ -574,7 +583,7 @@ func TestOllamaRefusesWhatItCannotDo(t *testing.T) {
 	if code, _ := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "qwen2.5:0.5b"}); code != 409 {
 		t.Fatalf("pull while stopped = %d, want 409", code)
 	}
-	call("POST", "/v1/m/agenttools/ollama/start", nil)
+	mustStartOllama(t, call, nil)
 	waitOllama(t, call, "running")
 	for _, bad := range []string{"", "-rm", "a b", "../../x", strings.Repeat("m", 200)} {
 		if code, _ := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": bad}); code != 400 {
@@ -620,7 +629,7 @@ func TestOllamaStartedWithoutATenantRegistersNothing(t *testing.T) {
 func TestOllamaDownloadRegistersAgainForTheStartingTenant(t *testing.T) {
 	call, f := newOllamaServer(t)
 	org := seedOrg(t, f.store, "Second", "second")
-	call("POST", "/v1/m/agenttools/ollama/start", map[string]string{"tenant_id": org.String()})
+	mustStartOllama(t, call, map[string]string{"tenant_id": org.String()})
 	waitOllama(t, call, "running")
 	registers := func() int {
 		f.mu.Lock()

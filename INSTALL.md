@@ -3,8 +3,8 @@
 The engine is a **single static Go binary** (`olivares`) with the web console embedded. IT or a solo
 builder installs it once on a Linux server; everyone else opens the console from a browser on port
 `8443` with nothing installed on their desktop. This page covers the native packages and standalone
-container qualified by the release install gate; the [README](README.md#install) has the one-line
-installer script and other systems.
+container qualified by the release install gate; the [README](README.md#install) has the two
+commands of the installer, and [`docs/INSTALL-OTHER-WAYS.md`](docs/INSTALL-OTHER-WAYS.md) every other way.
 
 **Fastest path to your first session:**
 
@@ -97,7 +97,8 @@ A reverse proxy that reaches the engine over plain HTTP, or that rewrites the `H
 sends the browser's in `X-Forwarded-Host`, must also be listed by the address it connects from in
 `--login-trusted-proxies` / `OLIVARES_LOGIN_TRUSTED_PROXIES` (for example `127.0.0.1/32` for a
 proxy on the same host), because the engine honors `X-Forwarded-Host` and `X-Forwarded-Proto` only
-from a listed proxy and otherwise refuses browser sign-in.
+from a listed proxy and otherwise refuses browser sign-in. The page then says that the server does
+not trust the proxy, and the server's log names the address the proxy connects from.
 
 Two things depend on it.
 
@@ -163,6 +164,10 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 
 Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes `/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository` (harmless on an existing install, where `rpm` already imported the key).
 
+`dnf` prints its own summary after the package's message. Whatever is left on the screen,
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` prints the address of the console and the one-time
+setup token.
+
 Or download the release `.rpm` directly (qualified by the release install gate on AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `dnf`, which brings its
 dependencies:
@@ -170,6 +175,7 @@ dependencies:
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
@@ -177,8 +183,8 @@ curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/downlo
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
   --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
-sudo dnf install -y ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
+grep -E " olivares(-documents|-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo dnf install -y ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm ./olivares-documents_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
 ```
 
 The `.rpm` recommends `htop`, which AlmaLinux ships only in EPEL: enable EPEL first
@@ -205,7 +211,15 @@ and `olivares doctor` names the cause.
 The package changes no port record another service holds. It labels what it installs and the folders the engine makes
 under `/var/lib/olivares`; a folder you add elsewhere (under `/srv`, for example) keeps the type its path has, which the
 engine may not use, so label it once, as root, before you add it (`semanage` is in `policycoreutils-python-utils`):
-`sudo semanage fcontext -a -t olivares_workspace_t '/srv/team(/.*)?' && sudo restorecon -RF /srv/team`. The console's
+
+```bash
+sudo stat -c %C /srv/team | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_workspace_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_workspace_t '/srv/team(/.*)?' && sudo restorecon -RF /srv/team
+```
+
+If the command prints a label, the folder belongs to another service or to the system, and nothing changes: use another
+folder. Changing that label would take the folder from its service. `semanage` takes no
+space in that expression: write `[[:space:]]` for each one (for `/srv/my team`,
+`'/srv/my[[:space:]]team(/.*)?'`), and quote the path for `restorecon`. The console's
 refusal of an unlabeled folder names this command with the folder's path, and `olivares dr restore` labels the
 folders it restores outside `/var/lib/olivares` this way. Two booleans, on by
 default, let the product use the ports the base policy keeps: `olivares_engine_bind_http` lets the engine listen on
@@ -226,6 +240,7 @@ verify them ([Verifying a release](#verifying-a-release)) and install them toget
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
@@ -233,16 +248,21 @@ curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/downlo
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
   --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
-sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
+grep -E " olivares(-documents|-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm ./olivares-documents_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
 ```
+
+Then `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` prints the address of the console and the
+one-time setup token.
 
 The release signs `checksums.txt`, not each `.rpm`, so `zypper` sees packages with no signature of their own and
 refuses them unless told otherwise: `--allow-unsigned-rpm` is safe only after the `cosign` and `sha256sum` checks
 above have passed. `zypper` brings the dependencies from the distribution's repositories (`container-selinux`,
 `passt-selinux` and `policycoreutils-python-utils` among them). The engine then runs in its own SELinux domain
 (`olivares_t`), as on the RHEL family, with the same two booleans. On a running systemd host the package starts the
-service; the last command does when it did not. If firewalld runs, open the port with
+service; the last command does when it did not. When upgrading an existing installation with `zypper update olivares`,
+`zypper` does not install newly recommended packages automatically: pass `./olivares-documents_${tag}_linux_amd64.rpm`
+beside `olivares` as shown above (or run `sudo zypper install olivares-documents` when using a repository). If firewalld runs, open the port with
 `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. SUSE Linux Enterprise Server is
 not qualified by the release install gate.
 
@@ -257,6 +277,10 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes `/etc/apt/sources.list.d/olivares.sources` (on an existing install, this removes the repository configuration until the next verified run).
 
+The package's last lines are the address of the console and the command that prints the one-time setup token,
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`; on Ubuntu, `needrestart` may add its own lines after
+them.
+
 Or download the release `.deb` directly (qualified by the release install gate on Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `apt-get` after
 `apt-get update`: a machine whose package lists are empty cannot resolve the package's
@@ -265,24 +289,25 @@ dependencies.
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-documents_${tag}_linux_amd64.deb" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
   --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep " olivares_${tag}_linux_amd64.deb\$" checksums.txt | sha256sum -c &&
-sudo apt-get update && sudo apt-get install -y ./olivares_${tag}_linux_amd64.deb && sudo systemctl enable --now olivares
+grep -E " olivares(-documents)?_${tag}_linux_amd64.deb\$" checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_${tag}_linux_amd64.deb ./olivares-documents_${tag}_linux_amd64.deb && sudo systemctl enable --now olivares
 ```
 
-The `.deb` recommends `htop`. It only suggests `openssh-sftp-server`, which only the SFTP listener
+The `.deb` recommends `olivares-documents` (the offline MarkItDown document converter for PDF, Office, CSV, and other documents, installed automatically on fresh installs from `packages.olivares.ai`, on `apt-get install --only-upgrade olivares`, or passed beside `olivares` above; omit it on minimal hosts with `--no-install-recommends`; hosts upgraded with plain `apt-get upgrade` or `unattended-upgrades` do not pull newly recommended packages automatically and install it once with `sudo apt install olivares-documents`) and `htop`. It only suggests `openssh-sftp-server`, which only the SFTP listener
 (`OLIVARES_SESSIONS_SFTP_LISTEN`) needs: install it with `sudo apt install --no-install-recommends openssh-sftp-server`,
 so that it brings no SSH server.
 
 ### What the packages install
 
 Each package installs the binary to `/usr/bin/olivares`, an example env file, a no-login
-`olivares` service user, the data dir `/var/lib/olivares` and a **hardened systemd unit**. A new
+`olivares` service user, the data dir `/var/lib/olivares` and a **hardened systemd unit**. On `.deb` and `.rpm` hosts, `olivares` also recommends `olivares-documents`, which installs the offline MarkItDown converter (`/usr/lib/olivares/markitdown`) with a self-contained Python 3.12 runtime and the hash-locked wheel closure so local document conversion works regardless of the distribution's system Python version. Document conversion requires a Linux kernel with Landlock enabled (ABI 1 or later, covering Debian 12 and all later supported Linux systems); on kernels without Landlock, document conversion is refused and **Settings > Modules** reports Documents as unavailable. Tarball, `.apk`, Arch Linux, and macOS installs do not bundle the converter. A new
 install on a running systemd host enables and starts the service and prints the address to open
 from another machine and the command that shows the one-time setup token; it never prints the
 token itself. In a container build, a chroot or an installer, or when the unit is masked, it does
@@ -407,7 +432,7 @@ cosign verify "$img" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
@@ -423,7 +448,7 @@ docker run -d --restart unless-stopped --name olivares --hostname olivares -p 84
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
 
-`OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name, the one the packages print. If people reach the server by another name, put that name there, with the port the first `-p` publishes.
+`OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name. If people reach the server by another name, put that name there, with the port the first `-p` publishes.
 
 The block runs the image by the digest it verified, not by the tag.
 
@@ -431,9 +456,17 @@ A session runs its agent tool in its own user, network and mount namespaces, and
 two or more people in its own PID and IPC namespaces too, so it sees only its own processes. Docker's
 default seccomp profile refuses them. The image ships the profile that allows exactly those, the one in
 `deploy/seccomp/olivares-sessions.json`, and the first `docker run` reads it from the
-image you verified. On hosts whose AppArmor restricts user namespaces (Debian 13, Ubuntu 24.04
-and later), Docker's default AppArmor profile refuses them too, so the block also loads the session
-AppArmor profile from the image and selects it.
+image you verified. Where Docker uses AppArmor (Debian and Ubuntu, among others), its default AppArmor
+profile refuses the mounts of a session and, on Debian 13, Ubuntu 24.04 and later with Docker before
+29.5, its user namespaces too, so the block also loads the session AppArmor profile from the image and
+selects it.
+
+A container started without these options serves the console, but its terminals and tool sessions do
+not start. If only the AppArmor profile is missing and the user namespaces are allowed, the sessions
+of one person start, and no session starts when the server has a second person. The first steps of the
+console, the **People** page and the refusal itself name the option that is missing. A platform that
+creates the container from a template cannot load an AppArmor profile: load it on the host yourself,
+once, with the commands in the block.
 
 The option `--security-opt systempaths=unconfined` is for that server of two or more people:
 each session mounts a `/proc` of its own there, and the kernel refuses that mount while Docker covers
@@ -458,6 +491,13 @@ pending; the second prints the one-time token, which is shown once and stored on
 If that token is gone and no administrator exists yet, mint a replacement with
 `docker exec olivares olivares first-boot --new-token`, no restart, and the previous token
 stops working.
+
+You can also choose the token, for example on a platform that generates a value and shows it on its
+form. Start the container with at least 32 random characters in `OLIVARES_SETUP_TOKEN` (`openssl rand
+-hex 32` prints 64), or put them in a file in the container and name it in `OLIVARES_SETUP_TOKEN_FILE`.
+The server then prints no token. It refuses to start with a short or guessable one, and it no longer
+reads the setting when the first account exists. A person who administers Docker can read a variable
+with `docker inspect`, so use the file where you can.
 
 **Olivares AI Engineer or Olivares AI Business.** Keep this image and activate the license in the
 running container:
@@ -526,6 +566,21 @@ mapping decides exposure: `-p 8443:8443` publishes on every host interface, whic
 default for a server; use `-p 127.0.0.1:8443:8443` (or `-p [::1]:8443:8443` for IPv6) to keep
 it on the host itself. A published Docker port is DNAT'd ahead of a host firewall's INPUT
 chain, so restricting it here, not with `ufw deny 8443`, is what closes it.
+
+**Behind a proxy in a container.** Traefik, nginx or Caddy in a container of its own, or the proxy of
+a platform, can hold the certificate and connect to the server over plain HTTP on a Docker network
+that both share. In the block above, make these changes:
+
+- Leave out both `-p` options. Nothing on those ports is encrypted then, so never publish them.
+- Add `--network <network of the proxy>` and `-e OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true`.
+- Set `OLIVARES_PUBLIC_URL` to the `https://` address of the proxy. The server refuses to start
+  without it.
+- Add `-e OLIVARES_LOGIN_TRUSTED_PROXIES=<range of that network>`. This command prints the range:
+  `docker network inspect <network of the proxy> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'`.
+
+Then send the domain to `http://olivares:8443`.
+[Deploy with Docker](docs-site/src/content/docs/how-to/docker-deployment.md#the-proxy-runs-in-a-container)
+has the same deployment as one file.
 
 The synthetic demo estate is **loopback-only by construction** and cannot be published: it mints
 a superadmin whose password is in the public source tree, so the engine refuses `--seed-demo` on
@@ -602,6 +657,9 @@ back safely** (roll back the binary, not the schema), inspecting migration state
 `sudo -u olivares olivares migrate status --data-dir /var/lib/olivares`, and which config changes need a restart) is the
 [Upgrade & rollback runbook](docs/UPGRADE-AND-ROLLBACK.md). The short version:
 
+- **Automatic updates:** no release installs itself on a system as shipped, a security release included.
+  [How to turn that on](https://docs.olivares.ai/how-to/install-from-packages/#automatic-updates) with each package manager, and at
+  what hour the service then restarts.
 - **Packages:** `sudo apt-get update`, then `apt-get install ./…deb` / `dnf install ./…rpm` the new version, then `systemctl restart
   olivares`; your `/etc/olivares/olivares.env` is preserved. On systemd package upgrades
   and edition switches, the first start captures a pre-migration snapshot under
@@ -613,9 +671,10 @@ back safely** (roll back the binary, not the schema), inspecting migration state
   its configuration, audit ledger and keys. The hook also stops and disables the service.
   Run the manifest-checked purge before removing the package if erasure is intended; never
   replace it with an unbounded `rm -rf`. On the rpm systems a configuration file you changed is kept as
-  `/etc/olivares/olivares.env.rpmsave`. Installing the package again later on Debian and Ubuntu leaves the service
-  stopped: `sudo systemctl enable --now olivares` starts it on the data that was kept; on the rpm systems the package
-  starts it on that data, as on a first install. On a licensed server, release the
+  `/etc/olivares/olivares.env.rpmsave`. Installing the package again later enables and starts
+  the service on the data that was kept, as on a first install. On Debian and Ubuntu a service you had
+  disabled stays disabled, and stopped if it was not running, until you purge the package; on the rpm systems
+  the removal ends that choice, as for every package there. On a licensed server, release the
   license with `sudo olivares deactivate` before removing the package.
 - **Docker:** pull and verify the new `docker.io/olivaresai/olivares` digest (the
   `ghcr.io/olivaresai/olivares` fallback is identical by digest) and recreate the

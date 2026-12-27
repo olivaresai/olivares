@@ -14,7 +14,9 @@ import {
   type NodeTypes,
   ReactFlow,
   ReactFlowProvider,
+  type ReactFlowState,
   useReactFlow,
+  useStore,
 } from '@xyflow/react'
 import {
   type ReactNode,
@@ -233,6 +235,45 @@ function FitOnChange({
   return null
 }
 
+/** Whether some node lies, whole or in part, outside the canvas at the current pan and zoom. */
+const partOutOfView = ({
+  transform: [panX, panY, zoom],
+  width,
+  height,
+  nodeLookup,
+}: ReactFlowState): boolean => {
+  for (const { internals, measured } of nodeLookup.values()) {
+    const left = internals.positionAbsolute.x * zoom + panX
+    const top = internals.positionAbsolute.y * zoom + panY
+    if (
+      left < 0 ||
+      top < 0 ||
+      left + (measured.width ?? 0) * zoom > width ||
+      top + (measured.height ?? 0) * zoom > height
+    )
+      return true
+  }
+  return false
+}
+
+/** The small map finds the way back to what is out of view. With the whole graph on the
+ * canvas it says nothing new and covers the nodes under its corner, so it is not drawn. */
+function Overview({ nodeColor }: { nodeColor?: (node: Node) => string }) {
+  const { t } = useTranslation('common')
+  if (!useStore(partOutOfView)) return null
+  return (
+    <MiniMap
+      pannable
+      zoomable
+      ariaLabel={t('a11y.graphMinimap')}
+      nodeColor={nodeColor ?? (() => 'var(--color-graphite-400)')}
+      maskColor="color-mix(in oklab, var(--overlay) 40%, transparent)"
+      className="!bg-elevated"
+      style={{ width: 160, height: 120 }}
+    />
+  )
+}
+
 export function GraphCanvas({
   nodes,
   edges,
@@ -254,7 +295,6 @@ export function GraphCanvas({
 }: GraphCanvasProps) {
   const isDark = useIsDark()
   const controlZoomPending = useRef(false)
-  const { t } = useTranslation('common')
   const { rfNodes, onNodesChange } = useMeasurableNodes(nodes)
   const renderedNodes = useMemo(
     () =>
@@ -341,14 +381,7 @@ export function GraphCanvas({
             // non-drag alternative to wheel-zoom / drag-pan (SC 2.5.7).
             className="!shadow-md [&_button]:!min-h-6 [&_button]:!min-w-6 [&_button]:!border-border [&_button]:!bg-surface [&_button]:!text-muted-foreground hover:[&_button]:!bg-muted"
           />
-          <MiniMap
-            pannable
-            zoomable
-            ariaLabel={t('a11y.graphMinimap')}
-            nodeColor={minimapColor ?? (() => 'var(--color-graphite-400)')}
-            maskColor="color-mix(in oklab, var(--overlay) 40%, transparent)"
-            className="!bg-elevated"
-          />
+          <Overview nodeColor={minimapColor} />
           <FitOnChange
             dep={measuredFitKey}
             baseDep={fitKey}

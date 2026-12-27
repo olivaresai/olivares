@@ -15,9 +15,16 @@ export type ComponentStatus =
 export interface ComponentStatusDTO {
   name: string
   status: ComponentStatus
+  /** Set on what the server watches (the agents, the MCP servers), and not on its own parts. */
+  open_incidents?: number
 }
 
+/** A state that asks for attention: an optional part nobody set up does not. */
+export const isFault = (c: ComponentStatusDTO) =>
+  c.status !== 'operational' && c.status !== 'not_configured'
+
 export interface PublicStatusResponse {
+  /** The server's own: what it watches is only in `components`. */
   status: ComponentStatus
   components: ComponentStatusDTO[]
   timestamp: string

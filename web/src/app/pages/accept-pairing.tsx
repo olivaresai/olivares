@@ -10,12 +10,13 @@ import { AuthSheet, AuthShell } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { authApi } from '@/lib/api/endpoints'
+import { proxyRefusalText } from '@/lib/api/remedy'
 import { useAuth } from '@/lib/auth/context'
 import { urlCredential } from '@/security/url-credential'
 import '@/features/identity/i18n'
 
 export function AcceptPairingPage() {
-  const { t } = useTranslation('identity')
+  const { t } = useTranslation(['identity', 'errors'])
   const navigate = useNavigate()
   const { adoptSession } = useAuth()
   // The pairing link carries its token in the fragment; the document's first script took it
@@ -41,7 +42,7 @@ export function AcceptPairingPage() {
         </div>
         {!token || pairing.isError ? (
           <Notice tone="bad" icon={<CircleAlert />} role="alert">
-            {t('sessions.pairInvalid')}
+            {proxyRefusalText(pairing.error, t) ?? t('sessions.pairInvalid')}
           </Notice>
         ) : null}
         <Button

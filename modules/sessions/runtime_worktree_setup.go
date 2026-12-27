@@ -87,6 +87,7 @@ func (m *Module) runWorktreeSetup(ctx context.Context, tenant model.TenantID, ru
 		ConfinementMounts: spec.ConfinementMounts, ConfinementMountsNote: spec.ConfinementMountsNote, ConfinementJudgedDirs: spec.ConfinementJudgedDirs,
 		ConfinementRequireTruncateProtection: spec.ConfinementRequireTruncateProtection,
 		ConfinementRequired:                  true,
+		HeldFolders:                          spec.HeldFolders, // read-only to the session, and so to its setup
 	}
 	// The session finds its profile's programs on its PATH; the setup runs the same ones.
 	if err := m.applyProfilePrograms(p.profilePrograms, &setup); err != nil {

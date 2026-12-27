@@ -31,5 +31,4 @@ func SetTestHashParams(memKiB, timeCost uint32, threads uint8) {
 	argonTime = timeCost
 	argonThreads = threads
 	argonMu.Unlock()
-	resetDummyHash()
 }

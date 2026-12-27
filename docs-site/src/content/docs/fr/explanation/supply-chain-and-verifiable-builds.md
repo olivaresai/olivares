@@ -1,45 +1,75 @@
 ---
 title: Intégrité de la chaîne d'approvisionnement et builds vérifiables
 description: >-
-  Comment Olivares AI compile, signe et atteste ses versions : signatures
-  Cosign sans clé, provenance SLSA Build L3, SBOM SPDX, OpenVEX et parcours
-  de vérification selon l'édition.
+  Ce qui prouve qu'une version d'Olivares AI est authentique, ce que la commande
+  d'installation vérifie pour vous et comment une version est construite.
 ---
 
-Olivares AI s'exécute sur une infrastructure que vous maîtrisez, avec un accès direct à vos dépôts, terminaux et outils d'IA. Faire confiance à un binaire ou à une image de conteneur ne doit pas reposer sur une promesse éditeur : chaque version fournit des preuves cryptographiques de ce qui a été compilé, à partir de quel commit et par quel workflow automatisé.
+Olivares AI travaille avec vos dépôts, vos terminaux et vos outils d'IA. Avant de l'exécuter, vous
+devez savoir que le programme est bien celui que ce projet a construit. Chaque version d'Olivares AI
+Community apporte cette preuve, et vous n'avez pas besoin de licence pour la vérifier. Les commandes sont dans
+[Vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/).
 
-## La chaîne de compilation vérifiable
+## Ce qui prouve qu'une version est authentique
 
-Chaque version étiquetée (`MAJOR.MINOR.PATCH`) est produite avec une chaîne d'outils figée et contrôlée avant publication :
+| Ce que vous téléchargez | Ce qui le prouve |
+|---|---|
+| Les archives, les paquets et l'installateur Windows | `checksums.txt` donne le SHA-256 de chaque fichier. Le workflow de publication signe cette liste avec cosign, et la signature nomme le workflow et la version |
+| Les mêmes fichiers | `multiple.intoto.jsonl`, la provenance SLSA Build L3 : le commit et le workflow qui les ont construits |
+| Les paquets de `packages.olivares.ai` | La signature du dépôt de paquets |
+| L'image de conteneur | Sa signature, sa provenance et son digest |
+| Les images d'Olivares AI Server (ISO, QCOW2, OVA) | Le SHA-256 de `SHA256SUMS-server` de la même version. Il montre que le fichier est complet et inchangé, pas qui l'a construit |
 
-1. **Sources et actions figées :** Les GitHub Actions tierces du workflow de release sont épinglées par SHA de commit complet sur 40 caractères, tandis que le workflow réutilisable `slsa-github-generator` est épinglé par tag semver afin que `slsa-verifier` puisse valider l'identité du builder.
-2. **Chaîne d'outils Go figée et binaires statiques :** `core/go.mod` fige la version de Go (`go 1.26.6`), et `CGO_ENABLED=0` avec SQLite en pur Go (`modernc.org/sqlite`), `-trimpath`, `-buildid=` et `mod_timestamp` aligné sur l'horodatage du commit garantissent des binaires statiques et déterministes pour Linux et macOS (`amd64` et `arm64`). Une recompilation depuis les sources avec `-tags release` et les deux clés publiques de vérification publiées (`OLIVARES_LICENSE_PUBKEY` et `OLIVARES_OTA_PUBKEY`) reproduit le condensat SHA-256 publié.
-3. **Portes de sécurité avant publication :** Avant toute signature ou promotion, l'intégration continue exécute `govulncheck` sur chaque module Go (bloquant en cas de vulnérabilité atteignable non exemptée), une analyse de secrets `gitleaks` et `scripts/sbom-check-cisa.sh` sur le SBOM généré.
+Chaque version dit aussi ce qu'elle contient. Les deux documents sont signés et rattachés à l'image de
+conteneur :
 
-## Signature des artefacts, SBOM et OpenVEX
+- `olivares.spdx.sbom.json` est la nomenclature logicielle (SBOM) : tous les composants, au format
+  SPDX.
+- `olivares.vex.openvex.json` est le document OpenVEX : quelles vulnérabilités connues touchent la
+  version, et où le programme n'appelle jamais le code vulnérable.
 
-| Artefact | Format / Standard | Méthode de vérification |
-|---|---|---|
-| `checksums.txt` (+ `.sig`, `.pem`) | Manifeste SHA-256 signé avec Cosign sans clé (Fulcio + Rekor) | `cosign verify-blob` contre l'identité OIDC GitHub du workflow de release, puis `sha256sum --check` |
-| Binaires, `.tar.gz`, `.deb`, `.rpm`, `.apk`, `.pkg.tar.zst`, `.exe` Windows | Paquets natifs et archives | Couverts par `checksums.txt` et `slsa-verifier verify-artifact` avec `multiple.intoto.jsonl` |
-| Image de conteneur (`docker.io/olivaresai/olivares` / `ghcr.io/olivaresai/olivares`) | Image OCI multi-architecture (`amd64`, `arm64`), épinglée par digest `@sha256:...` | `cosign verify` et `slsa-verifier verify-image` |
-| `olivares.spdx.sbom.json` | SBOM unique de la version au format SPDX-JSON (`syft` sur l'image publiée) | `cosign verify-attestation --type spdxjson` sur l'image par digest |
-| `olivares.vex.openvex.json` | Document OpenVEX fondé sur l'atteignabilité (`govulncheck -format openvex`) | `cosign verify-attestation --type openvex` sur l'image par digest |
-| Images Olivares AI Server (ISO, QCOW2, OVA) | Hébergées sur `downloads.olivares.ai/server/` | `sha256sum --check` avec `SHA256SUMS-server` (aucune signature Cosign n'est publiée pour les images Server) |
+L'installateur Windows n'a pas de certificat Authenticode, et Apple n'a pas notarié les programmes
+macOS. Windows avertit donc que l'éditeur est inconnu. Dans les deux cas, la preuve est la liste signée
+des empreintes SHA-256.
 
-Une version publie **un** SBOM SPDX-JSON (`olivares.spdx.sbom.json`) attesté par digest sur l'image de conteneur, plutôt que des SBOM par archive ; le fichier signé `checksums.txt` couvre chaque archive, paquet natif et l'installateur Windows.
+## Ce que la commande d'installation vérifie
 
-:::note[Ne redirigez jamais un installateur directement dans un shell]
-N'exécutez jamais `curl | bash` sur une URL de version. Téléchargez les artefacts, vérifiez d'abord la signature Cosign et les sommes SHA-256 comme décrit dans [Vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/), puis installez.
-:::
+Le script d'installation de `https://olivares.ai/olivares/install.sh` vérifie tout ce qu'il télécharge
+et ne saute jamais cette étape :
 
-## Vérification selon les éditions
+- Sur un serveur Linux pris en charge, en tant que root, il vérifie la clé du dépôt de paquets, puis il
+  ajoute ce dépôt signé.
+- Dans les autres cas, il télécharge l'archive et vérifie sa signature avec cosign. Si votre machine
+  n'a pas cosign, il en télécharge une version fixe et vérifie d'abord son SHA-256.
 
-La vérification de la chaîne d'approvisionnement fait partie du socle de confiance et n'est jamais soumise à une licence payante :
+Le script lui-même vous arrive par HTTPS. Pour le lire avant de l'exécuter :
 
-- **Olivares AI Community :** Gratuite, sous AGPL-3.0-only, sans limite d'utilisateurs. Inclut tous les binaires signés, les paquets natifs Linux, l'exécutable Windows `.exe`, les images de conteneur multi-architectures, les images d'installation Olivares AI Server et `olivares upgrade --bundle ./release-bundle --check` pour contrôler un bundle hors ligne sans licence.
-- **Olivares AI Engineer :** Ajoute le registre d'artefacts d'agents et la nomenclature logicielle au-dessus de Community, sur la même base de versions signées.
-- **Olivares AI Business :** Ajoute les charts Helm, opérateurs Kubernetes, modules Terraform, journaux de gouvernance des modèles (y compris les AIBOM intégrés aux profils CycloneDX 1.6 et SPDX 3.0.1 AI) et les variantes de conteneur FIPS 140-3 (`GOFIPS140=v1.0.0`, `GODEBUG=fips140=on`) et STIG via le canal Business.
-- **Olivares AI Enterprise :** Couvre l'installation complète en environnement isolé (`olivares upgrade --bundle` sans `--check`), les bundles air-gap signés par l'opérateur avec une clé `cosign.pub` indépendante, ainsi que les accords LTS ou miroirs sur mesure.
+```sh
+curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
+less install.sh
+sudo sh install.sh
+```
 
-Pour les commandes détaillées, consultez [Vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/). Pour les limites entre éditions, consultez [Open core et licences](/fr/explanation/open-core-and-licensing/).
+## Mises à niveau
+
+Une mise à niveau passe par les mêmes vérifications. Si vous avez installé un paquet, le gestionnaire
+de paquets vérifie la signature du dépôt. Si vous avez installé le programme seul, `olivares upgrade`
+vérifie un manifeste signé et le SHA-256 du nouveau programme avant de remplacer l'ancien. Le passage à
+Olivares AI Engineer ou à Olivares AI Business fonctionne de la même façon.
+
+`olivares upgrade --bundle ./release-bundle --check` vérifie un lot hors ligne dans toutes les éditions
+et ne change rien. L'installation à partir d'un lot fait partie d'Olivares AI Enterprise.
+
+## Comment une version est construite
+
+- **Des entrées fixes.** Les versions de Go, des modules Go et des paquets JavaScript sont fixées. Les
+  images de base sont fixées par digest, et les étapes tierces du workflow de publication par commit.
+  La seule exception est le générateur SLSA : son vérificateur a besoin d'une version, pas d'un commit.
+- **Un seul programme statique.** Il ne contient ni code C ni chemins locaux, et sa date est celle du
+  commit.
+- **Des vérifications qui arrêtent une version.** La publication s'arrête si le code Go appelle une
+  fonction qui a une vulnérabilité connue, si un paquet JavaScript du produit en a une élevée ou
+  critique, ou si un secret se trouve dans les fichiers. Chaque exception est écrite et a une date de
+  fin.
+
+Le build FIPS 140-3 et l'image STIG font partie d'Olivares AI Business.

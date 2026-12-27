@@ -154,7 +154,7 @@ func TestCriticalRun_IOAppendFailureIsVisible(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stub = bytes.Replace(stub, []byte("for line in sys.stdin:\n"), []byte("for line in sys.stdin:\n    for i in range(64):\n        print(json.dumps({'type':'system','subtype':'status','message':'frame'}), flush=True)\n"), 1)
+			stub = bytes.Replace(stub, []byte("for line in turns():\n"), []byte("for line in turns():\n    for i in range(64):\n        print(json.dumps({'type':'system','subtype':'status','message':'frame'}), flush=True)\n"), 1)
 			if err := os.WriteFile(path, stub, 0o700); err != nil {
 				t.Fatal(err)
 			}

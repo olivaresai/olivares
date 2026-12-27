@@ -276,24 +276,25 @@ func (m *Module) handleRunAttachmentUpload(w http.ResponseWriter, r *http.Reques
 			writeRunErr(w, r, err)
 			return
 		}
-		m.warnf("session attachments not removed", "run_ref", ref, "error", err)
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
 	}
 	id := attachmentIDPrefix + string(model.NewID())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		m.warnf("session attachment directory", "run_ref", ref, "error", err)
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
 	}
 	if err := writeAttachment(filepath.Join(dir, id+"."+ext), data); err != nil {
-		m.warnf("session attachment write", "run_ref", ref, "error", err)
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
 	}
 	if markdown != nil {
 		if err := writeAttachment(filepath.Join(dir, id+"."+ext+".md"), markdown); err != nil {
 			_ = os.Remove(filepath.Join(dir, id+"."+ext))
+			api.LogRequestFailed(r.Context(), err)
 			writeJSON(w, http.StatusInternalServerError, errorBody("the document Markdown could not be stored"))
 			return
 		}
@@ -435,7 +436,7 @@ func (m *Module) inspectAttachment(tenant model.TenantID, runRef, id string) (at
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			m.warnf("session attachment stat", "run_ref", runRef, "error", err)
-			return attachmentRef{}, &runErr{http.StatusInternalServerError, "the attachment could not be verified"}
+			return attachmentRef{}, refusalWithCause(&runErr{http.StatusInternalServerError, "the attachment could not be verified"}, err)
 		}
 	}
 	return attachmentRef{}, &runErr{http.StatusNotFound, "attachment not found"}
@@ -458,7 +459,7 @@ func (m *Module) readAttachment(tenant model.TenantID, runRef, id string) (turnI
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			m.warnf("session attachment read", "run_ref", runRef, "error", err)
-			return turnImage{}, &runErr{http.StatusInternalServerError, "the image could not be read"}
+			return turnImage{}, refusalWithCause(&runErr{http.StatusInternalServerError, "the image could not be read"}, err)
 		}
 	}
 	return turnImage{}, &runErr{http.StatusNotFound, "attachment not found"}

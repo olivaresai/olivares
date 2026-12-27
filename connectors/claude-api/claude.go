@@ -19,11 +19,15 @@ package claudeapi
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
@@ -128,11 +132,11 @@ func (s *Source) Descriptor() sdk.Descriptor {
 			{Key: "anthropic_version", Type: sdk.FieldString, Default: defaultAnthropicVersion, Description: "anthropic-version header value."},
 			{Key: "lookback", Type: sdk.FieldDuration, Default: "24h", Description: "How far back to pull usage on each Gather."},
 			{Key: "bucket_width", Type: sdk.FieldString, Default: defaultBucketWidth, Description: "Usage bucket granularity: 1d, 1h or 1m."},
-			{Key: "workspace_id", Type: sdk.FieldString, Description: "Optional workspace filter for usage and inventory."},
+			{Key: "workspace_id", Type: sdk.FieldString, Description: "Optional workspace filter for usage and API keys. The billed cost_report covers the whole organization."},
 			{Key: "max_pages", Type: sdk.FieldInt, Default: strconv.Itoa(defaultMaxPages), Description: "Pagination safety bound per gather."},
 			{Key: "cost_report", Type: sdk.FieldBool, Default: "true", Description: "Also pull the billed cost_report (authoritative cost, daily) in addition to the derived usage estimate."},
 			{Key: "cost_lookback", Type: sdk.FieldDuration, Default: "48h", Description: "How far back to pull billed cost on each Gather (cost_report is daily)."},
-			{Key: "claude_code", Type: sdk.FieldBool, Default: "false", Description: "Also pull the free Claude Code Analytics feed (per-developer estimated cost by model) for chargeback."},
+			{Key: "claude_code", Type: sdk.FieldBool, Default: "false", Description: "Also pull the free Claude Code Analytics feed (per-developer estimated cost by model) for chargeback. Each Gather reads yesterday and today (UTC), because Anthropic completes a day up to an hour late."},
 			{Key: "claude_code_shadow_auth", Type: sdk.FieldBool, Default: "true", Description: "with the claude_code feed on, flag each developer whose Claude Code usage bills as customer_type=api (a personal/API key OUTSIDE the org subscription) as a Medium governance finding — identity/cost drift: their seat attribution and spend governance ride an ungoverned key. Set false for orgs that intentionally run Claude Code on API billing. BOUNDARY (verified 2026-06-10): the Analytics feed only tracks usage on the Claude API — Claude Platform on AWS, Microsoft Foundry, Amazon Bedrock and Vertex AI usage is NOT included, so absence of findings is not evidence of absence for 3P-provider fleets (the OTel plane covers those)."},
 			{Key: "fast_mode", Type: sdk.FieldBool, Default: "false", Description: "Split the Messages Usage Report by speed (standard|fast) for fast-mode cost attribution. Beta-gated (anthropic-beta: fast-mode-2026-02-01) and opt-in: the report does not echo a speed field, so the connector issues one filtered pull per speed (doubling usage calls) and tags each CostSample. Off = single untagged pull (no speed dimension)."},
 			{Key: "analytics_key", Type: sdk.FieldString, Secret: true, Description: "Enterprise Analytics credential reference (DISTINCT from admin_key): an x-api-key carrying the read:analytics scope (Enterprise plan). Empty = Enterprise Analytics ingest off (deny-closed, honest absence). Used ONLY for the org-level engagement roll-up (DAU/WAU/MAU + seats across Chat/Code/Cowork); never for cost (that would double-count the Usage & Cost API). Anthropic-operated surfaces only."},
@@ -319,7 +323,7 @@ func (s *Source) gatherUsageSpeed(ctx context.Context, sink sdk.Sink, speed stri
 		client = modelprovider.NewClient(s.baseURL, s.doer, modelprovider.AuthAnthropicKey, s.adminKey,
 			map[string]string{"anthropic-version": s.version, betaHeaderName: fastModeBeta})
 	}
-	start := s.clock().Add(-s.lookback).UTC()
+	start := bucketStart(s.clock().Add(-s.lookback), s.bucketWidth)
 	page := ""
 	for i := 0; i < s.maxPages; i++ {
 		if ctx.Err() != nil {
@@ -336,7 +340,7 @@ func (s *Source) gatherUsageSpeed(ctx context.Context, sink sdk.Sink, speed stri
 			q.Add("speeds[]", speed)
 		}
 		if s.workspaceID != "" {
-			q.Set("workspace_id", s.workspaceID)
+			q.Set("workspace_ids[]", s.workspaceID)
 		}
 		if page != "" {
 			q.Set("page", page)
@@ -362,14 +366,62 @@ func (s *Source) gatherUsageSpeed(ctx context.Context, sink sdk.Sink, speed stri
 		}
 		page = resp.NextPage
 	}
-	return nil
+	return sink.Emit(ctx, s.cutReportFinding(usageReportPath))
+}
+
+// bucketStart moves t back to the start of the UTC bucket it falls in, so the first
+// bucket of a window is always asked for whole.
+func bucketStart(t time.Time, width string) time.Time {
+	d := 24 * time.Hour
+	switch width {
+	case "1h":
+		d = time.Hour
+	case "1m":
+		d = time.Minute
+	}
+	return t.UTC().Truncate(d)
+}
+
+// cutReportFinding says that max_pages ended a report before its last page. Reports
+// come oldest first, so what is missing is the newest usage.
+func (s *Source) cutReportFinding(path string) model.FindingReport {
+	return model.FindingReport{
+		Kind:        "posture",
+		Severity:    model.SeverityMedium,
+		SubjectKind: subjectSurface,
+		SubjectRef:  path,
+		Title:       fmt.Sprintf("Claude report %s has more than %d page(s): the newest rows are missing. Raise max_pages", path, s.maxPages),
+		DetailHash:  redact.Hash(fmt.Sprintf("report_cut path=%s max_pages=%d", path, s.maxPages)),
+		OccurredAt:  s.clock().UTC(),
+	}
+}
+
+// billedKey is what tells two billed samples of one connector apart. cost_report has
+// one row for each kind of token (input, output, each cache kind) and speed, and a
+// CostSample says neither.
+type billedKey struct {
+	occurred                                 time.Time
+	model, workspace, tier, window, geo, typ string
 }
 
 // gatherCost pulls the billed cost_report (daily granularity, grouped by workspace +
 // description so model/service_tier/cost_type/context_window/inference_geo are
-// populated) and emits one authoritative (billed) CostSample per result row.
+// populated) and emits one authoritative (billed) CostSample for each combination of
+// those, with its rows ADDED UP. A consumer keeps one value for each combination, so a
+// sample per row left only the last one: the input tokens' cost was replaced by the
+// output tokens'.
 func (s *Source) gatherCost(ctx context.Context, sink sdk.Sink) error {
-	start := s.clock().Add(-s.costLookback).UTC()
+	start := bucketStart(s.clock().Add(-s.costLookback), "1d")
+	var order []billedKey
+	sums := map[billedKey]*model.CostSample{}
+	flush := func() error {
+		for _, k := range order {
+			if err := sink.Emit(ctx, *sums[k]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	page := ""
 	for i := 0; i < s.maxPages; i++ {
 		if ctx.Err() != nil {
@@ -390,21 +442,30 @@ func (s *Source) gatherCost(ctx context.Context, sink sdk.Sink) error {
 		for _, bucket := range resp.Data {
 			occurred := parseTime(bucket.StartingAt)
 			for _, r := range bucket.Results {
-				if err := sink.Emit(ctx, billedSample(r, occurred, s.surface().Gateway)); err != nil {
-					return err
+				k := billedKey{occurred, r.Model, r.WorkspaceID, r.ServiceTier, r.ContextWindow, r.InferenceGeo, r.CostType}
+				cs := billedSample(r, occurred, s.surface().Gateway)
+				if sum, ok := sums[k]; ok {
+					sum.CostMicroUSD += cs.CostMicroUSD
+					continue
 				}
+				sums[k] = &cs
+				order = append(order, k)
 			}
 		}
 		if !resp.HasMore || resp.NextPage == "" {
-			return nil
+			return flush()
 		}
 		page = resp.NextPage
 	}
-	return nil
+	if err := flush(); err != nil {
+		return err
+	}
+	return sink.Emit(ctx, s.cutReportFinding(costReportPath))
 }
 
-// gatherClaudeCode pulls the free Claude Code Analytics feed for the current UTC day
-// and emits, per (actor, model), one CostSample — the per-developer estimated cost for
+// gatherClaudeCode pulls the free Claude Code Analytics feed for yesterday and today
+// (UTC): Anthropic adds a day's activity up to an hour late, so the last hour of a day
+// is only there on the next one. It emits, per (day, actor, model), one CostSample — the per-developer estimated cost for
 // chargeback (subscription rows only). The feed is daily and keyed by a single
 // starting_at date; the productivity metrics (an internal design note (not shipped) accept-
 // reject/per-model tokens) are mapped separately as adoption MetricSamples (claudeCodeMetricSamples) and the audit FindingReport — never as cost, so the cost side
@@ -417,11 +478,87 @@ func (s *Source) gatherCost(ctx context.Context, sink sdk.Sink) error {
 // detector below only SEES Claude-API-served usage, and a 3P-provider fleet is
 // invisible here — the OTel plane (connectors/claude) is its observation path.
 func (s *Source) gatherClaudeCode(ctx context.Context, sink sdk.Sink) error {
-	day := s.clock().UTC().Format(claudeCodeDateLayout)
+	today := s.clock().UTC()
+	for _, day := range []time.Time{today.AddDate(0, 0, -1), today} {
+		if err := s.gatherClaudeCodeDay(ctx, sink, day.Format(claudeCodeDateLayout)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// gatherClaudeCodeDay reads one day of the feed. An actor has one record for each
+// combination of terminal, customer type, subscription type and local or remote use, and
+// "add up an actor's records to get its daily totals" (Claude Code Analytics API). The
+// findings are per record; the metrics and the cost, of which a consumer keeps one value
+// for each actor and day, are added up first.
+func (s *Source) gatherClaudeCodeDay(ctx context.Context, sink sdk.Sink, day string) error {
+	records, cut, err := s.fetchClaudeCode(ctx, day)
+	if err != nil {
+		return err
+	}
+	at := parseTime(claudeCodeResponse{}.dateOf(day))
+	var subscription []claudeCodeRecord
+	for _, rec := range records {
+		// Productivity evidence: tool accept/reject + LOC/commits,
+		// emitted for EVERY developer regardless of billing source — it is ROI/
+		// governance data, not cost, so there is no double-count concern. The finding
+		// is the sealed AUDIT record (hashed detail); the MetricSamples below are the
+		// queryable read-model the Adoption dashboard aggregates. Both coexist.
+		if f, ok := claudeCodeProductivityFinding(rec, at); ok {
+			if err := sink.Emit(ctx, f); err != nil {
+				return err
+			}
+		}
+		// Shadow-auth detector: a developer whose Claude Code bills as
+		// customer_type=api runs on a personal/API key OUTSIDE the org
+		// subscription — identity/cost drift (seat attribution and spend
+		// governance ride an ungoverned key). The detector SIGNALS drift, never
+		// recon: the finding names the actor and day, no usage figures.
+		if s.shadowAuth && rec.CustomerType == "api" {
+			if f, ok := shadowAuthFinding(rec, at); ok {
+				if err := sink.Emit(ctx, f); err != nil {
+					return err
+				}
+			}
+		}
+		if rec.CustomerType == "subscription" {
+			subscription = append(subscription, rec)
+		}
+	}
+	// Persist the per-developer/day productivity VALUES as adoption metrics
+	// (an internal design note (not shipped) accept-reject/per-model tokens). Daily
+	// snapshots — never cost (cost stays subscription-only below).
+	for _, rec := range claudeCodeDailyTotals(records) {
+		for _, ms := range claudeCodeMetricSamples(rec, at) {
+			if err := sink.Emit(ctx, ms); err != nil {
+				return err
+			}
+		}
+	}
+	// Only subscription Claude Code spend is exclusive to this feed; API spend
+	// is already in usage_report (counting it here too would double-count the
+	// estimated stream). Emit COST only for customer_type="subscription".
+	for _, rec := range claudeCodeDailyTotals(subscription) {
+		for _, mb := range rec.ModelBreakdown {
+			if err := sink.Emit(ctx, claudeCodeSample(rec.Actor.ref(), mb, at)); err != nil {
+				return err
+			}
+		}
+	}
+	if cut {
+		return sink.Emit(ctx, s.cutReportFinding(claudeCodePath))
+	}
+	return nil
+}
+
+// fetchClaudeCode reads every record of one day. cut is true when max_pages ended the
+// list first.
+func (s *Source) fetchClaudeCode(ctx context.Context, day string) (records []claudeCodeRecord, cut bool, err error) {
 	page := ""
 	for i := 0; i < s.maxPages; i++ {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, false, ctx.Err()
 		}
 		var resp claudeCodeResponse
 		q := url.Values{}
@@ -431,70 +568,22 @@ func (s *Source) gatherClaudeCode(ctx context.Context, sink sdk.Sink) error {
 			q.Set("page", page)
 		}
 		if err := s.client.GetJSON(ctx, claudeCodePath, q, &resp); err != nil {
-			return err
+			return nil, false, err
 		}
-		occurred := parseTime(resp.dateOf(day))
-		for _, rec := range resp.Data {
-			at := parseTime(rec.Date)
-			if at.IsZero() {
-				at = occurred
-			}
-			// Productivity evidence (family #2): tool accept/reject + LOC/commits,
-			// emitted for EVERY developer regardless of billing source — it is ROI/
-			// governance data, not cost, so there is no double-count concern. The finding
-			// is the sealed AUDIT record (hashed detail); the MetricSamples below are the
-			// queryable read-model the Adoption dashboard aggregates. Both coexist.
-			if f, ok := claudeCodeProductivityFinding(rec, at); ok {
-				if err := sink.Emit(ctx, f); err != nil {
-					return err
-				}
-			}
-			// persist the per-developer/day productivity VALUES as adoption metrics
-			// (an internal design note (not shipped) accept-reject/per-model tokens). Daily
-			// snapshots — never cost (cost stays subscription-only below).
-			for _, ms := range claudeCodeMetricSamples(rec, at) {
-				if err := sink.Emit(ctx, ms); err != nil {
-					return err
-				}
-			}
-			// Shadow-auth detector: a developer whose Claude Code bills as
-			// customer_type=api runs on a personal/API key OUTSIDE the org
-			// subscription — identity/cost drift (seat attribution and spend
-			// governance ride an ungoverned key). The detector SIGNALS drift, never
-			// recon: the finding names the actor and day, no usage figures.
-			if s.shadowAuth && rec.CustomerType == "api" {
-				if f, ok := shadowAuthFinding(rec, at); ok {
-					if err := sink.Emit(ctx, f); err != nil {
-						return err
-					}
-				}
-			}
-			// Only subscription Claude Code spend is exclusive to this feed; API spend
-			// is already in usage_report (counting it here too would double-count the
-			// estimated stream). Emit COST only for customer_type="subscription".
-			if rec.CustomerType != "subscription" {
-				continue
-			}
-			for _, mb := range rec.ModelBreakdown {
-				if err := sink.Emit(ctx, claudeCodeSample(rec.Actor.ref(), mb, at)); err != nil {
-					return err
-				}
-			}
-		}
+		records = append(records, resp.Data...)
 		if !resp.HasMore || resp.NextPage == "" {
-			return nil
+			return records, false, nil
 		}
 		page = resp.NextPage
 	}
-	return nil
+	return records, true, nil
 }
 
-// dateOf returns a fallback occurred time for a claude_code page (the requested day),
-// used when a record omits its own date.
+// dateOf returns the start of the requested day, which is the date of its records.
 func (claudeCodeResponse) dateOf(day string) string { return day + "T00:00:00Z" }
 
 // claudeCodeSample builds an estimated CostSample for one actor's per-model Claude
-// Code spend. estimated_cost.amount is integer minor units (cents), so micro-USD is
+// Code spend. estimated_cost.amount is in minor units (cents), so micro-USD is
 // amount × 10_000. Tokens fold to the input total with the cache split
 // carried; the untiered cache-creation maps to the 5m (default) tier.
 func claudeCodeSample(actor string, mb claudeCodeModelSpan, at time.Time) model.CostSample {
@@ -504,7 +593,7 @@ func claudeCodeSample(actor string, mb claudeCodeModelSpan, at time.Time) model.
 		ModelRef:              mb.Model,
 		InputTokens:           t.Input + t.CacheRead + t.CacheCreation,
 		OutputTokens:          t.Output,
-		CostMicroUSD:          centsIntToMicroUSD(mb.EstimatedCost.Amount),
+		CostMicroUSD:          centsNumberToMicroUSD(mb.EstimatedCost.Amount),
 		OccurredAt:            at,
 		CacheReadTokens:       t.CacheRead,
 		CacheCreation5mTokens: t.CacheCreation,
@@ -514,13 +603,13 @@ func claudeCodeSample(actor string, mb claudeCodeModelSpan, at time.Time) model.
 	}
 }
 
-// centsIntToMicroUSD converts an integer minor-unit amount (cents) to micro-USD
-// (1 cent = 10_000 µUSD). A negative amount clamps to 0.
-func centsIntToMicroUSD(cents int64) int64 {
+// centsNumberToMicroUSD converts an amount in cents to micro-USD (1 cent = 10_000 µUSD),
+// rounded once. A negative amount clamps to 0.
+func centsNumberToMicroUSD(cents float64) int64 {
 	if cents < 0 {
 		return 0
 	}
-	return cents * 10_000
+	return int64(math.Round(cents * 10_000))
 }
 
 // firstNonEmpty returns the first non-empty string, or "".
@@ -600,10 +689,10 @@ func centsToMicroUSD(amount string) int64 {
 		return 0
 	}
 	cents, err := strconv.ParseFloat(amount, 64)
-	if err != nil || cents < 0 {
+	if err != nil {
 		return 0
 	}
-	return int64(math.Round(cents * 10_000))
+	return centsNumberToMicroUSD(cents)
 }
 
 // Close releases resources; this connector holds none.
@@ -635,10 +724,17 @@ func (s *Source) Snapshot(ctx context.Context) (modelprovider.Catalog, error) {
 	}
 
 	models, err := s.fetchModels(ctx)
-	if err != nil {
+	switch {
+	case err == nil:
+		cat.Models = models
+	case sf.Supports("admin") && refusedCredential(err):
+		// An Admin API key reads the organization, not /v1/models, which wants a
+		// workspace's key. The declared models stand in; the inventory below is what
+		// this key is for.
+		cat.Models = declaredCatalogModels()
+	default:
 		return modelprovider.Catalog{}, err
 	}
-	cat.Models = models
 
 	// The Admin API (keys/workspaces/external_keys/rate_limits) is a strict subset of
 	// surfaces (ANT2-01). Only read it where it applies.
@@ -668,6 +764,12 @@ func (s *Source) Snapshot(ctx context.Context) (modelprovider.Catalog, error) {
 		cat.RateLimits = rl
 	}
 	return cat, nil
+}
+
+// refusedCredential reports whether the vendor answered that this key may not do this.
+func refusedCredential(err error) bool {
+	var api *modelprovider.APIError
+	return errors.As(err, &api) && (api.Status == http.StatusUnauthorized || api.Status == http.StatusForbidden)
 }
 
 // declaredCatalogModels builds the offline model list from the declared ids.
@@ -705,8 +807,8 @@ func (s *Source) fetchModels(ctx context.Context) ([]modelprovider.Model, error)
 			mdl.MaxInputTokens = m.MaxInputTokens
 			if m.Capabilities != nil {
 				mdl.APICapabilities = &modelprovider.ModelCapabilities{
-					Batch:             m.Capabilities.Batch,
-					StructuredOutputs: m.Capabilities.StructuredOutputs,
+					Batch:             bool(m.Capabilities.Batch),
+					StructuredOutputs: bool(m.Capabilities.StructuredOutputs),
 					EffortLevels:      m.Capabilities.Effort,
 					ThinkingModes:     m.Capabilities.Thinking,
 					ContextManagement: m.Capabilities.ContextManagement,
@@ -742,7 +844,7 @@ func (s *Source) fetchKeys(ctx context.Context) ([]modelprovider.KeyRef, error) 
 		}
 		for _, k := range resp.Data {
 			out = append(out, modelprovider.KeyRef{
-				ID: k.ID, Name: k.Name, WorkspaceRef: k.WorkspaceID,
+				ID: k.ID, Name: k.Name, WorkspaceRef: firstNonEmpty(k.WorkspaceID, k.Scope.WorkspaceID),
 				Status: k.Status, Hint: k.PartialKeyHint, CreatedAt: parseTime(k.CreatedAt),
 				ExpiresAt: parseTime(k.ExpiresAt), CreatedBy: k.CreatedBy.ID,
 				PrincipalType: k.Principal.Type,

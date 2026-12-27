@@ -523,3 +523,36 @@ func TestNonMemberIsDeniedWithoutAHint(t *testing.T) {
 		t.Errorf("a non-member must be denied whether or not a hint is sent, got %q", dec.Verdict)
 	}
 }
+
+// hookPolicyAnswers are the ways the policy can refuse a call of an external tool, and whether
+// that refusal is the agent's: a policy somebody wrote refuses what it did, a policy that could
+// not be asked refuses everybody.
+var hookPolicyAnswers = map[string]struct {
+	answer auth.Decision
+	err    error
+	agent  string
+}{
+	"a written policy":         {answer: auth.Decision{Reason: "not here", Class: auth.ClassPolicy}, agent: "agent-a"},
+	"the platform's own":       {answer: auth.Decision{Reason: "never", Class: auth.ClassInvariant}},
+	"an evaluation that fails": {err: errors.New("the policy engine is down")},
+}
+
+// A refusal of a written policy names the agent the credential proves, so the circuit breaker of
+// Olivares AI Business counts it. The session is not named: only the caller says which it is.
+func TestACodexRefusalNamesTheAgentOnlyWhenAPolicyMadeIt(t *testing.T) {
+	for name, tc := range hookPolicyAnswers {
+		t.Run(name, func(t *testing.T) {
+			f := newCodexFixture(t)
+			f.dec.authr = codexAuthenticator{principal: auth.ScopedPrincipal(model.NewID(), "agent token", f.tenant, auth.RoleEditor).WithAgentIdentity("agent-a")}
+			f.dec.eval = hookSecretEvaluator(func(context.Context, auth.Request) (auth.Decision, error) { return tc.answer, tc.err })
+			req := codexReq(session.EventPreToolUse, "external-1", "call-1")
+			dec, err := f.dec.Decide(t.Context(), req, "bearer")
+			if err != nil || dec.Verdict != session.VerdictDeny {
+				t.Fatalf("decided %+v, err=%v; want a refusal", dec, err)
+			}
+			if finding, ok := session.DenyFinding(req, dec); !ok || finding.AgentRef != tc.agent || finding.SessionRef != "" {
+				t.Fatalf("finding = %+v, %v; want agent %q and no session", finding, ok, tc.agent)
+			}
+		})
+	}
+}

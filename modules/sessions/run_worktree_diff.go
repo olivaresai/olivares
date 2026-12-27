@@ -185,7 +185,7 @@ func worktreeStatusWord(letter string) string {
 func (m *Module) handleRunWorktreeDiff(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	cmp, err := m.worktreeDiffRange(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if errors.Is(err, errNoOwnWorktree) {
-		dto, ferr := m.folderDiff(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+		dto, ferr := m.folderDiff(r.Context(), mc, chi.URLParam(r, "ref"))
 		if ferr != nil {
 			writeRunErr(w, r, ferr)
 			return
@@ -198,6 +198,10 @@ func (m *Module) handleRunWorktreeDiff(w http.ResponseWriter, r *http.Request, m
 		return
 	}
 	defer cmp.ws.close()
+	if err := m.listsRunFolder(r.Context(), mc, cmp.ws); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	ctx := cmp.git.in(r.Context())
 	out, code, stderr, err := gitRun(ctx, cmp.repo(), "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", cmp.base, cmp.head)
 	if err != nil {

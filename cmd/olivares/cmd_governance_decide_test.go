@@ -23,6 +23,8 @@ type fakeApprovals struct {
 	mu        sync.Mutex
 	status    string
 	decisions []map[string]any
+	// closedByRestart is the engine's closed_by_restart.
+	closedByRestart bool
 }
 
 func newFakeApprovals(t *testing.T) *fakeApprovals {
@@ -34,7 +36,7 @@ func newFakeApprovals(t *testing.T) *fakeApprovals {
 		w.Header().Set("Content-Type", "application/json")
 		approval := func(approves int) map[string]any {
 			return map[string]any{"id": "apr-1", "action": "sessions.run.launch", "subject_ref": "workspace:ws-1",
-				"status": f.status, "risk_tier": "high", "required_approvals": 1, "approve_count": approves,
+				"status": f.status, "risk_tier": "high", "closed_by_restart": f.closedByRestart, "required_approvals": 1, "approve_count": approves,
 				"requested_by": "session:osn-1", "reason": "Launch claude in /srv/payroll (DLP label, read-write)"}
 		}
 		switch {
@@ -151,6 +153,20 @@ func TestApprovalsDecideSaysWhenNothingIsPending(t *testing.T) {
 	}
 	if strings.Contains(out, "REASON") || len(f.decisions) != 0 {
 		t.Fatalf("a decided request was shown or voted on: out=%q decisions=%v", out, f.decisions)
+	}
+}
+
+// TestApprovalsDecideSaysWhenARestartClosedTheRequest: a decision on a request that a restart
+// closed names the restart and what happens next, not a bare "canceled".
+func TestApprovalsDecideSaysWhenARestartClosedTheRequest(t *testing.T) {
+	f := newFakeApprovals(t)
+	f.status, f.closedByRestart = "canceled", true
+	_, _, err := execRoot(t, observeArgs(f.URL, "governance", "approvals", "approve", "apr-1", "--yes", "-o", "text")...)
+	if exitcode.From(err) != exitcode.Conflict || err == nil || !strings.HasPrefix(err.Error(), "The server restarted while approval apr-1 waited") {
+		t.Fatalf("err = %v (exit %d)", err, exitcode.From(err))
+	}
+	if len(f.decisions) != 0 {
+		t.Fatalf("a closed request was voted on: %v", f.decisions)
 	}
 }
 

@@ -15,9 +15,17 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 - `message` は人が読むための文面です。
 - `remedy` は任意です。人が対処できる失敗では、次に取る手順を 1 つ示します。内容は `code` だけで
   決まる固定の文面なので、失敗が運んだ内容を繰り返すことはありません。付け加えることのない
-  コードでは省かれます。1 つのコードは対処の手順で 2 つの場合を区別します。`role_ceiling` は、
+  コードでは省かれます。2 つのコードは対処の手順で場合を区別します。`role_ceiling` は、
   自分より上のロールの付与には表の手順で、自分より上のロールを持つ人への操作 (ロールの変更、
-  削除、パスワード、サインイン) には `remedy_key` `role_ceiling_person_above` で答えます。
+  削除、パスワード、サインイン、招待の新しいリンク) には `remedy_key` `role_ceiling_person_above` で答えます。
+  自分より上のロールを付与するグループへの操作 (人を外す、ロールの変更や解除、グループの削除) には
+  `remedy_key` `role_ceiling_group_above` で答えます。Olivares AI Business のディレクトリ同期が
+  ロールを決める人については、新しいパスワードやアカウントへのリンクには組織のオーナーが必要で、
+  ほかの管理者には `remedy_key` `role_ceiling_directory` で答えます。
+  `forbidden` は表に手順がありませんが、サーバーの前にあるリバースプロキシのためにコンソールの
+  要求が拒否されたときは手順を示します。サーバーがそのプロキシを信頼していない場合は `remedy_key`
+  `proxy_not_trusted`、ブラウザーで開いたアドレスをプロキシが渡していない場合は
+  `proxy_address_missing` です。プロキシのアドレスはサーバーのログに記録され、応答には含まれません。
 - `edition` はエディションによる拒否 (`edition_required`、`business_required`、その他の人をエディションへ
   案内するコード) に含まれ、拒否されたものを含むエディション (`engineer`、`business`、`enterprise`
   のいずれか) を示します。`edition_required` では、`capability` が拒否された機能の安定したキーです。
@@ -62,6 +70,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `audit_failed` |  |
 | `audit_filter_unavailable` |  |
 | `audit_spool_full` |  |
+| `auth_busy` | Wait a moment, then try again. |
 | `authority_expired` |  |
 | `authority_unavailable` |  |
 | `bad_request` | Correct what the message names, then send the request again. |
@@ -72,6 +81,8 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
 | `caep_requires_business` | Available in Olivares AI Business: https://olivares.ai/pricing |
+| `callback_failed` |  |
+| `callback_not_ready` |  |
 | `cannot_change_own_role` | Ask another administrator to change it. |
 | `cannot_remove_self` | Ask another administrator to remove your account. |
 | `cannot_reset_own_password` | Change your own password from the Account menu (Change password), with the one you have now. |
@@ -87,6 +98,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `checkpoint_delayed` |  |
 | `checkpoint_failed` |  |
 | `checkpoint_files_gone` |  |
+| `checkpoint_key_unavailable` |  |
 | `checkpoint_not_found` |  |
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
@@ -133,6 +145,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
 | `group_origin_read_only` |  |
+| `head_mismatch` |  |
 | `head_unreadable` |  |
 | `host_account_name_invalid` | Choose another account name: lowercase letters, digits, _ and -, not a system account. |
 | `host_admin_busy` | Wait for the request in progress to finish, then reload the page. |
@@ -206,6 +219,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `not_found` |  |
 | `not_implemented` |  |
 | `not_leader` |  |
+| `not_mergeable` |  |
 | `not_running` |  |
 | `not_started` |  |
 | `not_stopped` |  |
@@ -263,9 +277,11 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `retention_period` |  |
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
+| `rights_data_unavailable` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
 | `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
+| `routing_policy_off` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
 | `runtime_credential_refused` |  |
@@ -339,6 +355,8 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `user_cap_requires_enterprise` |  |
 | `vault_no_totp` |  |
 | `version_conflict` |  |
+| `voice_provider_not_supported` |  |
+| `voice_provider_unavailable` |  |
 | `weak_password` | Choose a longer password. |
 | `webauthn_relying_party_unusable` |  |
 | `webauthn_verification_failed` |  |

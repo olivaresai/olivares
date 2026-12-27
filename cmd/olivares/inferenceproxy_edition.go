@@ -55,9 +55,9 @@ func refuseInferenceProxyBelowEdition(eng *engine, log *slog.Logger) {
 // serveEditionListener serves an edition's listener like serveHTTP, except that the stop its
 // edition watcher makes (lapsed set, then Shutdown) is not reported as a listener failure: the
 // engine keeps serving everything else.
-func serveEditionListener(srv *http.Server, lis net.Listener, insecure bool, log *slog.Logger, errCh chan<- error, lapsed *atomic.Bool) {
+func serveEditionListener(srv *http.Server, lis net.Listener, insecure bool, errCh chan<- error, lapsed *atomic.Bool) {
 	own := make(chan error, 1)
-	serveHTTP(srv, lis, insecure, log, own)
+	serveHTTP(srv, lis, insecure, own)
 	if err := <-own; !lapsed.Load() || !errors.Is(err, http.ErrServerClosed) {
 		errCh <- err
 	}

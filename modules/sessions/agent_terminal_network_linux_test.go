@@ -304,7 +304,7 @@ func (n orgNetwork) work(branch string) string {
 		"echo net=re\"\"ached; " +
 		// The host's own loopback, directly, through the gateway, and through the proxy.
 		"for h in " + loopHost + " 169.254.1.2; do timeout 5 bash -c \"exec 3<>/dev/tcp/$h/" + loopPort + "\" 2>/dev/null && echo loop=re\"\"ached; done; " +
-		"curl -sf -o /dev/null --max-time 5 http://" + n.hostLoopback + "/ && echo loop=re\"\"ached; " +
+		"curl -sf -o /dev/null --max-time 5 --noproxy '' http://" + n.hostLoopback + "/ && echo loop=re\"\"ached; " +
 		"echo work=fin\"\"ished"
 }
 

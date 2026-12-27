@@ -175,7 +175,11 @@ func TestTokenExchangeEndpoint(t *testing.T) {
 
 // registeredAgent answers the agent lifecycle check as the governance module does for an
 // active agent that the subject sponsors: launchAgent passes, any other reference is refused.
-type registeredAgent struct{}
+// stopped is why launchAgent may not act, and unread that nobody could look.
+type registeredAgent struct {
+	stopped string
+	unread  error
+}
 
 const launchAgent = "agent:launch"
 
@@ -184,6 +188,14 @@ func (registeredAgent) CheckAgentForExchange(_ context.Context, _ model.TenantID
 		return errors.New("no such agent")
 	}
 	return nil
+}
+
+func (a registeredAgent) AgentStanding(_ context.Context, _ model.TenantID, agentRef string, _ []string) (registered bool, stopped string, err error) {
+	return agentRef == launchAgent, a.stopped, a.unread
+}
+
+func (registeredAgent) AgentStopped(context.Context, model.TenantID, string) (why string, err error) {
+	return "", nil
 }
 
 // TestTokenExchangeEditions places each exchange by what it asks. A person's own token
@@ -425,6 +437,33 @@ func TestTokenExchangeThisServerIsItsOrigin(t *testing.T) {
 			}
 			if audiences := minted.Audiences(); len(audiences) != 0 {
 				t.Errorf("%s minted a token with the audiences %q, want none", tc.name, audiences)
+			}
+		})
+	}
+}
+
+// TestTokenExchangeSaysWhyAnAgentIsRefused: the endpoint answers with the reason, which the
+// console shows to who launches a session as the agent. A lifecycle that could not be read is an
+// outage, to be tried again, and its cause is told to nobody.
+func TestTokenExchangeSaysWhyAnAgentIsRefused(t *testing.T) {
+	h, subject := exchangeSubject(t, license.EditionBusiness, "")
+	for _, tc := range []struct {
+		name       string
+		lifecycle  registeredAgent
+		status     int
+		code, says string
+	}{
+		{
+			"stopped", registeredAgent{stopped: "is quarantined"}, http.StatusForbidden, "agent_blocked",
+			`auth: agent identity blocked or invalid for delegation: agent "` + launchAgent + `" is quarantined`,
+		},
+		{"unread", registeredAgent{unread: errors.New("disk 7 is gone")}, http.StatusServiceUnavailable, "temporarily_unavailable", "internal error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h.authr.SetAgentLifecycleChecker(tc.lifecycle)
+			r := h.exchangeAt("http://example.com/v1/auth/token-exchange", false, subject, exchangeForm(subject, "requested_actor", launchAgent))
+			if r.code != tc.status || r.body["error"] != tc.code || r.body["error_description"] != tc.says {
+				t.Errorf("the exchange = %d %s, want %d %s: %s", r.code, r.raw, tc.status, tc.code, tc.says)
 			}
 		})
 	}

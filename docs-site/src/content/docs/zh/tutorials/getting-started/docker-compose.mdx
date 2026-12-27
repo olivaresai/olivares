@@ -18,8 +18,8 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 针对二进制端到端验证过的流程相同。
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.5">
-在生产环境部署前，请先校验已发布的 Olivares AI `1.0.5` 容器镜像与摘要。
+<Aside type="note" title="Olivares AI 1.0.6">
+在生产环境部署前，请先校验已发布的 Olivares AI `1.0.6` 容器镜像与摘要。
 </Aside>
 {/* /release */}
 
@@ -37,7 +37,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
 
-   `printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
+   `printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
    你按设计会得到：
 
@@ -87,6 +87,8 @@ token——正在运行的引擎会立即接受它，而先前的 token 随即�
 docker compose -f deploy/compose/docker-compose.yml exec olivares \
   olivares first-boot --new-token
 ```
+
+你也可以在首次启动之前[自行设定 setup token](/zh/how-to/docker-deployment/#自行设定-setup-token)。
 </Aside>
 
 <Aside type="tip" title="四条命令，以及为什么每条都需要 `-f`">
@@ -107,6 +109,9 @@ docker compose -f deploy/compose/docker-compose.yml down
 （容器的命令是 `serve`），`quickstart` 会在容器内再启动第二个引擎。
 </Aside>
 
+
+如果由容器中的反向代理终止 TLS（例如在托管平台上），请用 `docker-compose.proxy.yml` 代替
+`docker-compose.yml`：参见[代理在容器中运行](/zh/how-to/docker-deployment/#代理在容器中运行)。
 
 ## 2. 接入数据源
 

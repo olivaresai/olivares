@@ -39,9 +39,29 @@ type recordingPublisher struct {
 	changeErr        error
 	changeCallers    []gitpublish.Caller
 	changeWorkspaces []model.ID
+	// checkErr refuses what is checked before a person is asked; checked
+	// records each check, checkedBy who asked it.
+	checkErr  error
+	checked   []string
+	checkedBy []gitpublish.Caller
 }
 
 func (r *recordingPublisher) PublicationBudget() time.Duration { return r.budget }
+
+func (r *recordingPublisher) CheckPush(_ context.Context, c gitpublish.Caller, ws model.ID, in gitpublish.PushInput) error {
+	return r.check(c, ws.String()+" "+in.Ref+" "+in.Commit+" "+in.Proposal.CredentialBinding)
+}
+
+func (r *recordingPublisher) CheckPullRequest(_ context.Context, c gitpublish.Caller, ws model.ID, in gitpublish.PullRequestInput) error {
+	return r.check(c, ws.String()+" "+in.HeadRef+" "+in.Commit+" "+in.Proposal.CredentialBinding)
+}
+
+func (r *recordingPublisher) check(c gitpublish.Caller, what string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.checked, r.checkedBy = append(r.checked, what), append(r.checkedBy, c)
+	return r.checkErr
+}
 
 // PushChanges and PullRequestChanges answer the paths the test names and
 // record who asked and in which workspace.
@@ -436,21 +456,57 @@ func TestSessionPublishProposalWaitsForAPersonThenPublishesAsTheLauncher(t *test
 		t.Fatalf("the launcher is not admitted for a push: %v", err)
 	}
 
-	// Through the engine's own gitpublish module the approved request runs as
-	// the launcher: its answer is the module's, never runtime_credential_refused.
+	// The engine's own gitpublish module reads the request as the launcher
+	// before a person is asked: its answer is the module's, never
+	// runtime_credential_refused, and nobody is asked for what it refuses.
 	h.publisher = real
-	answer = call(publishPushTool, map[string]any{"target_id": target, "ref": "refs/heads/olivares/real", "commit": commit, "tree": tree})
-	decide(pending("gitpublish.push").ID, "approve")
-	got = <-answer
+	got = <-call(publishPushTool, map[string]any{"target_id": target, "ref": "refs/heads/olivares/real", "commit": commit, "tree": tree})
 	body, _ = got["body"].(map[string]any)
 	refusal, _ = body["error"].(map[string]any)
 	if refusal["code"] != "not_found" {
 		t.Fatalf("real module answered %v, want not_found for a target that does not exist", got)
 	}
+	if items, _, _ := eng.engineApprovals.List(ctx, tenant, "gitpublish.push", "pending", ""); len(items) != 0 {
+		t.Fatalf("a refused request was queued: %+v", items)
+	}
+
+	// A commit that gives a credential goes back to the agent, which can rewrite
+	// it. The request a person would read says nothing of it, so nobody is asked.
+	h.publisher = publisher
+	module.mu.Lock()
+	module.checked, module.checkedBy = nil, nil
+	module.checkErr = &gitpublish.Error{Code: "secret_detected", Status: http.StatusForbidden, Path: "config/app.env", Class: "secret.credential"}
+	module.mu.Unlock()
+	for tool, args := range map[string]map[string]any{
+		publishPushTool:        {"target_id": target, "ref": "refs/heads/olivares/secret", "commit": commit, "tree": tree},
+		publishPullRequestTool: {"target_id": target, "head_ref": "olivares/secret", "base": "main", "commit": commit, "title": "Agent change"},
+	} {
+		waited := len(waits)
+		got = <-call(tool, args)
+		body, _ = got["body"].(map[string]any)
+		refusal, _ = body["error"].(map[string]any)
+		if got["http_status"] != float64(http.StatusForbidden) || refusal["code"] != "secret_detected" || body["path"] != "config/app.env" || module.count() != 1 {
+			t.Fatalf("%s of a credential = %v, published %d", tool, got, module.count())
+		}
+		if len(waits) != waited {
+			t.Fatalf("%s of a credential waited for a person", tool)
+		}
+	}
+	module.mu.Lock()
+	module.checkErr = nil
+	checked, checkedBy := module.checked, module.checkedBy
+	module.mu.Unlock()
+	if len(checked) != 2 || !strings.HasPrefix(checked[0], workspace.ID.String()+" ") {
+		t.Fatalf("checked %q, want each request once in the session's workspace", checked)
+	}
+	for _, c := range checkedBy {
+		if ref, ok := c.Principal.Ref(); !ok || ref != wantRef || c.Principal.SessionIdentity != "" || c.Tenant != tenant {
+			t.Fatalf("checked as %+v, want the launcher's exact credential", c.Principal)
+		}
+	}
 
 	// The session ends after the approval: nothing publishes, and the approval
 	// is left unspent.
-	h.publisher = publisher
 	var endedRef string
 	spendFirst = func(ref string) {
 		endedRef = ref
@@ -481,10 +537,14 @@ func TestSessionPublishProposalWaitsForAPersonThenPublishesAsTheLauncher(t *test
 
 	// A launcher that cannot be read for a reason other than an ended session
 	// is the service's failure, not the session's end: the approval stays unspent.
+	// It is read before a person is asked, and again after the decision.
 	var faultRef string
 	spendFirst = func(ref string) { faultRef = ref; approveOnWait(ref) }
 	faulty := publisher
-	faulty.launcher = func(context.Context, auth.Principal) (auth.Principal, error) {
+	faulty.launcher = func(ctx context.Context, p auth.Principal) (auth.Principal, error) {
+		if faultRef == "" {
+			return issuer.LauncherForRun(ctx, p)
+		}
 		return auth.Principal{}, errors.New("store fault")
 	}
 	h.publisher = faulty
@@ -500,7 +560,8 @@ func TestSessionPublishProposalWaitsForAPersonThenPublishesAsTheLauncher(t *test
 
 	// A decision read as the wait window closes is carried out: the launcher
 	// and the spend do not run on the ended wait.
-	spendFirst = approveOnWait
+	asked := false
+	spendFirst = func(ref string) { asked = true; approveOnWait(ref) }
 	late := publisher
 	var endWindow context.CancelFunc
 	late.beginCall = func(ctx context.Context, _ auth.Principal) (context.Context, func(), error) {
@@ -508,7 +569,9 @@ func TestSessionPublishProposalWaitsForAPersonThenPublishesAsTheLauncher(t *test
 		return ctx, endWindow, nil
 	}
 	late.launcher = func(ctx context.Context, p auth.Principal) (auth.Principal, error) {
-		endWindow()
+		if asked {
+			endWindow()
+		}
 		return issuer.LauncherForRun(ctx, p)
 	}
 	h.publisher = late

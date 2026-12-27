@@ -3,7 +3,16 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sessionToken } from './live-session'
@@ -243,10 +252,17 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
     await expect(
       dialog.getByRole('button', { name: 'Edit', exact: true }),
     ).toBeVisible()
-    const downloadEvent = page.waitForEvent('download')
-    await dialog.getByRole('button', { name: 'Download', exact: true }).click()
-    const download = await downloadEvent
-    expect(readFileSync((await download.path())!, 'utf8')).toBe(
+    // The dialog's viewer pane is narrower than 44rem, so Download lives under More actions.
+    await expect(
+      dialog.getByRole('button', { name: 'Download', exact: true }),
+    ).toBeHidden()
+    const narrowDownloadEvent = page.waitForEvent('download')
+    await dialog
+      .getByRole('button', { name: 'More actions', exact: true })
+      .click()
+    await page.getByRole('menuitem', { name: 'Download', exact: true }).click()
+    const narrowDownload = await narrowDownloadEvent
+    expect(readFileSync((await narrowDownload.path())!, 'utf8')).toBe(
       'Saved from the console.',
     )
     await dialog.getByTestId('upload-input').setInputFiles({
@@ -257,13 +273,32 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
     await expect(
       dialog.getByText('uploaded.txt', { exact: true }),
     ).toBeVisible()
-    await page.goto(`/workspace?workspace=${encodeURIComponent(ref)}`)
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto(
+      `/workspace?workspace=${encodeURIComponent(ref)}&file=created.txt`,
+    )
     await expect(
       page.getByRole('heading', { name: 'Workspace', exact: true }),
     ).toBeVisible()
     await expect(
       page.getByRole('treeitem', { name: 'created.txt', exact: true }),
     ).toBeVisible()
+    // On a wide viewer (>= 44rem), Download is shown as a toolbar button and More actions is hidden.
+    await expect(
+      page.getByRole('button', { name: 'More actions', exact: true }),
+    ).toBeHidden()
+    const wideDownloadButton = page.getByRole('button', {
+      name: 'Download',
+      exact: true,
+    })
+    await expect(wideDownloadButton).toBeVisible()
+    const wideDownloadEvent = page.waitForEvent('download')
+    await wideDownloadButton.click()
+    const wideDownload = await wideDownloadEvent
+    expect(readFileSync((await wideDownload.path())!, 'utf8')).toBe(
+      'Saved from the console.',
+    )
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.keyboard.press('Control+Alt+p')
     await page.getByRole('combobox', { name: 'Go to file' }).fill('README')
     await expect(
@@ -396,6 +431,125 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
       JSON.stringify(resultWidth),
     ).toBe(true)
     await page.keyboard.press('Escape')
+  } finally {
+    if (ref && headers) {
+      const deleted = await page.request.delete(
+        `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`,
+        { headers },
+      )
+      expect
+        .soft(deleted.ok(), `cleanup workspace: HTTP ${deleted.status()}`)
+        .toBe(true)
+    }
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+// Delete and Move act on the entry the file view shows. A symbolic link is the link, never
+// the file it leads to, and a name that ends in a space is that name, beside the file whose
+// name has none. It runs on the engine the journey above set up, as its administrator.
+test('workspace files: Delete and Move act on the entry shown', async ({
+  page,
+}) => {
+  test.skip(!setupToken, 'Run via scripts/web-e2e.sh with a fresh engine')
+  test.setTimeout(120_000)
+  page.setDefaultTimeout(10_000)
+  const folder = mkdtempSync(join(tmpdir(), 'olivares-workspace-entry-'))
+  const at = (name: string) => join(folder, name)
+  let ref = ''
+  let headers: Record<string, string> | undefined
+  try {
+    writeFileSync(at('2026.log'), 'important-2026-data\n')
+    symlinkSync('2026.log', at('latest.log'))
+    symlinkSync('2026.log', at('current.log'))
+    for (const name of ['a.txt', 'b.txt']) {
+      writeFileSync(at(name), `real ${name}\n`)
+      writeFileSync(at(`${name} `), `spaced ${name}\n`)
+    }
+
+    await page.goto('/login')
+    await page.locator('#email').fill('admin@example.com')
+    await page.locator('#password').fill(PASSWORD)
+    await page.getByRole('button', { name: /^sign in$/i }).click()
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'))
+    const token = await sessionToken(page)
+    const who = await page.request.get('/v1/auth/whoami', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(who.ok()).toBe(true)
+    const tenant = (await who.json()).grants[0].tenant as string
+    headers = { Authorization: `Bearer ${token}`, 'X-Olivares-Tenant': tenant }
+    const registered = await page.request.post('/v1/m/sessions/workspaces', {
+      headers,
+      data: {
+        name: 'Entry actions fixture',
+        root_path: folder,
+        mount_mode: 'rw',
+        dlp_mode: 'off',
+      },
+    })
+    expect(registered.ok()).toBe(true)
+    ref = (await registered.json()).workspace_ref as string
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const openEntry = async (name: string, shows: string) => {
+      await page.goto(
+        `/workspace?workspace=${encodeURIComponent(ref)}&file=${encodeURIComponent(name)}`,
+      )
+      await expect(page.locator('.cm-content')).toContainText(shows)
+    }
+    const gone = (name: string) =>
+      expect
+        .poll(() => lstatSync(at(name), { throwIfNoEntry: false }))
+        .toBeUndefined()
+    // The file view shows Move and Delete in its toolbar where it has room for them, and
+    // under More actions where it has not: the step takes the one this width gives.
+    const act = async (name: string) => {
+      const inToolbar = page.getByRole('button', { name, exact: true })
+      const more = page.getByRole('button', {
+        name: 'More actions',
+        exact: true,
+      })
+      await expect(inToolbar.or(more)).toBeVisible()
+      if (await more.isVisible()) {
+        await more.click()
+        await page.getByRole('menuitem', { name, exact: true }).click()
+      } else {
+        await inToolbar.click()
+      }
+    }
+    const deleteEntry = async (name: string, shows: string) => {
+      await openEntry(name, shows)
+      await act('Delete')
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Delete', exact: true })
+        .click()
+      await gone(name)
+    }
+    const moveEntry = async (name: string, shows: string, to: string) => {
+      await openEntry(name, shows)
+      await act('Move / rename')
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('textbox').fill(to)
+      await dialog.getByRole('button', { name: /Move/ }).click()
+      await gone(name)
+    }
+
+    await deleteEntry('latest.log', 'important-2026-data')
+    expect(readFileSync(at('2026.log'), 'utf8')).toBe('important-2026-data\n')
+    await moveEntry('current.log', 'important-2026-data', 'renamed.log')
+    expect(lstatSync(at('renamed.log')).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(at('renamed.log'))).toBe('2026.log')
+    expect(lstatSync(at('2026.log')).isFile()).toBe(true)
+    expect(readFileSync(at('2026.log'), 'utf8')).toBe('important-2026-data\n')
+
+    await deleteEntry('a.txt ', 'spaced a.txt')
+    expect(readFileSync(at('a.txt'), 'utf8')).toBe('real a.txt\n')
+    await moveEntry('b.txt ', 'spaced b.txt', 'b-moved.txt')
+    expect(readFileSync(at('b-moved.txt'), 'utf8')).toBe('spaced b.txt\n')
+    expect(readFileSync(at('b.txt'), 'utf8')).toBe('real b.txt\n')
+    expect(existsSync(at('b.txt '))).toBe(false)
   } finally {
     if (ref && headers) {
       const deleted = await page.request.delete(

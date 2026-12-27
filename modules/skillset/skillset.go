@@ -28,7 +28,8 @@ const (
 	MaxMembers         = 128
 	MaxSelectedMembers = 64
 	// MaxSelectionGroups bounds the agent groups one launch names: an agent
-	// belongs to few groups, and a larger list is refused, never truncated.
+	// belongs to few groups, and a larger list is refused, never truncated. The groups
+	// of a person are bounded by MaxSelectedMembers: each one brings a skill at least.
 	MaxSelectionGroups = 16
 )
 

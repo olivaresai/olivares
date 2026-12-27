@@ -43,9 +43,9 @@ type AgentDTO struct {
 type AgentInput struct {
 	Name        string         `json:"name"`
 	Kind        string         `json:"kind"`
-	ExternalID  string         `json:"external_id"`
+	ExternalID  *string        `json:"external_id"`
 	Status      string         `json:"status"`
-	IdentityID  string         `json:"identity_id"`
+	IdentityID  *string        `json:"identity_id"`
 	WorkspaceID string         `json:"workspace_id"`
 	Labels      map[string]any `json:"labels"`
 	Metadata    map[string]any `json:"metadata"`
@@ -61,15 +61,15 @@ func toAgentDTO(a model.Agent) AgentDTO {
 	}
 }
 
+// apply replaces the agent's fields with the input's; applyBinding says which it keeps.
 func (in AgentInput) apply(a *model.Agent) {
 	a.Name = in.Name
 	a.Kind = in.Kind
-	a.ExternalID = in.ExternalID
 	a.Status = model.LifecycleStatus(in.Status)
 	if a.Status == "" {
 		a.Status = model.StatusActive
 	}
-	a.IdentityID = model.ID(in.IdentityID)
+	in.applyBinding(a)
 	a.WorkspaceID = model.ID(in.WorkspaceID)
 	a.Labels = in.Labels
 	a.Metadata = in.Metadata
@@ -371,11 +371,17 @@ type KeyInfo struct {
 	Origin      string `json:"origin,omitempty"`
 	Source      string `json:"source,omitempty"`
 	Present     bool   `json:"present,omitempty"`
+	// Lost, on a sealer, says the start found its key file empty, cut short or gone while
+	// the store keeps values sealed under it: LostSealed of them (-1: not counted), which
+	// cannot be opened, and Recover is the command, run on the server, that starts over.
+	Lost       bool   `json:"lost,omitempty"`
+	LostSealed int    `json:"lost_sealed,omitempty"`
+	Recover    string `json:"recover,omitempty"`
 }
 
 // MarshalJSON keeps the heterogeneous key list least-disclosing. In
 // particular, a symmetric-sealer entry contains ONLY purpose/source/present,
-// including present=false, while signing-key entries retain explicit empty
+// including present=false, and lost/lost_sealed/recover when the start found its key lost, while signing-key entries retain explicit empty
 // custody fields where the creation time or KEK is genuinely unknown.
 func (k KeyInfo) MarshalJSON() ([]byte, error) {
 	switch {
@@ -390,15 +396,21 @@ func (k KeyInfo) MarshalJSON() ([]byte, error) {
 			PublicKey   string `json:"public_key,omitempty"`
 			Fingerprint string `json:"fingerprint,omitempty"`
 		}{k.Purpose, k.Algorithm, k.Present, k.CustodyMode, k.PublicKey, k.Fingerprint})
-	case k.Source != "" || k.Purpose == "eventing" || k.Purpose == "sso" || k.Purpose == "secret-store":
+	case k.Source != "" || k.Purpose == "eventing" || k.Purpose == "sso" || k.Purpose == "secret-store" || k.Purpose == "totp":
 		return json.Marshal(struct {
-			Purpose string `json:"purpose"`
-			Source  string `json:"source"`
-			Present bool   `json:"present"`
+			Purpose    string `json:"purpose"`
+			Source     string `json:"source"`
+			Present    bool   `json:"present"`
+			Lost       bool   `json:"lost,omitempty"`
+			LostSealed int    `json:"lost_sealed,omitempty"`
+			Recover    string `json:"recover,omitempty"`
 		}{
-			Purpose: k.Purpose,
-			Source:  k.Source,
-			Present: k.Present,
+			Purpose:    k.Purpose,
+			Source:     k.Source,
+			Present:    k.Present,
+			Lost:       k.Lost,
+			LostSealed: k.LostSealed,
+			Recover:    k.Recover,
 		})
 	case k.Purpose == "license":
 		return json.Marshal(struct {
@@ -439,6 +451,9 @@ type healthSummaryDTO struct {
 	Healthy     bool   `json:"healthy"`
 	Ready       bool   `json:"ready"`
 	StoreEngine string `json:"store_engine"`
+	// Database is what the last check of the server's own database file found, with what it
+	// reported; healthy is false while it is damaged. Absent when the server keeps no such file.
+	Database *databaseStateDTO `json:"database,omitempty"`
 	// ConnectorsAvailable is the size of the connector CATALOG — the kinds this
 	// build knows how to wire. It is a property of the BINARY, not of the
 	// deployment: a clean install offers a hundred kinds with none configured.

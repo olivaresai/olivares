@@ -325,6 +325,28 @@ for api_label, api_script in (("install.sh", install), ("install-bootstrap.sh", 
     assert fail_res.returncode == 1 and "--version MAJOR.MINOR.PATCH" in fail_res.stderr, (api_label, fail_res.stderr)
     print(f"ok - {api_label} honors explicit OLIVARES_GITHUB_API_URL with tag-bound verification")
 
+# Without root it installs for that person alone, and offers the package only where root would get it.
+if os.geteuid() != 0 and not os.access("/usr/local/bin", os.W_OK):
+    zypperbin = era / "zypper-bin"
+    zypperbin.mkdir()
+    for tool in ("zypper", "rpm"):
+        (zypperbin / tool).write_text("#!/bin/sh\nexit 1\n")
+        (zypperbin / tool).chmod(0o755)
+    for version_id, offered in (("16.0", True), ("16.1", False)):
+        leap = era / f"leap-{version_id}"
+        (leap / "etc/zypp/repos.d").mkdir(parents=True)
+        (leap / "home").mkdir()
+        (leap / "etc/os-release").write_text(f'ID="opensuse-leap"\nVERSION_ID="{version_id}"\n')
+        leap_env = dict(os.environ, PATH=f"{zypperbin}:{fakebin}:/usr/bin:/bin", HOME=str(leap / "home"), CI="0",
+                        OLIVARES_NONINTERACTIVE="0", OLIVARES_VERSION="", OLIVARES_COSIGN="", OLIVARES_GITHUB_API_URL="",
+                        OLIVARES_OS="linux", OLIVARES_ARCH="amd64", OLIVARES_GITHUB_URL="https://fixture.invalid",
+                        OLIVARES_TEST_SYSROOT=str(leap), ERA_FIXTURE=str(fixture), ERA_URL_LOG=str(leap / "urls"),
+                        ERA_LATEST="1.1.0", ERA_EXPECT_TAG="1.1.0", ERA_COSIGN_LOG=str(leap / "cosign"))
+        result = subprocess.run(["/bin/sh", str(install)], env=leap_env, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0 and (leap / "home/.local/bin/olivares").is_file(), (version_id, result.stdout, result.stderr)
+        assert ("for a system-wide zypper package" in result.stdout) == offered, (version_id, result.stdout)
+    print("ok - without root the zypper package is offered on a listed openSUSE and not beside it")
+
 # A pin is required only when automation requests it explicitly, not because the
 # person's one-line installer arrives on stdin through a pipe.
 for variable, value in (("CI", "1"), ("CI", "true"), ("OLIVARES_NONINTERACTIVE", "1")):
@@ -466,10 +488,13 @@ userns_host() { # userns_host <sysctl value or -> <apparmor fs: yes|no>
   rm -rf "$sysroot"; mkdir -p "$sysroot/proc/sys/kernel" "$sysroot/etc/apparmor.d"
   [ "$1" = - ] || printf '%s\n' "$1" >"$sysroot/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
   [ "$2" = no ] || mkdir -p "$sysroot/sys/kernel/security/apparmor"
+  mkdir -p "$sysroot/etc/apt"
+  printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$sysroot/etc/os-release"
 }
 aptbin="$scratch/apt-bin"; mkdir -p "$aptbin"
-printf '#!/bin/sh\nexit 0\n' >"$aptbin/apt-get"
-chmod 0755 "$aptbin/apt-get"
+for tool in apt-get sudo; do printf '#!/bin/sh\nexit 0\n' >"$aptbin/$tool"; done
+printf '#!/bin/sh\nexit 1\n' >"$aptbin/dpkg" # owns no path
+chmod 0755 "$aptbin/apt-get" "$aptbin/sudo" "$aptbin/dpkg"
 noaptbin="$scratch/no-apt-bin"; mkdir -p "$noaptbin"
 python3 - "$noaptbin" <<'PYNOAPT'
 import os, pathlib, shutil, sys
@@ -489,19 +514,21 @@ userbin="$scratch/home/.local/bin"; mkdir -p "$userbin"
 userns_host 1 yes
 expect_rc 1 "a host that restricts user namespaces stops before installing into the user's own directory" userns_install "$userbin"
 grep -Fq 'nothing was installed' "$scratch/err"
-grep -Fq 'Recommended: install the signed .deb package with its AppArmor profile:' "$scratch/err"
-grep -Fq 'curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh' "$scratch/err"
-grep -Fq 'Manual APT fallback (OpenPGP key fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8):' "$scratch/err"
-grep -Fq "sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares" "$scratch/err"
-grep -Fq 'Or install as root with --bindir /usr/local/bin (a root-only directory) to use --apparmor-step.' "$scratch/err"
-grep -Fq "No AppArmor profile is offered for $userbin/olivares" "$scratch/err"
+# One next step, on a line of its own, and nothing after it.
+one_next_step() { # one_next_step <command line>: stderr is the reason and that command
+  [ "$(wc -l <"$scratch/err")" -eq 2 ] && [ "$(tail -n 1 "$scratch/err")" = "  $1" ] || {
+    printf 'the refusal is not one reason and one command (%s):\n' "$1" >&2; cat "$scratch/err" >&2; exit 1
+  }
+}
+one_next_step 'curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh'
+case_ok "a restricted host gets one reason and one command"
 if grep -Fq '—' "$scratch/err"; then
   printf 'AppArmor refusal must not contain em-dashes:\n' >&2; cat "$scratch/err" >&2; exit 1
 fi
 if grep -Eq 'apparmor_parser|sudo tee' "$scratch/err"; then
   printf 'the installer offered a profile for a binary its user can overwrite:\n' >&2; cat "$scratch/err" >&2; exit 1
 fi
-case_ok "a binary its user can overwrite is offered no profile: the .deb or an install as root"
+case_ok "a binary its user can overwrite is offered no profile"
 expect_rc 1 "a restricted host without apt-get prints the install link instead of apt commands" \
   env PATH="$noaptbin" OLIVARES_OS=linux OLIVARES_ARCH=amd64 OLIVARES_TEST_SYSROOT="$sysroot" \
   /bin/sh "$rendered" --bindir "$userbin" --dry-run
@@ -524,11 +551,11 @@ DEBPROFILE
 expect_rc 1 "rerunning the installer after the .deb is installed names /usr/bin/olivares instead of setup steps" \
   userns_install "$userbin"
 grep -Fq 'already installed from the .deb package at /usr/bin/olivares' "$scratch/err"
-grep -Fq 'sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares' "$scratch/err"
+grep -Fqx '  sudo apt update && sudo apt install -y olivares' "$scratch/err"
 if grep -Fq 'olivares.sources' "$scratch/err"; then
   printf 'rerun after .deb install reprinted initial apt repository setup:\n' >&2; cat "$scratch/err" >&2; exit 1
 fi
-case_ok "rerun after .deb install points to the installed package and doctor"
+case_ok "rerun after .deb install points to the installed package and its upgrade"
 rm -f "$sysroot/usr/bin/olivares" "$sysroot/etc/apparmor.d/usr.bin.olivares"
 expect_rc 1 "--apparmor-step refuses a path its user can change" /bin/sh "$rendered" --apparmor-step "$userbin/olivares"
 grep -Fq "no AppArmor profile is offered for $userbin/olivares" "$scratch/err"
@@ -557,10 +584,7 @@ if ! step="$(/bin/sh "$rendered" --apparmor-step /usr/local/bin/olivares 2>"$scr
 fi
 expect_rc 1 "a host that restricts user namespaces stops before installing into a directory only root can write" userns_install
 grep -Fq 'nothing was installed' "$scratch/err"
-grep -Fq 'Recommended: install the signed .deb package with its AppArmor profile:' "$scratch/err"
-grep -Fq 'curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh' "$scratch/err"
-grep -Fq 'Manual APT fallback (OpenPGP key fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8):' "$scratch/err"
-grep -Fqx "  $step" "$scratch/err"
+one_next_step "$step"
 case_ok "a binary only root can change is offered the one root command for its path"
 # What the printed command writes, with tee and the parser stood in, is what lets it go on.
 (cd "$sysroot/etc/apparmor.d" && printf '%s\n' "$step" |
@@ -740,6 +764,22 @@ PY
 expect_rc 1 "mutant: upload-only installer absent from signed checksums is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-release-installer.sh"
 
+cat >"$scratch/closing_lines.py" <<'PYCLOSING'
+import re
+
+
+def running_server_lines(label, stdout, elevate, binary, data_dir):
+    lines = stdout.splitlines()
+    assert lines[-1] == f"Next: {elevate}{binary} first-boot --data-dir {data_dir} --new-token", f"{label}: {stdout}"
+    page = [n for n, line in enumerate(lines) if re.search(r" https://[^ /]+:8443/setup$", line)]
+    trust = [n for n, line in enumerate(lines) if re.search(r"https://[^ /]+:8443/trust", line)]
+    check = [n for n, line in enumerate(lines) if f"{elevate}{binary} doctor --data-dir {data_dir}" in line]
+    assert len(page) == 1 and len(trust) == 1 and len(check) == 1, f"{label}: {stdout}"
+    assert check[0] < page[0] < len(lines) - 1 and len(lines) - page[0] <= 5, f"{label}: {stdout}"
+    assert len([line for line in lines if line.startswith("Next: ")]) == 1, f"{label}: {stdout}"
+    assert "olst_" not in stdout, f"{label}: a token reached the output"
+    print(f"ok - {label}: ends with the address and the token command")
+PYCLOSING
 expect_rc 0 "service-mode Next commands parse and run across user, system, custom data-dir and BusyBox tar" \
   python3 - "$root" "$scratch" <<'PYSERVICE'
 import hashlib
@@ -751,6 +791,8 @@ import sys
 import tarfile
 
 root, scratch = map(pathlib.Path, sys.argv[1:])
+sys.path.insert(0, str(scratch))
+from closing_lines import running_server_lines  # noqa: E402
 work = scratch / "service-next"
 fixture = work / "fixture"
 fakebin = work / "fakebin"
@@ -974,6 +1016,29 @@ verify_next("system-systemd-sudo-default", res.stdout, "/var/lib/olivares", env_
 assert sudo_log.exists() and str(sys_dest / "olivares") in sudo_log.read_text(encoding="utf-8")
 assert "is not on PATH" not in res.stdout, f"unexpected PATH note under sudo --system:\n{res.stdout}"
 
+# --start leaves a server running (the adapter checked it): the last lines are the address and the command that prints the
+# one-time setup token, and the health check comes before them.
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "systemd", "--start"],
+    env=env_sys_sudo, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+running_server_lines("system --start", res.stdout, "sudo ", f"'{sys_dest}/olivares'", "'/var/lib/olivares'")
+
+# A server that is already set up has no token to give: the last line is the command that prints its address.
+done_dir = work / "set up" / "data"
+(done_dir / "public").mkdir(parents=True)
+(done_dir / "public/setup.complete").write_text("", encoding="utf-8")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "systemd", "--start",
+     "--data-dir", str(done_dir)],
+    env=env_sys_sudo, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+assert res.stdout.splitlines()[-1] == f"Next: sudo '{sys_dest}/olivares' first-boot --data-dir '{done_dir}'", res.stdout
+assert "--new-token" not in res.stdout and "/setup" not in res.stdout, res.stdout
+print("ok - system --start on a server already set up asks for no token")
+
 # --system under DOAS_USER prints runnable `doas ... doctor` and omits bogus PATH note.
 doas_log = work / "doas.log"
 (sysbin / "doas").write_text(f"""#!/bin/sh
@@ -1048,12 +1113,16 @@ expect_rc 0 "universal OS/package-manager adaptation covers R1-R3, C1/N1-N3, fal
 import json
 import os
 import pathlib
+import pty
+import select
 import re
 import shutil
 import subprocess
 import sys
 
 root, scratch, rendered = map(pathlib.Path, sys.argv[1:])
+sys.path.insert(0, str(scratch))
+from closing_lines import running_server_lines  # noqa: E402
 install = root / "scripts/install.sh"
 install_text = install.read_text(encoding="utf-8")
 
@@ -1104,8 +1173,9 @@ def make_env_bin(name, *, uid=0, tools=(), omit=()):
 
 def write_os_release(sysroot, os_id, version_id):
     (sysroot / "etc").mkdir(parents=True, exist_ok=True)
+    like = 'ID_LIKE="suse opensuse"\n' if os_id == "sles" or os_id.startswith("opensuse") else ""
     (sysroot / "etc/os-release").write_text(
-        f'ID={os_id}\nVERSION_ID="{version_id}"\n', encoding="utf-8"
+        f'ID="{os_id}"\n{like}VERSION_ID="{version_id}"\n', encoding="utf-8"
     )
 
 def base_env(bindir, sysroot, **extra):
@@ -1128,6 +1198,7 @@ def run_inst(script, args, env, *, stdin_text=None):
     return subprocess.run(
         ["/bin/sh", str(script), *args],
         env=env, input=stdin_text, capture_output=True, text=True, timeout=20,
+        start_new_session=True,  # no controlling terminal, whoever runs this battery
     )
 
 # 2. Method validation, N1 privilege disclosure, N2 HTTPS-only repo URL, N3 zypper+dnf exclusion.
@@ -1151,13 +1222,18 @@ esac
 """
 dpkg_stub = """#!/bin/sh
 if [ "${1:-}" = -S ]; then
-  [ "${FAKE_DPKG_OWNS_USR_BIN:-0}" = 1 ] && [ "${2:-}" = /usr/bin/olivares ]
-  exit $?
+  [ "${FAKE_DPKG_OWNS_USR_BIN:-0}" = 1 ] && [ "${2:-}" = /usr/bin/olivares ] || exit 1
+  printf '%s: /usr/bin/olivares\\n' "${FAKE_PACKAGE_NAME:-olivares}"
+  exit 0
 fi
 exit 0
 """
 bin_root_apt = make_env_bin("root-apt", uid=0, tools=[("apt-get", apt_stub), ("dpkg", dpkg_stub)])
-bin_user_apt = make_env_bin("user-apt", uid=1000, tools=[("apt-get", apt_stub), ("dpkg", dpkg_stub)])
+no_sudo_stub = """#!/bin/sh
+printf 'sudo %s\\n' "$*" >>"${SUDO_LOG:-/dev/stderr}"
+exit 97
+"""
+bin_user_apt = make_env_bin("user-apt", uid=1000, tools=[("apt-get", apt_stub), ("dpkg", dpkg_stub), ("sudo", no_sudo_stub)])
 
 res = run_inst(install, ["--method", "bogus", "--dry-run"], base_env(bin_root_apt, sr_apt))
 assert res.returncode == 1 and "unsupported --method" in res.stderr, res.stderr
@@ -1186,7 +1262,7 @@ res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_root_
 assert res.returncode == 1 and "only on Linux" in res.stderr, res.stderr
 
 res = run_inst(install, ["--method", "package"], base_env(bin_user_apt, sr_apt))
-assert res.returncode == 1 and "requires uid 0" in res.stderr and "never invokes sudo" in res.stderr, res.stderr
+assert res.returncode == 1 and "requires uid 0" in res.stderr and "pipe to sudo sh" in res.stderr, res.stderr
 
 # N1: root vs non-root dry-run privilege disclosure.
 res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_user_apt, sr_apt))
@@ -1208,28 +1284,53 @@ sr_rpm = work / "sr-rpm"
 write_os_release(sr_rpm, "almalinux", "10.0")
 bin_root_dnf = make_env_bin("root-dnf", uid=0, tools=[("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n")])
 bin_root_yum = make_env_bin("root-yum", uid=0, tools=[("yum", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n")])
+sr_zypp = work / "sr-zypp"
+(sr_zypp / "etc/zypp/repos.d").mkdir(parents=True)
+bin_root_zypper = make_env_bin("root-zypper", uid=0, tools=[("zypper", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n")])
 
-# Qualified systems select package in auto mode.
-for os_id, ver_id, bdir, sroot, want_pm in (
-    ("debian", "12", bin_root_apt, sr_apt, "apt"),
-    ("debian", "13", bin_root_apt, sr_apt, "apt"),
-    ("ubuntu", "24.04", bin_root_apt, sr_apt, "apt"),
-    ("ubuntu", "26.04", bin_root_apt, sr_apt, "apt"),
-    ("almalinux", "10.0", bin_root_dnf, sr_rpm, "dnf"),
-    ("rhel", "10.1", bin_root_dnf, sr_rpm, "dnf"),
-    ("rocky", "10.0", bin_root_yum, sr_rpm, "yum"),
-):
-    write_os_release(sroot, os_id, ver_id)
+# Every system of packaging/supported-systems.json, the list that the release install gate measures, gets its native
+# package in auto mode, and no other system does but Alpine, whose package is published and not on that list. The list
+# names a system as people do, so each family says here how its os-release does. A new family fails until it has its row.
+os_release_of = {  # name in the list: ID and, from the number in the list, VERSION_ID
+    "AlmaLinux": ("almalinux", "{}.2"), "Rocky Linux": ("rocky", "{}.2"), "RHEL": ("rhel", "{}.2"),
+    "Fedora": ("fedora", "{}"), "openSUSE Leap": ("opensuse-leap", "{}"),
+    "Debian": ("debian", "{}"), "Ubuntu": ("ubuntu", "{}"),
+}
+package_route = {"deb": ("apt", bin_root_apt, sr_apt), "rpm": ("dnf", bin_root_dnf, sr_rpm), "zypper": ("zypper", bin_root_zypper, sr_zypp)}
+listed, refused = set(), []
+for item in json.loads((root / "packaging/supported-systems.json").read_text(encoding="utf-8"))["systems"]:
+    if item["route"] == "container":
+        continue  # the image, not a package
+    named = re.match(r"(\D+) (\d+(?:\.\d+)?)\b", item["system"])
+    assert named and named[1] in os_release_of and item["route"] in package_route, f"{item!r}: add its os-release ID or its route to this test"
+    (os_id, version_id), (want_pm, bdir, sroot) = os_release_of[named[1]], package_route[item["route"]]
+    listed.add((os_id, named[2]))
+    write_os_release(sroot, os_id, version_id.format(named[2]))
     res = run_inst(install, ["--dry-run"], base_env(bdir, sroot))
-    assert res.returncode == 0 and f"  method: package ({want_pm})" in res.stdout, (os_id, ver_id, res.stdout, res.stderr)
+    if res.returncode != 0 or f"  method: package ({want_pm})\n" not in res.stdout:
+        refused.append(f"{item['system']}: wanted the {want_pm} package, got: {(res.stdout + res.stderr).splitlines()[0]}")
+assert not refused, "install.sh does not install the package on systems of packaging/supported-systems.json:\n  " + "\n  ".join(refused)
+chosen = install_text.split("  qualified_package_system() {\n", 1)[1].split("esac", 1)[0]
+chosen = {(os_id, version.rstrip(".")) for os_id, version in re.findall(r"\b([a-z-]+):(\d[\d.]*|\*)", chosen)}
+assert chosen == listed | {("alpine", "*")}, f"install.sh and packaging/supported-systems.json differ: {sorted(chosen ^ (listed | {('alpine', '*')}))}"
+write_os_release(sr_rpm, "rocky", "10.0")
+res = run_inst(install, ["--dry-run"], base_env(bin_root_yum, sr_rpm))
+assert res.returncode == 0 and "  method: package (yum)" in res.stdout, (res.stdout, res.stderr)
 
-# Unqualified systems (Fedora 43, Debian 11, Ubuntu 22.04, EL9) fall back to binary in auto mode.
+# The systems beside the listed ones fall back to binary in auto mode.
 fake_latest_curl = """#!/bin/sh
 printf 'https://github.com/olivaresai/olivares/releases/tag/1.0.0'
 """
+dnf_tools = [("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("curl", fake_latest_curl)]
+zypper_tools = [("zypper", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("curl", fake_latest_curl)]
 for os_id, ver_id, tools_spec, sroot in (
-    ("fedora", "43", [("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("curl", fake_latest_curl)], sr_rpm),
-    ("almalinux", "9.5", [("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("curl", fake_latest_curl)], sr_rpm),
+    ("fedora", "43", dnf_tools, sr_rpm),
+    ("fedora", "46", dnf_tools, sr_rpm),
+    ("opensuse-leap", "15.6", zypper_tools, sr_zypp),
+    ("opensuse-leap", "16.1", zypper_tools, sr_zypp),
+    ("opensuse-tumbleweed", "20261220", zypper_tools, sr_zypp),
+    ("sles", "16.0", zypper_tools, sr_zypp),
+    ("almalinux", "9.5", dnf_tools, sr_rpm),
     ("debian", "11", [("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", fake_latest_curl)], sr_apt),
     ("ubuntu", "22.04", [("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", fake_latest_curl)], sr_apt),
 ):
@@ -1242,6 +1343,33 @@ for os_id, ver_id, tools_spec, sroot in (
     res_opt = run_inst(install, ["--method", "package", "--dry-run"], base_env(bdir, sroot))
     assert res_opt.returncode == 0 and "  method: package (" in res_opt.stdout, (os_id, ver_id, res_opt.stdout, res_opt.stderr)
 
+# Image-based Fedora (Silverblue, Kinoite, CoreOS, IoT) has /run/ostree-booted and a read-only /usr
+# where dnf5 refuses to install packages; --method auto must stay on the verified binary archive.
+for ver_id in ("44", "45"):
+    sr_ostree = work / f"sr-ostree-fedora-{ver_id}"
+    (sr_ostree / "etc/yum.repos.d").mkdir(parents=True)
+    (sr_ostree / "run").mkdir(parents=True)
+    (sr_ostree / "run/ostree-booted").write_text("", encoding="utf-8")
+    write_os_release(sr_ostree, "fedora", ver_id)
+    bdir_ostree = make_env_bin(f"ostree-fedora-{ver_id}", uid=0, tools=dnf_tools)
+    res_ostree = run_inst(install, ["--dry-run"], base_env(bdir_ostree, sr_ostree))
+    assert res_ostree.returncode == 0 and "Olivares AI verified installer plan" in res_ostree.stdout, (ver_id, res_ostree.stdout, res_ostree.stderr)
+    assert "outside the qualified automatic package list" in res_ostree.stdout, (ver_id, res_ostree.stdout)
+
+# Existing bare binary (no systemd unit / ownership manifest) prints rm, not --uninstall --preserve.
+sr_bare = work / "sr-bare-migrate"
+(sr_bare / "etc/yum.repos.d").mkdir(parents=True)
+(sr_bare / "usr/local/bin").mkdir(parents=True)
+(sr_bare / "usr/local/bin/olivares").write_text("#!/bin/sh\n", encoding="utf-8")
+write_os_release(sr_bare, "fedora", "44")
+bdir_bare = make_env_bin("bare-migrate-fedora-44", uid=0, tools=dnf_tools)
+res_bare = run_inst(install, ["--dry-run"], base_env(bdir_bare, sr_bare))
+assert res_bare.returncode == 0 and "rm -- '/usr/local/bin/olivares'" in res_bare.stdout and "--uninstall --preserve" not in res_bare.stdout, (res_bare.stdout, res_bare.stderr)
+(sr_bare / "etc/systemd/system").mkdir(parents=True)
+(sr_bare / "etc/systemd/system/olivares.service").write_text("[Unit]\n", encoding="utf-8")
+res_svc = run_inst(install, ["--dry-run"], base_env(bdir_bare, sr_bare))
+assert res_svc.returncode == 0 and "--uninstall --preserve" in res_svc.stdout, (res_svc.stdout, res_svc.stderr)
+
 # N3: zypper present beside dnf+rpm OR yum+rpm must NOT select dnf/yum.
 for pm in ("dnf", "yum"):
     bdir = make_env_bin(f"root-zypper-{pm}", uid=0, tools=[
@@ -1249,6 +1377,16 @@ for pm in ("dnf", "yum"):
     ])
     res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bdir, sr_rpm))
     assert res.returncode == 1 and "no supported native package manager" in res.stderr, (pm, res.stderr)
+    # Each belongs to its own system. Fedora's zypper brings /etc/zypp/repos.d, with no repository in it.
+    sr_both_pm = work / f"sr-zypper-{pm}"
+    for folder in ("etc/yum.repos.d", "etc/zypp/repos.d"):
+        (sr_both_pm / folder).mkdir(parents=True)
+    write_os_release(sr_both_pm, "opensuse-leap", "16.0")
+    res = run_inst(install, ["--dry-run"], base_env(bdir, sr_both_pm))
+    assert res.returncode == 0 and "  method: package (zypper)" in res.stdout, (pm, res.stdout, res.stderr)
+    write_os_release(sr_both_pm, "fedora", "44")
+    res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bdir, sr_both_pm))
+    assert res.returncode == 1 and "no supported native package manager" in res.stderr, (pm, res.stdout, res.stderr)
 
 sr_apk = work / "sr-apk"
 (sr_apk / "etc/apk").mkdir(parents=True)
@@ -1309,12 +1447,149 @@ for args in (["--dry-run"], ["--method", "package", "--dry-run"]):
     res = run_inst(install, args, base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
     assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (args, res.stdout, res.stderr)
 
-# Full admin override redirecting ExecStart to a non-package binary flags a conflict.
+# Full admin override redirecting ExecStart to a non-package binary flags a conflict, and beside the package the
+# installer does not choose which of the two to update.
 masked_unit.write_text("[Service]\nExecStart=\nExecStart=/opt/olivares/bin/olivares serve\n", encoding="utf-8")
 res = run_inst(install, ["--dry-run"], base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
-assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout and "/etc/systemd/system/olivares.service" in res.stdout, res.stdout
+assert res.returncode == 1 and "(found at /etc/systemd/system/olivares.service)" in res.stderr and "pass --bindir with" in res.stderr, (res.stdout, res.stderr)
 res_pkg = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
 assert res_pkg.returncode == 1 and "--uninstall --preserve" in res_pkg.stderr, res_pkg.stderr
+
+# 4b. A package's installation: the installer never puts a second program beside it unless it is told to.
+def owner_stub(test, line):
+    return ("#!/bin/sh\n" + test + ' || exit 1\nprintf \'' + line + '\\n\' "${FAKE_PACKAGE_NAME:-olivares}"\n')
+rpm_owner = owner_stub('case " $* " in *" -f /usr/bin/olivares "*|*" -qf /usr/bin/olivares "*) ;; *) exit 1 ;; esac; true', "%s")
+apk_owner = owner_stub('[ "$1" = info ] && [ "$3" = /usr/bin/olivares ]', "/usr/bin/olivares is owned by %s-1.0.5")  # as the published package
+apk_owner_r = owner_stub('[ "$1" = info ] && [ "$3" = /usr/bin/olivares ]', "/usr/bin/olivares is owned by %s-1.0.5-r0")
+pacman_owner = owner_stub('[ "$1" = -Qqo ] && [ "$2" = /usr/bin/olivares ]', "%s")
+none = "#!/bin/sh\nexit 0\n"
+no_net = "#!/bin/sh\nprintf 'curl %s\\n' \"$*\" >>\"$PKG_LOG\"\nexit 1\n"
+packaged_systems = {
+    # name: (os-release, tools, repository file, update from the repository, update without one)
+    "debian": (("debian", "12"), [("apt-get", apt_stub), ("dpkg", dpkg_stub)], "etc/apt/sources.list.d/olivares.sources",
+               "apt update && {s}apt install -y {p}", "curl -fsSL https://olivares.ai/olivares/install.sh | {s}sh"),
+    "debian11": (("debian", "11"), [("apt-get", apt_stub), ("dpkg", dpkg_stub)], "etc/apt/sources.list",
+                 "apt update && {s}apt install -y {p}", "apt install ./olivares_<version>_linux_amd64.deb"),
+    "alma": (("almalinux", "10.1"), [("dnf", none), ("rpm", rpm_owner)], "etc/yum.repos.d/olivares.repo",
+             "dnf upgrade -y {p}", "curl -fsSL https://olivares.ai/olivares/install.sh | {s}sh"),
+    "fedora": (("fedora", "43"), [("dnf", none), ("rpm", rpm_owner)], "etc/yum.repos.d/olivares.repo",
+               "dnf upgrade -y {p}", "dnf install ./olivares-selinux_<version>_linux_noarch.rpm ./olivares_<version>_linux_amd64.rpm"),
+    "leap": (("opensuse-leap", "15.6"), [("zypper", none), ("rpm", rpm_owner)], "etc/zypp/repos.d/olivares.repo",
+             "zypper refresh && {s}zypper update -y {p}",
+             "zypper install --allow-unsigned-rpm ./olivares-selinux_<version>_linux_noarch.rpm ./olivares_<version>_linux_amd64.rpm"),
+    "alpine": (("alpine", "3.24.0"), [("apk", apk_owner)], "etc/apk/repositories",
+               "apk update && {s}apk add --upgrade {p}", "curl -fsSL https://olivares.ai/olivares/install.sh | {s}sh"),
+    "alpine-r": (("alpine", "3.24.0"), [("apk", apk_owner_r)], "etc/apk/repositories",
+                 "apk update && {s}apk add --upgrade {p}", "curl -fsSL https://olivares.ai/olivares/install.sh | {s}sh"),
+    "arch": (("arch", "rolling"), [("pacman", pacman_owner)], None,
+             None, "pacman -U ./olivares_<version>_linux_amd64.pkg.tar.zst"),
+}
+# What the package managers read, set up and turned off.
+apt_sources = "Types: deb\nURIs: https://packages.olivares.ai/stable/deb\nSuites: stable\n"
+rpm_repo = "[other]\nname=Other\nenabled=0\n\n[olivares]\nname=Olivares AI\nbaseurl=https://packages.olivares.ai/stable/rpm\n"
+def repo_text(repo_file, on):
+    if repo_file.endswith(".sources"):
+        return "Types: deb\nURIs: https://deb.example/\nEnabled: no\n\n" + apt_sources + ("" if on else "Enabled: no\n")
+    if repo_file.endswith(".repo"):
+        return rpm_repo + ("enabled=1\n" if on else "enabled = 0\n")
+    return ("" if on else "# ") + "https://packages.olivares.ai/stable\n"
+def tree(root):
+    return sorted((str(p.relative_to(root)), p.read_bytes() if p.is_file() else b"") for p in root.rglob("*"))
+for name, (release, tools, repo_file, from_repo, from_files) in packaged_systems.items():
+    for configured in ((True, False, "off") if repo_file else (False,)):
+        sr_p = work / f"sr-packaged-{name}-{configured}"
+        (sr_p / "usr/bin").mkdir(parents=True)
+        (sr_p / "usr/bin/olivares").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (sr_p / "usr/bin/olivares").chmod(0o755)
+        write_os_release(sr_p, *release)
+        if repo_file:
+            (sr_p / repo_file).parent.mkdir(parents=True, exist_ok=True)
+        if configured:
+            (sr_p / repo_file).write_text(repo_text(repo_file, configured is True), encoding="utf-8")
+        pkg_log = work / f"packaged-{name}-{configured}.log"
+        for uid, sudo_tool, prefix in ((0, None, ""), (0, "sudo", "sudo "), (1000, "sudo", "sudo "), (1000, "doas", "doas "), (1000, None, "")):
+            extra = [("curl", no_net)] + ([(sudo_tool, "#!/bin/sh\nprintf sudo >>\"$PKG_LOG\"\n")] if sudo_tool else [])
+            bdir = make_env_bin(f"packaged-{name}-{uid}-{sudo_tool}", uid=uid, tools=tools + extra)
+            env = base_env(bdir, sr_p, FAKE_DPKG_OWNS_USR_BIN="1", PKG_LOG=str(pkg_log))
+            if uid == 0 and sudo_tool:
+                env["SUDO_USER"] = "alice"  # started with sudo: the next command is typed without root again
+            for package in ("olivares", "olivares-other"):
+                env["FAKE_PACKAGE_NAME"] = package
+                for args in ([], ["--dry-run"], ["--version", "1.0.0"]):
+                    where = (name, configured, uid, sudo_tool, package, args)
+                    if uid == 0 and package == "olivares" and args != ["--version", "1.0.0"] and name in ("debian", "alma", "alpine", "alpine-r"):
+                        continue  # the ordinary update of the package, covered by the native routes below
+                    before = tree(sr_p)
+                    res = run_inst(install, args, env)
+                    assert res.returncode == 1, (where, res.stdout, res.stderr)
+                    assert f"error: nothing was installed: Olivares AI is already installed on this system by the package {package}, at /usr/bin/olivares." in res.stderr, (where, res.stderr)
+                    if configured is True:
+                        want = "  " + (prefix + from_repo).format(s=prefix, p=package) + "\n"
+                    elif package != "olivares":
+                        want = f"Update {package} from the place it was installed from.\n"
+                    else:
+                        want = "  " + ("" if from_files.startswith("curl") else prefix) + from_files.format(s=prefix) + "\n"
+                    assert want in res.stderr, (where, want, res.stderr)
+                    assert ("run as root:\n" in res.stderr) == (uid != 0 and not sudo_tool and want.startswith("  ")), (where, res.stderr)
+                    assert "pass --bindir DIR" in res.stderr, (where, res.stderr)
+                    assert tree(sr_p) == before and not pkg_log.exists(), (where, "something was changed, run or downloaded")
+                # Told where or how, it goes on and says what that leaves.
+                for args in (["--bindir", str(work / "beside")], ["--method", "binary"], ["--user"]):
+                    res = run_inst(install, args + ["--version", "1.0.0", "--dry-run"], env)
+                    where = (name, configured, uid, package, args)
+                    assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout, (where, res.stdout, res.stderr)
+                    assert f"warning: Olivares AI is already installed on this system by the package {package}, at /usr/bin/olivares. This installs a second program" in res.stderr, (where, res.stderr)
+
+# A repository file that only root may read, as the licensed one is, counts by its name.
+if os.geteuid() != 0:
+    sr_secret = work / "sr-packaged-secret"
+    shutil.copytree(work / "sr-packaged-fedora-False", sr_secret)
+    (sr_secret / "etc/yum.repos.d/olivares-business.repo").write_text(rpm_repo, encoding="utf-8")
+    (sr_secret / "etc/yum.repos.d/olivares-business.repo").chmod(0)
+    bdir = make_env_bin("packaged-secret", uid=1000, tools=packaged_systems["fedora"][1] + [("sudo", none), ("curl", no_net)])
+    res = run_inst(install, [], base_env(bdir, sr_secret, FAKE_PACKAGE_NAME="olivares-business", PKG_LOG=str(work / "secret.log")))
+    assert res.returncode == 1 and "\n  sudo dnf upgrade -y olivares-business\n" in res.stderr, (res.stdout, res.stderr)
+
+# zypper installed on Fedora is not what updates its packages.
+bdir = make_env_bin("packaged-fedora-zypper", uid=1000, tools=packaged_systems["fedora"][1] + [("zypper", none), ("sudo", none), ("curl", no_net)])
+res = run_inst(install, [], base_env(bdir, work / "sr-packaged-fedora-True", PKG_LOG=str(work / "fedora-zypper.log")))
+assert res.returncode == 1 and "\n  sudo dnf upgrade -y olivares\n" in res.stderr, (res.stdout, res.stderr)
+
+# dnf5 turns a repository off, and on again, in a file of its own; other names in the folder are not read.
+sr_dnf5 = work / "sr-packaged-dnf5"
+shutil.copytree(work / "sr-packaged-fedora-True", sr_dnf5)
+(sr_dnf5 / "etc/dnf/repos.override.d").mkdir(parents=True)
+bdir = make_env_bin("packaged-dnf5", uid=1000, tools=packaged_systems["fedora"][1] + [("sudo", none), ("curl", no_net)])
+for says, override, repo_on, name, offered in (
+    ("off in dnf5's file", "[olivares]\nenabled=0\n", True, "olivares.repo", False),
+    ("on again in dnf5's file", "[olivares]\nenabled=0\n[other]\nenabled=1\n[olivares]\nenabled=1\n", False, "olivares.repo", True),
+    ("another repository off in dnf5's file", "[other]\nenabled=0\n", True, "olivares.repo", True),
+    ("an empty file of dnf5", "", True, "olivares.repo", True),
+    ("a file that dnf does not read", "", True, "olivares.repo.rpmsave", False),
+):
+    (sr_dnf5 / "etc/dnf/repos.override.d/99-config_manager.repo").write_text("# Generated by dnf5 config-manager.\n" + override, encoding="utf-8")
+    for old in (sr_dnf5 / "etc/yum.repos.d").iterdir():
+        old.unlink()
+    (sr_dnf5 / "etc/yum.repos.d" / name).write_text(repo_text("olivares.repo", repo_on), encoding="utf-8")
+    res = run_inst(install, [], base_env(bdir, sr_dnf5, PKG_LOG=str(work / "dnf5.log")))
+    assert res.returncode == 1 and ("sudo dnf upgrade -y olivares" in res.stderr) == offered, (says, res.stdout, res.stderr)
+    assert ("No Olivares AI package repository is configured here" in res.stderr) != offered, (says, res.stderr)
+
+# With an installation from the archive already beside the package, it names both and never sends the person back here.
+sr_both = work / "sr-packaged-debian-False"
+(sr_both / "usr/local/bin").mkdir(parents=True)
+(sr_both / "usr/local/bin/olivares").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+res = run_inst(install, [], base_env(bin_r2_apt, sr_both, FAKE_DPKG_OWNS_USR_BIN="1"))
+assert res.returncode == 1 and "(found at /usr/local/bin/olivares). To update that one, pass --bindir" in res.stderr, (res.stdout, res.stderr)
+assert "keeping binary installation" not in res.stdout and "install.sh |" not in res.stderr, (res.stdout, res.stderr)
+
+# --method package over another edition's package goes on with a warning; over its own package there is nothing to warn of.
+sr_m = work / "sr-packaged-debian-True"
+for package, warned in (("olivares", False), ("olivares-other", True)):
+    res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_r2_apt, sr_m, FAKE_DPKG_OWNS_USR_BIN="1", FAKE_PACKAGE_NAME=package))
+    assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (package, res.stdout, res.stderr)
+    assert (f"warning: the package {package} is installed on this system" in res.stderr) == warned, (package, res.stderr)
+print("ok - beside a package's installation the installer stops with the update command, and goes on only when told to")
 
 # R2a: sysroot-free usr-merge test (bin -> usr/bin first on PATH, modeling EL10 sudo secure_path).
 if not any(pathlib.Path(p).exists() or pathlib.Path(p).is_symlink()
@@ -1387,6 +1662,7 @@ exit 0
 bin_r2_apk = make_env_bin("r2-apk", uid=0, tools=[("apk", apk_info_stub), ("curl", fake_latest_curl)])
 res = run_inst(install, ["--dry-run"], base_env(bin_r2_apk, sr_r2_apk, FAKE_APK_INSTALLED="1"))
 assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout and "/etc/init.d/olivares" in res.stdout, res.stdout
+assert "--uninstall --preserve" in res.stdout and "| sh -s -- --uninstall --preserve" in res.stdout, res.stdout
 res_pkg = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_r2_apk, sr_r2_apk, FAKE_APK_INSTALLED="1"))
 assert res_pkg.returncode == 1 and "--uninstall --preserve" in res_pkg.stderr, res_pkg.stderr
 res_owned = run_inst(install, ["--dry-run"], base_env(bin_r2_apk, sr_r2_apk, FAKE_APK_INSTALLED="0"))
@@ -1564,6 +1840,37 @@ assert "apt-get update -qq" in log_lines, log_lines
 assert "apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold olivares" in log_lines, log_lines
 assert "systemctl enable --now olivares" in log_lines, log_lines
 assert "Next: sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
+# The package's own message scrolls away behind the triggers and needrestart, so with the service running the installer
+# ends with the address and the token command, whatever the package manager printed.
+env_running = dict(env_apt, FAKE_UNIT_ACTIVE="0", FAKE_DPKG_OWNS_USR_BIN="1")
+res = run_inst(install, [], env_running)
+assert res.returncode == 0, (res.stdout, res.stderr)
+running_server_lines("apt package route", res.stdout, "sudo ", "/usr/bin/olivares", "/var/lib/olivares")
+for tool, closed, opened in (
+    ("firewall-cmd", "sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload", "--query-service=olivares"),
+    ("ufw", "sudo ufw allow 'Olivares AI'", "Olivares AI "),
+):
+    stub = bin_apt_openssl / tool
+    for state in ("closed", "open"):
+        if tool == "ufw":
+            rule = "Olivares AI                ALLOW       Anywhere" if state == "open" else ""
+            stub.write_text(f"#!/bin/sh\n[ \"$1\" != status ] || printf 'Status: active\\n{rule}\\n'\n", encoding="utf-8")
+        else:
+            answer = 0 if state == "open" else 1
+            stub.write_text(f"#!/bin/sh\ncase \"$*\" in --query-*) exit {answer} ;; --state|--info-service=olivares) exit 0 ;; esac\nexit 9\n",
+                            encoding="utf-8")
+        stub.chmod(0o755)
+        res = run_inst(install, [], env_running)
+        assert res.returncode == 0, (res.stdout, res.stderr)
+        assert (closed in res.stdout) == (state == "closed"), (tool, state, res.stdout)
+        running_server_lines(f"apt package route, {tool} {state}", res.stdout, "sudo ", "/usr/bin/olivares", "/var/lib/olivares")
+    stub.unlink()
+(sr_apt_run / "var/lib/olivares/public").mkdir(parents=True)
+(sr_apt_run / "var/lib/olivares/public/setup.complete").write_text("", encoding="utf-8")
+res = run_inst(install, [], env_running)
+assert res.returncode == 0, (res.stdout, res.stderr)
+assert res.stdout.splitlines()[-1] == "Next: sudo /usr/bin/olivares first-boot --data-dir /var/lib/olivares", res.stdout
+assert "--new-token" not in res.stdout, res.stdout
 print("ok - apt pins asc SHA-256 (incl. openssl fallback), writes local template, blocks multi-key & stdin reads")
 
 # 5b. DNF: R1 local template (never downloads remote olivares.repo) + fresh vs upgrade + R3 stdin check.
@@ -1584,8 +1891,17 @@ fi
 """
 fake_rpm = """#!/bin/sh
 cat >>"${STDIN_LOG:-/dev/null}"
+if [ "${1:-}" = --import ]; then
+  # What rpm reads at that moment, with the command: the import comes after the key is in its place.
+  printf 'rpm --import %s %s\\n' "${2#"$OLIVARES_TEST_SYSROOT"}" "$(grep -c fixture-key-body "$2")" >>"$PKG_LOG"
+  exit "${FAKE_RPM_IMPORT_RC:-0}"
+fi
 if [ "${1:-}" = -qf ]; then
   [ "${FAKE_RPM_INSTALLED:-0}" = 1 ] && [ "${2:-}" = /usr/bin/olivares ]
+  exit $?
+fi
+if [ "${2:-}" = selinux-policy-targeted ]; then
+  [ "${FAKE_RPM_SELINUX:-0}" = 1 ]
   exit $?
 fi
 [ "${FAKE_RPM_INSTALLED:-0}" = 1 ]
@@ -1620,12 +1936,134 @@ assert dnf_stdin.read_text(encoding="utf-8") == "", f"dnf/rpm consumed stdin: {d
 assert "dnf install -y olivares" in dnf_log.read_text(encoding="utf-8").splitlines()
 assert "Next: /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
 
+# rpm gets the verified key before dnf runs, whatever dnf then finds to install.
+key_import = "rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository 1"  # 1: the key's one line was there
+assert dnf_log.read_text(encoding="utf-8").splitlines() == [key_import, "dnf install -y olivares"], dnf_log.read_text()
+# Fedora takes the same steps, with the same repository file.
+for version_id in ("44", "45"):
+    sr_fedora, fedora_log = work / f"sr-fedora-{version_id}", work / f"fedora-{version_id}.log"
+    (sr_fedora / "etc/yum.repos.d").mkdir(parents=True)
+    write_os_release(sr_fedora, "fedora", version_id)
+    res = run_inst(install, [], dict(env_dnf, OLIVARES_TEST_SYSROOT=str(sr_fedora), PKG_LOG=str(fedora_log)))
+    assert res.returncode == 0 and "==> installed package binary: /usr/bin/olivares" in res.stdout, (version_id, res.stdout, res.stderr)
+    assert fedora_log.read_text(encoding="utf-8").splitlines() == [key_import, "dnf install -y olivares"], (version_id, fedora_log.read_text())
+    assert (sr_fedora / "etc/yum.repos.d/olivares.repo").read_text(encoding="utf-8") == repo_written, version_id
+# A key that fails its check reaches neither rpm nor dnf.
+for mode in ("bad", "two-keys", "subkey"):
+    dnf_log.unlink(missing_ok=True)
+    res = run_inst(install, [], dict(env_dnf, FAKE_RPM_INSTALLED="1", FAKE_GPG_MODE=mode))
+    assert res.returncode == 1 and "failed fingerprint check" in res.stderr, (mode, res.stderr)
+    assert not dnf_log.exists(), (mode, dnf_log.read_text())
+# A key rpm does not take is said, with the command; the install goes on, as dnf reads the repository's key from its file.
+for import_rc, warned in (("0", False), ("1", True)):
+    dnf_log.unlink(missing_ok=True)
+    res = run_inst(install, [], dict(env_dnf, FAKE_RPM_INSTALLED="1", FAKE_RPM_IMPORT_RC=import_rc))
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    assert dnf_log.read_text(encoding="utf-8").splitlines() == [key_import, "dnf upgrade -y olivares"], dnf_log.read_text()
+    assert ("Run as root: rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository" in res.stderr) == warned, res.stderr
+
 # Rerun when already installed upgrades via dnf upgrade -y olivares.
 dnf_log.unlink()
 res = run_inst(install, [], dict(env_dnf, FAKE_RPM_INSTALLED="1"))
 assert res.returncode == 0, (res.stdout, res.stderr)
 assert "dnf upgrade -y olivares" in dnf_log.read_text(encoding="utf-8").splitlines()
+assert "SELinux" not in res.stdout, res.stdout
+
+# With the targeted policy, one line before dnf says that this step is slow and must not be interrupted.
+bin_dnf_slow = make_env_bin("dnf-slow", uid=0, tools=[
+    ("curl", fake_curl), ("gpg", fake_gpg), ("sha256sum", fake_sha_both),
+    ("dnf", fake_dnf.replace("#!/bin/sh\n", "#!/bin/sh\necho DNF-STARTS\n", 1)), ("rpm", fake_rpm),
+])
+(sr_dnf_run / "usr/bin/olivares").unlink()
+for installed in ("0", "1"):
+    res = run_inst(install, [], dict(env_dnf, PATH=str(bin_dnf_slow), FAKE_RPM_SELINUX="1", FAKE_RPM_INSTALLED=installed))
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    before = res.stdout.split("DNF-STARTS")[0].splitlines()
+    assert before[-1] == "This system has SELinux: this step prepares its policy and can take a few minutes. Do not interrupt it.", res.stdout
+    assert res.stdout.count("SELinux") == 1, res.stdout
 print("ok - dnf pins asc SHA-256, writes local template with file:// gpgkey, blocks stdin reads & upgrades on rerun")
+
+# 5b2. ZYPPER: the same key and template in zypper's own folder. zypper never takes a key it does not know without an answer
+# at the terminal, so the import decides, and its exit status above 100 is about a finished install, except 104 and 105.
+sr_zypper_run = work / "sr-zypper-run"
+(sr_zypper_run / "etc/zypp/repos.d").mkdir(parents=True)
+(sr_zypper_run / "run/systemd/system").mkdir(parents=True)
+write_os_release(sr_zypper_run, "opensuse-leap", "16.0")
+zypper_repo = sr_zypper_run / "etc/zypp/repos.d/olivares.repo"
+zypper_log, zypper_urls, zypper_stdin = (work / f"zypper.{name}" for name in ("log", "urls", "stdin"))
+fake_zypper = """#!/bin/sh
+cat >>"${STDIN_LOG:-/dev/null}"
+printf 'zypper %s\\n' "$*" >>"$PKG_LOG"
+case " $* " in *" refresh "*) exit "${FAKE_ZYPPER_REFRESH:-0}" ;; esac
+echo ZYPPER-INSTALLS
+case "${FAKE_ZYPPER_INSTALL:-0}" in
+  0|102|103|106|107)
+    mkdir -p "$OLIVARES_TEST_SYSROOT/usr/bin"
+    printf '#!/bin/sh\\nprintf "olivares 1.0.6 fixture\\\\n"\\n' >"$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+    chmod 0755 "$OLIVARES_TEST_SYSROOT/usr/bin/olivares" ;;
+esac
+exit "${FAKE_ZYPPER_INSTALL:-0}"
+"""
+bin_zypper_run = make_env_bin("zypper-run", uid=0, tools=[
+    ("curl", fake_curl), ("gpg", fake_gpg), ("sha256sum", fake_sha_both),
+    ("zypper", fake_zypper), ("rpm", fake_rpm), ("systemctl", fake_systemctl),
+])
+def zypper_run(**extra):
+    """One run on a system without our repository, nor our package unless it says so: the result, and what ran, in order."""
+    for left in (zypper_log, zypper_repo, *([] if "FAKE_RPM_INSTALLED" in extra else [sr_zypper_run / "usr/bin/olivares"])):
+        left.unlink(missing_ok=True)
+    env = base_env(bin_zypper_run, sr_zypper_run, REPO_FX=str(repo_fx), PKG_LOG=str(zypper_log),
+                   CURL_LOG=str(zypper_urls), STDIN_LOG=str(zypper_stdin), **extra)
+    res = run_inst(install, [], env, stdin_text="y\nconsume-me\n")
+    ran = zypper_log.read_text(encoding="utf-8").splitlines() if zypper_log.exists() else []
+    return res, [line for line in ran if not line.startswith("systemctl is-")]
+zypper_steps = ["zypper --non-interactive refresh olivares", "zypper --non-interactive install olivares"]
+service_step = "systemctl enable --now olivares"
+
+res, ran = zypper_run()
+assert res.returncode == 0 and "  method: package (zypper)" in res.stdout, (res.stdout, res.stderr)
+assert ran == [key_import, *zypper_steps, service_step], ran
+assert zypper_urls.read_text(encoding="utf-8").splitlines() == ["https://packages.fixture.invalid/olivares-packages.asc"]
+assert (sr_zypper_run / "etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository").read_text(encoding="utf-8") == valid_asc
+# zypper reads the repository again by itself only when its file says so; to dnf, metadata_expire=0 says it.
+assert zypper_repo.read_text(encoding="utf-8") == repo_written + "autorefresh=1\n", zypper_repo.read_text()
+assert not (sr_zypper_run / "etc/yum.repos.d").exists()
+assert zypper_stdin.read_text(encoding="utf-8") == "", f"zypper/rpm/systemctl consumed stdin: {zypper_stdin.read_text()!r}"
+assert "SELinux" not in res.stdout and res.stderr == "", (res.stdout, res.stderr)
+
+# Over its own package it runs the same command, which updates it, and with the service running it ends with the address.
+res, ran = zypper_run(FAKE_RPM_INSTALLED="1", FAKE_UNIT_ACTIVE="0")
+assert res.returncode == 0 and ran == [key_import, *zypper_steps], (ran, res.stdout, res.stderr)
+running_server_lines("zypper package route", res.stdout, "", "/usr/bin/olivares", "/var/lib/olivares")
+
+# Beside a package that came from a file, without root: run as root, this installer adds the repository.
+zypper_repo.unlink()
+bdir = make_env_bin("zypper-user", uid=1000, tools=packaged_systems["leap"][1] + [("sudo", none), ("curl", no_net)])
+res = run_inst(install, [], base_env(bdir, sr_zypper_run, PKG_LOG=str(work / "zypper-user.log")))
+assert res.returncode == 1 and "\n  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh\n" in res.stderr, (res.stdout, res.stderr)
+
+res, ran = zypper_run(FAKE_RPM_SELINUX="1")
+before = res.stdout.split("ZYPPER-INSTALLS")[0].splitlines()
+assert res.returncode == 0 and before[-1].startswith("This system has SELinux: ") and res.stdout.count("SELinux") == 1, res.stdout
+
+# A key that fails its check reaches neither rpm nor zypper, and one that rpm does not take stops before the repository.
+res, ran = zypper_run(FAKE_GPG_MODE="bad")
+assert res.returncode == 1 and "failed fingerprint check" in res.stderr and ran == [] and not zypper_repo.exists(), (ran, res.stderr)
+res, ran = zypper_run(FAKE_RPM_IMPORT_RC="1")
+assert res.returncode == 1 and ran == [key_import] and not zypper_repo.exists(), (ran, res.stdout, res.stderr)
+assert "rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository" in res.stderr, res.stderr
+
+# zypper refuses the repository: nothing is installed. Then its answers to the install.
+res, ran = zypper_run(FAKE_ZYPPER_REFRESH="4")
+assert res.returncode == 4 and ran == [key_import, zypper_steps[0]], (res.returncode, ran)
+for status, installed in (("102", True), ("103", True), ("106", True), ("107", True),
+                          ("1", False), ("4", False), ("7", False), ("8", False), ("104", False), ("105", False)):
+    res, ran = zypper_run(FAKE_ZYPPER_INSTALL=status)
+    assert res.returncode == (0 if installed else int(status)), (status, res.returncode, res.stdout, res.stderr)
+    assert ran == [key_import, *zypper_steps] + [service_step] * installed, (status, ran)
+    assert ("Next: " in res.stdout) == installed, (status, res.stdout)
+    assert ("/var/log/zypp/history" in res.stderr) == (status == "107"), (status, res.stderr)
+print("ok - zypper pins asc SHA-256, imports the key first, writes its local template and tells a finished install from a failed one")
 
 # 5c. APK: tampered key refused by real sha256sum; valid key installs idempotently + OpenRC + R3 stdin check.
 sr_apk_run = work / "sr-apk-run"
@@ -1702,7 +2140,9 @@ for uver in ("24.04", "26.04"):
     assert res.returncode == 1, (uver, res.stdout, res.stderr)
     assert "this installer is pinned to 1.0.0, so --method auto stays on the verified binary archive" in res.stdout, (uver, res.stdout)
     assert "rerun with --method package to install the latest signed apt package from" in res.stdout, (uver, res.stdout)
-    assert "rerun this installer with --method package" in res.stderr, (uver, res.stderr)
+    assert res.stderr.splitlines()[1:] == [
+        "  curl -fsSL https://olivares.ai/olivares/install.sh | OLIVARES_PACKAGE_REPO_URL=https://packages.fixture.invalid sh"
+    ], (uver, res.stderr)
     assert "—" not in res.stdout and "—" not in res.stderr, (uver, res.stdout, res.stderr)
 
     # 6b. Pinned release asset run as root with --method package on Ubuntu 24.04/26.04:
@@ -1736,7 +2176,7 @@ for uver in ("24.04", "26.04"):
         assert res_nr_dry.returncode == 0, (uver, script_label, res_nr_dry.stdout, res_nr_dry.stderr)
         assert res_nr_dry.stderr == "", (uver, script_label, res_nr_dry.stderr)
         assert "  method: binary (blocked by AppArmor userns); rerun with sudo sh to auto-select package (apt)" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
-        assert "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
+        assert "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo OLIVARES_PACKAGE_REPO_URL=https://packages.fixture.invalid sh\n" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
         assert "  action: dry-run; no downloads or filesystem changes" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
         assert "—" not in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
 
@@ -1745,38 +2185,185 @@ for uver in ("24.04", "26.04"):
     assert res_nr_bin.returncode == 1, (uver, res_nr_bin.stdout, res_nr_bin.stderr)
     assert "nothing was installed" in res_nr_bin.stderr, res_nr_bin.stderr
 
-    # 6e. Non-root real run (no --dry-run) on Ubuntu 24.04/26.04 refuses immediately BEFORE any
+    # 6e. Non-root real run (no --dry-run) with no terminal on Ubuntu 24.04/26.04 refuses BEFORE any
     #     release lookup or binary installation plan: empty stdout, zero network calls (proven with
-    #     a logging curl on PATH that logs every invocation to CURL_LOG), 1-line sudo command in
-    #     the first three lines of stderr, manual apt fallback below, no em-dashes, no apparmor_parser.
+    #     a logging curl), no sudo, and one reason with one command.
     no_net_log = work / f"ub-{uver}-nonet.urls"
     logging_curl = """#!/bin/sh
 printf '%s\\n' "$*" >>"$CURL_LOG"
 printf 'https://must-not-be-called.invalid/olivaresai/olivares/releases/tag/1.0.5'
 """
     bin_user_apt_net = make_env_bin(f"ub-{uver}-user-apt-net", uid=1000, tools=[
-        ("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", logging_curl),
+        ("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", logging_curl), ("sudo", no_sudo_stub),
     ])
+    package_line = "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+
+    def user_env(bindir, sysroot, **extra):
+        env = base_env(bindir, sysroot, **extra)
+        del env["OLIVARES_PACKAGE_REPO_URL"]  # the public command names no repository
+        return env
+
+    # Beside the package of 6b it stops with the package manager's own command.
+    res_beside = run_inst(install, [], user_env(bin_user_apt_net, sr_ub, CURL_LOG=str(no_net_log), FAKE_DPKG_OWNS_USR_BIN="1"))
+    assert res_beside.returncode == 1 and res_beside.stdout == "" and not no_net_log.exists(), (uver, res_beside.stdout, res_beside.stderr)
+    assert "already installed on this system by the package olivares" in res_beside.stderr, (uver, res_beside.stderr)
+    assert "\n  sudo apt update && sudo apt install -y olivares\n" in res_beside.stderr, (uver, res_beside.stderr)
+    # Told to install the binary all the same, the system refuses it, and no warning says that it was installed.
+    res_refused = run_inst(install, ["--method", "binary"], user_env(bin_user_apt_net, sr_ub, CURL_LOG=str(no_net_log), FAKE_DPKG_OWNS_USR_BIN="1"))
+    assert res_refused.returncode == 1 and "nothing was installed" in res_refused.stderr and "second program" not in res_refused.stderr, (uver, res_refused.stderr)
+    (sr_ub / "usr/bin/olivares").unlink()
+
     for real_label, real_script in (("install.sh", install), ("rendered", rendered)):
-        if no_net_log.exists():
-            no_net_log.unlink()
+        sudo_log = work / f"ub-{uver}-{real_label}.sudo"
         res_nr_real = run_inst(
             real_script, [],
-            base_env(bin_user_apt_net, sr_ub, CURL_LOG=str(no_net_log), OLIVARES_GITHUB_URL="https://must-not-be-called.invalid"),
+            user_env(bin_user_apt_net, sr_ub, CURL_LOG=str(no_net_log), SUDO_LOG=str(sudo_log)),
         )
         assert res_nr_real.returncode == 1, (uver, real_label, res_nr_real.stdout, res_nr_real.stderr)
         assert res_nr_real.stdout == "", (uver, real_label, f"expected no plan on stdout before refusal, got:\n{res_nr_real.stdout}")
-        assert not no_net_log.exists(), (uver, real_label, f"installer queried the network before AppArmor refusal: {no_net_log.read_text(encoding='utf-8')}")
-        err_text = res_nr_real.stderr
-        err_lines = err_text.splitlines()
-        assert "nothing was installed" in err_lines[0], (uver, real_label, err_lines[:5])
-        assert "curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh" in "\n".join(err_lines[:3]), (uver, real_label, err_lines[:5])
-        assert "—" not in err_text, err_text
-        cmd_pos = err_text.find("curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh")
-        apt_pos = err_text.find("Manual APT fallback")
-        assert cmd_pos > 0 and apt_pos > cmd_pos, f"1-line sudo command must precede manual APT fallback:\n{err_text}"
-        assert "apparmor_parser" not in err_text and "sudo tee" not in err_text, err_text
-print("ok - Ubuntu 24.04/26.04 pinned-asset root, non-root --dry-run, and fail-fast AppArmor refusal hold")
+        assert not no_net_log.exists(), (uver, real_label, f"installer queried the network before the refusal: {no_net_log.read_text(encoding='utf-8')}")
+        assert not sudo_log.exists(), (uver, real_label, sudo_log.read_text(encoding="utf-8"))
+        err_lines = res_nr_real.stderr.splitlines()
+        assert len(err_lines) == 2 and err_lines[0].startswith("error: nothing was installed: "), (uver, real_label, err_lines)
+        assert err_lines[1] == package_line, (uver, real_label, err_lines)
+
+    # 6f. At a terminal the installer shows the command and asks. sudo runs only after a yes, and
+    #     what it runs is the installer fetched over HTTPS, complete, with nothing written to disk.
+    run_as_root = make_env_bin(f"ub-{uver}-asked-root", uid=0, tools=[
+        ("curl", fake_curl), ("gpg", fake_gpg), ("sha256sum", fake_sha_both),
+        ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+    ])
+    site_curl = """#!/bin/sh
+printf '%s\\n' "$*" >>"$SITE_LOG"
+[ -n "${SITE_FILE:-}" ] || exit 22
+cat "$SITE_FILE"
+"""
+    sudo_stub = f"""#!/bin/sh
+printf 'sudo %s\\n' "$*" >>"$SUDO_LOG"
+[ "${{SUDO_REFUSES:-0}}" = 0 ] || {{ echo "sudo: alice is not in the sudoers file" >&2; exit 1; }}
+PATH={run_as_root}
+export PATH SUDO_USER=alice
+exec env "$@"
+"""
+    asked = make_env_bin(f"ub-{uver}-asked", uid=1000, tools=[
+        ("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", site_curl), ("sudo", sudo_stub),
+    ])
+    (run_as_root / "env").symlink_to(shutil.which("env"))
+    (asked / "env").symlink_to(shutil.which("env"))
+    cut = work / f"cut-{uver}.sh"
+    cut.write_text("".join(install.read_text(encoding="utf-8").splitlines(keepends=True)[:-1]), encoding="utf-8")
+    page = work / f"page-{uver}.html"
+    page.write_text("<!doctype html>\n", encoding="utf-8")
+
+    def at_terminal(name, typed, *, os_id="ubuntu", site=install, args=(), prepare=None, **extra):
+        """Run `curl | sh` style: the script on stdin, a person at the controlling terminal."""
+        sysroot = work / f"sr-asked-{uver}-{name}"
+        shutil.copytree(sr_ub, sysroot)
+        write_os_release(sysroot, os_id, uver)
+        if prepare:
+            prepare(sysroot)
+        logs = {k: work / f"asked-{uver}-{name}.{k}" for k in ("sudo", "site", "pkg", "urls")}
+        env = base_env(
+            asked, sysroot, SUDO_LOG=str(logs["sudo"]), SITE_LOG=str(logs["site"]),
+            PKG_LOG=str(logs["pkg"]), CURL_LOG=str(logs["urls"]), REPO_FX=str(repo_fx),
+            SITE_FILE=str(site or ""), **extra,
+        )
+        tmp_before = sorted((work / "tmp").iterdir())
+        script = install.open("rb")
+        out = (work / f"asked-{uver}-{name}.out").open("w+")
+        pid, master = pty.fork()
+        if pid == 0:
+            os.dup2(0, 9)  # keeps the terminal open between the script's own uses of /dev/tty
+            os.dup2(script.fileno(), 0)
+            os.dup2(out.fileno(), 1)
+            os.dup2(out.fileno(), 2)
+            os.execve("/bin/sh", ["sh", "-s", "--", *args], env)
+        seen = b""
+        answered = False
+        while True:
+            ready, _, _ = select.select([master], [], [], 20)
+            assert ready, (name, "no output and no exit in 20 s", seen)
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            seen += chunk
+            if not answered and b"[y/N] " in seen:
+                assert not logs["sudo"].exists() and not logs["site"].exists(), "it acted before the answer"
+                os.write(master, typed)
+                answered = True
+        rc = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        os.close(master)
+        script.close()
+        out.seek(0)
+        printed = out.read()
+        out.close()
+        assert sorted((work / "tmp").iterdir()) == tmp_before, (name, "a file was left behind")
+        read = {k: v.read_text(encoding="utf-8").splitlines() if v.exists() else [] for k, v in logs.items()}
+        return rc, seen.decode().replace("\r\n", "\n"), printed, read
+
+    def ran_as_shown(screen, logs):
+        """What sudo ran is, word for word, what follows the pipe in the command on the screen."""
+        shown = [l.split(" | ", 1)[1] for l in screen.splitlines() if l.startswith("  curl -fsSL ")]
+        return len(shown) == 1 and logs["sudo"] == shown
+
+    rc, screen, printed, logs = at_terminal("yes", b"y\n", FAKE_UNIT_ACTIVE="0")
+    assert rc == 0, (screen, printed, logs)
+    running_server_lines(f"{uver} without root, after a yes", printed, "sudo ", "/usr/bin/olivares", "/var/lib/olivares")
+    assert "| sudo OLIVARES_PACKAGE_REPO_URL=https://packages.fixture.invalid sh\n" in screen, screen
+    assert "to apt and starts Olivares AI as a service." in screen, screen
+    assert ran_as_shown(screen, logs), (screen, logs)
+    assert len(logs["site"]) == 1 and "--proto =https" in logs["site"][0] and logs["site"][0].endswith("https://olivares.ai/olivares/install.sh -o -"), logs
+    assert any(l.startswith("apt-get install -y") and l.endswith(" olivares") for l in logs["pkg"]), logs
+    assert "==> installed package binary: /usr/bin/olivares" in printed, printed
+
+    for name, typed in (("no", b"n\n"), ("enter", b"\n"), ("eof", b"\x04"), ("other", b"sure\n")):
+        rc, screen, printed, logs = at_terminal(name, typed)
+        assert rc == 1 and logs == {"sudo": [], "site": [], "pkg": [], "urls": []}, (name, rc, logs, screen)
+        assert screen.rstrip().endswith("Nothing was installed. Run that command when you are ready."), (name, screen)
+        assert printed == "", (name, printed)
+
+    # A cut script, a page that is not the installer, or no answer never reaches root.
+    for name, site in (("cut", cut), ("page", page), ("down", None)):
+        rc, screen, printed, logs = at_terminal(name, b"yes\n", site=site)
+        assert rc == 1 and logs["sudo"] == [] and logs["pkg"] == [], (name, rc, logs)
+        assert "nothing was installed. Try again: curl -fsSL" in printed, (name, printed)
+
+    rc, screen, printed, logs = at_terminal("refused", b"y\n", SUDO_REFUSES="1")
+    assert rc == 1 and "not in the sudoers file" in printed and logs["pkg"] == [], (rc, printed, logs)
+    assert "An administrator of this server can run: curl -fsSL" in printed, printed
+
+    # A relative of Ubuntu that is not on the qualified list needs the explicit method, or root
+    # would take the binary route and be refused in turn.
+    rc, screen, printed, logs = at_terminal("mint", b"y\n", os_id="linuxmint")
+    assert rc == 0 and " sh -s -- --method package\n" in screen, (screen, printed)
+    assert ran_as_shown(screen, logs), (screen, logs)
+
+    # No question: flags that choose something else, automation, an earlier install in the way.
+    def earlier(sysroot):
+        (sysroot / "usr/local/bin").mkdir(parents=True)
+        (sysroot / "usr/local/bin/olivares").write_text("#!/bin/sh\n", encoding="utf-8")
+    for name, kw in (
+        ("binary", {"args": ("--method", "binary")}), ("version", {"args": ("--version", "1.0.0")}),
+        ("user", {"args": ("--user",)}), ("ci", {"CI": "1"}), ("nonint", {"OLIVARES_NONINTERACTIVE": "1"}),
+        ("earlier", {"prepare": earlier}),
+    ):
+        rc, screen, printed, logs = at_terminal(name, b"", **kw)
+        assert rc == 1 and screen == "" and logs == {"sudo": [], "site": [], "pkg": [], "urls": []}, (name, rc, screen, logs)
+        lines = printed.splitlines()
+        assert len(lines) == 2 and "nothing was installed" in lines[0], (name, printed)
+        if name == "earlier":
+            assert lines[1] == "  rm -- '/usr/local/bin/olivares'", printed
+        else:
+            assert "/install.sh | sudo " in lines[1], (name, printed)
+        assert ("The package is the newest version, not necessarily 1.0.0." in lines[0]) == (name == "version"), (name, printed)
+
+    # An address the shell would read as more than one word is refused before it is shown or run.
+    rc, screen, printed, logs = at_terminal("unsafe", b"", OLIVARES_PACKAGE_REPO_URL="https://a.invalid/$(id) x")
+    assert rc == 1 and screen == "" and "unsafe character" in printed and logs["sudo"] == [], (rc, screen, printed, logs)
+print("ok - Ubuntu 24.04/26.04 pinned-asset root, non-root --dry-run, one next step and consent before sudo hold")
 PYPKG
 
 expect_rc 0 "every truncated prefix of curl|sh scripts is refused by dash -n or changes nothing" \

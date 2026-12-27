@@ -24,8 +24,9 @@
 # Without a record of this boot written in this transaction (by the same package manager process)
 # there is no replacement to undo, and a stale record is dropped. A removal never runs it.
 # Every other transaction (an upgrade, a reinstall, a fresh install) ends with the service on this
-# package's binary: see finish_update below.
+# package's binary: see finish_update below. After a fresh install it prints the next steps.
 #   rpm  %posttrans [N]   (rpm may pass a count; its value is not used)
+set +x   # zypper runs %posttrans under "rpm -vv", which traces the shell, and hides only the trace lines that begin with "+ "
 set -eu
 snapshot_request=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap 'rm -rf -- "${snapshot_request:-}"' EXIT   # every exit, success or not
@@ -190,6 +191,7 @@ case $# in
 esac
 
 replaced=/run/olivares.pkg-replaced
+replaced_path=/run/olivares.pkg-replaced-path
 # olv_same_transaction FILE: the record was written by a scriptlet of this transaction, which the
 # same package manager process runs: the same parent pid, started at the same time.
 olv_same_transaction() {
@@ -326,8 +328,13 @@ finish_update() {
 }
 if ! olv_record_ok replaced "$replaced" || ! grep -qx 'stage=postinstall' "$replaced" ||
   ! olv_same_transaction "$replaced"; then
-  rm -f "$replaced"
+  rm -f "$replaced" "$replaced_path"
   finish_update
+  # The next steps of a fresh install, which this package's %post kept for the end of the transaction: the scripts of
+  # the packages installed with this one have printed by now, so the address and the token command come last.
+  next_steps=/run/olivares.pkg-next-steps
+  if [ -f "$next_steps" ] && [ ! -L "$next_steps" ]; then cat "$next_steps" || true; fi
+  rm -f "$next_steps"
   exit 0
 fi
 olv_field() { sed -n "s/^$1=//p" "$replaced"; }
@@ -339,8 +346,24 @@ user_created=$(olv_field user_created)
 manifest_ino=$(olv_field manifest_ino)
 manifest_mtime=$(olv_field manifest_mtime)
 rm -f "$replaced"
+olv_has_replaced_path=no
+prior_path_present=no
+prior_path_enabled=absent
+prior_path_active=absent
+if olv_record_ok replaced-path "$replaced_path" && olv_same_transaction "$replaced_path"; then
+  olv_has_replaced_path=yes
+  prior_path_present=$(sed -n 's/^path_present=//p' "$replaced_path")
+  prior_path_enabled=$(sed -n 's/^path_enabled=//p' "$replaced_path")
+  prior_path_active=$(sed -n 's/^path_active=//p' "$replaced_path")
+  case "$prior_path_present" in yes|no) ;; *) prior_path_present=no ;; esac
+  case "$prior_path_enabled" in ''|*[!a-z-]*) prior_path_enabled=unknown ;; esac
+  case "$prior_path_active" in ''|*[!a-z-]*) prior_path_active=unknown ;; esac
+fi
+rm -f "$replaced_path"
 case "$prior_enabled" in ''|*[!a-z-]*) prior_enabled=unknown ;; esac
 case "$prior_active" in ''|*[!a-z-]*) prior_active=unknown ;; esac
+# Between two tries of Restart=on-failure systemd says activating: the service was not stopped.
+case "$prior_active" in activating|reloading|refreshing) prior_active=active ;; esac
 case "$prior_linger" in yes|no) ;; *) prior_linger=unknown ;; esac
 case "$group_created" in true) ;; *) group_created=false ;; esac
 case "$user_created" in true) ;; *) user_created=false ;; esac
@@ -550,13 +573,61 @@ if command -v systemctl >/dev/null 2>&1; then
     olivares_state=$olv_pg_missing_why
   fi
 fi
+# An RPM edition swap (for example `dnf swap olivares olivares-business`, or back) skips
+# postinstall.sh's install and upgrade path-unit blocks (action=install, rpm_replacing=yes).
+# Enable the path unit once when replacing a release prior to olivares-edition-switch.path, and
+# restore the exact enabled/active state recorded by preinstall.sh otherwise: repair an enabled
+# path unit that an earlier release left failed (unit-start-limit-hit), and never re-enable or
+# start a path unit the administrator disabled, stopped or masked.
+if [ "$olv_systemd" = yes ] && [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
+  [ -f /usr/lib/systemd/system/olivares-edition-switch.path ]; then
+  olv_cur_path_en=$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)
+  case "$olv_cur_path_en" in
+    masked|masked-runtime) ;;
+    *)
+      if [ "$olv_has_replaced_path" = yes ]; then
+        if [ "$prior_path_present" = no ]; then
+          systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+          systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true
+        else
+          case "$prior_path_enabled/$prior_path_active" in
+            enabled/active|enabled/failed)
+              systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+              systemctl enable olivares-edition-switch.path >/dev/null 2>&1 || true
+              systemctl restart olivares-edition-switch.path >/dev/null 2>&1 ||
+                echo "Olivares AI: olivares-edition-switch.path did not restart; see: systemctl status olivares-edition-switch.path" >&2 ;;
+            enabled/*)
+              systemctl enable olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+            */active)
+              systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+              systemctl restart olivares-edition-switch.path >/dev/null 2>&1 ||
+                echo "Olivares AI: olivares-edition-switch.path did not restart; see: systemctl status olivares-edition-switch.path" >&2 ;;
+          esac
+        fi
+      elif [ ! -e "$package_state_dir/edition-switch-path-configured" ]; then
+        systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+        systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true
+      elif [ "$olv_cur_path_en" = enabled ]; then
+        case "$(systemctl is-active olivares-edition-switch.path 2>/dev/null || true)" in
+          active|failed)
+            systemctl reset-failed olivares-edition-switch.service olivares-edition-switch.path >/dev/null 2>&1 || true
+            systemctl restart olivares-edition-switch.path >/dev/null 2>&1 ||
+              echo "Olivares AI: olivares-edition-switch.path did not restart; see: systemctl status olivares-edition-switch.path" >&2 ;;
+        esac
+      fi ;;
+  esac
+  if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
+    : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
+  fi
+fi
 olv_stopped=no
 receipt rpm replace ok
 
 if [ "$olivares_started" = yes ]; then
   olivares_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
   echo "Olivares AI installed and started."
-  echo "  It replaced the other Olivares AI package: olivares runs this package's binary and is ${olivares_enabled:-unknown}, as before."
+  olv_runs=$(/usr/bin/olivares version 2>/dev/null | sed -n '1s/^olivares \([0-9][0-9A-Za-z.+~-]*\) .*/ (\1)/p')
+  echo "  It replaced the other Olivares AI package: olivares runs this package's binary$olv_runs and is ${olivares_enabled:-unknown}, as before."
 else
   echo "Olivares AI installed."
   case "$olivares_state" in

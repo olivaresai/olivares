@@ -5,6 +5,8 @@
 package sessions
 
 import (
+	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +71,61 @@ func TestACPSessionToolOfEachAgent(t *testing.T) {
 		if got := acpSessionTool(driver, opencode, true); got != "" {
 			t.Errorf("%s: SessionTool = %q from a request shape nobody measured for it, want none", driver, got)
 		}
+	}
+}
+
+// OpenCode 2 asks for a whole program, not for the tool it calls, so the rules of «Edit files
+// and run commands» name this edition's connection tools and nothing else of the session MCP
+// server. Every other preset, OpenCode 1 (whose request names the tool) and an edition with no
+// connection tool get no such rule.
+func TestOpenCode2RulesNameTheSessionsConnectionTools(t *testing.T) {
+	saved := SessionConnectionToolNames
+	t.Cleanup(func() { SessionConnectionToolNames = saved })
+	connections := func() []string { return []string{"connections_list", "connection_request", "Connection Request"} }
+	for _, tc := range []struct {
+		name, version, preset string
+		edition               func() []string
+		want                  map[string]string
+	}{
+		{"edits and commands", "opencode v2.6.6", PresetEditsAndCommands, connections,
+			map[string]string{"olivares_connections_list": "allow", "olivares_connection_request": "allow"}},
+		{"ask", "opencode v2.6.6", PresetAsk, connections, map[string]string{}},
+		{"edits only", "opencode v2.6.6", PresetEditsOnly, connections, map[string]string{}},
+		{"read only", "opencode v2.6.6", PresetReadOnly, connections, map[string]string{}},
+		{"OpenCode 1", "1.19.6", PresetEditsAndCommands, connections, map[string]string{}},
+		{"no connection in the edition", "opencode v2.6.6", PresetEditsAndCommands, nil, map[string]string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			SessionConnectionToolNames = tc.edition
+			var cfg struct {
+				Agent struct {
+					Build struct {
+						Permission map[string]any `json:"permission"`
+					} `json:"build"`
+				} `json:"agent"`
+			}
+			env := openCodeDriver{}.LaunchEnv(DriverLaunch{ToolVersion: tc.version, Preset: tc.preset})
+			for _, v := range env {
+				if v.Name == envOpenCodeConfigContent {
+					if err := json.Unmarshal([]byte(v.Value), &cfg); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			rules := cfg.Agent.Build.Permission
+			if rules["*"] == nil || rules["*"] == "allow" {
+				t.Fatalf("the rule for every other tool = %v, want one that does not allow", rules["*"])
+			}
+			got := map[string]string{}
+			for key, rule := range rules {
+				if strings.HasPrefix(key, sessionMCPServerName) {
+					got[key], _ = rule.(string)
+				}
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("rules of the session MCP server = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

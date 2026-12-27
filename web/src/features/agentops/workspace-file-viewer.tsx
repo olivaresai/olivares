@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronRight,
@@ -49,6 +50,7 @@ import {
 import { FileTypeIcon } from '@/components/ui/file-type-icon'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
 import { PathText } from '@/components/ui/path-text'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
@@ -80,6 +82,7 @@ import {
   sshTarget,
 } from '@/lib/editor-links'
 import { formatBytes } from '@/lib/format'
+import { useKeptForm } from '@/lib/kept-text'
 import {
   readSessionDraft,
   sessionDraftKey,
@@ -237,6 +240,9 @@ export function FileViewer({
   writable,
   editing,
   editValue,
+  unsaved,
+  onContinue,
+  onForget,
   onEdit,
   onCancel,
   onChange,
@@ -257,6 +263,12 @@ export function FileViewer({
   writable: boolean
   editing: boolean
   editValue: string
+  /** Text typed over this file before and never saved, while it is not being edited. */
+  unsaved?: string
+  /** Edits the file again from that text. */
+  onContinue?: () => void
+  /** Drops that text. */
+  onForget?: () => void
   onEdit: () => void
   onCancel: () => void
   onChange: (v: string) => void
@@ -274,6 +286,7 @@ export function FileViewer({
   activeRun?: RunDTO
 }) {
   const { t } = useTranslation('agentops')
+  const kept = useKeptForm(`file-comment:${workspace.workspace_ref}:${path}`)
   const { activeTenant, principal, can } = useAuth()
   const qc = useQueryClient()
   const editorSsh = useClientSettings((s) => s.editorSsh)
@@ -285,6 +298,7 @@ export function FileViewer({
   // A cut file saved under its name would look whole, and a cut file saved from the editor
   // would replace the file on disk with its first part: only a whole file is offered or edited.
   const whole = !file.truncated
+  const canEdit = writable && !isBinary && whole
   const readLimit = formatBytes(workspace.max_read_bytes)
   const isMarkdown = /\.(md|markdown)$/i.test(path)
   const isHTML = /\.html?$/i.test(path)
@@ -386,6 +400,7 @@ export function FileViewer({
         }
       })
     }
+    kept.forget()
     toast.success(t('browser.lineCommentAdded', { location }))
     setCommentTarget(null)
     setCommentBody('')
@@ -625,7 +640,7 @@ export function FileViewer({
               {t('browser.download')}
             </Button>
           )}
-          {writable && !isBinary && !editing && whole && (
+          {canEdit && !editing && unsaved === undefined && (
             <Button
               variant="ghost"
               size="sm"
@@ -700,6 +715,13 @@ export function FileViewer({
       </div>
 
       <SensitivityBadges hits={file.sensitivity} />
+      {unsaved !== undefined && (
+        <KeptEdit
+          text={unsaved}
+          onContinue={canEdit ? onContinue : undefined}
+          onDiscard={() => onForget?.()}
+        />
+      )}
       {!whole && !isPDF && (
         <p className="text-caption text-warning">
           {t('browser.truncated', { limit: readLimit })}
@@ -837,6 +859,7 @@ export function FileViewer({
                 {t('browser.lineCommentLabel')}
               </label>
               <Textarea
+                kept={kept.field('comment')}
                 id={commentInputId}
                 rows={2}
                 value={commentBody}
@@ -1053,6 +1076,46 @@ export function FileViewer({
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** Unsaved text of a file, and the one choice over it: go on editing, or discard it. Where
+ * the file can no longer be edited (gone, read-only, too large) the text can be copied. */
+export function KeptEdit({
+  text,
+  onContinue,
+  onDiscard,
+}: {
+  text: string
+  onContinue?: () => void
+  onDiscard: () => void
+}) {
+  const { t } = useTranslation('agentops')
+  return (
+    <Notice
+      tone="warn"
+      role="status"
+      data-testid="kept-edit"
+      className="shrink-0"
+      icon={<AlertTriangle />}
+      action={
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onContinue ?? (() => void copyText(text))}
+            offlineOk
+          >
+            {onContinue ? t('browser.keptContinue') : t('browser.staleCopy')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onDiscard} offlineOk>
+            {t('browser.keptDiscard')}
+          </Button>
+        </div>
+      }
+    >
+      {t('browser.keptEdit')}
+    </Notice>
   )
 }
 

@@ -29,6 +29,15 @@ func TestShellQuoteCoverage(t *testing.T) {
 		{name: "contains double quote", in: `/opt/"quoted"/olivares`, want: `'/opt/"quoted"/olivares'`},
 		{name: "contains backslash", in: `/opt/a\b/olivares`, want: `'/opt/a\b/olivares'`},
 		{name: "contains dollar", in: "/opt/$HOME/olivares", want: "'/opt/$HOME/olivares'"},
+		{name: "contains ampersand", in: "/srv/a&b", want: "'/srv/a&b'"},
+		{name: "contains semicolon", in: "/srv/a;b", want: "'/srv/a;b'"},
+		{name: "contains pipe", in: "/srv/a|b", want: "'/srv/a|b'"},
+		{name: "contains parentheses", in: "/srv/a(b)", want: "'/srv/a(b)'"},
+		{name: "contains redirections", in: "/srv/<a>", want: "'/srv/<a>'"},
+		{name: "contains patterns", in: "/srv/a*?", want: "'/srv/a*?'"},
+		{name: "contains hash", in: "/srv/#a", want: "'/srv/#a'"},
+		{name: "contains backtick", in: "/srv/`a`", want: "'/srv/`a`'"},
+		{name: "contains line break", in: "/srv/a\nb", want: "'/srv/a\nb'"},
 	}
 
 	for _, tc := range tests {

@@ -422,7 +422,7 @@ func (m *Module) cancelActuationApprovals(ctx context.Context, sc store.Scope, p
 			refs[r] = struct{}{}
 		}
 	}
-	return m.cancelPendingApprovals(ctx, sc, now, true, func(rec model.Record) bool {
+	return m.cancelPendingApprovals(ctx, sc, now, true, false, func(rec model.Record) bool {
 		_, actuation := ksActuationActions[rec.String(colAction)]
 		sessionRequest := p.ScopeKind == ksScopeEstate && ksSessionRequest(rec)
 		if !actuation && !sessionRequest {
@@ -442,7 +442,7 @@ func (m *Module) cancelActuationApprovals(ctx context.Context, sc store.Scope, p
 }
 
 // cancelPendingApprovals is the shared durable cancellation path for estate and session stops.
-func (m *Module) cancelPendingApprovals(ctx context.Context, sc store.Scope, now model.Timestamp, tolerateDecisionRace bool, matches func(model.Record) bool) ([]string, error) {
+func (m *Module) cancelPendingApprovals(ctx context.Context, sc store.Scope, now model.Timestamp, tolerateDecisionRace, byRestart bool, matches func(model.Record) bool) ([]string, error) {
 	repo, err := sc.Ext(approvalKind)
 	if err != nil {
 		return nil, err
@@ -459,6 +459,9 @@ func (m *Module) cancelPendingApprovals(ctx context.Context, sc store.Scope, now
 		for attempt := 0; ; attempt++ {
 			rec[colStatus] = statusCanceled
 			rec[colDecidedAt] = now.String()
+			if byRestart {
+				rec[colClosedByRestart] = true
+			}
 			if _, uerr := repo.Update(ctx, rec); uerr != nil {
 				if !tolerateDecisionRace || !isConflict(uerr) {
 					return nil, uerr
@@ -542,7 +545,7 @@ func (m *Module) handleEngageKillSwitch(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if err := m.scopedStops(); err != nil {
-			status, body, _ := api.StoreErrorBody(err)
+			status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)
 			writeJSON(w, status, body)
 			return
 		}
@@ -726,10 +729,10 @@ func (m *Module) handleKillSwitchState(w http.ResponseWriter, r *http.Request, m
 }
 
 // ksAppliesToPerson reports whether a stop covers p's own sessions in tenant: the estate's,
-// a stop of p in person, or a stop of one of p's groups.
+// a stop of p in person, or a stop of one of the groups that bind p.
 func ksAppliesToPerson(p auth.Principal, tenant model.TenantID) func(killSwitchDTO) bool {
 	groups := map[string]bool{}
-	for _, g := range p.GroupsIn(tenant) {
+	for _, g := range p.RestrictingGroupsIn(tenant) {
 		groups[g] = true
 	}
 	return func(d killSwitchDTO) bool {

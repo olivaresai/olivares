@@ -72,7 +72,7 @@ export interface RosterReport {
   identities: number
   collections: number
   memberships: number
-  /** Identity sources whose snapshot did not answer this call. Absent on a clean run.
+  /** Identity sources this call could not read. Absent on a clean run.
    *  A partial failure is a 200 — the surviving sources did real work — so this is the
    *  only place the caller learns that `sources` is smaller than it should be. */
   providers_failed?: RosterProviderFailure[]
@@ -80,11 +80,20 @@ export interface RosterReport {
   note?: string
 }
 
-/** One identity source that could not be snapshotted. */
+/** One identity source that a roster sync could not read. */
 export interface RosterProviderFailure {
-  /** The connector's Go type, e.g. '*conjur.Connector'. */
+  /** The name of the source's entry in the configuration. */
+  name?: string
+  /** The kind of that entry, e.g. 'ldap' or 'vault'. */
+  kind?: string
+  /** The connector's Go type, e.g. '*conjur.Source'. */
   provider: string
-  /** Fixed text; the error detail stays server-side on purpose. */
+  /** Why it could not be read: credential, forbidden, not_found, limit_exceeded, http_status,
+   *  dns, tls, timeout, connection_refused, unreachable, invalid_answer or other. */
+  class?: string
+  /** The HTTP status the source answered, when it answered one. */
+  http_status?: number
+  /** The class in words. The error itself stays in the server's log. */
   reason: string
 }
 
@@ -185,6 +194,9 @@ export interface ApprovalSpec {
   expires_in_seconds?: number
   /** 0..31536000. */
   escalate_in_seconds?: number
+  /** The directory group, by its id or its name, asked to decide a request nobody has
+   * decided once `escalate_in_seconds` have passed. Business. */
+  fallback_group?: string
   /** low | medium | high | critical; absent = the built-in tier of the action. */
   risk_tier?: string
   match?: ApprovalMatch
@@ -279,7 +291,8 @@ export interface ApprovalDTO {
   action?: string
   /** WHO/WHAT asked — audit-actor string 'user:<id>'/'token:<id>', never an email. */
   requested_by?: string
-  /** The person who launched a new session, for display only; not approval authority. */
+  /** The person who launched the session that asks, or whose change is published. Never
+   * approval authority: a policy may require someone else. */
   launched_by?: string
   /** EFFECTIVE status: pending|approved|rejected|canceled|expired. */
   status: ApprovalStatus
@@ -297,11 +310,16 @@ export interface ApprovalDTO {
   escalate_at?: string
   /** True once escalation has been materialized (escalated_at set). */
   escalated: boolean
+  /** The group whose people were asked to decide, because nobody had in time. */
+  escalated_to?: string
   /** Terminal-decision timestamp string. */
   decided_at?: string
   /** When an approved grant ends, as its approvers chose (Business); from then it reads
    * expired. Absent when nobody chose one. */
   grant_expires_at?: string
+  /** The server restarted while the request waited and closed it: the call did not run.
+   * Its status is canceled. */
+  closed_by_restart?: boolean
   /** When the request was made (RFC 3339); absent from an engine that does not send it. */
   created_at?: string
   /** The server's answer for THIS reader: they may record a decision on the request now.

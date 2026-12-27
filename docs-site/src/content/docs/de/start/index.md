@@ -1,12 +1,12 @@
 ---
 title: "Hier starten"
-description: "Orientierung, Schnellstart, rollenbasierte Lesepfade, Dokumentationsstruktur und Produktgrenzen."
+description: "Was Olivares AI ist, wie Sie es installieren und was Sie danach lesen."
 ---
 
-Beginnen Sie hier, um zu verstehen, was Olivares AI leistet, Ihre erste Installation durchzuführen und den passenden Lesepfad zu wählen.
+Lesen Sie, was Olivares AI ist, und installieren Sie es dann mit dem Schnellstart.
 
-- [Was ist Olivares AI?](/de/start/what-is-olivares-ai/) - Plattformumfang, Architektur sowie Beobachtungs- und Governance-Fähigkeiten.
-- [Schnellstart](/de/start/quickstart/) - Server installieren, Ersteinrichtung abschließen und das erste KI-Tool verbinden.
-- [Pfade nach Rolle](/de/start/paths-by-role/) - Empfohlene Lesereihenfolgen für Betrieb, Sicherheit und Entwicklung.
-- [So ist die Dokumentation aufgebaut](/de/start/how-the-docs-are-organized/) - Wie diese Dokumentation dem Diátaxis-Framework folgt.
-- [Grenzen](/de/start/honesty-and-limits/) - Was ausgeliefert ist, was teilweise umgesetzt ist und was geplant bleibt.
+- [Was ist Olivares AI?](/de/start/what-is-olivares-ai/): was es tut, für wen es gedacht ist und was jede Edition enthält.
+- [Schnellstart](/de/start/quickstart/): den Server installieren, Ihr Konto anlegen und eine erste Sitzung starten.
+- [Pfade nach Rolle](/de/start/paths-by-role/): was Sie lesen, wenn Sie den Server betreiben, absichern oder darauf aufbauen.
+- [So ist die Dokumentation aufgebaut](/de/start/how-the-docs-are-organized/): wo Sie ein Tutorial, eine Aufgabe, eine Angabe oder eine Erklärung finden.
+- [Grenzen](/de/start/honesty-and-limits/): was Olivares AI nicht tut.

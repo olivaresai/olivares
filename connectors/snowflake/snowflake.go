@@ -43,7 +43,7 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		ConfigFields: []sdk.ConfigField{
 			{Key: "account", Type: sdk.FieldString, Description: "Snowflake account identifier (e.g. xy12345.us-east-1)"},
 			{Key: "user", Type: sdk.FieldString, Description: "Snowflake user"},
-			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the RSA private key (e.g. vault:secret/data/snowflake#key); never an inline secret"},
+			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the RSA private key (PEM, no passphrase) whose public key the user has (e.g. vault:secret/data/snowflake#key), or for an access token; never an inline secret"},
 			{Key: "warehouse", Type: sdk.FieldString, Description: "Snowflake warehouse"},
 			{Key: "database", Type: sdk.FieldString, Description: "Snowflake database"},
 			{Key: "schema_name", Type: sdk.FieldString, Description: "Snowflake schema"},

@@ -92,7 +92,9 @@ func TestNoDeleteFolderCreatesAndChangesButNeverRemovesOrMoves(t *testing.T) {
 			t.Errorf("%s = %q, %v; want %q", path, b, err, want)
 		}
 	}
-	for _, gone := range []string{filepath.Join(f.folder, "renamed.txt"), filepath.Join(outside, "moved.txt"), filepath.Join(outside, "linked.txt")} {
+	// The two folders are two mounts, so mv copied before it was refused the removal; the child may
+	// write there, and keep.txt is still in its place (above).
+	for _, gone := range []string{filepath.Join(f.folder, "renamed.txt"), filepath.Join(outside, "linked.txt")} {
 		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
 			t.Errorf("%s exists after a refused move or link: %v", gone, err)
 		}

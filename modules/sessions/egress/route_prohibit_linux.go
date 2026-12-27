@@ -25,6 +25,8 @@ import (
 // EACCES before it leaves the session. The kernel's local table (priority 0) comes first, so the
 // session's own loopback and addresses are untouched.
 //
+//	 50  a metadata service the host names as its resolver (route_dns_linux.go), its port 53: the
+//	     main table
 //	100  prohibit each single address: the server's own, the metadata services (also one inside
 //	     the session's own network)
 //	200  the stack's DNS, 169.254.1.3 port 53, and nothing else of the session's own network: the
@@ -38,6 +40,7 @@ import (
 //	     when it deletes one.
 
 const (
+	rulePrefResolver   = 50
 	rulePrefSingle     = 100
 	rulePrefSession    = 200
 	rulePrefNetwork    = 300
@@ -53,7 +56,7 @@ const (
 )
 
 // sessionAllowance is the one destination of the session's own network a rule keeps routed: the
-// stack's DNS (route_linux.go routeDNS), its port 53.
+// stack's DNS (route_linux.go routeDNS), its port 53, which is every allowance's port.
 var sessionAllowance = struct {
 	prefix netip.Prefix
 	port   uint16
@@ -71,9 +74,12 @@ func rulePref(p netip.Prefix) uint32 {
 	return rulePrefNetwork
 }
 
-// allowSessionNetwork adds the rule that keeps the stack's DNS routed ahead of the network
-// refusals (sessionAllowance).
-func allowSessionNetwork() error {
+// allowSessionNetwork adds the rules that keep DNS routed ahead of the refusals: the stack's
+// (sessionAllowance), and that of each of resolvers, the host's own among the metadata services.
+func allowSessionNetwork(resolvers []netip.Prefix) error {
+	if err := changeRules(unix.RTM_NEWRULE, frActToTbl, rulePrefResolver, resolvers); err != nil {
+		return err
+	}
 	return changeRules(unix.RTM_NEWRULE, frActToTbl, rulePrefSession, []netip.Prefix{sessionAllowance.prefix})
 }
 

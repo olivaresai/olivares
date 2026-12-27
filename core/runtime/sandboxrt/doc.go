@@ -14,9 +14,10 @@
 // (Apache-2.0, import only /sdk, never act). RUNNING UNTRUSTED CODE and OPENING
 // A GOVERNED NETWORK PATH TO A TARGET are acting — the crown-jewel exception to
 // the read-first norm — so they live behind the AGPL boundary, exactly like the
-// deploy executor (core/runtime/executor). This package is self-contained: it
-// imports ONLY the standard library — never core/model, never modules/sandbox or
-// modules/redteam (which would invert the /core → /modules layering). It speaks
+// deploy executor (core/runtime/executor). This package imports the standard
+// library and the core's own airgap, confine and egress — never core/model, never
+// modules/sandbox or modules/redteam (which would invert the /core → /modules
+// layering). It speaks
 // NEUTRAL terms (Job, Result, Attestation, EgressPolicy). The thin seam adapters
 // that satisfy sandbox.Runner and redteam.Sandbox by translating the modules'
 // own types into a Job (and a Result back) live in the composition root
@@ -43,10 +44,16 @@
 // and FAILS CLOSED when its primitive is absent or not functioning — the engine
 // then refuses to run rather than executing un-isolated (NEVER a faked microVM).
 // Backends are selected by POLICY (the configured order), never hardcoded. The
-// composition root wires the engine ONLY when an operator provisions it
-// (OLIVARES_SANDBOX_RUNTIME_CONFIG); un-wired, the modules keep their honest
-// defaults (the in-proc-mock runner / the offline sandbox), so a default
-// deployment is fully functional and never degraded by an absent host primitive.
+// composition root wires them ONLY when an operator provisions them
+// (OLIVARES_SANDBOX_RUNTIME_CONFIG).
+//
+// THE ENGINE'S OWN RUNNER. A server whose operator provisioned none still delivers
+// the red team's probes: NewConfined runs each one in a process of this same binary
+// that the kernel confines (confined.go). It is not a virtual machine and its
+// attestation says `confined`; it runs no code but the engine's, reads no data of
+// the server, writes and starts nothing, and its one connection goes to the same
+// proxy. A host without Landlock has no such runner, and the red team's runs are
+// then reported as not executed. The sandbox module keeps its in-proc-mock runner.
 //
 // MINIMAL DATA (docs/SECURITY-HARDENING.md). A Result carries the per-step outputs and (for a
 // red-team probe) the target's response so the COMPOSITION-ROOT adapter can judge

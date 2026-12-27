@@ -613,3 +613,60 @@ func TestRetirement_AttemptsAndPoliciesNaming(t *testing.T) {
 		t.Fatalf("verify retirement naming: %v", err)
 	}
 }
+
+// Removing a person from the organization removes the spend limits they set for themself and
+// records it; the limit an administrator set for them still waits for the organization.
+func TestRetirementRemovesTheLimitsAPersonSetThemself(t *testing.T) {
+	ctx := context.Background()
+	st, tenant, _ := openFinOpsTestStore(t)
+	user, other := model.NewID(), model.NewID()
+	limit := func(sc store.Scope, person model.ID, kind string) model.ID {
+		p, err := sc.Policies().Create(ctx, model.Policy{
+			Name: "limit", Kind: kind, Enabled: true,
+			Spec: StoredSpendLimitSpec{ScopeType: "user", ScopeKey: "user:" + person.String(), AmountMicroUSD: 5_000_000, Period: "monthly"}.MapValue(),
+		})
+		if err != nil {
+			t.Fatalf("create the limit: %v", err)
+		}
+		return p.ID
+	}
+	var own, set, others model.ID
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		own, set, others = limit(sc, user, PolicyKindSelfSpendLimit), limit(sc, user, PolicyKindSpendLimit), limit(sc, other, PolicyKindSelfSpendLimit)
+		return removeSelfSetLimits(ctx, sc, user)
+	}); err != nil {
+		t.Fatalf("retire the limits: %v", err)
+	}
+	if err := st.View(ctx, tenant, func(sc store.Scope) error {
+		if _, err := sc.Policies().Get(ctx, own); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("the limit the person set themself = %v; want removed", err)
+		}
+		for _, id := range []model.ID{set, others} {
+			if _, err := sc.Policies().Get(ctx, id); err != nil {
+				t.Errorf("limit %s = %v; want kept", id, err)
+			}
+		}
+		blocking, _, err := PoliciesNaming(ctx, sc, user)
+		if err != nil {
+			return err
+		}
+		if want := string(corePolicyKind) + ":" + set.String(); !slices.Equal(blocking, []string{want}) {
+			t.Errorf("blocking = %v; want the administrator's limit alone (%s)", blocking, want)
+		}
+		history, err := sc.Ext(SpendLimitAuditKind)
+		if err != nil {
+			return err
+		}
+		rows, _, err := history.List(ctx, model.Query{Limit: 10})
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || rows[0].String(ColSpendAuditAction) != "delete" || rows[0].String(ColSpendAuditLimitID) != "spl_"+own.String() ||
+			!strings.Contains(rows[0].String(ColSpendAuditBefore), `"amount":"500"`) {
+			t.Errorf("the history = %v; want the removal of %s, 500 cents", rows, own)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

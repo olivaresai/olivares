@@ -10,10 +10,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance/testsupport"
@@ -189,4 +191,78 @@ func TestARunsGitServesNoFolderFileToAPersonDeniedItsContents(t *testing.T) {
 		{"file's Git hunks", fx.route(fx.inFolder, "git", "contract.txt")},
 		{"worktree diff of a file", fx.route(fx.inWorktree, "diff/file", "contract.txt")},
 	})
+}
+
+// runFolderLists are the run routes that name what the session's folder holds now: the files
+// changed in it with their sizes and times, what each turn changed, and its Git state, also as
+// a ship would take it.
+var runFolderLists = []string{"changes", "outputs", "checkpoints", "diff", "git", "git?ship=1"}
+
+// Those lists ask what the folder's own list asks. A person denied only the folder's contents
+// keeps them. One who lost the folder, by a policy or with their grant on it, reads none
+// through a session they started there, in the folder itself or in a worktree of its own: no
+// answer names a file the folder held then, or one made in it since.
+func TestAPersonWhoLostAFolderListsNothingOfItThroughASession(t *testing.T) {
+	confine.RequireLandlock(t, 0)
+	checkpointEveryTurn(t)
+	k := newFolderKill(t, license.EditionBusiness)
+	WithConfinement([]string{t.TempDir()}, true)(k.f.m)
+	WithCheckpointRoot(t.TempDir())(k.f.m)
+	if err := k.f.m.UseSessionWorktrees(t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	worktreeGitOut(t, k.root, "init", "-q", "-b", "main")
+	worktreeGitOut(t, k.root, "add", ".")
+	worktreeGitOut(t, k.root, "commit", "-qm", "base")
+
+	sessions := []struct {
+		where    string
+		worktree bool
+		ref, dir string
+	}{{where: "in the folder"}, {where: "in its own worktree", worktree: true}}
+	for i := range sessions {
+		s := &sessions[i]
+		s.ref = k.startWith(k.elena, k.accounting, "default", s.worktree).ref
+		rec, err := k.f.m.loadRun(t.Context(), k.tenant, s.ref)
+		if err != nil || s.worktree != (rec.String(colRunWorktreeBranch) != "") {
+			t.Fatalf("fixture: the session %s has the branch %q (%v)", s.where, rec.String(colRunWorktreeBranch), err)
+		}
+		s.dir = rec.String(colRunWorkspacePath)
+	}
+	write := func(name string) {
+		t.Helper()
+		for _, s := range sessions {
+			fixtureWrite(t, s.dir, name, "Elena 41000\n")
+		}
+	}
+	write("salaries.txt")
+	// Committed in the worktree: its diff lists what its branch committed.
+	worktreeGitOut(t, sessions[1].dir, "add", ".")
+	worktreeGitOut(t, sessions[1].dir, "commit", "-qm", "the session's work")
+	write("salaries-draft.txt")
+
+	asks := func(when string, want int, lists []string) {
+		t.Helper()
+		for _, s := range sessions {
+			for _, list := range lists {
+				got := k.f.do("GET", "/v1/m/sessions/runs/"+s.ref+"/"+list, k.elena, k.hdr)
+				if named := strings.Contains(got.raw, "salaries"); got.code != want || named != (want == http.StatusOK) {
+					t.Errorf("%s: GET %s of the session %s = %d, a file named: %v; want %d: %.300s", when, list, s.where, got.code, named, want, got.raw)
+				}
+			}
+		}
+	}
+	k.forbid(k.elenaID, permWsContent)
+	asks("she is denied its contents", http.StatusOK, runFolderLists)
+
+	// One file's hunks come with the whole Git state, so they ask for both.
+	lost := append(slices.Clone(runFolderLists), "git?path=hello.txt")
+	k.forbid(k.elenaID, permWsRead)
+	asks("a policy keeps the folder from her", http.StatusForbidden, lost)
+	k.forbid(model.NewID().String(), permWsRead) // nobody
+	// The two lists that run no Git say it: every Git command here starts this test's binary.
+	asks("the policy is gone", http.StatusOK, []string{"changes", "outputs"})
+	k.revoke(k.elenaID, k.accounting, auth.RoleEditor)
+	write("salaries-of-next-year.txt")
+	asks("her grant is revoked", http.StatusForbidden, lost)
 }

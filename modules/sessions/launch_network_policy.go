@@ -79,18 +79,20 @@ func providerHosts(p *egress.Policy) map[string]bool {
 }
 
 // launchReachesBeyondProvider is the session's network access: its launch reaches a host
-// beyond its bound provider. No boundary, a container's own network and a policy held to no
-// host (the organization's network, egress.Policy.Open) reach anything; offline reaches
-// nothing; otherwise any host, granted destination or secret address the final policy names
-// besides the provider's own hosts. The engine's own hook and relay controls are not the
-// network.
+// beyond its bound provider. With no boundary, a container's own network or a policy that opens
+// the network (egress.Policy.OpensNetwork: every session's own, bound to a provider or not) it
+// reaches what the organization's network reaches, whatever the policy names; offline it reaches
+// nothing; held to its listed hosts, it reaches any host, granted destination or secret address
+// the final policy names besides the provider's own hosts, and any managed credential, whose
+// helper reaches its own service (egress.Policy.Listeners). The engine's own hook and relay
+// controls are not the network.
 func launchReachesBeyondProvider(final *egress.Policy, provider map[string]bool) bool {
 	switch {
-	case final == nil || final.OwnNetwork || final.Open:
+	case final == nil || final.OwnNetwork || final.OpensNetwork():
 		return true
 	case final.Offline:
 		return false
-	case len(final.Granted) > 0 || len(final.Secrets) > 0:
+	case len(final.Granted) > 0 || len(final.Secrets) > 0 || len(final.Listeners) > 0:
 		return true
 	}
 	for _, h := range slices.Concat(final.Providers, final.PublicProviders) {

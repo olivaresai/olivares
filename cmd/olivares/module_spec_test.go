@@ -27,7 +27,7 @@ func TestModuleSpecPreservesPublishedSelectionsAndRetirementOrder(t *testing.T) 
 		t.Fatalf("26.10.0 selection = %v, want %v", got, want)
 	}
 	if got, want := communityCensusContribution().Modules, []string{
-		"governance", "sourcescope", "models", "sessions", "orchestration", "eventing", "finops", "compliance",
+		"governance", "sourcescope", "models", "sessions", "orchestration", "eventing", "finops", "compliance", "skills",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("retirement order = %v, want %v", got, want)
 	}

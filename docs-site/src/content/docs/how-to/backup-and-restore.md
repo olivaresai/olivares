@@ -46,6 +46,16 @@ names it among what it leaves out.
 
 **The enrolled DR restore control supports PostgreSQL 15, 16, 17 and 18** (measured on 15.19, 16.15, 17.11 and 18.6). Other majors refuse with `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, where `<major>` is the detected server major. A control is never repaired: after an in-place major upgrade, a control that does not match the new major's catalog and permissions is refused.
 
+## What a backup carries and what it leaves out
+
+Every entry in the data directory has a rule: the bundle either carries it or leaves it out for a stated reason.
+
+- **Carried:** the main store (`VACUUM INTO` on SQLite, `pg_dump` on PostgreSQL) and every module store declared in the data directory — including `session-cockpit` on Olivares AI Engineer and Business (snapshotted with `VACUUM INTO` on SQLite; on PostgreSQL the database carries the rows and `session-cockpit` carries the node key and certificate); the signing keys, sealer keys, local communication keyrings, `execution-environment-id`, data-directory TLS files, ACME renewal files (`acme.json`, `acme-account.key`, `acme-credential-namespace`), SFTP listener host key (`sftp-host-key`), offline activation audit journals (`enterprise-activation.audit.jsonl`, `enterprise-activation.audit.draining.jsonl`), forced-downgrade audit log (`upgrade-audit.log`), and license custody; the data trees (`profile-homes`, `tool-logins`, `tools`, `tools.jobs`, `session-skill-homes`, `accounts`, `gitpublish`, `skills`, `enterprise-activation.d`, `session-checkpoints`, `outside-stores`, `session-cockpit`); and every registered folder unless marked `backup: false`.
+- **Left out by rule (named in `not_included`):** message attachments (`session-attachments`), session Git worktrees including any uncommitted work (`session-worktrees`), terminal output history (`terminal-history`), the license-service binding directory `connect/` (its identity files travel via license custody on the same host, while host-bound locks stay behind; on another host re-activate to bind), ad-hoc session folders (`session-workspaces` and, on Engineer and Business, `local-node-workspaces` — run sessions in a registered folder or copy those folders beside each backup if you need them), temporary, runtime, lock, log (`olivares.log`), and host-metrics files, downloaded model weights (`ollama`, `model-servers`), `backups/` and `dr-recovery.key`, erasure tombstones (`erasure-tombstones.jsonl`, `erasure-tombstone.key`, which never leave the host), and mount-point entries (`lost+found`, quota files, `.snapshots`, `.snapshot`, `.zfs`).
+- **Symlinks:** a registered folder whose path or parent became a symlink since registration is refused and listed in `not_included` (re-register at its real path or use a bind mount). A symlinked data-directory subtree root (`profile-homes`, `session-cockpit`, etc.) is followed at backup time and restored as a real directory (symlinks inside a tree are preserved as symlinks). Regular custody and state files (`*.key`, TLS, ACME, `sftp-host-key`, `upgrade-audit.log`) are opened with `O_NOFOLLOW`: a symlinked file is not copied and is named in `not_included`.
+- **Unknown files or folders (CLI exit `7`, API `failed`):** every top-level file and folder is decided individually (no wildcard skips a file silently). If the data directory holds any file or folder that no version of the server declares, both CLI and API still write and keep the bundle without it and list each path in `not_included` (kind `unknown`). `olivares dr backup`, `dr verify`, and `dr drill --from` exit `7`; console and scheduled backups and scheduled verifies end as `failed` with `failure_reason: "unknown_content"` and the omitted paths. Move your own files out of the data directory, or list their top-level names in `OLIVARES_DR_LEAVE_OUT` (comma-separated) so backups record them as left out and exit `0`. A name the server keeps is never left out. A folder that holds a registered folder and something beside it is decided the same way, and its reason names what lies beside.
+- **Bundles from 1.0.0<!-- release-fixed --> to 1.0.5<!-- release-fixed -->:** they still restore. Because those bundles do not record `edition`, `dr restore` and `dr verify` on Engineer or Business warn before writing when `session-cockpit` is absent (for both SQLite and the PostgreSQL node key and certificate). Newer bundles record `edition`, so restoring a Community bundle on Business produces no false warning. Bundles from 1.0.0<!-- release-fixed --> to 1.0.5<!-- release-fixed --> did not carry `acme.json`, `acme-account.key`, `acme-credential-namespace`, `sftp-host-key`, `upgrade-audit.log`, or `session-cockpit`; on 1.0.5<!-- release-fixed -->, keep copies of those files beside each backup and put them back into `/var/lib/olivares/` (mode `0600` for files, owned by `olivares:olivares`, and `restorecon` on SELinux) after `dr restore` and before the first start. `dr restore`, `dr verify` and the notes of a restore from the console name these files in one warning, except `session-cockpit`, which has a warning of its own on Olivares AI Engineer and Olivares AI Business. A restore over a server that has its own ACME files leaves them in place, since the bundle holds none to replace them.
+
 ## Back up
 
 While the engine is running, `olivares dr backup` records the backup on the
@@ -315,7 +325,7 @@ which is required here) beside the previous signing keys, which stay as
 
 ## In a container
 
-A server started with `docker run` as the README shows keeps its data in the
+A server started with `docker run` as [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) shows keeps its data in the
 `olivares-data` volume and runs as the image's own user, uid 65532. Back it up
 and restore it with one-off containers of the same image on that volume, so
 every file is written as that user, and keep the passphrase and the bundles in
@@ -345,7 +355,7 @@ docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro 
 Copy `/srv/olivares-backups/olivares-dr.drbundle` off the server, and keep
 `/srv/olivares-dr/passphrase` apart from it.
 
-To restore on a second machine, start a server there as the README shows (a new,
+To restore on a second machine, start a server there as [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) shows (a new,
 empty server on its own `olivares-data` volume). Copy the bundle and the
 passphrase to it, and put them where that server's user reads them:
 
@@ -380,6 +390,25 @@ The Compose stack has its own
 | **The DR KEK** (passphrase or raw key) | without it every bundle is noise. Store it in a different system than the bundles; losing both at once is the failure mode |
 | **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | the server signs its ledger with this operator key, and a bundle names it without carrying it. Keep a copy with your bundles, in a different place than the DR KEK: a restore on another machine needs the same key |
 | **`audit-signing.key`** (in the data dir) | back it up off-box at provisioning: the engine only **warns** on first boot, there is no enforced escrow, and a lost key makes the ledger permanently unverifiable. Pin the public key off-box too (`GET /v1/audit/pubkey`) |
+
+## The sealer keys
+
+Four more keys in the data directory seal what the server stores:
+`secret-store.key` (the stored secrets), `totp-seed.key` (authenticator app
+enrollments), `sso-secret.key` (single sign-on secrets) and
+`eventing-secret.key` (event subscription secrets). The engine makes them at
+its first start, and every bundle carries them sealed, so a restore brings them
+back with what they sealed. A key the environment supplies
+(`OLIVARES_SECRET_STORE_KEY` and its siblings) is the deployment's: keep it as
+you keep the DR KEK.
+
+Take the first backup once setup is done. A backup taken with a key is the only
+way to get back what was sealed under it if the file is lost: up to
+1.0.5<!-- release-fixed -->, a power cut in the first seconds after the first
+start could leave these files empty. In the releases after it, the
+engine writes every key to the disk before it uses it, and a start that finds a
+key file empty says what was sealed under it and how to recover
+([after a power cut](/how-to/troubleshooting/#after-a-power-cut-a-sealer-key-file-is-empty)).
 
 For KMS-based custody of the signing keys themselves (BYOK envelopes,
 rotation ceremonies, `olivares keys`), see the

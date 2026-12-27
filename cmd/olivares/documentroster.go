@@ -71,6 +71,32 @@ func documentCredentialMissing(def model.SourceDef) bool {
 	return declared
 }
 
+// nothingToRead names the setting a document source lacks when nothing in its settings says what
+// to read; "" when something does. Its connector opens such a source empty
+// (contentsource.Source.Open), so a test of it finds no fault and contacts nothing.
+func nothingToRead(def model.SourceDef) string {
+	set := func(key string) bool { return strings.TrimSpace(def.Config[key]) != "" }
+	switch def.Kind {
+	case "filesystem", "fscontent":
+		if set("root") {
+			return ""
+		}
+		return "root is not set"
+	case "postgres", "pgcontent":
+		if sourceModeFromConfig(def.Config) == "live" {
+			if set("dsn") || set("host") {
+				return ""
+			}
+			return "mode is live, and neither dsn nor host is set"
+		}
+	}
+	// The connectors read their service only for this exact value.
+	if strings.TrimSpace(def.Config["mode"]) == "live" || set("export_path") {
+		return ""
+	}
+	return "mode is not live, and export_path is not set"
+}
+
 // checkDocumentSettings validates the settings the engine itself reads on a
 // document source.
 func checkDocumentSettings(cfg map[string]string) error {
@@ -110,26 +136,52 @@ func (sr *sourceReconciler) stopDocumentSchedules(ctx context.Context) error {
 }
 
 // openDocumentSource builds a document connector for def, resolves its secret
-// references and opens it. A non-empty reason is safe to show: it never carries
-// the connector's own error, which ran against the resolved credential.
+// references and opens it. A non-empty reason is safe to show: it holds what the
+// connector wrote for the person who set it up, never another error of its own,
+// which ran against the resolved credential.
 func (sr *sourceReconciler) openDocumentSource(ctx context.Context, def model.SourceDef) (contentsource.Source, string) {
+	src, reason, _ := sr.openDocumentDetail(ctx, def)
+	return src, reason
+}
+
+// openDocumentDetail is openDocumentSource that also returns the connector's own error, which is
+// not safe to show.
+func (sr *sourceReconciler) openDocumentDetail(ctx context.Context, def model.SourceDef) (contentsource.Source, string, error) {
 	if documentCredentialMissing(def) {
-		return nil, "credential missing: set this source's credential on this server"
+		return nil, "credential missing: set this source's credential on this server", nil
 	}
 	src, ok := buildContentSource(def.Kind, sr.richDoc)
 	if !ok {
-		return nil, unsupportedSourceKindReason(def.Kind)
+		return nil, unsupportedSourceKindReason(def.Kind), nil
 	}
 	cfg, err := resolveConfig(ctx, sr.resolver, src.Descriptor(), sdk.Config{Settings: def.Config})
 	if err != nil {
-		return nil, "a secret reference could not be resolved"
+		return nil, "a secret reference could not be resolved", nil
 	}
 	if err := src.Open(ctx, cfg); err != nil {
 		_ = src.Close(ctx)
 		sr.log.Debug("knowledge: document source open failed", "source", def.Name, "err", err)
-		return nil, "the connector could not be opened with the supplied configuration"
+		return nil, connectorTestFailure(err).Error(), err
 	}
-	return wrapContentSourceConfig(src, def.Config), ""
+	return wrapContentSourceConfig(src, def.Config), "", nil
+}
+
+// probeDocument opens def and reads its first documents, as the console's test does, and
+// closes it. Many document connectors contact nothing until they list. The error is the
+// connector's own and is not safe to show.
+func (sr *sourceReconciler) probeDocument(ctx context.Context, def model.SourceDef) (string, error) {
+	if err := sourceKindEditionRefusal(def.Kind); err != nil {
+		return err.Error(), nil
+	}
+	src, reason, err := sr.openDocumentDetail(ctx, def)
+	if reason != "" {
+		return reason, err
+	}
+	defer func() { _ = src.Close(ctx) }()
+	if _, err := previewDocuments(ctx, src); err != nil {
+		return connectorTestFailure(err).Error(), err
+	}
+	return "", nil
 }
 
 // applyDocumentLocked opens def and registers it on the knowledge module under its
@@ -236,10 +288,20 @@ func (sr *sourceReconciler) reopenDocument(ctx context.Context, def model.Source
 	return true
 }
 
+// documentSyncLimit ends a scheduled sync that never finishes, so the next one starts.
+// A call that has stopped ends long before (connectors/internal/boundedhttp); this is for
+// a source that answers forever. It is a day because a sync that is cut starts again from
+// the date it had: a shorter limit would keep a large first sync from ever finishing.
+const documentSyncLimit = 24 * time.Hour
+
 func (sr *sourceReconciler) runDocumentSync(ctx context.Context, actor auth.Principal, def model.SourceDef, kb model.ID) {
-	res, err := sr.knowledge.SyncSource(ctx, model.TenantID(def.Tenant), actor, kb, def.Name)
+	runCtx, cancel := context.WithTimeout(ctx, documentSyncLimit)
+	defer cancel()
+	res, err := sr.knowledge.SyncSource(runCtx, model.TenantID(def.Tenant), actor, kb, def.Name)
 	switch {
 	case ctx.Err() != nil:
+	case runCtx.Err() != nil:
+		sr.log.Warn("knowledge: scheduled document sync stopped at its time limit; the next one starts from the same point", "source", def.Name, "kb", kb.String(), "limit", documentSyncLimit)
 	case err != nil:
 		sr.log.Warn("knowledge: scheduled document sync failed", "source", def.Name, "kb", kb.String(), "err", err)
 	case res.DeletesWithheld != "":
@@ -264,14 +326,19 @@ func previewDocuments(ctx context.Context, src contentsource.Source) ([]api.Prev
 	out := make([]api.PreviewDocument, 0, len(refs))
 	for _, ref := range refs {
 		p := api.PreviewDocument{ID: ref.DocID, Title: ref.Title}
-		doc, ferr := src.Fetch(ctx, ref.DocID)
+		doc, denied, ferr := contentsource.FetchWithPermissions(ctx, src, ref.DocID)
 		switch {
-		case errors.Is(ferr, contentsource.ErrSkipDocument):
+		case errors.Is(ferr, contentsource.ErrSkipDocument), strings.IndexByte(doc.Body, 0) >= 0: // a sync skips what is not text
 			p.Note = "skipped"
-		case ferr != nil:
+		case ferr != nil || denied != nil:
 			p.Note = "unreadable"
 		default:
-			p.ACL = doc.ACL
+			if p.ACL = doc.ACL; slices.Contains(p.ACL, contentsource.NoReader) {
+				p.ACL = []string{} // nobody, as the console says it
+			}
+			if p.Title == "" {
+				p.Title = doc.Title // a source whose listing names no titles
+			}
 		}
 		out = append(out, p)
 	}

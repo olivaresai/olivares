@@ -72,6 +72,7 @@ type ShipResult struct {
 	LeftOut          []gp.LeftChange
 	LeftOutTruncated bool
 	Approval         string
+	Secret           FoundSecret // as the Receipt's
 	Push             *Receipt
 	PullRequest      *Receipt
 	PullRequestURL   string
@@ -122,7 +123,7 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 	// The read feeds the commit into the server repository and asks the host,
 	// as the push will: what it refuses, it refuses before anyone reviews it.
 	read, err := m.read(ctx, c, tg.Workspace, spec{effect: effectPush, perm: permPush, action: actionPush, host: gp.EffectPush, target: tg.ID,
-		req: Requested{Ref: push.Ref, Commit: push.Commit, Tree: push.Tree}, branch: branch, session: in.SessionRun})
+		req: Requested{Ref: push.Ref, Commit: push.Commit, Tree: push.Tree}, branch: branch, session: in.SessionRun, ship: in.OperationID})
 	if err != nil {
 		return res, err
 	}
@@ -148,14 +149,17 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 	// operation id. A ship the module has already pushed for is a retry: it
 	// replays that push's receipt and is not asked again.
 	ps := pushSpec(push)
-	ps.ship = in.OperationID
+	ps.ship, ps.published = in.OperationID, read.published
+	if withPR {
+		ps.pullBase = in.Base // the approval is for the whole ship, so it is of what both change
+	}
 	ps.reason = fmt.Sprintf("Push commit %s to %s on publication target %s, then open a pull request into %s.", push.Commit, push.Ref, tg.ID, in.Base)
 	pushed, err := m.publish(ctx, c, ps)
 	if err != nil {
 		return res, err
 	}
 	if pushed.Answer == ShipAwaitingApproval {
-		res.State, res.Approval = ShipAwaitingApproval, pushed.Approval
+		res.State, res.Approval, res.Secret = ShipAwaitingApproval, pushed.Approval, pushed.Secret
 		return res, nil
 	}
 	res.Push, res.State = &pushed, ShipIncomplete
@@ -174,7 +178,7 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 	} else {
 		// The ship was approved as one decision, at its push.
 		prs := pullRequestSpec(pr)
-		prs.approved = true
+		prs.approved, prs.launcher = true, pushed.Intent.SessionLauncher
 		pull, err = m.publish(ctx, c, prs)
 	}
 	var refused *Error
@@ -289,9 +293,11 @@ func shipPlan(p PushInput) string {
 
 // approve asks the tenant's approval policy for one publication: the one door
 // every publishing route passes, a ship's push included. A detected credential
-// (secrets, a ship's only) requires a person even without a policy. Pending and
-// granted are answered as the decision; anything else refuses.
-func (m *Module) approve(ctx context.Context, c Caller, tg Target, s spec, secrets []string, launcher model.ID) (GateDecision, *Error) {
+// (secrets, a ship's only) requires a person even without a policy. launcher is
+// who launched the session the change comes from, zero for none, and changes
+// lists what it changes, for a policy that decides by it. Pending and granted
+// are answered as the decision; anything else refuses.
+func (m *Module) approve(ctx context.Context, c Caller, tg Target, s spec, secrets []FoundSecret, launcher model.ID, changes func(context.Context) ([]string, error)) (GateDecision, *Error) {
 	if m.opts.Gate == nil {
 		return GateDecision{}, errUnavailable
 	}
@@ -303,10 +309,13 @@ func (m *Module) approve(ctx context.Context, c Caller, tg Target, s spec, secre
 		reason = fmt.Sprintf("Publish %s on publication target %s.", strings.ReplaceAll(s.effect, "_", " "), tg.ID)
 	}
 	if len(secrets) > 0 {
-		reason += " Detected secret.credential in " + secrets[0] + "."
+		reason += credentialReason(secrets)
 	}
 	req := GateRequest{Action: "gitpublish." + s.effect, SubjectKind: shipGateSubject, SubjectRef: tg.ID.String(),
-		PlanHash: planOf(c.Tenant, s), RequestedBy: c.Principal.Actor(), ConsumerID: consumer, Reason: reason, RequireApproval: len(secrets) > 0}
+		PlanHash: planOf(c.Tenant, s, secrets), RequestedBy: c.Principal.Actor(), ConsumerID: consumer, Reason: reason, RequireApproval: len(secrets) > 0, Changes: changes}
+	if !launcher.IsZero() {
+		req.LaunchedBy = auth.Principal{Kind: auth.KindUser, UserID: launcher}.Actor()
+	}
 	if !tg.Folder.IsZero() {
 		// A folder's own remote: every publication waits for one approval, asked as the
 		// session's, so supervision decides who gives it as for any tool request (the
@@ -319,18 +328,33 @@ func (m *Module) approve(ctx context.Context, c Caller, tg Target, s spec, secre
 		// The session's own person is who the request is decided by (as a tool request's
 		// launcher), not whoever asks to publish: an administrator publishing another
 		// person's session does not approve their own request.
-		if !launcher.IsZero() {
-			req.RequestedBy = auth.Principal{Kind: auth.KindUser, UserID: launcher}.Actor()
+		// Where the run records no launcher, it is the person who publishes: an API token's
+		// own actor would name nobody.
+		if person := cmp.Or(launcher, c.Principal.Person()); !person.IsZero() {
+			req.RequestedBy = auth.Principal{Kind: auth.KindUser, UserID: person}.Actor()
 		}
+		req.LaunchedBy = req.RequestedBy
 		if s.effect == effectPush {
 			req.Reason = fmt.Sprintf("Publish commit %s of the session's folder to %s on the folder's remote, then open a pull request when the remote's server takes one.", s.req.Commit, s.branch)
 			if len(secrets) > 0 {
-				req.Reason += " Detected secret.credential in " + secrets[0] + "."
+				req.Reason += credentialReason(secrets)
 			}
 		}
 	}
+	// The plan binds who asks too: a session and its person or, for a target an administrator
+	// wrote, who publishes, whatever credential they use. So an approval never answers another
+	// person who publishes the same thing.
+	asker := req.RequestedBy
+	if person := c.Principal.Person(); tg.Folder.IsZero() && !person.IsZero() {
+		asker = person.String()
+	}
+	plan := sha256.Sum256([]byte("olivares.gitpublish.asker.v1\x00" + req.PlanHash + "\x00" + req.SessionRef + "\x00" + asker))
+	req.PlanHash = hex.EncodeToString(plan[:])
 	decision, err := m.opts.Gate.Authorize(ctx, c.Tenant, req)
+	var refused *Error
 	switch {
+	case errors.As(err, &refused):
+		return GateDecision{}, refused // changes' own: the policy asks for what cannot be read
 	case err != nil:
 		return GateDecision{}, refuse("approval_unavailable", http.StatusServiceUnavailable)
 	case decision.State == GatePending, decision.State == GateGranted:
@@ -339,14 +363,33 @@ func (m *Module) approve(ctx context.Context, c Caller, tg Target, s spec, secre
 	return GateDecision{}, refuse("approval_denied", http.StatusForbidden)
 }
 
+// credentialReason tells whoever decides what an approval lets out, and whoever asked how to do
+// without one.
+func credentialReason(found []FoundSecret) string {
+	return " Detected secret.credential in " + namedSecrets(found) + ": an approval publishes it. To publish without it, " + wayOut(found) + "."
+}
+
 // planOf binds an approval to the exact publication: a push's as shipPlan,
-// any other effect's by its request, with no operation id or subject.
-func planOf(tenant model.TenantID, s spec) string {
+// any other effect's by its request, with no operation id or subject. One that lets
+// credentials out is for those it named: the same commit sends more of its history
+// once a branch of the remote is gone.
+func planOf(tenant model.TenantID, s spec, secrets []FoundSecret) string {
+	var plan string
 	if s.effect == effectPush {
-		return shipPlan(PushInput{Target: s.target, Ref: s.req.Ref, ExpectedOld: s.req.ExpectedOld, Commit: s.req.Commit, Tree: s.req.Tree})
+		plan = shipPlan(PushInput{Target: s.target, Ref: s.req.Ref, ExpectedOld: s.req.ExpectedOld, Commit: s.req.Commit, Tree: s.req.Tree})
+	} else {
+		s.op = ""
+		plan = digestOf(tenant, s, Subject{})
 	}
-	s.op = ""
-	return digestOf(tenant, s, Subject{})
+	if len(secrets) == 0 {
+		return plan
+	}
+	sum := sha256.New()
+	sum.Write([]byte("olivares.gitpublish.credentials.v1\x00" + plan))
+	for _, f := range secrets {
+		sum.Write([]byte("\x00" + f.Path + "\x00" + f.Commit))
+	}
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // changeLinker names a pull request's page on the host, for the target's
@@ -435,8 +478,16 @@ type shipDTO struct {
 	// LeftOut are the folder's changes the ship left uncommitted, in the work tree, and why.
 	LeftOut []leftOutDTO `json:"left_out"`
 	// LeftOutTruncated: the folder holds more changes than the 200 listed.
-	LeftOutTruncated bool       `json:"left_out_truncated,omitempty"`
-	ApprovalID       string     `json:"approval_id,omitempty"`
+	LeftOutTruncated bool   `json:"left_out_truncated,omitempty"`
+	ApprovalID       string `json:"approval_id,omitempty"`
+	// SecretPath is the first file in which the ship gives what looks like a credential, when it
+	// waits for an approval because of it; the approval names them all. Without the approval:
+	// remove it from the file, amend the commit and ship again.
+	SecretPath string `json:"secret_path,omitempty"`
+	// SecretCommit is the commit that gives it, when it is an earlier one, which the push sends
+	// too. Rewrite it without the credential; a later commit that removes it leaves it in the
+	// history. One that the remote has already stays: the branch is brought up to date.
+	SecretCommit     string     `json:"secret_commit,omitempty"`
 	Push             *intentDTO `json:"push,omitempty"`
 	PullRequest      *intentDTO `json:"pull_request,omitempty"`
 	PullRequestURL   string     `json:"pull_request_url,omitempty"`
@@ -455,7 +506,7 @@ type leftOutDTO struct {
 }
 
 func toShipDTO(r ShipResult) shipDTO {
-	d := shipDTO{State: r.State, Branch: r.Branch, Commit: r.Commit, Committed: r.Committed, ApprovalID: r.Approval,
+	d := shipDTO{State: r.State, Branch: r.Branch, Commit: r.Commit, Committed: r.Committed, ApprovalID: r.Approval, SecretPath: r.Secret.Path, SecretCommit: r.Secret.Commit,
 		PullRequestURL: r.PullRequestURL, PullRequestError: r.PullRequestError,
 		CommittedPaths: r.CommittedPaths, LeftOut: make([]leftOutDTO, 0, len(r.LeftOut)), LeftOutTruncated: r.LeftOutTruncated}
 	if d.CommittedPaths == nil {

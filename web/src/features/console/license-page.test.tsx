@@ -1059,6 +1059,19 @@ describe('LicenseTab', () => {
     expect(screen.queryByText('Renewal')).not.toBeInTheDocument()
   })
 
+  it('does not promise a renewal by itself once the license service refused it', async () => {
+    api.getLicense.mockResolvedValue({
+      ...validLicense,
+      renewed_by: 'service',
+      renewal: 'refused',
+    })
+    wrap(<LicenseTab />)
+    expect(await screen.findByText('Acme Corp')).toBeInTheDocument()
+    expect(
+      screen.queryByText('By itself, with the license service. Nothing to do.'),
+    ).not.toBeInTheDocument()
+  })
+
   it('does not claim a paid term for an expired licence: its lease end stays the one "Expires" date', async () => {
     // The lease ended unrenewed (a refund looks the same): paid_through is still in the signed
     // credential, but nothing a buyer can rely on any more.
@@ -1184,6 +1197,36 @@ describe('LicenseTab', () => {
     expect(error.contains(fold)).toBe(false)
     expect(fold).toHaveTextContent('license_invalid')
   })
+
+  // The server renews a missing license while its key activation is in effect, so a removal there does not last: the
+  // dialog says so, and names the command that ends the license. A license from a file goes for good.
+  it.each([
+    ['active', true],
+    ['unfinished', true],
+    ['stopped', false],
+    [undefined, false],
+  ])(
+    'says whether the license comes back after a removal: key activation %s, %s',
+    async (state, comesBack) => {
+      api.getLicense.mockResolvedValue({
+        ...businessLicense,
+        ...(state ? { key_activation: { edition: 'business', state } } : {}),
+      })
+      const user = userEvent.setup()
+      wrap(<LicenseTab />)
+      await user.click(
+        await screen.findByRole('button', { name: 'Remove license' }),
+      )
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveAccessibleDescription(
+        /^This removes the license for Acme Corp and reverts to the Community edition\./,
+      )
+      const again =
+        /gets its license again within about an hour\. To end the license here, run sudo olivares deactivate on the server\.$/
+      if (comesBack) expect(dialog).toHaveAccessibleDescription(again)
+      else expect(dialog).not.toHaveAccessibleDescription(again)
+    },
+  )
 
   it('retains the acknowledge round-trip when the engine signals a downgrade', async () => {
     // Since B10 no SEAT downgrade exists, but the client half of the contract is kept

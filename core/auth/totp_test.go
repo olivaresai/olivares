@@ -105,20 +105,28 @@ type totpFixture struct {
 
 func newTOTPFixture(t *testing.T) *totpFixture {
 	t.Helper()
+	dsn := filepath.Join(t.TempDir(), "totp.db")
+	st, err := sqlstore.Open(context.Background(), store.Config{Engine: store.EngineSQLite, DSN: dsn}, nil)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	f := newTOTPFixtureOn(t, st)
+	f.dsn = dsn
+	return f
+}
+
+// newTOTPFixtureOn is the fixture on an open, empty store.
+func newTOTPFixtureOn(t *testing.T, st store.Store) *totpFixture {
+	t.Helper()
 	auth.SetTestHashParams(1024, 1, 1)
 	t.Cleanup(func() {
 		auth.SetTestHashParams(auth.DefaultArgonMemKiB, auth.DefaultArgonTime, auth.DefaultArgonThreads)
 	})
 	ctx := context.Background()
-	dsn := filepath.Join(t.TempDir(), "totp.db")
-	st, err := sqlstore.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: dsn}, nil)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
 	sealer := newTOTPTestSealer(t)
 	a := auth.NewAuthenticator(st, nil).WithTOTPSeedSealer(sealer)
-	f := &totpFixture{t: t, ctx: ctx, st: st, a: a, sealer: sealer, dsn: dsn}
+	f := &totpFixture{t: t, ctx: ctx, st: st, a: a, sealer: sealer}
 	if err := st.System(ctx, func(sys store.SystemScope) error {
 		if _, err := sys.EnsureSystemTenant(ctx); err != nil {
 			return err

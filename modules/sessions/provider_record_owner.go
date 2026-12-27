@@ -93,7 +93,11 @@ func (m *Module) refuseOwnedRecordBinding(ctx context.Context, mc api.ModuleCont
 	if err != nil {
 		return err
 	}
-	if owner != "" || (person != "" && profileOwner != person) {
+	// Adopted records take no new bindings; personal records take only their owner's
+	// profiles; and personal profiles (profileOwner != "") must never bind to an
+	// organization record (person == "") because that would bypass organization key
+	// unshare, edition lapse, and department/forbid controls.
+	if owner != "" || (person != "" && profileOwner != person) || (profileOwner != "" && person == "") {
 		return errOwnedRecordBinding
 	}
 	return nil
@@ -312,13 +316,13 @@ func (m *Module) mayHoldOrganizationKeys(ctx context.Context, mc api.ModuleConte
 // shares or assigns the key: ErrProfileNotAssigned.
 func (m *Module) ownerlessKeyRefusal() error {
 	if m.rt.OrganizationKeys == nil {
-		return ErrProfileNotAssigned
+		return m.profileNotAssignedErr()
 	}
 	err := m.rt.OrganizationKeys()
 	var edition *api.EditionRequiredError
 	switch {
 	case err == nil:
-		return ErrProfileNotAssigned
+		return m.profileNotAssignedErr()
 	case errors.As(err, &edition):
 		return api.NewEditionRequired(edition.Edition, edition.Capability, "A provider key shared with everyone").
 			WithNext("On this edition a provider key with no owner is used by administrators only: add your own provider in Providers.")
@@ -356,7 +360,50 @@ func (m *Module) ruleTakesUnsharedKey(ctx context.Context, tenant model.TenantID
 		return false
 	}
 	rec := pickRecord(driver, tool, records)
-	return rec != nil && !rec.Shared
+	return rec != nil && !m.isRecordShared(*rec)
+}
+
+// isRecordShared reports whether rec is an organization key open to the people of the server:
+// a person's own key or adopted account key is never shared; an ownerless key is shared only
+// when its shared flag is true (set by default when an administrator adds an organization key
+// through POST /v1/m/sessions/providers with organization=true, or via PATCH shared=true) AND
+// the running edition holds shared providers (Olivares AI Engineer or Business). Below Engineer
+// (Community or a lapsed license), stored organization keys stay readable, usable and revocable
+// by administrators while non-administrators receive 403 edition_required naming Engineer.
+// Ownerless keys added internally without shared=true stay administrators-only (deny closed).
+func (m *Module) isRecordShared(rec ProviderRecord) bool {
+	return rec.OwnerRef == "" && rec.OwnerAccountRef == "" && rec.Shared && m.sharedProvidersEdition() == nil
+}
+
+// ProviderRecordClosedByDefaultWithin reports, inside the caller's transaction sc, whether the
+// provider record ref is closed by default when it holds no allow bindings (i.e. not a shared
+// organization key). Returning closed=false for a shared=true organization key lets sourcescope
+// classify removing or disabling its last allow binding as a relaxing change that opens the key
+// to everyone on the server.
+func ProviderRecordClosedByDefaultWithin(ctx context.Context, sc store.Scope, ref string) (closed bool, displayName string, err error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || !validProviderRecordRef(ref) {
+		return true, "", nil
+	}
+	repo, err := sc.Ext(providerRecordKind)
+	if errors.Is(err, store.ErrUnknownEntity) {
+		return true, "", nil
+	}
+	if err != nil {
+		return true, "", err
+	}
+	rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colPRRef, ref)}, Limit: 1})
+	if err != nil {
+		return true, "", err
+	}
+	if len(rows) == 0 {
+		return true, "", nil
+	}
+	rec := providerRecordFromRecord(rows[0])
+	if rec.OwnerRef != "" || rec.OwnerAccountRef != "" || !rec.Shared {
+		return true, rec.DisplayName, nil
+	}
+	return false, rec.DisplayName, nil
 }
 
 // recordShared reports whether ref is an organization key shared with everyone; false for a
@@ -369,7 +416,10 @@ func (m *Module) recordShared(ctx context.Context, tenant model.TenantID, ref st
 	if errors.Is(err, ErrProviderRecordNotFound) {
 		return false, nil
 	}
-	return rec.Shared && rec.OwnerRef == "" && rec.OwnerAccountRef == "", err
+	if err != nil {
+		return false, err
+	}
+	return m.isRecordShared(rec), nil
 }
 
 // recordPerson is the person a record belongs to; "" for one nobody owns and for a reference

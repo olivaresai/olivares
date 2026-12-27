@@ -238,6 +238,8 @@ type ResourceServer struct {
 	// pinVerifier verifies upstream tool definitions against stored pins; builds
 	// without the pin store wire StoredToolPins, and nil disables verification.
 	pinVerifier ToolPinVerifier
+	// keptPins takes the place of pinVerifier in a session's own server (verifyKeptPin).
+	keptPins KeptToolPins
 	// pinKey maps an upstream tool name to the key checked against pinVerifier.
 	// Nil uses the bare upstream tool name; managed gateway servers scope keys
 	// by server ID so two servers offering the same tool name do not collide.
@@ -257,6 +259,10 @@ type ResourceServer struct {
 	renderLive func() RenderInspector
 	// elicitationMediator: the elicitation/sampling runtime PEP; nil = no mediation.
 	elicitationMediator ElicitationMediator
+	// questions: what servers asked in the middle of a call and their clients have not
+	// answered (upstreamquestion.go). questionLimit is the wait for one answer; 0 = askStateTTL.
+	questions     openQuestions
+	questionLimit time.Duration
 	// coazEvaluator: the COAZ evaluator; nil = no AuthZEN evaluation (community build).
 	coazEvaluator COAZEvaluator
 	// dataFlow: the reversible-token seam of the session tool server (dataflow.go);

@@ -95,7 +95,7 @@ func (s *Server) handleOnboardMember(w http.ResponseWriter, r *http.Request, mc 
 	}
 	res, err := s.authr.OnboardMember(r.Context(), p, tenant, auth.OnboardInput{
 		Email: in.Email, DisplayName: in.DisplayName, Role: in.Role,
-		Password: in.Password, Invite: in.Mode == "invite",
+		Password: in.Password, Invite: in.Mode == "invite", Link: in.Delivery == inviteDeliveryLink,
 	})
 	if errors.Is(err, auth.ErrConsentRequired) {
 		writeConsentRequired(w)
@@ -153,7 +153,8 @@ func (s *Server) deliverInvite(r *http.Request, email string, id model.ID, token
 
 // handleResendInvite rotates a pending invitation's secret, which voids the old
 // link, and mails the new one to the invitee, or with ?delivery=link returns it
-// once to this session. membership:write + AAL3; 409 invite_delivery_unavailable
+// once to this session, whose role is then at least the invited person's (owner for a
+// person of the directory). membership:write + AAL3; 409 invite_delivery_unavailable
 // without a mailer and without delivery=link.
 func (s *Server) handleResendInvite(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
@@ -170,7 +171,7 @@ func (s *Server) handleResendInvite(w http.ResponseWriter, r *http.Request, mc M
 		s.writeError(w, r, auth.ErrInviteDeliveryUnavailable)
 		return
 	}
-	inv, token, err := s.authr.ResendInvite(r.Context(), p, tenant, model.ID(chi.URLParam(r, "id")))
+	inv, token, err := s.authr.ResendInvite(r.Context(), p, tenant, model.ID(chi.URLParam(r, "id")), delivery == inviteDeliveryLink)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
@@ -221,15 +222,21 @@ func (s *Server) handlePreviewInvite(w http.ResponseWriter, r *http.Request, mc 
 }
 
 // handleListInvites lists a tenant's pending (unaccepted, unexpired) invitations,
-// without any token material. membership:read.
+// without any token material. membership:read. A caller placed in a department sees none:
+// an invitation names no department and only the organization's administrators invite
+// (auth.OnboardMember), so none of them is the department's.
 func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	tenant := mc.Tenant
+	out := listResponse[InviteDTO]{Items: []InviteDTO{}}
+	if _, confined := mc.Principal.ConfinedWorkspaceIn(tenant); confined {
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	invites, err := s.authr.ListPendingInvites(r.Context(), tenant)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	out := listResponse[InviteDTO]{Items: []InviteDTO{}}
 	for _, inv := range invites {
 		out.Items = append(out.Items, toInviteDTO(inv))
 	}

@@ -78,6 +78,10 @@ func (s *storeRead) Limited(ctx context.Context, _ model.TenantID, _ auth.Princi
 	return false, s.read(ctx)
 }
 
+func (s *storeRead) Forbidden(ctx context.Context, _ model.TenantID, _ auth.Principal, _ string) (bool, error) {
+	return false, s.read(ctx)
+}
+
 func (s *storeRead) Assigned(ctx context.Context, _ model.TenantID, _ auth.Principal, _ string) (bool, error) {
 	return true, s.read(ctx)
 }
@@ -216,6 +220,10 @@ func (withoutTheRight) MayUse(ctx context.Context, _ model.TenantID, _ auth.Prin
 }
 
 func (withoutTheRight) Limited(ctx context.Context, _ model.TenantID, _ auth.Principal, _, _ string) (bool, error) {
+	return false, ctx.Err()
+}
+
+func (withoutTheRight) Forbidden(ctx context.Context, _ model.TenantID, _ auth.Principal, _ string) (bool, error) {
 	return false, ctx.Err()
 }
 

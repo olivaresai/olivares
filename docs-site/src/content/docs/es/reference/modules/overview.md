@@ -117,7 +117,7 @@ gobierna/observa por naturaleza y no tiene superficie de actuación.
 |---|---|---|
 | Calidad, evals y testing (Olivares AI Engineer) | — | LLM-judge calibrado + un gate de regresión bloqueante en CI; juez offline → SKIPPED, nunca un pase silencioso. |
 | Sandbox de agentes (Olivares AI Engineer) | on-demand | Entorno seguro para probar agentes antes de producción; el aislamiento de SO real (gVisor/Firecracker) es on-demand. |
-| Red-teaming y pruebas adversariales (Olivares AI Business) | on-demand | Batería adversarial restringida por consentimiento; DEGRADED — nunca un falso pase — hasta aprovisionar un runtime de sandbox. |
+| Red-teaming y pruebas adversariales (Olivares AI Business) | live | Batería adversarial restringida por consentimiento contra tus propios agentes; una ejecución que no probó nada queda DEGRADED — nunca un falso pase. |
 
 ### Plataforma e integraciones
 
@@ -133,8 +133,7 @@ FinOps deniega en el tope, el router de notificaciones despacha); `on-demand` /
 `on-demand (503)` = el backend está construido y cableado a un punto de inyección
 pero permanece **deny-closed o degradado hasta que un operador lo aprovisiona** vía
 configuración de entorno (deploy, una función Olivares AI Business, responde `501` en Olivares AI Community y `503` hasta que existe un executor; el
-despacho de orquestación/voz es deny-closed hasta configurarse; red-team corre
-DEGRADED hasta aprovisionar un runtime de sandbox; la ejecución de modelos y los
+despacho de orquestación/voz es deny-closed hasta configurarse; la ejecución de modelos y los
 embeddings semánticos devuelven `503` hasta aprovisionar una credencial);
 `PARTIAL` = la superficie es real pero está restringida/opt-in o no afirma un
 downstream verificado (el listener del inference-proxy es opt-in y loopback por

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -209,6 +210,8 @@ import (
 	"github.com/go-acme/lego/v4/providers/dns/zonomi"
 	ocicommon "github.com/nrdcg/oci-go-sdk/common/v1065"
 	"golang.org/x/oauth2/google"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // ACMEField describes a provider input without holding its value.
@@ -1328,7 +1331,13 @@ var acmeCatalog = map[string]acmeDefinition{
 			privateField("MYDNSJP_PASSWORD", &cfg.Password),
 		}
 	}),
-	"namecheap": typedProvider(namecheap.NewDefaultConfig, namecheap.NewDNSProviderConfig, func(cfg *namecheap.Config) []acmeInput {
+	"namecheap": typedProvider(func() *namecheap.Config {
+		cfg := namecheap.NewDefaultConfig()
+		if own, ok := cfg.HTTPClient.Transport.(*http.Transport); ok {
+			airgap.GuardTransport(own) // its copy of the default transport has a proxy of its own
+		}
+		return cfg
+	}, namecheap.NewDNSProviderConfig, func(cfg *namecheap.Config) []acmeInput {
 		cfg.Debug = false
 		return []acmeInput{
 			privateField("NAMECHEAP_API_USER", &cfg.APIUser),
@@ -1664,9 +1673,46 @@ func ACMEFieldProblem(name string, values map[string]string) string {
 	return ""
 }
 
+// acmeOwnConnections are the providers whose library opens its own connections, where the air-gap
+// fence on Go's default transport does not hold them. Each names the field that holds the address it
+// connects to; a public service has none.
+var acmeOwnConnections = map[string]string{
+	"alidns": "", "aliesa": "", "azuredns": "", "baiducloud": "", "huaweicloud": "", "lightsail": "",
+	"route53": "", "selectelv2": "", "volcengine": "", "yandexcloud": "",
+	"infoblox": "INFOBLOX_HOST", "rfc2136": rfc2136.EnvNameserver,
+}
+
+// ErrACMEAirgap is a DNS provider that air-gap mode does not reach.
+var ErrACMEAirgap = errors.New("air-gap mode does not reach this DNS provider")
+
+// acmeInsideFence refuses, in air-gap mode, a provider of acmeOwnConnections unless the address its
+// fields name is one the fence allows.
+func acmeInsideFence(name string, values map[string]string) error {
+	field, own := acmeOwnConnections[name]
+	if !own || !airgap.Active() {
+		return nil
+	}
+	if field == "" {
+		return ErrACMEAirgap
+	}
+	host := strings.TrimSpace(values[field])
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if airgap.CheckAddress(ctx, net.JoinHostPort(strings.Trim(host, "[]"), "443")) != nil {
+		return ErrACMEAirgap
+	}
+	return nil
+}
+
 func BuildACMEDNSProvider(name string, values map[string]string) (challenge.Provider, error) {
 	if problem := ACMEFieldProblem(name, values); problem != "" {
 		return nil, errors.New(problem)
+	}
+	if err := acmeInsideFence(name, values); err != nil {
+		return nil, err
 	}
 	if debug, _ := strconv.ParseBool(os.Getenv("LEGO_DEBUG_DNS_API_HTTP_CLIENT")); debug {
 		return nil, errors.New("disable DNS HTTP debug logging before using stored credentials")

@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -52,6 +54,11 @@ func bindServeListener(ctx context.Context, addr string, reusePort bool) (net.Li
 // serveListenerSpec is one listener to acquire, in launch order.
 type serveListenerSpec struct {
 	name, defaultAddr, configKey string
+	// part names, as people read it, the optional part of the server that this listener
+	// serves: one that the file named by configKey turned on. The server starts without a part
+	// whose address it cannot use (acquireServeListeners). It does not start without its own
+	// listeners, which leave this empty.
+	part string
 	// admission states whether the surface uses the API chain, or its protocol-specific authority.
 	admission string
 	server    *http.Server
@@ -144,9 +151,23 @@ func newCloseOnceListener(lis net.Listener) net.Listener {
 	return owned
 }
 
-// ownedServeListeners is the acquired set, in acquisition order.
+// ownedServeListeners is the acquired set, in acquisition order: listeners[i] serves specs[i].
+// The server's own listeners come first, so [0] is the console's and [1] is gRPC's.
 type ownedServeListeners struct {
+	specs     []serveListenerSpec
 	listeners []net.Listener
+	// leftOut is each optional part this start does not serve, and why.
+	leftOut []leftOutListener
+}
+
+// leftOutListener is an optional part of the server whose address this start could not use.
+type leftOutListener struct {
+	serveListenerSpec
+	err error
+}
+
+func (o *ownedServeListeners) add(spec serveListenerSpec, lis net.Listener) {
+	o.specs, o.listeners = append(o.specs, spec), append(o.listeners, newCloseOnceListener(lis))
 }
 
 // closeAll closes the set in reverse acquisition order through each close authority
@@ -164,33 +185,58 @@ func (o *ownedServeListeners) closeAll() error {
 	return errors.Join(errs...)
 }
 
-// acquireServeListeners synchronously acquires every spec in order. Each success
-// registers its close authority at once; the first failure unwinds what was acquired
-// and returns the original cause first, with close failures joined after it.
+// acquireServeListeners synchronously acquires the listeners. The server's own come first:
+// every one of their addresses is checked before the first bind, each success registers its
+// close authority at once, and the first failure unwinds what was acquired and returns the
+// original cause first, with close failures joined after it.
+//
+// The optional parts follow, one by one. An address a part cannot use (taken, given to another
+// listener, not an address, not allowed) leaves out that part and nothing else: an optional
+// setting never takes the console, the API and the sessions down with it. The part serves
+// nobody meanwhile, so its clients are refused, and leftOut carries the cause to the log, the
+// service's status line and olivares doctor.
 func acquireServeListeners(ctx context.Context, bind serveListenerBind, specs []serveListenerSpec, reusePort bool, log *slog.Logger) (*ownedServeListeners, error) {
-	addresses, err := resolveServeListenerAddresses(ctx, specs)
+	var own, parts []serveListenerSpec
+	for _, spec := range specs {
+		if spec.part == "" {
+			own = append(own, spec)
+		} else {
+			parts = append(parts, spec)
+		}
+	}
+	addresses, err := resolveServeListenerAddresses(ctx, own)
 	if err != nil {
 		return nil, err
 	}
-	owned := &ownedServeListeners{listeners: make([]net.Listener, 0, len(specs))}
-	for i, spec := range specs {
+	owned := &ownedServeListeners{}
+	canceled := func(spec serveListenerSpec) error {
 		if err := ctx.Err(); err != nil {
-			return nil, withCloseErrors(fmt.Errorf("serve startup canceled before binding %q: %w", spec.addr, err), owned.closeAll())
+			return withCloseErrors(fmt.Errorf("serve startup canceled before binding %q: %w", spec.addr, err), owned.closeAll())
 		}
+		return nil
+	}
+	listen := func(spec serveListenerSpec, addr *net.TCPAddr) (net.Listener, error) {
 		if spec.http && reusePort && !serverhandover.Supported() {
 			log.Warn("--reuse-port set but SO_REUSEPORT is unsupported here; using a plain listener (drain+restart, not overlap)", "addr", spec.addr)
 		}
-		lis, err := bind(ctx, addresses[i].String(), reusePort)
+		lis, err := bind(ctx, addr.String(), reusePort)
 		if err == nil && lis == nil {
 			err = fmt.Errorf("no listener returned for %q", spec.addr)
 		}
+		if err != nil && spec.http && reusePort {
+			err = fmt.Errorf("reuse-port listen %s: %w", spec.addr, err)
+		}
+		return lis, err
+	}
+	for i, spec := range own {
+		if err := canceled(spec); err != nil {
+			return nil, err
+		}
+		lis, err := listen(spec, addresses[i])
 		if err != nil {
-			if spec.http && reusePort {
-				err = fmt.Errorf("reuse-port listen %s: %w", spec.addr, err)
-			}
 			return nil, withCloseErrors(fmt.Errorf("listener failed: %w", err), owned.closeAll())
 		}
-		owned.listeners = append(owned.listeners, newCloseOnceListener(lis))
+		owned.add(spec, lis)
 		// An ephemeral port can equal a later explicitly configured port.
 		// Check its assigned value while we can still unwind before serving.
 		if addresses[i].Port == 0 {
@@ -199,12 +245,52 @@ func acquireServeListeners(ctx context.Context, bind serveListenerBind, specs []
 				return nil, withCloseErrors(fmt.Errorf("listener %s did not return a TCP address", spec.name), owned.closeAll())
 			}
 			addresses[i].Port = actual.Port
-			if err := checkServeListenerCollisions(specs, addresses); err != nil {
+			if err := checkServeListenerCollisions(own, addresses); err != nil {
 				return nil, withCloseErrors(err, owned.closeAll())
 			}
 		}
 	}
+	for _, spec := range parts {
+		if err := canceled(spec); err != nil {
+			return nil, err
+		}
+		var lis net.Listener
+		addr, err := resolveServeListenerAddress(spec)
+		if err == nil {
+			// Checked against what this start holds, even with SO_REUSEPORT, where the kernel
+			// would let two listeners of this process share the address.
+			err = checkServeListenerCollisions(append(slices.Clone(owned.specs), spec), append(slices.Clone(addresses), addr))
+		}
+		if err == nil {
+			lis, err = listen(spec, addr)
+		}
+		if err != nil {
+			log.Error("the server starts without an optional part: it cannot listen on the address the part's setting gives",
+				"part", spec.part, "setting", spec.configKey, "addr", spec.addr, "err", err)
+			owned.leftOut = append(owned.leftOut, leftOutListener{serveListenerSpec: spec, err: err})
+			continue
+		}
+		if actual, ok := lis.Addr().(*net.TCPAddr); ok {
+			addr.Port = actual.Port
+		}
+		owned.add(spec, lis)
+		addresses = append(addresses, addr)
+	}
 	return owned, nil
+}
+
+// servingStatus is the service's status line once the server listens: the console's port, and
+// each optional part this start left out.
+func servingStatus(port int, leftOut []leftOutListener) string {
+	status := fmt.Sprintf("Serving: the console listens on port %d.", port)
+	if len(leftOut) == 0 {
+		return status
+	}
+	parts := make([]string, len(leftOut))
+	for i, left := range leftOut {
+		parts[i] = left.part
+	}
+	return status + " Not listening: " + strings.Join(parts, ", ") + "; olivares doctor says why."
 }
 
 // withCloseErrors keeps primary as the leading cause and adds close failures after
@@ -271,15 +357,30 @@ func runAnnouncement(ctx context.Context, out io.Writer, eng *engine, addr conso
 	return errors.Join(errs...)
 }
 
+// warnPlaintext names each listener that --insecure serves without TLS. It runs before the announcement, so the
+// setup panel, with the address and the token, stays the last thing a person reads in the terminal or in
+// `docker logs`. The hook listener is not named: it is the engine's own, on loopback, and plaintext in every start.
+func warnPlaintext(log *slog.Logger, hook *http.Server, servers ...*http.Server) {
+	for _, srv := range servers {
+		if srv == nil || (srv == hook && hostIsLoopback(srv.Addr)) {
+			continue
+		}
+		if hostIsLoopback(srv.Addr) {
+			log.Warn("INSECURE MODE: serving plaintext HTTP — never expose beyond localhost", "addr", srv.Addr)
+		} else {
+			log.Warn("INSECURE MODE: serving plaintext HTTP to the proxy in front of this server — never publish this port", "addr", srv.Addr)
+		}
+	}
+}
+
 // serveHTTP runs one acquired HTTP listener. The close authority is deferred at entry,
 // so a ServeTLS that fails in its HTTP/2 setup — before net/http tracks the listener —
 // still releases the socket before the failure is published, exactly as
 // ListenAndServeTLS's own deferred close did.
-func serveHTTP(srv *http.Server, lis net.Listener, insecure bool, log *slog.Logger, errCh chan<- error) {
+func serveHTTP(srv *http.Server, lis net.Listener, insecure bool, errCh chan<- error) {
 	errCh <- func() error {
 		defer func() { _ = lis.Close() }()
 		if insecure {
-			log.Warn("INSECURE MODE: serving plaintext HTTP — never expose beyond localhost", "addr", srv.Addr)
 			return srv.Serve(lis)
 		}
 		// The shared reloadable GetCertificate callback was installed before any

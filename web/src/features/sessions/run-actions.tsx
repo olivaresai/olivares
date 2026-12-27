@@ -30,6 +30,7 @@ import { useClientSettings } from '@/features/settings/preferences'
 import { ApiError } from '@/lib/api/errors'
 import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { sessionsKeys } from './api'
 import { canHandoffSession, startsAgain, type Capability } from './provenance'
 import { DisabledTip, IconTip } from './icon-tip'
@@ -124,6 +125,7 @@ export function RunActions({
   }
   const onErr = (err: unknown) =>
     toast.error(err instanceof ApiError ? err.message : t('card.actionFailed'))
+  const report = useFailedActionReporter('sessions')
 
   // Each control's variable is the tenant it was pressed in: a control paused
   // offline and resumed after a tenant switch still acts there.
@@ -147,7 +149,13 @@ export function RunActions({
     mutationFn: (tenant: string | null) =>
       agentOpsApi.resume(run?.run_ref as string, undefined, { tenant }),
     onSuccess: invalidate,
-    onError: onErr,
+    // A session that holds secrets can ask the person for the administrative step-up:
+    // offer the ceremony, and resume after it.
+    onError: (err, tenant) => {
+      if (err instanceof ApiError && err.isStepUpRequired)
+        report(err, () => resume.mutate(tenant))
+      else onErr(err)
+    },
   })
   const cleanup = useMutation({
     mutationFn: (tenant: string | null) =>

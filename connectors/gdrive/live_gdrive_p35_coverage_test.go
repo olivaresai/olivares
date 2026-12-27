@@ -146,7 +146,7 @@ func TestGDriveLiveClientHTTPPathsP35(t *testing.T) {
 			}
 			switch {
 			case r.URL.Path == "/changes/startPageToken":
-				_, _ = w.Write([]byte(`{"startPageToken":"tok-10"}`))
+				_, _ = w.Write([]byte(`{"startPageToken":"tok-20"}`))
 			case r.URL.Path == "/changes" && r.URL.Query().Get("pageToken") == "expired":
 				w.WriteHeader(http.StatusGone)
 			case r.URL.Path == "/changes":
@@ -172,7 +172,7 @@ func TestGDriveLiveClientHTTPPathsP35(t *testing.T) {
 			case r.URL.Path == "/files/bin-1" && r.URL.Query().Get("alt") == "media":
 				w.Header().Set("Content-Type", "")
 				_, _ = w.Write([]byte("rawbytes"))
-			case r.URL.Path == "/files/bin-1" && strings.Contains(r.URL.Query().Get("fields"), "permissions"):
+			case r.URL.Path == "/files/bin-1/permissions" || r.URL.Path == "/files/bin-1/listLabels":
 				_, _ = w.Write([]byte(`{
 					"permissions":[
 						{"id":"p1","type":"user"},
@@ -200,12 +200,11 @@ func TestGDriveLiveClientHTTPPathsP35(t *testing.T) {
 			t.Fatalf("Open live: %v", err)
 		}
 
-		// DeltaList with empty token fetches startPageToken first.
-		page, err := s.DeltaList(context.Background(), "")
+		page, err := s.DeltaList(context.Background(), "gdrive:tok-10")
 		if err != nil {
 			t.Fatalf("DeltaList: %v", err)
 		}
-		if page.NextToken != "tok-11" || page.ResumeToken != "tok-12" || len(page.Changes) != 3 {
+		if page.NextToken != "gdrive:tok-11" || page.ResumeToken != "" || len(page.Changes) != 3 {
 			t.Fatalf("unexpected DeltaPage: %+v", page)
 		}
 		if page.Changes[0].ChangeKind != contentsource.ChangeDeleted || page.Changes[1].ChangeKind != contentsource.ChangeContent || page.Changes[2].DocRef.DocID != "meta-only" {
@@ -213,7 +212,7 @@ func TestGDriveLiveClientHTTPPathsP35(t *testing.T) {
 		}
 
 		// HTTP 410 Gone yields Expired=true.
-		expPage, err := s.DeltaList(context.Background(), "expired")
+		expPage, err := s.DeltaList(context.Background(), "gdrive:expired")
 		if err != nil || !expPage.Expired {
 			t.Fatalf("expected Expired=true on 410, got %+v err=%v", expPage, err)
 		}
@@ -263,7 +262,7 @@ func TestGDriveLiveClientHTTPPathsP35(t *testing.T) {
 		if _, err := s.DeltaList(context.Background(), ""); err == nil {
 			t.Fatal("expected startPageToken HTTP error")
 		}
-		if _, err := s.DeltaList(context.Background(), "tok-1"); err == nil {
+		if _, err := s.DeltaList(context.Background(), "gdrive:tok-1"); err == nil {
 			t.Fatal("expected changes HTTP error")
 		}
 		if _, _, err := s.List(context.Background(), ""); err == nil {

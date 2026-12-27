@@ -25,13 +25,25 @@ import "strings"
 // matter who read it, and nothing about "10.9.8.7" is recovered by also printing
 // the password that failed against it.
 func RedactCredentials(s string) (string, int) {
+	return redactCredentials(s, redactCredentialsOnce)
+}
+
+// RedactWrittenCredentials is RedactCredentials for text that is kept to be used, such as the
+// code of a skill: it removes what ClassifyWritten counts and nothing else. The wide rules would
+// rewrite password = readPassword() and break the code.
+func RedactWrittenCredentials(s string) (string, int) {
+	return redactCredentials(s, redactWrittenOnce)
+}
+
+// redactCredentials repeats a pass until nothing changes.
+func redactCredentials(s string, once func(s string, counts map[string]int) string) (string, int) {
 	if s == "" {
 		return "", 0
 	}
 	counts := map[string]int{}
 	out := s
 	for i := 0; i < redactMaxPasses; i++ {
-		next := redactCredentialsOnce(out, counts)
+		next := once(out, counts)
 		if next == out {
 			break
 		}
@@ -50,6 +62,7 @@ func RedactCredentials(s string) (string, int) {
 // line; url-userinfo before key=value, so a DSN whose username is a sensitive
 // word is not mangled across the '@'.
 func redactCredentialsOnce(s string, counts map[string]int) string {
+	every := func(_, _, _ string) bool { return true }
 	out := s
 	for _, sh := range secretShapes {
 		if n := len(sh.re.FindAllString(out, -1)); n > 0 {
@@ -57,23 +70,58 @@ func redactCredentialsOnce(s string, counts map[string]int) string {
 			out = sh.re.ReplaceAllString(out, redactionMarker(sh.rule))
 		}
 	}
-	out = urlUserinfoRe.ReplaceAllStringFunc(out, func(m string) string {
-		sub := urlUserinfoRe.FindStringSubmatch(m)
-		if len(sub) != 3 || cleanMarkerRe.MatchString(sub[2]) {
+	out = redactWide(out, ruleURLUserinfo, "@", counts, every)
+	return redactWide(out, ruleKeyValue, "", counts, every)
+}
+
+// redactWrittenOnce is redactCredentialsOnce with the judgment of ClassifyWritten.
+func redactWrittenOnce(s string, counts map[string]int) string {
+	out := s
+	for _, sh := range secretShapes {
+		re, marker := sh.re, redactionMarker(sh.rule)
+		switch sh.rule {
+		case ruleBearer:
+			continue
+		case ruleOpenAIKey:
+			re, marker = openAIKeyAloneRe, "${1}"+marker
+		}
+		if n := len(re.FindAllStringIndex(out, -1)); n > 0 {
+			counts[sh.rule] += n
+			out = re.ReplaceAllString(out, marker)
+		}
+	}
+	given := func(rule, before, value string) bool { return givesCredential(rule, before, value, false) }
+	out = redactWide(out, ruleBearer, "", counts, given)
+	out = redactWide(out, ruleURLUserinfo, "@", counts, given)
+	return redactValues(out, counts)
+}
+
+// redactValues removes the secrets that s gives after a sensitive key.
+func redactValues(s string, counts map[string]int) string {
+	var out strings.Builder
+	kept := 0
+	for from, to := range writtenValues(s, false) {
+		out.WriteString(s[kept:from])
+		out.WriteString(redactionMarker(ruleKeyValue))
+		counts[ruleKeyValue]++
+		kept = to
+	}
+	out.WriteString(s[kept:])
+	return out.String()
+}
+
+// redactWide removes the credentials a wide rule finds, those is accepts, and keeps what
+// introduces them. after is what the rule's match ends with beyond the credential.
+func redactWide(s, rule, after string, counts map[string]int, is func(rule, before, value string) bool) string {
+	re := wideRules[rule]
+	return re.ReplaceAllStringFunc(s, func(m string) string {
+		sub := re.FindStringSubmatch(m)
+		if len(sub) != 3 || cleanMarkerRe.MatchString(sub[2]) || !is(rule, sub[1], sub[2]) {
 			return m
 		}
-		counts["url-userinfo"]++
-		return sub[1] + redactionMarker("url-userinfo") + "@"
+		counts[rule]++
+		return sub[1] + redactionMarker(rule) + after
 	})
-	out = keyValueSecretRe.ReplaceAllStringFunc(out, func(m string) string {
-		sub := keyValueSecretRe.FindStringSubmatch(m)
-		if len(sub) != 3 || cleanMarkerRe.MatchString(sub[2]) {
-			return m
-		}
-		counts["key-value-secret"]++
-		return sub[1] + redactionMarker("key-value-secret")
-	})
-	return out
 }
 
 // RedactText is the single reusable text-redaction entry point. It applies the canonical secret and PII catalog and returns the

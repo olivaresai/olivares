@@ -132,8 +132,12 @@ func TestPineconeNamespaceAndWarmSyncP68(t *testing.T) {
 				t.Fatalf("Api-Key header = %q", req.Header.Get("Api-Key"))
 			}
 			var payload map[string]any
-			_ = json.NewDecoder(req.Body).Decode(&payload)
+			if req.Body != nil {
+				_ = json.NewDecoder(req.Body).Decode(&payload)
+			}
 			if ns, ok := payload["namespace"].(string); ok {
+				seenNamespaces = append(seenNamespaces, ns)
+			} else if ns := req.URL.Query().Get("namespace"); ns != "" {
 				seenNamespaces = append(seenNamespaces, ns)
 			}
 			switch req.URL.Path {

@@ -5,6 +5,7 @@
 package auth_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -278,4 +279,30 @@ func containsStr(in []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// TestPolicyActionsAreWhatARequestAsks: a Cedar rule may name a permission, of the engine or of
+// a module, an action a module declares and the name of an MCP operation, and nothing else.
+func TestPolicyActionsAreWhatARequestAsks(t *testing.T) {
+	withModulePerms(t, "sessions:run:write")
+	if err := auth.RegisterModuleActions("sessions", []auth.CedarAction{"run:stop", "claude.tool.use:write"}); err != nil {
+		t.Fatal(err)
+	}
+	got := auth.PolicyActions()
+	if !slices.IsSorted(got) {
+		t.Errorf("PolicyActions() is not sorted: %q", got)
+	}
+	for _, name := range []string{
+		"agent:read", "audit:read", "system:admin", "sessions:run:write", "run:stop", "claude.tool.use:write",
+		"mcp:tools/call", "mcp:tools/list", "mcp:resources/read",
+	} {
+		if !slices.Contains(got, name) {
+			t.Errorf("PolicyActions() lacks %q, so a rule about it would be refused", name)
+		}
+	}
+	for _, name := range []string{"", "run", "sessions:run", "claude.tool.use", "sessions:run:delete"} {
+		if slices.Contains(got, name) {
+			t.Errorf("PolicyActions() has %q, which no request asks", name)
+		}
+	}
 }

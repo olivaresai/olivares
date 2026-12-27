@@ -55,6 +55,7 @@ type shipSession struct {
 func newShipFolder(t *testing.T) *shipFolder {
 	t.Helper()
 	confine.RequireLandlock(t, 0)
+	checkpointEveryTurn(t) // these tests write as soon as the message is taken
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("SKIPPED, not passed: git is not installed")
 	}

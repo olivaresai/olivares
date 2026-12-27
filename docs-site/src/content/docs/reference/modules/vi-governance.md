@@ -59,8 +59,9 @@ store (a concurrent crossing resolves to exactly one winner), and expiry is deri
 lazily at read then materialized by an explicit, tenant-scoped sweep. The authoring
 backends (managed-settings/hooks, Cedar/OPA policy-as-code, the WIF object graph) add a
 **publish→immutable-revision→drift** write path; for Cedar a published policy is
-activated on the live per-tenant deny-only overlay and re-loaded at boot, so an
-`active` claim survives a restart.
+activated live in its tenant and decided before roles: a `forbid` in it restricts, and
+a `permit` in it grants. It is re-loaded at boot, so an `active` claim survives a
+restart.
 
 ## What it consumes & produces
 

@@ -45,9 +45,14 @@ token 是**可即时吊销的**，**不携带任何声明（claims）或机密**
 | resource | `olivares_policy` | 一份治理策略声明 |
 | resource | `olivares_agent_identity_binding` | 一个智能体到非人身份（NHI）的绑定 |
 | resource | `olivares_deployment` | 一个部署**定义**（期望状态，声明式） |
+| resource | `olivares_budget` / `olivares_notification_route` | 一份支出预算；一条通知路由 |
+| resource | `olivares_model_access` / `olivares_model_group` | 允许或拒绝模型的一条规则；一个命名的模型组 |
+| resource | `olivares_capability_config` | 与 MCP 服务器的连接 |
+| resource | `olivares_rbac_grant` / `olivares_workspace` | 用户、组或服务账号的角色；一个工作区 |
 | data source | `olivares_policies` / `olivares_identities` | 受治理名册的只读视图 |
 | data source | `olivares_access_edges` | R/RW 访问映射及其 permitted-vs-observed 漂移 |
 | data source | `olivares_deployment` / `olivares_server_info` | 一个部署定义；引擎元数据 |
+| data source | `olivares_budgets` / `olivares_inventory` | 支出预算；协调后的库存 |
 
 这些是该 provider 所提供的**唯一**资源与数据源。声明一个 `olivares_deployment` 会在服务器中记录期望状态
 ——它**不**触及基础设施；apply 路径属于 模块 VII (Olivares AI Business)，是一个 deny-closed 接缝。

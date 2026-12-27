@@ -38,10 +38,11 @@ func newDepartmentEngineAs(t *testing.T, serve bool) departmentEngine {
 	return newDepartmentEngineOn(t, store.Config{Engine: store.EngineSQLite}, serve)
 }
 
-// newDepartmentEngineOn is newDepartmentEngineAs on the store db names (bootStubSessionEngineOn).
-func newDepartmentEngineOn(t *testing.T, db store.Config, serve bool) departmentEngine {
+// newDepartmentEngineOn is newDepartmentEngineAs on the store db names (bootStubSessionEngineOn),
+// with the named modules running too.
+func newDepartmentEngineOn(t *testing.T, db store.Config, serve bool, modules ...string) departmentEngine {
 	t.Helper()
-	s := bootStubSessionEngineOn(t, db, serve, false, "sourcescope", "claude-policy", "skills")
+	s := bootStubSessionEngineOn(t, db, serve, false, append([]string{"sourcescope", "claude-policy", "skills"}, modules...)...)
 	return departmentEngine{t: t, s: s, tenant: model.TenantID(s.tenant)}
 }
 

@@ -120,6 +120,79 @@ func TestSharedFolderFileAPIRefusesGitDirectories(t *testing.T) {
 	}
 }
 
+// A delete and a move act on the entry named, so the rule judges that entry where it is: a link that
+// leads into a Git directory is an entry outside it, and goes or moves alone. An entry that lies in a
+// Git directory, by its name or through a link along its path, is refused as before, and a name is
+// Git's only when it is .git exactly: a space is part of a name.
+func TestSharedFolderGitRuleJudgesTheEntryNamed(t *testing.T) {
+	h := newHarness(t, New())
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "git-guard-entry")
+	root := t.TempDir()
+	gitGuardFolder(t, root)
+	in := func(name string) string { return filepath.Join(root, name) }
+	for name, target := range map[string]string{"hook-link": ".git/hooks/pre-commit", "hooks-link": ".git/hooks", ".git/hooks/inside-link": "../config"} {
+		if err := os.Symlink(target, in(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root}, tenantHdr(tenant))
+	if created.code != http.StatusCreated {
+		t.Fatalf("register = %d %s", created.code, created.raw)
+	}
+	base := "/v1/m/sessions/workspaces/" + created.body["workspace_ref"].(string)
+	hdr := tenantHdr(tenant)
+	write := func(path string) int {
+		return h.do(http.MethodPut, base+"/files/raw?path="+url.QueryEscape(path), admin, hdr).code
+	}
+	move := func(from, to string) int {
+		return h.doJSON(http.MethodPost, base+"/files/move", admin, map[string]string{"from": from, "to": to}, hdr).code
+	}
+	remove := func(path string, recursive bool) int {
+		q := "?path=" + url.QueryEscape(path)
+		if recursive {
+			q += "&recursive=true"
+		}
+		return h.do(http.MethodDelete, base+"/files"+q, admin, hdr).code
+	}
+
+	// Still refused: an entry in a Git directory, a link there included, by its own path or
+	// through a link along it; a write through a link into one; a name that is .git.
+	wantStatus(t, "delete a link inside .git", remove(".git/hooks/inside-link", false), http.StatusForbidden)
+	wantStatus(t, "delete through a link into .git", remove("hooks-link/pre-commit", false), http.StatusForbidden)
+	wantStatus(t, "move out through a link into .git", move("hooks-link/pre-commit", "stolen-hook"), http.StatusForbidden)
+	wantStatus(t, "move in through a link into .git", move("src/main.go", "hooks-link/post-checkout"), http.StatusForbidden)
+	wantStatus(t, "write through a link to a hook", write("hook-link"), http.StatusForbidden)
+	wantStatus(t, "move a file to the name .git", move("src/main.go", "src/.git"), http.StatusForbidden)
+	wantStatus(t, "delete .git, recursive", remove(".git", true), http.StatusForbidden)
+	wantLink(t, in(".git/hooks/inside-link"), "../config")
+	wantGone(t, in("stolen-hook"))
+	wantGone(t, in(".git/hooks/post-checkout"))
+	wantFile(t, in("src/main.go"), "package main\n")
+
+	// A link that leads into a Git directory, moved and deleted as the link it is.
+	wantStatus(t, "move a link to a hook", move("hook-link", "hook-link-moved"), http.StatusOK)
+	wantLink(t, in("hook-link-moved"), ".git/hooks/pre-commit")
+	if code := write("incoming.txt"); code != http.StatusOK {
+		t.Fatalf("write incoming.txt = %d", code)
+	}
+	wantStatus(t, "move a file onto a link to a hook", move("incoming.txt", "hook-link-moved"), http.StatusOK)
+	wantFile(t, in("hook-link-moved"), "")
+	wantStatus(t, "delete a link to .git/hooks, recursive", remove("hooks-link", true), http.StatusOK)
+	wantGone(t, in("hooks-link"))
+	wantStatus(t, "delete a link to .git", remove("alias", false), http.StatusOK)
+	wantGone(t, in("alias"))
+	wantFile(t, in(".git/hooks/pre-commit"), "#!/bin/sh\n")
+	wantFile(t, in(".git/config"), "[core]\n\tbare = false\n")
+	wantFile(t, in(".git/HEAD"), "ref: refs/heads/main\n")
+
+	// A name with a space is not Git's.
+	wantStatus(t, "write a file named .git with a space", write("src/.git "), http.StatusOK)
+	wantFile(t, in("src/.git "), "")
+	wantStatus(t, "delete a file named .git with a space", remove("src/.git ", false), http.StatusOK)
+	wantGone(t, in("src/.git "))
+}
+
 // The rule is the shared folder's: a person's own My files and a session's own folder keep their
 // repositories as they are.
 func TestGitPathRefusalIsASharedFoldersOnly(t *testing.T) {

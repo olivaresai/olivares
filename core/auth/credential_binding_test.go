@@ -51,6 +51,7 @@ func newCredentialBindingFixtureConfig(t *testing.T, cfg store.Config) *credenti
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	f := &credentialBindingFixture{t: t, ctx: ctx, dsn: cfg.DSN, st: st, a: NewAuthenticator(st, nil)}
+	f.a.SetAgentLifecycleChecker(activeAgents{})
 	if err := st.System(ctx, func(sys store.SystemScope) error {
 		if _, err := sys.EnsureSystemTenant(ctx); err != nil {
 			return err

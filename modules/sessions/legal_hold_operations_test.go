@@ -343,7 +343,7 @@ func TestACPWriteOverwriteHonorsLegalHold(t *testing.T) {
 		wsRef2 := cr2.body["workspace_ref"].(string)
 		ws2, err := env2.h.m.resolveLaunchWorkspace(ctx, env2.tenant, wsRef2)
 		if err != nil || ws2 == nil {
-			t.Fatalf("resolveLaunchWorkspace2: %v", err)
+			t.Fatalf("resolveLaunchWorkspace again: %v", err)
 		}
 		defer ws2.close()
 		scope2 := newFileScope(ws2.rootReal, false, PresetAsk, ws2, nil, confine.Mounts{})
@@ -605,7 +605,9 @@ func TestTerminalHistoryCorruptHeaderFailsClosedUnderHoldGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Direct removal and startup restore must fail closed and preserve the unreadable file while holdGate != nil.
-		env.h.m.removeTerminalHistoryFile(env.tenant, histPath)
+		if err := env.h.m.removeTerminalHistoryFile(context.Background(), env.tenant, histPath); err == nil {
+			t.Fatal("a history whose header cannot be read was reported as removed")
+		}
 		if _, err := os.Stat(histPath); err != nil {
 			t.Fatalf("corrupt terminal history was deleted while hold gate is active: %v", err)
 		}

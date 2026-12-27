@@ -101,7 +101,7 @@ func doorIP(args ...string) error {
 
 // writeDoorLabPKI makes the lab's own authority and the service's certificate, which
 // names the service's address.
-func writeDoorLabPKI(t *testing.T, lab, serviceIP string) {
+func writeDoorLabPKI(t *testing.T, lab, serviceIP string, names ...string) {
 	t.Helper()
 	authorityKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -118,7 +118,7 @@ func writeDoorLabPKI(t *testing.T, lab, serviceIP string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "facturas"}, IPAddresses: []net.IP{net.ParseIP(serviceIP)},
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "facturas"}, IPAddresses: []net.IP{net.ParseIP(serviceIP)}, DNSNames: names,
 		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, authority, &key.PublicKey, authorityKey)
 	if err != nil {

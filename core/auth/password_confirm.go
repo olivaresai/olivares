@@ -111,8 +111,11 @@ func (a *Authenticator) ConfirmPassword(ctx context.Context, actor Principal, pa
 			return err
 		}
 	}
-	match, err := VerifyPassword(password, user.PasswordHash)
-	if err != nil || !match {
+	match, err := checkPassword(ctx, password, user.PasswordHash)
+	if err != nil {
+		return err
+	}
+	if !match {
 		outcome = loginFailed
 		a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
 		return ErrCurrentPasswordIncorrect

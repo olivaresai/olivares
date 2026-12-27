@@ -8,6 +8,7 @@ package editionswitch
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -35,10 +36,16 @@ const (
 	DefaultEnvFilePath     = "/etc/olivares/olivares.env"
 	DefaultDataDir         = "/var/lib/olivares"
 	DefaultReadinessBudget = 15 * time.Minute
+	// maxSwitchPasses bounds how many consecutive reconciliation passes one Run invocation
+	// performs when entitlement or doorbell state changes while a switch pass is already running.
+	maxSwitchPasses = 3
 )
 
 // ErrSymlink is returned when a required credential or trust file is a symbolic link.
 var ErrSymlink = errors.New("symbolic link refused")
+
+// errLicenseUnread is a license.key that is there and could not be read: nothing is known of its license.
+var errLicenseUnread = errors.New("license.key cannot be read")
 
 // ErrPermission is returned when edition-switch is invoked without root privileges.
 var ErrPermission = errors.New("root privileges required")
@@ -128,7 +135,9 @@ func (c *Config) defaults() Config {
 	return out
 }
 
-// Run executes one root edition-switch pass, steps 1-9 below.
+// Run executes the root edition-switch pass (steps 1-9 below), re-checking once a pass finishes
+// when license, channel-credential, or doorbell state changed while the pass was running (bounded
+// by maxSwitchPasses so continuous churn never loops: a change during the last pass waits for the next ring).
 // It NEVER reads `<DataDir>/public/edition-switch.request`, NEVER reads
 // `<DataDir>/license-trust.json`, and NEVER creates `<DataDir>/public`.
 func Run(ctx context.Context, rawCfg Config) (Result, error) {
@@ -148,8 +157,6 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 		return Result{Skipped: true}, nil
 	}
 	defer unlock()
-
-	now := cfg.Now().UTC()
 
 	// Confirm /var/lib/olivares/public already exists and is a real directory, not a symlink (root NEVER creates it).
 	pubDir := filepath.Join(cfg.DataDir, activation.PublicSubdir)
@@ -184,6 +191,83 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 		_ = activation.WriteEditionSwitchStatus(cfg.DataDir, st)
 	}
 
+	for pass := 1; pass <= maxSwitchPasses; pass++ {
+		before := snapshotSwitchInputs(cfg.DataDir)
+		res, terminalStatus, passErr := runSwitchPass(ctx, cfg, writeStatus)
+		after := snapshotSwitchInputs(cfg.DataDir)
+		if pass < maxSwitchPasses && ctx.Err() == nil && before != after {
+			continue
+		}
+		if terminalStatus != nil {
+			writeStatus(*terminalStatus)
+		}
+		return res, passErr
+	}
+	return Result{}, nil
+}
+
+type fileFingerprint struct {
+	present bool
+	kind    string
+	digest  [sha256.Size]byte
+}
+
+type doorbellFingerprint struct {
+	present bool
+	modNano int64
+	size    int64
+}
+
+type switchInputSnapshot struct {
+	license        fileFingerprint
+	channelToken   fileFingerprint
+	licenseChanged doorbellFingerprint
+}
+
+// snapshotSwitchInputs records a compact fingerprint of entitlement and doorbell state without
+// following symlinks and without reading the doorbell's contents.
+func snapshotSwitchInputs(dataDir string) switchInputSnapshot {
+	var snap switchInputSnapshot
+	fingerprintFile := func(path string, maxBytes int64) fileFingerprint {
+		raw, err := readRegularNoFollow(path, maxBytes)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return fileFingerprint{present: false, kind: "absent"}
+			}
+			if errors.Is(err, ErrSymlink) {
+				return fileFingerprint{present: true, kind: "symlink"}
+			}
+			return fileFingerprint{present: true, kind: "error"}
+		}
+		return fileFingerprint{
+			present: true,
+			kind:    "regular",
+			digest:  sha256.Sum256(raw),
+		}
+	}
+	_ = activation.ReadLocked(dataDir, func() error {
+		snap.license = fingerprintFile(filepath.Join(dataDir, "license.key"), license.MaxLicenseBlobBytes)
+		snap.channelToken = fingerprintFile(filepath.Join(dataDir, activation.ChannelCredentialFile), 4096)
+		return nil
+	})
+	statDoorbell := func(name string) doorbellFingerprint {
+		info, err := os.Lstat(filepath.Join(dataDir, activation.PublicSubdir, name))
+		if err != nil {
+			return doorbellFingerprint{}
+		}
+		return doorbellFingerprint{
+			present: true,
+			modNano: info.ModTime().UnixNano(),
+			size:    info.Size(),
+		}
+	}
+	snap.licenseChanged = statDoorbell(activation.LicenseChangedFile)
+	return snap
+}
+
+func runSwitchPass(ctx context.Context, cfg Config, writeStatus func(activation.EditionSwitchStatus)) (Result, *activation.EditionSwitchStatus, error) {
+	now := cfg.Now().UTC()
+
 	writeStatus(activation.EditionSwitchStatus{
 		Phase:   activation.SwitchPhaseChecking,
 		Message: "Checking license and package channel credential.",
@@ -203,14 +287,13 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 	// strictly against compiled-in release key + optional root-owned /etc/olivares/license-trust.json.
 	keys, hasEtcTrust, err := loadStrictTrustKeys(cfg)
 	if err != nil {
-		cleanupChannelFiles(cfg.RootFS, manager)
+		_, _ = closeChannel(cfg.RootFS, manager, channelOffReason(cfg.DataDir, err))
 		st := activation.EditionSwitchStatus{
 			Phase:     activation.SwitchPhaseFailed,
 			ErrorCode: activation.SwitchErrLicenseUntrusted,
 			Message:   sanitizeSummary(err.Error()),
 		}
-		writeStatus(st)
-		return Result{Status: st}, err
+		return Result{Status: st}, &st, err
 	}
 
 	verified, errCode, verifyErr := verifyLocalCredentials(cfg.DataDir, keys, now)
@@ -219,7 +302,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 	// clock's error. Neither is missing nor expired: the entitled channel stays.
 	if errCode == activation.SwitchErrLicenseNotYetValid && verified.notBefore.Sub(now) <= activation.ClockSkew {
 		if err := cfg.Sleep(ctx, verified.notBefore.Sub(now)); err != nil {
-			return Result{}, err
+			return Result{}, nil, err
 		}
 		now = cfg.Now().UTC()
 		verified, errCode, verifyErr = verifyLocalCredentials(cfg.DataDir, keys, now)
@@ -233,8 +316,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 			Message: sanitizeSummary("The license could not be read under this server's activation lock (" + verifyErr.Error() + "). " +
 				"The package channel is kept; run `sudo olivares edition-switch` again in a minute."),
 		}
-		writeStatus(st)
-		return Result{Status: st}, verifyErr
+		return Result{Status: st}, &st, verifyErr
 	}
 	if errCode == activation.SwitchErrChannelCredentialInvalid {
 		// The license is valid: its package channel stays configured, whatever its credential says.
@@ -246,8 +328,15 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 			Message: sanitizeSummary("The license is valid, but its package channel credential is not (" + verifyErr.Error() + "). " +
 				"The package channel is kept; the server asks the license service for a fresh credential at its next renewal."),
 		}
-		writeStatus(st)
-		return Result{Status: st}, verifyErr
+		if hasNoPackageChannel(cfg.DataDir) {
+			// A license no activation key brought, as an offline one: no switch was to be made, so none failed.
+			st = activation.EditionSwitchStatus{
+				Phase:   activation.SwitchPhaseIdle,
+				Edition: verified.edition,
+				Message: "This license has no package channel credential, so this server does not switch its package by itself.",
+			}
+		}
+		return Result{Status: st}, &st, verifyErr
 	}
 	if errCode == activation.SwitchErrLicenseNotYetValid {
 		st := activation.EditionSwitchStatus{
@@ -257,29 +346,45 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 				"The package channel is kept; turn on time synchronization (timedatectl set-ntp true) or set the clock.",
 				verified.notBefore.UTC().Format(time.RFC3339), now.Format(time.RFC3339), activation.AboutDuration(verified.notBefore.Sub(now)))),
 		}
-		writeStatus(st)
-		return Result{Status: st}, verifyErr
+		return Result{Status: st}, &st, verifyErr
 	}
 	if verifyErr != nil {
-		// Whether already on olivares-business OR still on Community,
-		// always remove any leftover entitled repo & credential files when license/token is
-		// absent, expired, or invalid, and NEVER uninstall olivares-business!
-		cleanupChannelFiles(cfg.RootFS, manager)
-		if paidInstalled && (errCode == activation.SwitchErrLicenseMissingOrExpired) {
+		// On olivares-business or still on Community, a license that is absent, expired or invalid ends the package
+		// channel, and olivares-business is NEVER uninstalled.
+		off, err := closeChannel(cfg.RootFS, manager, channelOffReason(cfg.DataDir, verifyErr))
+		if err != nil {
+			// The engine asks again at its next renewal check while the switch has not ended well.
+			err = fmt.Errorf("end the licensed package channel: %w", err)
+			st := activation.EditionSwitchStatus{
+				Phase:     activation.SwitchPhaseFailed,
+				ErrorCode: errCode,
+				Message:   sanitizeSummary(err.Error()),
+			}
+			return Result{Status: st}, &st, err
+		}
+		if errCode == activation.SwitchErrLicenseMissingOrExpired && !errors.Is(verifyErr, errLicenseUnread) {
+			// The license was taken away or its term ended: ending the channel was the whole work, and nothing failed.
+			channel := "it has no licensed package channel"
+			if off {
+				channel = "its licensed package channel is off, and the channel's file says why"
+			}
 			st := activation.EditionSwitchStatus{
 				Phase:   activation.SwitchPhaseIdle,
-				Message: "License absent or expired; entitled package channel removed while keeping olivares-business installed.",
+				Message: "No license is in effect on this server: " + channel + ".",
 			}
-			writeStatus(st)
-			return Result{Status: st}, nil
+			if paidInstalled {
+				st.Message += " The olivares-business package stays installed."
+				return Result{Status: st}, &st, nil
+			}
+			// The error stays for whoever asked for a switch by hand.
+			return Result{Status: st}, &st, verifyErr
 		}
 		st := activation.EditionSwitchStatus{
 			Phase:     activation.SwitchPhaseFailed,
 			ErrorCode: errCode,
 			Message:   sanitizeSummary(verifyErr.Error()),
 		}
-		writeStatus(st)
-		return Result{Status: st}, verifyErr
+		return Result{Status: st}, &st, verifyErr
 	}
 
 	// Step 6: Resolve origin (hardcoded production default; overridable ONLY by root-owned /etc/olivares/license-service.env).
@@ -291,8 +396,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 			ErrorCode: activation.SwitchErrOriginInvalid,
 			Message:   sanitizeSummary(err.Error()),
 		}
-		writeStatus(st)
-		return Result{Status: st}, err
+		return Result{Status: st}, &st, err
 	}
 
 	if manager == "" {
@@ -302,8 +406,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 			ErrorCode: activation.SwitchErrUnsupportedPackageManager,
 			Message:   "No supported package manager (apt, dnf, zypper) detected.",
 		}
-		writeStatus(st)
-		return Result{Status: st}, errors.New(st.Message)
+		return Result{Status: st}, &st, errors.New(st.Message)
 	}
 
 	// Step 4: Already on olivares-business -> sync root-only channel auth and exit 0.
@@ -315,16 +418,14 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 				ErrorCode: activation.SwitchErrPackageSwapFailed,
 				Message:   sanitizeSummary(err.Error()),
 			}
-			writeStatus(st)
-			return Result{Status: st}, err
+			return Result{Status: st}, &st, err
 		}
 		st := activation.EditionSwitchStatus{
 			Phase:   activation.SwitchPhaseDone,
 			Edition: verified.edition,
 			Message: "Licensed package active; package channel credential synced.",
 		}
-		writeStatus(st)
-		return Result{Status: st}, nil
+		return Result{Status: st}, &st, nil
 	}
 
 	// Pre-check pre-migration snapshot prerequisites BEFORE configuring the
@@ -338,8 +439,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 			ErrorCode: activation.SwitchErrPackageSwapFailed,
 			Message:   sanitizeSummary(err.Error()),
 		}
-		writeStatus(st)
-		return Result{Status: st}, err
+		return Result{Status: st}, &st, err
 	}
 
 	// Step 7: Write private package channel (`configuring_channel`).
@@ -355,8 +455,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 			ErrorCode: activation.SwitchErrPackageSwapFailed,
 			Message:   sanitizeSummary(err.Error()),
 		}
-		writeStatus(st)
-		return Result{Status: st}, err
+		return Result{Status: st}, &st, err
 	}
 
 	// Step 8: Swap Community package -> hardcoded `olivares-business` via direct execve.
@@ -366,14 +465,8 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 		Message: "Installing olivares-business from the signed package channel.",
 	})
 	if errCode, err := runPackageSwap(ctx, cfg, manager, verified.edition); err != nil {
-		st := activation.EditionSwitchStatus{
-			Phase:     activation.SwitchPhaseFailed,
-			Edition:   verified.edition,
-			ErrorCode: errCode,
-			Message:   sanitizeSummary(err.Error()),
-		}
-		writeStatus(st)
-		return Result{Status: st}, err
+		st := Failed(verified.edition, errCode, err.Error())
+		return Result{Status: st}, &st, err
 	}
 
 	// Step 9: Restart / enable service and wait for /readyz up to 15 min.
@@ -393,8 +486,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 				ErrorCode: activation.SwitchErrReadinessTimeout,
 				Message:   sanitizeSummary(err.Error()),
 			}
-			writeStatus(st)
-			return Result{Status: st}, err
+			return Result{Status: st}, &st, err
 		}
 	}
 
@@ -403,8 +495,7 @@ func Run(ctx context.Context, rawCfg Config) (Result, error) {
 		Edition: verified.edition,
 		Message: "Licensed package active on this server.",
 	}
-	writeStatus(st)
-	return Result{Status: st}, nil
+	return Result{Status: st}, &st, nil
 }
 
 type verifiedCreds struct {
@@ -497,6 +588,20 @@ func loadStrictTrustKeys(cfg Config) ([]ed25519.PublicKey, bool, error) {
 	return keys, hasEtcTrust, nil
 }
 
+// hasNoPackageChannel tells a license that never had a package channel credential from one that lost
+// it: a key activation, which gets the credential and renews it, leaves its state file.
+func hasNoPackageChannel(dataDir string) bool {
+	for _, path := range []string{
+		filepath.Join(dataDir, activation.ChannelCredentialFile),
+		filepath.Join(dataDir, activation.RefreshStateFile),
+	} {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	return true
+}
+
 func verifyLocalCredentials(dataDir string, keys []ed25519.PublicKey, now time.Time) (verifiedCreds, string, error) {
 	licPath := filepath.Join(dataDir, "license.key")
 	tokPath := filepath.Join(dataDir, activation.ChannelCredentialFile)
@@ -515,6 +620,9 @@ func verifyLocalCredentials(dataDir string, keys []ed25519.PublicKey, now time.T
 	if licErr != nil {
 		if errors.Is(licErr, ErrSymlink) {
 			return verifiedCreds{}, activation.SwitchErrLicenseSymlink, fmt.Errorf("license.key is a symbolic link")
+		}
+		if !errors.Is(licErr, fs.ErrNotExist) {
+			return verifiedCreds{}, activation.SwitchErrLicenseMissingOrExpired, fmt.Errorf("%w: %w", errLicenseUnread, licErr)
 		}
 		return verifiedCreds{}, activation.SwitchErrLicenseMissingOrExpired, fmt.Errorf("read license.key: %w", licErr)
 	}
@@ -669,13 +777,42 @@ func writeChannel(rootFS, manager, origin, channelToken string, allowLoopbackHTT
 	return nil
 }
 
-func cleanupChannelFiles(rootFS, manager string) {
-	if manager == "" {
-		return
+// closeChannel ends the licensed package channel of this host. With a reason it turns the channel off
+// (entitledrepo.TurnChannelOff): the package manager goes on without it, and the file says why and what turns it on
+// again. The separate credential file of apt and zypper goes; a repository that is off asks for none. Without a reason
+// somebody took the license away on purpose, so the files are removed. A file that cannot be edited is removed as well:
+// one left on makes every apt or zypper refresh of the host fail. off reports that the repository file stays, turned off.
+func closeChannel(rootFS, manager, reason string) (off bool, failed error) {
+	for i, p := range entitledrepo.ChannelPaths(manager) {
+		path := filepath.Join(rootFS, strings.TrimPrefix(p, "/"))
+		if i == 0 && reason != "" { // the repository file; the others hold the credential
+			if _, err := entitledrepo.TurnChannelOff(manager, path, reason); err == nil {
+				_, err := os.Lstat(path)
+				off = err == nil
+				continue
+			}
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failed = errors.Join(failed, err)
+		}
 	}
-	for _, p := range entitledrepo.ChannelPaths(manager) {
-		_ = os.Remove(filepath.Join(rootFS, strings.TrimPrefix(p, "/")))
+	return off, failed
+}
+
+// channelOffReason is what the channel file says when cause ended the license: "" when the license was taken away on
+// purpose, by `olivares deactivate` or `olivares license uninstall`.
+func channelOffReason(dataDir string, cause error) string {
+	if !errors.Is(cause, fs.ErrNotExist) {
+		return "the license on this server is not in effect (" + cause.Error() + "). `sudo olivares activate`, or a valid license file, turns the channel on again."
 	}
+	st, ok, err := activation.ReadRefreshState(dataDir)
+	if err != nil || !ok || st == nil || st.State != activation.StateRefused {
+		return ""
+	}
+	if next := activation.RefusalNextStep(st.Reason); next != "" {
+		return next
+	}
+	return "the license service ended this server's activation. `sudo olivares activate` turns the channel on again."
 }
 
 // runPackageSwap replaces the Community package with the paid one, never with an older one. Before it changes any
@@ -872,8 +1009,8 @@ func isExitCode(err error, code int) bool {
 func olderThanEngine(offered, running, edition string) (string, error) {
 	name := "Olivares AI " + strings.ToUpper(edition[:min(1, len(edition))]) + edition[min(1, len(edition)):]
 	return activation.SwitchErrPaidPackageOlder, refusal(fmt.Sprintf("The entitled package channel offers %s %s, older than the Olivares AI Community %s this server runs. "+
-		"Nothing was changed. Once %s %s is published there, run sudo olivares activate (it needs no key) or use Settings › Edition; "+
-		"the server also retries when its license renews.", PaidPackage, offered, running, name, running))
+		"Nothing was changed, and nothing is needed now: once %s %s is published there, this server switches by itself when its license renews, about twice a day. "+
+		"To switch sooner then, run sudo olivares activate (it needs no key) or use Settings › Edition.", PaidPackage, offered, running, name, running))
 }
 
 // refusal is an error whose text is a whole sentence for the administrator.
@@ -881,8 +1018,25 @@ type refusal string
 
 func (r refusal) Error() string { return string(r) }
 
+// Failed is the status of a switch to edition that stopped, for the console and `olivares license status`: code, read
+// from reason when it is empty, and reason without a channel token or an activation key. Olivares AI Server makes its
+// switch with its own edition step, which leaves this status too.
+func Failed(edition, code, reason string) activation.EditionSwitchStatus {
+	if code == "" {
+		code = classifySwapError(reason)
+	}
+	return activation.EditionSwitchStatus{
+		Phase:     activation.SwitchPhaseFailed,
+		Edition:   edition,
+		ErrorCode: code,
+		Message:   sanitizeSummary(reason),
+	}
+}
+
+// classifySwapError names what stopped a package manager from its words. A channel token or an activation key among them
+// is left out first: its letters name no cause, and by chance they can hold "gpg".
 func classifySwapError(stderr string) string {
-	lower := strings.ToLower(stderr)
+	lower := strings.ToLower(redactSecrets(stderr))
 	switch {
 	case containsAny(lower, packageManagerBusy):
 		return activation.SwitchErrPackageManagerBusy
@@ -940,8 +1094,11 @@ const (
 )
 
 func sanitizeSummary(s string) string {
-	s = strings.TrimSpace(s)
-	// Never leak channel tokens or activation keys in status messages.
+	return truncateSummary(redactSecrets(strings.TrimSpace(s)), maxSummaryBytes)
+}
+
+// redactSecrets is s without its channel tokens and activation keys.
+func redactSecrets(s string) string {
 	for _, prefix := range []string{"och2.", "OAI-", "ort_"} {
 		for {
 			idx := strings.Index(s, prefix)
@@ -955,7 +1112,7 @@ func sanitizeSummary(s string) string {
 			s = s[:idx] + "[redacted]" + s[end:]
 		}
 	}
-	return truncateSummary(s, maxSummaryBytes)
+	return s
 }
 
 func truncateSummary(s string, maxBytes int) string {

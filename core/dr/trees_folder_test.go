@@ -431,12 +431,12 @@ func TestRestoreSingleFolderAtomicRollbackOnSwapFailure(t *testing.T) {
 	prevRename := singleFolderRename
 	t.Cleanup(func() { singleFolderRename = prevRename })
 	calls := 0
-	singleFolderRename = func(oldpath, newpath string) error {
+	singleFolderRename = func(in heldDir, from, to string) error {
 		calls++
 		if calls == 2 {
 			return errors.New("injected rename failure")
 		}
-		return os.Rename(oldpath, newpath)
+		return in.rename(from, to)
 	}
 
 	_, err := RestoreSingleFolderAtomic(c, work, TreeTarget{Tree: tree, Dest: dest}, "20261215-103000")

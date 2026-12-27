@@ -40,7 +40,7 @@ Werkzeuganmeldung und benötigt keine der beiden Variablen. Siehe
 ## Starten und Nachrichten senden
 
 Öffnen Sie **Sitzungen → Neue Sitzung** und wählen Sie ein bereites Werkzeug. Die
-Engine füllt Profil und Ordner aus. Für die README-Compose-Installation wählen Sie
+Engine füllt Profil und Ordner aus. Für die [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose)-Compose-Installation wählen Sie
 **Ordner → Anderer Ordner …** und geben `/project` ein, um an Ihrem eingebundenen Host-Projekt
 zu arbeiten. Mit dem Standardordner müssen Sie keinen Pfad eintippen. Lassen Sie
 **First message** leer, um zu starten, und schreiben Sie dann in der Unterhaltung,
@@ -52,7 +52,7 @@ Modell benötigt, hat der Test aber noch keines zurückgegeben, testen Sie zuers
 Verbindung unter **Anbieter**. Claude Code kann sein natives
 Standardmodell verwenden.
 
-Für die README-Compose-Installation führen Sie die CLI im Engine-Container aus. Dort
+Für die [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose)-Compose-Installation führen Sie die CLI im Engine-Container aus. Dort
 findet sie die lokale Engine und deren Zertifikat. Melden Sie sich mit dem
 Olivares-Administratorkonto an, das Sie bei der Einrichtung angelegt haben, nicht
 mit Ihrem Werkzeug-Abonnement.

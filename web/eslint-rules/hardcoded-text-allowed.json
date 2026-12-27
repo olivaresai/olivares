@@ -264,5 +264,9 @@
   "claude-sonnet-4-5": {
     "reason": "an example value for the field: the same in every language",
     "files": ["features/finops/model-rates-section.tsx"]
+  },
+  "glasswing": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/models/access-tiers-card.tsx"]
   }
 }

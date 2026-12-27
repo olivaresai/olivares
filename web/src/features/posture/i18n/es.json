@@ -8,7 +8,10 @@
     "unconfined": "En este equipo las sesiones no quedan confinadas a su carpeta: pueden leer lo que puede el usuario del motor.",
     "refused": "Aquí no pueden empezar sesiones: {{reason}}. Activa Landlock y ejecuta olivares doctor.",
     "native": "Las sesiones se ejecutan como procesos de este equipo. No se encontró un entorno de contenedores, así que aquí una sesión no puede ir en un contenedor.",
-    "container": "Las sesiones se ejecutan como procesos de este equipo por defecto, y en un contenedor propio cuando una sesión lo pide."
+    "container": "Las sesiones se ejecutan como procesos de este equipo por defecto, y en un contenedor propio cuando una sesión lo pide.",
+    "mountsRefused": "Este equipo rechaza los montajes de solo lectura de una sesión ({{reason}}), así que solo Landlock le impide cambiar lo que no puede escribir. Con dos o más personas en este servidor no se inicia ninguna sesión.",
+    "mountsUnanswered": "El motor no pudo probar los montajes de solo lectura de una sesión ({{reason}}): hasta que pueda, no empieza ninguna sesión.",
+    "processViewRefused": "Este equipo no da a una sesión una vista solo de sus propios procesos ({{reason}}): con dos o más personas en este servidor no empieza ninguna sesión, terminal ni sesión SFTP."
   },
   "ceilings": {
     "name": "Límites de las sesiones",
@@ -100,5 +103,12 @@
     "unknown": "Los bloqueos no se pueden listar desde esta vista del registro.",
     "by": "{{point}} · {{actor}}",
     "unnamed": "Una llamada a herramienta que el registro no nombra"
+  },
+  "hostRefusal": {
+    "noSessionTitle": "En este servidor todavía no pueden empezar sesiones",
+    "noSession": "El motor no pudo preparar aquí lo que necesita una sesión ({{reason}}).",
+    "secondPersonTitle": "Con dos o más personas, en este servidor no empieza ninguna sesión",
+    "secondPerson": "Su equipo rechaza lo que separa los programas de una persona de los de otra ({{reason}}), así que no empieza ninguna sesión, terminal ni sesión SFTP.",
+    "remedy": "Para permitirlo: {{remedy}}."
   }
 }

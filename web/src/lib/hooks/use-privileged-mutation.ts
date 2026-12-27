@@ -114,13 +114,21 @@ export function useFailedActionReporter(
         return
       }
       // A role refusal says what it refused (a role above the caller's own, or an act on a
-      // person whose role is above theirs) and who can do it, never that the role lacks it.
+      // person or a group whose role is above theirs) and who can do it, never that the role
+      // lacks it.
       if (err instanceof ApiError && err.code === 'role_ceiling') {
         const remedy = remedyText(err, t)
         toast.warning(
           roleCeilingText(err, t),
           remedy ? { description: remedy } : undefined,
         )
+        return
+      }
+      // The reverse proxy in front of the server, not the role, stopped the write.
+      if (err instanceof ApiError && err.isProxyRefusal) {
+        toast.warning(t('errors:proxyRefused'), {
+          description: remedyText(err, t),
+        })
         return
       }
       // The role's sentence only for the role's refusal, told by its code; any other 403 says

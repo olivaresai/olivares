@@ -125,7 +125,7 @@ func (e *DomainClaimedError) ClientMessage() string {
 	switch {
 	case e.HolderKind == DomainHolderDirectory && !e.ByDirectory:
 		return "The email domain " + domain + " already signs people in through this organization's directory" + named + authority +
-			"either let this identity provider read the directory (as Keycloak's user federation does) and make it the organization's only sign-in for the domain, " +
+			"either let this identity provider read the directory (as Keycloak's user federation does), disable the directory and save again, " +
 			"or keep the directory and configure this identity provider in the Global scope beside it."
 	case e.HolderKind == DomainHolderIdentityProvider && e.ByDirectory:
 		return "The email domain " + domain + " is already claimed by this organization's identity provider" + named + authority +
@@ -152,6 +152,29 @@ func domainClaimedBy(domain string, holder model.FederationConfig, scope model.T
 		}
 	}
 	return e
+}
+
+// givesUpDomains says whether c gives the email domains it claims to a provider written for
+// scope. A directory that is turned off does: it signs nobody in, and scope, its own
+// organization or the deployment, answers for how that organization signs in. Every other
+// holder keeps its domains until its administrator removes them there: a directory that is
+// on, another organization's directory, and an identity provider in any state.
+func givesUpDomains(c model.FederationConfig, scope model.TenantID) bool {
+	return c.Protocol == ProtocolExternal && c.Status != model.StatusActive &&
+		(c.TargetTenantID == scope || !isTenantScope(scope))
+}
+
+// releaseDomains stores c, which no longer holds the domains that the provider to claims in
+// this same transaction, with its rows of the derived domain index, and records it on c.
+func releaseDomains(ctx context.Context, as store.AuthScope, actor Principal, c model.FederationConfig, to model.ID) error {
+	if _, err := as.FederationConfigs().Update(ctx, c); err != nil {
+		return err
+	}
+	if err := writeDomainClaims(ctx, as, c.ID, c.TargetTenantID, c.ClaimedDomains); err != nil {
+		return err
+	}
+	return metaAudit(ctx, as, actor, "federation.config.domain_released", "core.federation_config", c.ID,
+		map[string]any{"to": to.String()})
 }
 
 // federationAliasPattern is the canonical slug an IdP alias must match (after
@@ -911,7 +934,9 @@ func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, s
 		}
 
 		// GLOBAL domain uniqueness (U5, D7): a claimed domain belongs to at most one IdP
-		// across every scope, checked for ANY write (active or staged), excluding self.
+		// across every scope, checked for ANY write (active or staged), excluding self. A
+		// directory that is off gives this write the domains it asks for (givesUpDomains).
+		var releasing []model.FederationConfig
 		if len(next.ClaimedDomains) > 0 {
 			want := make(map[string]bool, len(next.ClaimedDomains))
 			for _, d := range next.ClaimedDomains {
@@ -921,10 +946,17 @@ func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, s
 				if c.ID == next.ID || c.Protocol == "" {
 					continue
 				}
+				kept := make([]string, 0, len(c.ClaimedDomains))
 				for _, d := range c.ClaimedDomains {
-					if want[d] {
+					if !want[d] {
+						kept = append(kept, d)
+					} else if !givesUpDomains(c, scope) {
 						return domainClaimedBy(d, c, scope, next.Protocol)
 					}
+				}
+				if len(kept) < len(c.ClaimedDomains) {
+					c.ClaimedDomains = kept
+					releasing = append(releasing, c)
 				}
 			}
 		}
@@ -986,6 +1018,11 @@ func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, s
 		}
 		if werr != nil {
 			return werr
+		}
+		for _, c := range releasing {
+			if err := releaseDomains(ctx, as, actor, c, saved.ID); err != nil {
+				return err
+			}
 		}
 		// U8: maintain the derived domain index in the SAME transaction, so the
 		// UNIQUE(domain) constraint enforces global uniqueness at COMMIT — a racing duplicate

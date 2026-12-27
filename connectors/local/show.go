@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 )
 
@@ -117,7 +118,7 @@ func (s *Source) ollamaShow(ctx context.Context, modelName string) (ollamaShowRe
 	req.Header.Set("Accept", "application/json")
 	doer := s.doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	resp, err := doer.Do(req)
 	if err != nil {

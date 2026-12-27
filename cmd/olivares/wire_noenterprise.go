@@ -54,11 +54,12 @@ func editionPortsForBuild() editionPorts {
 	}
 }
 
-// Work items, channels, routine policies, custom policies, inheritance filters and session
-// templates have refusal handlers in Community. Their stored reads and removals belong to the
-// build carrying those capabilities (K2, K3, R6), and their data stays in the store for it.
+// Work items, channels, routine policies, custom policies, inheritance filters, session
+// templates and FinOps spend analysis have refusal handlers in Community. Their stored reads and
+// removals belong to the build carrying those capabilities (K2, K3, R6, U4b), and their data
+// stays in the store for it.
 func init() {
-	api.RefuseReadsBelow("work-items", "channels", "routine-policies", "ent:custom-rbac", "scoped-grants", "session-templates")
+	api.RefuseReadsBelow("work-items", "channels", "routine-policies", "ent:custom-rbac", "scoped-grants", "session-templates", "finops")
 }
 
 // Nor does it carry single sign-on: every SSO route answers 403
@@ -93,7 +94,7 @@ func communityModuleRegistrars(EditionConfig) []api.Module {
 // breaker state. The Business build declares these columns from its engine.
 func communityCircuitBreakerDeclarations() circuitBreakerRuleDecls {
 	return circuitBreakerRuleDecls{
-		Config: model.None("breaker configuration no reader in this edition reads; the gate reads only the breaker state: cmd/olivares/internal/inferencepep/circuitbreakergate.go:34, cmd/olivares/internal/pepkit/ports.go:41"),
+		Config: model.None("breaker configuration no reader in this edition reads; the gate reads only the breaker state: cmd/olivares/internal/pepkit/circuitbreaker.go:30, cmd/olivares/internal/pepkit/ports.go:41"),
 		Tier:   model.None("an agent risk tier from the tier vocabulary: modules/governance/agentrisk.go:526"),
 		// No writer of this column is in this edition, so its spelling of the
 		// author is not fixed here: it is matched against every alias.

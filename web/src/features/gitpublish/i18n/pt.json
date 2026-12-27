@@ -46,6 +46,7 @@
     "withheld": "Mostrado apenas aos administradores do destino",
     "noMergeBases": "Nenhuma",
     "bindingHint": "Os push ficam sob o prefixo de push, e os pull requests e merges vão apenas para as bases de merge. O motor verifica se ambos os vínculos estão aprovados no espaço de trabalho de cada vez que um pedido é enviado.",
+    "networkHint": "Se este repositório estiver em HTTP ou HTTPS, uma sessão deste espaço de trabalho com a rede limitada pode chegar a todo o seu servidor nessa porta, e não apenas a este repositório.",
     "actions": "Ações",
     "administration": "Administração do destino",
     "notHeld": "Não detida",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "O repositório está fora dos proprietários que o vínculo de credencial permite.",
     "runtime_credential_refused": "A credencial de execução de uma sessão não pode publicar. Atue com a sua própria credencial.",
     "scoped_grant_required": "Esta ação precisa de uma concessão com âmbito neste destino.",
-    "secret_detected": "O commit contém algo que parece uma credencial, por isso nada foi enviado. Retire-o do commit e faça o pedido novamente.",
+    "secret_detected": "O que seria enviado contém algo que parece uma credencial, por isso nada foi enviado.",
     "secret_scan_unavailable": "Não foi possível verificar se o commit contém credenciais, pelo que nada foi publicado.",
     "separation_of_duty": "Iniciou a sessão que criou esta alteração. Peça a outra pessoa que a reveja e faça merge.",
     "session_source_refused": "A execução da sessão não está no espaço de trabalho deste destino, ou a sua pasta não é um repositório de onde o motor possa obter dados.",
@@ -230,6 +231,10 @@
     "session_required": "Uma publicação no remoto próprio de uma pasta vem de uma sessão: indique a execução da sessão que ela publica.",
     "invalid_pull_request_url": "A ligação não é o endereço de um pull request de um repositório aprovado.",
     "pull_request_not_found": "O anfitrião não tem esse pull request, ou a credencial aprovada não o pode ver."
+  },
+  "secret": {
+    "amend": "Está em {{path}}. Retire-a do ficheiro, corrija o commit (git commit --amend) e tente novamente.",
+    "rewrite": "O commit {{commit}} adiciona-a em {{path}}. Reescreva-o sem ela (git rebase -i {{commit}}~1, ou git rebase -i --root se for o primeiro) e tente novamente. Retirá-la num commit posterior deixa-a no histórico. Se o repositório remoto já tiver esse commit, deixe-o como está: atualize o ramo com o repositório remoto e tente novamente."
   },
   "commitRefused": {
     "read_only": "A pasta da sessão é só de leitura, ou o seu acesso a ela é restrito, por isso o commit não pode ser escrito lá.",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "Abrir o pull request",
     "awaitingTitle": "A aguardar a aprovação de outra pessoa",
     "awaitingBody": "As suas alterações foram registadas num commit. Outra pessoa tem de aprovar o push (aprovação {{id}}) antes de ele sair. Quando o fizer, entregue de novo.",
+    "awaitingSecret": "O push espera porque contém algo que parece uma credencial. Uma aprovação envia-a tal como está.",
     "again": "Entregar de novo",
     "incompleteTitle": "A entrega não terminou",
     "incompletePush": "O push de <branch /> não foi aplicado ({{state}}). Verifique as intenções deste destino e depois entregue de novo.",
@@ -386,6 +392,8 @@
     "pushTruncated": "Há mais commits na branch do que esta lista mostra."
   },
   "refusalReasons": {
+    "base_not_in_folder": "A ramificação de destino desta alteração tem no anfitrião Git commits que a pasta da sessão não tem, por isso não é possível compará-las. Faça fetch e merge dessa ramificação na pasta (ou rebase sobre ela) e publique de novo.",
+    "branch_not_in_folder": "A ramificação já tem no anfitrião Git commits que a pasta da sessão não tem. Nada foi substituído. Faça fetch e merge dessa ramificação na pasta, ou trabalhe numa ramificação com outro nome, e publique de novo.",
     "nothing_of_this_session": "Não resta nada alterado por esta sessão para commit. As outras alterações da pasta não foram feitas por esta sessão e continuam sem commit."
   }
 }

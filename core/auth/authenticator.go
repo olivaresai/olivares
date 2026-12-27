@@ -21,7 +21,7 @@ import (
 
 // Authentication errors. They are deliberately coarse so a caller cannot
 // distinguish "no such user" from "wrong password" (user-enumeration guard); the
-// HTTP layer maps all of them to 401 with a generic body.
+// HTTP layer maps the first two to 401 with a generic body.
 var (
 	// ErrUnauthenticated means the presented credential is missing, malformed,
 	// unknown, revoked or expired.
@@ -30,6 +30,10 @@ var (
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
 	// ErrLockedOut means too many recent failed attempts for this account or IP.
 	ErrLockedOut = errors.New("auth: too many attempts, locked out")
+	// ErrAuthBusy means the server was already checking as many passwords as it does at
+	// once (package kdf) and none finished in time. The password was not read, so this is
+	// no verdict on it, and it is the same answer whether or not the account exists.
+	ErrAuthBusy = errors.New("auth: too many password checks at once")
 )
 
 // DefaultSessionTTL is how long a freshly minted human session is valid.
@@ -134,10 +138,11 @@ type Authenticator struct {
 	// login_capability.go). The zero value is LoginComponentUnset, which adds no guard.
 	loginComponent loginComponentCell
 
-	// agentChecker validates an agent identity's lifecycle status for token
-	// exchange (agent-OBO). Set via SetAgentLifecycleChecker from the
-	// composition root (governance module). nil means agent-OBO is unavailable
-	// — requested_actor is rejected.
+	// agentChecker answers for an agent identity's lifecycle: at token exchange
+	// (agent on-behalf-of) and at every use of a credential that acts as an agent
+	// (agentstanding.go). Set via SetAgentLifecycleChecker from the composition
+	// root (governance module). nil means agent-OBO is unavailable —
+	// requested_actor is rejected, and so is a token issued to an agent.
 	agentChecker AgentLifecycleChecker
 
 	// groupMapper is the reserved ENTERPRISE capability (U2, groupmap.go):
@@ -449,6 +454,9 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 		default:
 			return ErrUnauthenticated
 		}
+		if p.agents, err = agentsBehindToken(ctx, as, t); err != nil {
+			return err
+		}
 		if !validPrincipalRef(PrincipalRef{kind: KindToken, credentialID: t.ID, version: t.Version}) {
 			return ErrUnauthenticated
 		}
@@ -469,6 +477,9 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 		if !refusedUser.IsZero() {
 			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), "")
 		}
+		return Principal{}, err
+	}
+	if err := a.agentsMayAct(ctx, p.agents); err != nil {
 		return Principal{}, err
 	}
 	a.recordTokenUse(ctx, used)
@@ -580,8 +591,13 @@ func principalEvidenceAgentOBOToken(t model.APIToken) bool {
 		!t.ActAsUserID.IsZero() || t.Audience != "" {
 		return false
 	}
-	wantScope := strings.Join(scopeForTier(verbTierForRole(t.Role)), " ")
-	return wantScope != "" && t.Scope == wantScope
+	return t.Scope == canonicalAgentScope(t.Role)
+}
+
+// canonicalAgentScope is the scope stored on a token of role that represents one agent as
+// itself: the verbs the role holds. It is never empty.
+func canonicalAgentScope(role string) string {
+	return strings.Join(scopeForTier(verbTierForRole(role)), " ")
 }
 
 // lookupAPITokenBySelector is the shared selector lookup for ordinary and PEP
@@ -611,7 +627,8 @@ func lookupAPITokenBySelector(
 // the group ids the user is a GATED member of per tenant (the user's direct
 // groups plus every group they are nested under — loadGroupClosure). The second
 // is the subject-side hierarchy S256 materializes: each id becomes a Cedar
-// `Group::"<id>"` principal parent (buildPrincipalEntity).
+// `Group::"<id>"` principal parent (buildPrincipalEntity). PeopleOfGroup answers the same
+// question from the group's side, and the two must agree.
 //
 // THE PER-TENANT GATE: a group ELEVATES an existing direct membership, it never
 // grants base membership. An ordinary user without a direct membership gains
@@ -621,9 +638,10 @@ func lookupAPITokenBySelector(
 // roster push can widen a role (or make a member a grant subject) only where a
 // tenant operator already admitted the user, and it can never widen the role
 // DOWN (a higher direct role wins). MappedRole elevation still requires a direct
-// membership, including for a superadmin. Token principals
-// never pass here: authToken builds its single bound grant itself — least
-// privilege, ceiling-checked at issue time, carrying no group memberships.
+// membership, including for a superadmin. A token principal takes
+// no role and no group membership from here: authToken builds its single bound grant
+// itself — least privilege, ceiling-checked at issue time. It takes the groups of its
+// person only to be bound by them (membershipsOf).
 func loadGrants(ctx context.Context, as store.AuthScope, userID model.ID, superadmin bool) (map[model.TenantID]string, map[model.TenantID][]string, map[model.TenantID]model.ID, error) {
 	ms, err := drainList(ctx, as.Memberships().List, byEq("user_id", userID.String(), 0))
 	if err != nil {
@@ -691,13 +709,58 @@ func loadGrants(ctx context.Context, as store.AuthScope, userID model.ID, supera
 			g[grp.TargetTenantID] = mapped
 		}
 	}
-	if err := loadDepartmentSubjects(ctx, as, g, confined, cache, seen, &subjectGroups); err != nil {
+	if err := loadDepartmentSubjects(ctx, as, g, confined, cache, &subjectGroups, func(grp *model.UserGroup) error {
+		_, err := loadGroupClosure(ctx, as, cache, grp, seen, &subjectGroups)
+		return err
+	}); err != nil {
 		return nil, nil, nil, err
 	}
 	if err := loadFiledDepartmentSubjects(ctx, as, cache, &subjectGroups); err != nil {
 		return nil, nil, nil, err
 	}
 	return g, subjectGroups, confined, nil
+}
+
+// membershipsOf reads, once, what the memberships of people say of them now, by tenant: the
+// groups they are in, for a credential that speaks for them without being in their groups
+// (Principal.RestrictingGroupsIn), and the workspace they are confined to. It answers for
+// tenant alone, or for every one when tenant is zero.
+//
+// The groups come from loadGrants as a session's do, nesting and departments included, but
+// whether a person is still a member is not asked: that gate keeps a group from granting to
+// an outsider, and what a group forbids must not lapse with a membership row while the
+// credential lives on. Two people confined to different workspaces of a tenant have no place
+// there to act together: ErrUnauthenticated.
+func membershipsOf(ctx context.Context, as store.AuthScope, tenant model.TenantID, people ...model.ID) (map[model.TenantID][]string, map[model.TenantID]model.ID, error) {
+	var groups map[model.TenantID][]string
+	confined := map[model.TenantID]model.ID{}
+	for i, person := range people {
+		if person.IsZero() || slices.Contains(people[:i], person) {
+			continue
+		}
+		_, theirs, places, err := loadGrants(ctx, as, person, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		for at, ids := range theirs {
+			if !tenant.IsZero() && at != tenant {
+				continue
+			}
+			for _, id := range ids {
+				addSubject(&groups, at, id)
+			}
+		}
+		for at, workspace := range places {
+			if !tenant.IsZero() && at != tenant {
+				continue
+			}
+			if other, placed := confined[at]; placed && other != workspace {
+				return nil, nil, ErrUnauthenticated
+			}
+			confined[at] = workspace
+		}
+	}
+	return groups, confined, nil
 }
 
 // A DEPARTMENT IS ALSO A SUBJECT BY ITS OWN ID. A grant may name a department directly
@@ -723,14 +786,11 @@ func addSubject(out *map[model.TenantID][]string, tenant model.TenantID, id stri
 }
 
 // loadFiledDepartmentSubjects carries, for every group a person is a subject of that is filed
-// in a department, that department and every department above it. Without the auth view's
-// department-lineage capability it carries none: a department grant then reaches the person
-// only through a confinement, never wider.
+// in a department, that department and every department above it, the deepest first: whoever
+// asks which department is nearest finds one before those above it. Without the auth view's
+// department-lineage capability it fails, as loadDepartmentSubjects does: what is forbidden
+// to the department would be lost with it.
 func loadFiledDepartmentSubjects(ctx context.Context, as store.AuthScope, cache map[model.ID]*model.UserGroup, out *map[model.TenantID][]string) error {
-	tree, ok := as.(store.AuthDepartmentLineageScope)
-	if !ok || len(*out) == 0 {
-		return nil
-	}
 	type place struct {
 		tenant    model.TenantID
 		workspace model.ID
@@ -745,13 +805,31 @@ func loadFiledDepartmentSubjects(ctx context.Context, as store.AuthScope, cache 
 			places = append(places, place{tenant, grp.WorkspaceID})
 		}
 	}
+	if len(places) == 0 {
+		return nil
+	}
+	tree, ok := as.(store.AuthDepartmentLineageScope)
+	if !ok {
+		return errDepartmentTreeUnavailable
+	}
+	type department struct {
+		id    model.ID
+		depth int
+	}
+	found := map[model.TenantID][]department{}
 	for _, at := range places {
 		lineage, err := tree.ReadDepartmentLineage(ctx, at.tenant, at.workspace)
 		if err != nil {
 			return err
 		}
-		for _, department := range lineage {
-			addSubject(out, at.tenant, department.String())
+		for i, id := range lineage {
+			found[at.tenant] = append(found[at.tenant], department{id, len(lineage) - i})
+		}
+	}
+	for tenant, departments := range found {
+		slices.SortStableFunc(departments, func(a, b department) int { return b.depth - a.depth })
+		for _, d := range departments {
+			addSubject(out, tenant, d.id.String())
 		}
 	}
 	return nil
@@ -776,7 +854,12 @@ func loadFiledDepartmentSubjects(ctx context.Context, as store.AuthScope, cache 
 // The department tree lives in the business tenant, so this needs the auth view's
 // department-lineage capability; without it a confined principal is not built at all
 // (failing closed), because building it without its department's forbids would widen it.
-func loadDepartmentSubjects(ctx context.Context, as store.AuthScope, roles map[model.TenantID]string, confined map[model.TenantID]model.ID, cache map[model.ID]*model.UserGroup, seen map[model.ID]bool, out *map[model.TenantID][]string) error {
+//
+// The two loaders of a person's groups, loadGrants for a request and
+// loadPrincipalEvidenceGrants for its evidence, both read the departments here, so neither
+// sees a person outside a department the other sees them in. carry adds a filed group and
+// the groups it nests under, each loader by its own rule for a broken row.
+func loadDepartmentSubjects(ctx context.Context, as store.AuthScope, roles map[model.TenantID]string, confined map[model.TenantID]model.ID, cache map[model.ID]*model.UserGroup, out *map[model.TenantID][]string, carry func(*model.UserGroup) error) error {
 	if len(confined) == 0 {
 		return nil
 	}
@@ -807,7 +890,7 @@ func loadDepartmentSubjects(ctx context.Context, as store.AuthScope, roles map[m
 				if _, cached := cache[grp.ID]; !cached {
 					cache[grp.ID] = grp
 				}
-				if _, err := loadGroupClosure(ctx, as, cache, grp, seen, out); err != nil {
+				if err := carry(grp); err != nil {
 					return err
 				}
 			}
@@ -816,9 +899,9 @@ func loadDepartmentSubjects(ctx context.Context, as store.AuthScope, roles map[m
 	return nil
 }
 
-// errDepartmentTreeUnavailable: the auth view cannot read the department tree a confined
-// membership is resolved against.
-var errDepartmentTreeUnavailable = errors.New("auth: the department tree of a confined membership is unavailable")
+// errDepartmentTreeUnavailable: the auth view cannot read the department tree a membership
+// or a group is placed in.
+var errDepartmentTreeUnavailable = errors.New("auth: the department tree is unavailable")
 
 // accountStanding is what an account's tenant exclusions say about its
 // principal: the tenants it, or the session being resolved, is excluded from,
@@ -965,15 +1048,40 @@ func directMembershipRole(ctx context.Context, as store.AuthScope, userID model.
 	return "", false, nil
 }
 
+// withTokenMembership gives an ordinary token what the memberships of its people, its owner
+// and the person it acts for, say now: the workspace it is confined to (ConfinedWorkspaceIn)
+// and the groups that bind it (RestrictingGroupsIn), which it is not in. A bound token takes
+// them in its tenant, a superadmin's in every one. They are read at each use, so confining a
+// person, or a group the organization restricts, reaches the tokens issued before, and
+// undoing it gives them back as they were. Two people confined to different workspaces leave
+// the token no place to act, and it authenticates nothing. A token whose people cannot be
+// read is refused, not served without what limits them.
+func withTokenMembership(ctx context.Context, as store.AuthScope, p Principal, t model.APIToken) (Principal, error) {
+	tenant := t.BoundTenantID
+	if t.IsSuperadmin {
+		tenant = ""
+	}
+	groups, confined, err := membershipsOf(ctx, as, tenant, t.UserID, t.ActAsUserID)
+	if err != nil {
+		return Principal{}, err
+	}
+	return p.withConfinements(confined).withRestrictingGroups(groups), nil
+}
+
 // withTokenStanding applies the owner's standing to an ordinary token
 // principal: a token bound to a tenant that excludes its owner carries nothing
-// there, and the owner's floor in that tenant travels with it.
+// there, and the owner's floor in that tenant travels with it, beside what its people's
+// memberships say (withTokenMembership).
 //
 // A token bound to a tenant that has suspended its owner, or the person it acts
 // for, authenticates nothing (ErrUnauthenticated): the self-only routes ask for
 // no grant, so a token that only lost its grant would still answer them. The
 // token is kept, not revoked, so lifting the suspension gives it back as it was.
 func withTokenStanding(ctx context.Context, as store.AuthScope, p Principal, t model.APIToken) (Principal, error) {
+	p, err := withTokenMembership(ctx, as, p, t)
+	if err != nil {
+		return Principal{}, err
+	}
 	if t.IsSuperadmin {
 		// A superadmin token keeps the system role, as its holder's account session
 		// does, but carries the tenants that suspended the holder, so the API edge
@@ -1146,6 +1254,7 @@ func loadGroupClosure(ctx context.Context, as store.AuthScope, cache map[model.I
 //
 // A caller that abandons the request while the throttle is holding the attempt
 // gets the context's error back, so the attempt can be reported rather than lost.
+// An attempt whose password the server had no room to check gets ErrAuthBusy.
 func (a *Authenticator) Login(ctx context.Context, emailRaw, password, ip string) (string, model.AuthSession, error) {
 	res, err := a.LoginFrom(ctx, emailRaw, password, ip, nil)
 	if err != nil {
@@ -1225,14 +1334,18 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 
 	// Phase 2 — verify with NO transaction held. Always spend argon2 time (a dummy
 	// hash on the unknown / SSO-only / inactive path) so timing cannot reveal
-	// which accounts exist.
-	authed := false
-	if found && user.PasswordHash != "" && user.Status == model.StatusActive {
-		match, verr := VerifyPassword(password, user.PasswordHash)
-		authed = verr == nil && match
-	} else {
-		DummyVerify(password)
+	// which accounts exist. Both paths are the one call, so a busy server answers
+	// both alike too.
+	known := found && user.PasswordHash != "" && user.Status == model.StatusActive
+	encoded := user.PasswordHash
+	if !known {
+		encoded = dummyHash()
 	}
+	match, err := checkPassword(ctx, password, encoded)
+	if err != nil {
+		return LoginResult{}, err // the password was not read: the outcome stays abandoned
+	}
+	authed := known && match
 
 	// Phase 3 — short write transaction only (no argon2 inside).
 	if authed {

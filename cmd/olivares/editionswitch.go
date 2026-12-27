@@ -395,7 +395,16 @@ func keyActivationThen(st *activation.RefreshState, sw *activation.EditionSwitch
 			then += "The last attempt stopped: " + said + ". "
 		}
 	}
+	if waitsForPaidRelease(sw) {
+		return then + "The command finishes the switch from the activation stored on this server once that release is published, and not before: no key is needed. Your data directory and configuration stay."
+	}
 	return then + "The command finishes the switch from the activation stored on this server: no key is needed. Your data directory and configuration stay."
+}
+
+// waitsForPaidRelease reports a switch stopped only because the paid package of this server's version is
+// not published yet: nothing the person can run helps before, and the server makes the switch by itself.
+func waitsForPaidRelease(sw *activation.EditionSwitchStatus) bool {
+	return sw != nil && sw.Phase == activation.SwitchPhaseFailed && sw.ErrorCode == activation.SwitchErrPaidPackageOlder
 }
 
 // unknownInstallStep is the step when this process could not ask the package manager who owns

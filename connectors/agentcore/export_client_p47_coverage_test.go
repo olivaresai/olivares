@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/awssig"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 type stubDoerP47 struct {
@@ -183,7 +184,7 @@ func TestClientDoAndAgentCoreHelpersP47(t *testing.T) {
 
 	// Default doer falls back to http.DefaultClient when nil.
 	defaultCli := src.newClient()
-	if defaultCli.doer != http.DefaultClient {
+	if defaultCli.doer != keyguard.DefaultClient {
 		t.Fatal("expected newClient to default doer to http.DefaultClient")
 	}
 
@@ -254,7 +255,7 @@ func TestClientDoAndAgentCoreHelpersP47(t *testing.T) {
 	// Non-2xx returns typed *apiError.
 	err := cli.getJSON(context.Background(), "/denied", nil, &getOut)
 	var ae *apiError
-	if !errors.As(err, &ae) || ae.status != http.StatusForbidden || !strings.Contains(ae.Error(), "status 403") {
+	if !errors.As(err, &ae) || ae.UpstreamStatus() != http.StatusForbidden || !strings.Contains(ae.Error(), "status 403") {
 		t.Fatalf("expected *apiError 403, got %v", err)
 	}
 

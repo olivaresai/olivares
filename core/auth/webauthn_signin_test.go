@@ -118,12 +118,22 @@ func passkeyAccount(t *testing.T) (*auth.Authenticator, *signInKey) {
 	if err != nil {
 		t.Fatalf("begin registration: %v", err)
 	}
-	challenge, handle := optionsOf(t, creation)
+	k, reg := newSignInKey(t, "sign-in-test-key", creation)
+	if err := a.FinishWebAuthnRegistration(ctx, p, signInRP, reg, "key"); err != nil {
+		t.Fatalf("finish registration: %v", err)
+	}
+	return a, k
+}
+
+// newSignInKey makes a passkey, and the browser's answer to registration options.
+func newSignInKey(t *testing.T, id string, options any) (*signInKey, []byte) {
+	t.Helper()
+	challenge, handle := optionsOf(t, options)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := &signInKey{key: key, id: []byte("sign-in-test-key"), handle: handle}
+	k := &signInKey{key: key, id: []byte(id), handle: handle}
 	att, err := cbor.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": k.authData(t, true)})
 	if err != nil {
 		t.Fatal(err)
@@ -135,10 +145,7 @@ func passkeyAccount(t *testing.T) (*auth.Authenticator, *signInKey) {
 			"clientDataJSON": b64(clientData(t, "webauthn.create", challenge)), "attestationObject": b64(att),
 		},
 	})
-	if err := a.FinishWebAuthnRegistration(ctx, p, signInRP, reg, "key"); err != nil {
-		t.Fatalf("finish registration: %v", err)
-	}
-	return a, k
+	return k, reg
 }
 
 // assertion is the browser's answer to sign-in options.

@@ -5,6 +5,7 @@ package salesforce
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,7 +148,7 @@ func TestSalesforceLiveClientHTTPPathsP35(t *testing.T) {
 		if err != nil {
 			t.Fatalf("newLiveClient: %v", err)
 		}
-		if lc.baseURL != "https://org.example.com" || lc.loginURL != "https://login.salesforce.com" || len(lc.sobjectTypes) != 2 {
+		if lc.baseURL != "https://org.example.com" || len(lc.sobjectTypes) != 2 {
 			t.Fatalf("unexpected liveClient: %+v", lc)
 		}
 	})
@@ -202,7 +203,7 @@ func TestSalesforceLiveClientHTTPPathsP35(t *testing.T) {
 			}
 			token = page.NextToken
 		}
-		if len(allChanges) != 3 || page.ResumeToken != "2026-05-17T09:00:00Z" {
+		if len(allChanges) != 3 || !maps.Equal(readUpTo(t, page.ResumeToken), map[string]string{"Account": "2026-05-16T12:00:00Z", "Case": "2026-05-17T09:00:00Z"}) {
 			t.Fatalf("unexpected DeltaPage: changes=%d final=%+v", len(allChanges), page)
 		}
 

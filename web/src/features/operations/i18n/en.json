@@ -12,7 +12,13 @@
     "heading": "Components",
     "healthy": "Everything is working.",
     "healthyConfigured": "Everything that is configured is working. Not configured: {{list}}.",
-    "attention": "Needs attention: {{list}}."
+    "attention": "Needs attention: {{list}}.",
+    "dataDirectory": {
+      "apart": "The servers of this installation do not share one data directory. Files, tool sign-ins and keys saved on one of them are missing on the others.",
+      "inUse": "Another server still uses the data directory. Sessions start here once it gives it back.",
+      "unlocked": "This server cannot lock the data directory. Sessions start here once it can. The server's log says why.",
+      "guide": "How to share it"
+    }
   },
   "host": {
     "heading": "Host",
@@ -110,7 +116,10 @@
       "store": "Database",
       "connectors": "Connectors",
       "ingest": "Data Ingestion",
-      "audit_spool": "Audit spool"
+      "audit_spool": "Audit spool",
+      "data_directory": "Shared data directory",
+      "agents": "Agents",
+      "mcp_servers": "MCP servers"
     },
     "status": {
       "operational": "Operational",
@@ -118,7 +127,9 @@
       "degraded": "Degraded",
       "outage": "Outage"
     },
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "openIncidents_one": "{{count}} open incident",
+    "openIncidents_other": "{{count}} open incidents"
   },
   "figures": {
     "live": "Live sessions",
@@ -130,6 +141,10 @@
     "disk": "Disk free",
     "diskCaption": "of {{total}} on {{mount}}",
     "backup": "Last backup",
+    "database": "Database",
+    "databaseDamaged": "Damaged",
+    "databaseIntact": "No damage found",
+    "databaseUnchecked": "Not checked yet",
     "noBackup": "None yet",
     "noBackupCaption": "No backup has run on this server",
     "backupOld": "Older than your backup goal",

@@ -26,14 +26,20 @@ from pathlib import Path, PurePosixPath
 from package_repository_lib import (
     INVENTORIES,
     PUBLISHED_CHANNEL_INVENTORIES,
-    PUBLISHED_CHANNEL_RECORD_COUNTS,
+    RECORD_FIELDS,
     ContractError,
     Package,
     UnmeasurableError,
+    apt_by_hash_path,
+    check_previous_release,
     digest_file,
     gzip_members,
+    is_policy_built_again,
+    load_previous_release,
     load_release_packages,
     manifest_record_tree_arch,
+    package_record_version,
+    published_record_counts,
     published_record_specs,
     regular_file,
     rpm_tree_arches,
@@ -225,8 +231,8 @@ def verify_byte_identity(repository_file: Path, release_asset: Path, label: str)
 
 
 def arches_of(expected: dict[str, Package], fmt: str) -> list[str]:
-    """The internal architectures of the authenticated release packages of one format."""
-    return sorted(package.arch for package in expected.values() if package.format == fmt)
+    """The distinct internal architectures of the authenticated release packages of one format."""
+    return sorted({package.arch for package in expected.values() if package.format == fmt})
 
 
 def verify_apt(
@@ -277,6 +283,8 @@ def verify_apt(
     deb_arches = arches_of(expected, "deb")
     if fields.get("Architectures") != " ".join(deb_arches) or fields.get("Components") != "main":
         fail("APT Release architecture/component inventory is not exact")
+    if fields.get("Acquire-By-Hash") != "yes":
+        fail("APT Release does not send apt to the by-hash indexes")
     expected_hash_paths = {
         f"main/binary-{arch}/Packages{suffix}"
         for arch in deb_arches
@@ -285,36 +293,50 @@ def verify_apt(
     if set(hashes) != expected_hash_paths:
         fail("APT Release does not bind exactly Packages and Packages.gz for both architectures")
     apt_records = {str(record["asset"]): record for record in records}
-    if len(apt_records) != len(deb_arches):
-        fail(f"repository manifest does not contain exactly {len(deb_arches)} apt records")
+    deb_expected = [pkg for pkg in expected.values() if pkg.format == "deb"]
+    if len(apt_records) != len(deb_expected):
+        fail(f"repository manifest does not contain exactly {len(deb_expected)} apt records")
+    deb_by_arch: dict[str, dict[str, Package]] = {}
+    for pkg in deb_expected:
+        deb_by_arch.setdefault(pkg.arch, {})[pkg.source_name] = pkg
     for relative, (digest, size) in sorted(hashes.items()):
         metadata = safe_repo_file(release_root, relative, "APT index")
         files.add(metadata.relative_to(root).as_posix())
         if metadata.stat().st_size != size or digest_file(metadata) != digest:
             fail(f"APT Release digest/size differs for {relative}")
+        by_hash = safe_repo_file(release_root, apt_by_hash_path(relative, digest), "APT by-hash index")
+        files.add(by_hash.relative_to(root).as_posix())
+        if not filecmp.cmp(by_hash, metadata, shallow=False):
+            fail(f"APT by-hash index differs from {relative}")
         if relative.endswith(".gz"):
             plain = metadata.with_name("Packages")
             if gzip.decompress(metadata.read_bytes()) != plain.read_bytes():
                 fail(f"APT compressed index differs from its plain form: {relative}")
             continue
+        arch = Path(relative).parent.name.removeprefix("binary-")
+        want_arch_pkgs = deb_by_arch.get(arch, {})
         stanzas = parse_deb822_stanzas(metadata.read_text(encoding="utf-8"))
-        if len(stanzas) != 1:
-            fail(f"APT clean client expected one package in {relative}")
-        stanza = stanzas[0]
-        asset_name = Path(stanza.get("Filename", "")).name
-        if asset_name not in apt_records or asset_name not in expected:
-            fail(f"APT Packages references an unexpected release asset: {asset_name!r}")
-        record = apt_records[asset_name]
-        package = expected[asset_name]
-        if stanza.get("Architecture") != package.arch or stanza.get("Version") != package.version:
-            fail(f"APT Packages internal version/architecture drifted for {asset_name}")
-        if stanza.get("SHA256") != package.sha256 or stanza.get("Size") != str(package.size):
-            fail(f"APT Packages digest/size drifted for {asset_name}")
-        repo_file = safe_repo_file(root, str(record["repo_path"]), "APT package")
-        files.add(repo_file.relative_to(root).as_posix())
-        if digest_file(repo_file) != package.sha256:
-            fail(f"APT package bytes differ from signed Packages metadata: {asset_name}")
-        verify_byte_identity(repo_file, package.source_path, f"APT package {asset_name}")
+        if len(stanzas) != len(want_arch_pkgs):
+            fail(f"APT clean client expected {len(want_arch_pkgs)} package(s) in {relative}, found {len(stanzas)}")
+        seen_assets: set[str] = set()
+        for stanza in stanzas:
+            asset_name = Path(stanza.get("Filename", "")).name
+            if asset_name in seen_assets:
+                fail(f"APT Packages repeats release asset {asset_name!r} in {relative}")
+            seen_assets.add(asset_name)
+            if asset_name not in apt_records or asset_name not in want_arch_pkgs:
+                fail(f"APT Packages references an unexpected release asset: {asset_name!r}")
+            record = apt_records[asset_name]
+            package = want_arch_pkgs[asset_name]
+            if stanza.get("Package") != package.name or stanza.get("Architecture") != package.arch or stanza.get("Version") != package.version:
+                fail(f"APT Packages internal name/version/architecture drifted for {asset_name}")
+            if stanza.get("SHA256") != package.sha256 or stanza.get("Size") != str(package.size):
+                fail(f"APT Packages digest/size drifted for {asset_name}")
+            repo_file = safe_repo_file(root, str(record["repo_path"]), "APT package")
+            files.add(repo_file.relative_to(root).as_posix())
+            if digest_file(repo_file) != package.sha256:
+                fail(f"APT package bytes differ from signed Packages metadata: {asset_name}")
+            verify_byte_identity(repo_file, package.source_path, f"APT package {asset_name}")
 
 
 def xml_text(parent: ET.Element, path: str, namespaces: dict[str, str], label: str) -> str:
@@ -463,14 +485,20 @@ def verify_rpm_s3(
     openpgp_key: Path,
     files: set[str],
     inventory: str = "release",
+    previous: frozenset[str] = frozenset(),
 ) -> None:
-    """Check S3's signed rpm-md trees; each rpm keeps its release payload."""
+    """Check S3's signed rpm-md trees; each rpm keeps its release payload.
+
+    An SELinux policy that did not change may be the file an earlier release published: the same package, built before.
+    PREVIOUS names the assets of the previous release: each is the very file the live channel served.
+    """
     s3_verifier = Path(__file__).with_name("render-rpm-repodata.py")
     for arch, tree in sorted(rpm_tree_records(channel, expected, records).items()):
         arch_root = root / channel / "rpm" / arch
         if not arch_root.is_dir() or arch_root.is_symlink():
             fail(f"S3 rpm tree is missing for {arch}")
-        names = sorted(expected[asset].name for asset in tree)
+        names = sorted(expected[asset].name for asset in tree if asset not in previous)
+        kept = [PurePosixPath(str(tree[asset]["repo_path"])).name for asset in sorted(tree) if asset in previous]
         checked = subprocess.run(
             [
                 sys.executable, str(s3_verifier), "verify-delivery", "--repo", str(arch_root),
@@ -480,6 +508,7 @@ def verify_rpm_s3(
                 *(("--allow-community-only",) if inventory == "community-release" else ()),
                 *(("--policy-pair-only",) if inventory == "community-paired" else ()),
                 *(argument for name in names for argument in ("--expect-package", name)),
+                *(argument for name in kept for argument in ("--previous-rpm", name)),
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -492,20 +521,25 @@ def verify_rpm_s3(
                 fail(f"S3 verify-delivery refused {channel}/rpm/{arch}: {detail}")
             blind(f"S3 verify-delivery could not check {channel}/rpm/{arch}: {detail}")
         delivery = json.loads((arch_root / "delivery.json").read_text(encoding="utf-8"))
-        by_name = {str(item["name"]): item for item in delivery["packages"]}
+        by_file = {str(item["file"]): item for item in delivery["packages"]}
         for asset_name, record in sorted(tree.items()):
             package = expected[asset_name]
-            entry = by_name[package.name]
+            entry = by_file.get(str(record["repo_path"]).removeprefix(f"{channel}/rpm/{arch}/"))
             served = safe_repo_file(root, str(record["repo_path"]), "S3 rpm package")
             if (
-                f"{channel}/rpm/{arch}/{entry['file']}" != record["repo_path"]
+                entry is None
+                or entry["name"] != package.name
                 or entry["sha256"] != record["sha256"]
                 or digest_file(served) != record["sha256"]
                 or served.stat().st_size != record["size"]
             ):
                 fail(f"repository manifest does not describe the S3 rpm for {asset_name} in {arch}")
-            if rpm_body(served, f"S3 rpm {asset_name}") != rpm_body(package.source_path, f"release asset {asset_name}"):
+            if rpm_body(served, f"S3 rpm {asset_name}") != rpm_body(
+                package.source_path, f"release asset {asset_name}"
+            ) and not is_policy_built_again(served.read_bytes(), package.source_path.read_bytes()):
                 fail(f"S3 rpm {asset_name} does not carry the payload of its authenticated release asset")
+            if asset_name in previous:
+                verify_byte_identity(served, package.source_path, f"RPM package {asset_name}")
         # The arch tree is exactly S3's declared delivery set: the rpms that
         # delivery.json names, every repomd location, repomd.xml and its
         # signature, delivery.json and checksums.txt. Anything else is refused.
@@ -554,30 +588,28 @@ def verify_apk(
 ) -> None:
     openssl = require_tool("openssl")
     regular_file(apk_key, "externally trusted APK public key")
+    apk_expected = {asset: package for asset, package in expected.items() if package.format == "apk"}
     apk_records = {str(record["asset"]): record for record in records}
-    if len(apk_records) != len(arches_of(expected, "apk")):
-        fail(f"repository manifest does not contain exactly {len(arches_of(expected, 'apk'))} APK records")
-    for asset_name, record in sorted(apk_records.items()):
-        package = expected.get(asset_name)
-        if package is None:
-            fail(f"APK manifest references an unexpected asset: {asset_name}")
-        arch_root = root / channel / "apk" / package.arch
-        index = arch_root / "APKINDEX.tar.gz"
-        regular_file(index, f"APKINDEX for {package.arch}")
+    if len(records) != len(apk_expected) or set(apk_records) != set(apk_expected):
+        fail(f"repository manifest does not contain exactly {len(apk_expected)} APK records")
+    for arch in arches_of(expected, "apk"):
+        served = {asset: package for asset, package in sorted(apk_expected.items()) if package.arch == arch}
+        index = root / channel / "apk" / arch / "APKINDEX.tar.gz"
+        regular_file(index, f"APKINDEX for {arch}")
         files.add(index.relative_to(root).as_posix())
         members = gzip_members(index.read_bytes())
         if len(members) != 2:
-            fail(f"signed APKINDEX must contain signature and index gzip streams for {package.arch}")
+            fail(f"signed APKINDEX must contain signature and index gzip streams for {arch}")
         try:
             sig_stream = members[0][1]
             with tarfile.open(fileobj=io.BytesIO(sig_stream), mode="r:") as archive:
                 signatures = archive.getmembers()
                 expected_name = f".SIGN.RSA256.{apk_key_name}"
                 if len(signatures) != 1 or signatures[0].name != expected_name:
-                    fail(f"APKINDEX signature member identity differs for {package.arch}")
+                    fail(f"APKINDEX signature member identity differs for {arch}")
                 sig_member = signatures[0]
                 if not sig_member.isfile():
-                    fail(f"APKINDEX signature member is not a regular file for {package.arch}")
+                    fail(f"APKINDEX signature member is not a regular file for {arch}")
                 expected_sig_len = sig_member.offset_data + (
                     (sig_member.size + tarfile.BLOCKSIZE - 1) // tarfile.BLOCKSIZE
                 ) * tarfile.BLOCKSIZE
@@ -588,27 +620,27 @@ def verify_apk(
                 ):
                     fail(
                         f"APKINDEX signature tar stream has trailing EOF blocks or unexpected framing for "
-                        f"{package.arch}: got {len(sig_stream)} bytes, expected {expected_sig_len}"
+                        f"{arch}: got {len(sig_stream)} bytes, expected {expected_sig_len}"
                     )
                 pad_start = sig_member.offset_data + sig_member.size
                 if sig_stream[pad_start:expected_sig_len] != b"\0" * (expected_sig_len - pad_start):
-                    fail(f"APKINDEX signature tar stream has non-zero block padding for {package.arch}")
+                    fail(f"APKINDEX signature tar stream has non-zero block padding for {arch}")
                 extracted = archive.extractfile(sig_member)
                 if extracted is None:
-                    fail(f"APKINDEX signature member is unreadable for {package.arch}")
+                    fail(f"APKINDEX signature member is unreadable for {arch}")
                 signature_bytes = extracted.read()
             with tarfile.open(fileobj=io.BytesIO(members[1][1]), mode="r:") as archive:
                 payloads = archive.getmembers()
                 if len(payloads) != 1 or payloads[0].name != "APKINDEX":
-                    fail(f"APKINDEX data stream inventory differs for {package.arch}")
+                    fail(f"APKINDEX data stream inventory differs for {arch}")
                 extracted = archive.extractfile(payloads[0])
                 if extracted is None:
-                    fail(f"APKINDEX text is unreadable for {package.arch}")
+                    fail(f"APKINDEX text is unreadable for {arch}")
                 index_text = extracted.read().decode("utf-8", "strict")
         except (tarfile.TarError, UnicodeError) as exc:
-            fail(f"APKINDEX tar stream is invalid for {package.arch}: {exc}")
-        subject = scratch / f"apkindex-{package.arch}.unsigned"
-        signature = scratch / f"apkindex-{package.arch}.sig"
+            fail(f"APKINDEX tar stream is invalid for {arch}: {exc}")
+        subject = scratch / f"apkindex-{arch}.unsigned"
+        signature = scratch / f"apkindex-{arch}.sig"
         subject.write_bytes(members[1][0])
         signature.write_bytes(signature_bytes)
         verified = subprocess.run(
@@ -628,30 +660,30 @@ def verify_apk(
             check=False,
         )
         if verified.returncode != 0:
-            fail(f"APKINDEX is not signed by the externally trusted RSA key for {package.arch}")
+            fail(f"APKINDEX is not signed by the externally trusted RSA key for {arch}")
         entries = parse_apk_index(index_text)
-        if len(entries) != 1:
-            fail(f"APK clean client expected one package for {package.arch}")
-        entry = entries[0]
-        if (
-            entry.get("P") != package.name
-            or entry.get("V") != package.version
-            or entry.get("A") != package.arch
-            or entry.get("C") != package.apk_control_hash
-            or entry.get("S") != str(package.size)
-        ):
-            fail(f"APKINDEX identity/control hash/size differs for {asset_name}")
-        expected_depends = " ".join(sorted(set(package.depends)))
-        if entry.get("D", "") != expected_depends:
-            fail(
-                f"APKINDEX dependencies differ for {asset_name}: "
-                f"got {entry.get('D', '')!r}, expected {expected_depends!r}"
-            )
-        repo_file = safe_repo_file(root, str(record["repo_path"]), "APK package")
-        files.add(repo_file.relative_to(root).as_posix())
-        if digest_file(repo_file) != package.sha256:
-            fail(f"APK package bytes differ from signed release checksum: {asset_name}")
-        verify_byte_identity(repo_file, package.source_path, f"APK package {asset_name}")
+        by_identity = {(entry.get("P"), entry.get("V")): entry for entry in entries}
+        if len(entries) != len(served) or len(by_identity) != len(served):
+            fail(f"APK clean client expected {len(served)} package(s) for {arch}, found {len(entries)}")
+        for asset_name, package in served.items():
+            entry = by_identity.get((package.name, package.version), {})
+            if (
+                entry.get("A") != package.arch
+                or entry.get("C") != package.apk_control_hash
+                or entry.get("S") != str(package.size)
+            ):
+                fail(f"APKINDEX identity/control hash/size differs for {asset_name}")
+            expected_depends = " ".join(sorted(set(package.depends)))
+            if entry.get("D", "") != expected_depends:
+                fail(
+                    f"APKINDEX dependencies differ for {asset_name}: "
+                    f"got {entry.get('D', '')!r}, expected {expected_depends!r}"
+                )
+            repo_file = safe_repo_file(root, str(apk_records[asset_name]["repo_path"]), "APK package")
+            files.add(repo_file.relative_to(root).as_posix())
+            if digest_file(repo_file) != package.sha256:
+                fail(f"APK package bytes differ from signed release checksum: {asset_name}")
+            verify_byte_identity(repo_file, package.source_path, f"APK package {asset_name}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -669,6 +701,11 @@ def parse_args() -> argparse.Namespace:
         "--rpm-s3",
         action="store_true",
         help="the rpm trees come from S3's signed path (render-package-repositories.py --rpm-tree)",
+    )
+    parser.add_argument(
+        "--previous-dir",
+        type=Path,
+        help="the previous release the repository was rendered with (render-package-repositories.py --previous-dir)",
     )
     parser.add_argument(
         "--inventory",
@@ -692,7 +729,12 @@ def main() -> int:
             server_checksums=args.server_checksums,
             server_artifact_dir=args.server_artifact_dir,
         )
-        expected = {package.source_name: package for package in packages}
+        release = {package.source_name: package for package in packages}
+        previous_version, previous = "", []
+        if args.previous_dir is not None:
+            previous_version, previous = load_previous_release(args.previous_dir, args.version)
+        kept = {package.source_name: package for package in previous}
+        expected = {**release, **kept}
         scratch_parent = Path(os.environ.get("TMPDIR", "/tmp"))
         if not scratch_parent.is_dir():
             blind(f"TMPDIR is missing: {scratch_parent}")
@@ -718,6 +760,8 @@ def main() -> int:
                 "keys",
                 "packages",
             }
+            if previous:
+                required.add("previous")
             if not isinstance(value, dict) or set(value) != required:
                 fail("repository manifest fields are not exact")
             if (
@@ -756,7 +800,7 @@ def main() -> int:
             records = value.get("packages")
             # One record per served file, validated against the shared published shape definition.
             if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
-                wanted_records = PUBLISHED_CHANNEL_RECORD_COUNTS[args.inventory]
+                wanted_records = published_record_counts(args.version)[args.inventory]
             else:
                 trees = rpm_tree_arches(packages)
                 wanted_records = sum(1 for package in packages if package.format != "rpm") + sum(
@@ -769,20 +813,11 @@ def main() -> int:
             seen_assets: set[str] = set()
             seen_matrix_keys: set[tuple[str, str, str]] = set()
             for record in records:
-                if not isinstance(record, dict) or set(record) != {
-                    "format",
-                    "asset",
-                    "asset_arch",
-                    "internal_arch",
-                    "repo_path",
-                    "sha256",
-                    "size",
-                    "version",
-                }:
+                if not isinstance(record, dict) or set(record) != RECORD_FIELDS:
                     fail("repository manifest package record fields are not exact")
                 fmt = str(record["format"])
                 asset = str(record["asset"])
-                package = expected.get(asset)
+                package = release.get(asset)
                 if fmt not in by_format or package is None or package.format != source_format[fmt]:
                     fail(f"repository manifest references an unexpected package: {asset}")
                 if asset in seen_assets and not (fmt == "rpm" and package.arch == "noarch"):
@@ -790,23 +825,20 @@ def main() -> int:
                 seen_assets.add(asset)
                 if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
                     seen_matrix_keys.add((fmt, asset, manifest_record_tree_arch(args.channel, record)))
-                expected_record_version = (
-                    f"{package.version}-{package.release}" if fmt == "rpm" else package.version
-                )
                 # An S3 rpm is re-signed, so its digest and size are the served
                 # file's; verify_rpm_s3 binds it to the release payload.
                 release_bytes = fmt == "rpm" and args.rpm_s3
                 if (
                     record["asset_arch"] != package.asset_arch
                     or record["internal_arch"] != package.arch
-                    or record["version"] != expected_record_version
+                    or record["version"] != package_record_version(package)
                     or (not release_bytes and record["sha256"] != package.sha256)
                     or (not release_bytes and record["size"] != package.size)
                     or not str(record["repo_path"]).startswith(f"{args.channel}/{fmt}/")
                 ):
                     fail(f"repository manifest metadata differs for {asset}")
                 by_format[fmt].append(record)
-            if seen_assets != set(expected):
+            if seen_assets != set(release):
                 fail("repository manifest omits an authenticated release package")
             if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
                 expected_matrix_keys = {
@@ -815,6 +847,17 @@ def main() -> int:
                 }
                 if seen_matrix_keys != expected_matrix_keys:
                     fail(f"repository manifest matrix does not match published {args.inventory} shape")
+            if previous:
+                live_version, live_rows = check_previous_release(args.version, args.channel, value["previous"])
+                if live_version != previous_version:
+                    fail(f"repository manifest keeps the release {live_version}, not {previous_version}")
+                for record in live_rows:
+                    package = kept[str(record["asset"])]
+                    if (record["sha256"], record["size"], record["version"]) != (
+                        package.sha256, package.size, package_record_version(package)
+                    ):
+                        fail(f"repository manifest metadata differs for {record['asset']}")
+                    by_format[str(record["format"])].append(record)
             files = {
                 manifest.relative_to(args.repo_root).as_posix(),
                 manifest_sig.relative_to(args.repo_root).as_posix(),
@@ -832,6 +875,7 @@ def main() -> int:
                     args.openpgp_key,
                     files,
                     inventory=args.inventory,
+                    previous=frozenset(kept),
                 )
             else:
                 verify_rpm(args.repo_root, args.channel, expected, by_format["rpm"], pgp, files)

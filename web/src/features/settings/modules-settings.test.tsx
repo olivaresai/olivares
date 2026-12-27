@@ -85,7 +85,7 @@ beforeEach(() => {
 })
 
 describe('Settings > Modules (ARCH C1)', () => {
-  // The real edition answer (no mock of it here: the PLACED_MODULES suite
+  // The real edition answer (no mock of it here: the MODULE_EDITIONS suite
   // below reads the same hook from the server's facts).
   it('omits paid module controls and the activation read until server-info succeeds', async () => {
     vi.spyOn(authApi, 'serverInfo').mockImplementation(
@@ -391,7 +391,7 @@ describe('Settings > Modules (ARCH C1)', () => {
   })
 })
 
-describe('a module above this server’s edition (PLACED_MODULES)', () => {
+describe('a module above this server’s edition (MODULE_EDITIONS)', () => {
   // server-info is already answered when the page mounts, as it is in the console.
   const renderOn = (facts: Record<string, unknown>) => {
     const queryClient = createTestQueryClient()
@@ -415,10 +415,87 @@ describe('a module above this server’s edition (PLACED_MODULES)', () => {
     expect(within(inventory).getByRole('switch')).toBeDisabled()
     // One line says what the tag means.
     expect(screen.getByText(/A module tagged with an edition/)).toBeVisible()
-    // A module the edition does not place stays as it was.
-    expect(within(rowOf('Cost')).queryByText(/Olivares AI/)).toBeNull()
+    // A Business module that is on already says its edition and can be turned off.
+    expect(
+      within(rowOf('Cost')).getByText('Olivares AI Business'),
+    ).toBeVisible()
     expect(screen.getByRole('switch', { name: 'Cost' })).toBeEnabled()
+    // A module of every edition says none.
+    expect(within(rowOf('Sessions')).queryByText(/Olivares AI/)).toBeNull()
   })
+
+  // Every Business module of the engine's list, those without a title of their own included.
+  const businessModules = {
+    orchestration: 'Orchestration',
+    redteam: 'Red team',
+    deploy: 'Deploy',
+    compliance: 'Compliance',
+    finops: 'Cost',
+    posture: 'Posture export',
+    recording: 'Recording',
+    reporting: 'Reports',
+    adoption: 'Adoption',
+    catalog: 'Catalog',
+    siemforward: 'SIEM forwarding',
+  }
+  const engineer = { edition: 'enterprise', licensed_edition: 'engineer' }
+  const listing = (state: Partial<ModuleSelection['modules'][number]>) =>
+    vi.mocked(modulesApi.get).mockResolvedValue({
+      modules: Object.keys(businessModules).map((name) => ({
+        name,
+        selected: false,
+        running: false,
+        applies_live: true,
+        ...state,
+      })),
+      running_sessions: 0,
+    })
+
+  it.each(Object.entries(businessModules))(
+    'an Engineer server says %s is Business and will not turn it on',
+    async (module, name) => {
+      vi.spyOn(consoleApi, 'getActivation').mockRejectedValue(new Error('none'))
+      listing({})
+      renderOn(engineer)
+      const off = await screen.findByRole('switch', { name })
+      expect(off.closest('li')).toHaveAttribute('data-module', module)
+      expect(
+        within(rowOf(name)).getByText('Olivares AI Business'),
+      ).toBeVisible()
+      expect(off).not.toBeChecked()
+      expect(off).toBeDisabled()
+    },
+  )
+
+  it('an Engineer server can still turn off each Business module that is on', async () => {
+    vi.spyOn(consoleApi, 'getActivation').mockRejectedValue(new Error('none'))
+    listing({ selected: true, running: true })
+    renderOn(engineer)
+    await screen.findByRole('switch', { name: 'Cost' })
+    for (const name of Object.values(businessModules)) {
+      expect(
+        within(rowOf(name)).getByText('Olivares AI Business'),
+      ).toBeVisible()
+      expect(screen.getByRole('switch', { name })).toBeEnabled()
+    }
+  })
+
+  it.each(Object.keys(businessModules))(
+    'the page of %s names Business on an Engineer server and offers no turn-on',
+    (module) => {
+      const queryClient = createTestQueryClient()
+      queryClient.setQueryData(queryKeys.serverInfo, {
+        version: 'test',
+        engine: 'olivares',
+        setup_required: false,
+        license: { status: 'valid', licensee: '' },
+        ...engineer,
+      })
+      renderIntel(<TurnOnModule module={module} />, { queryClient })
+      expect(screen.queryByRole('button', { name: /Turn on/ })).toBeNull()
+      expect(screen.getByText(/Olivares AI Business/)).toBeVisible()
+    },
+  )
 
   it('a module above the edition that is already on can still be turned off', async () => {
     renderOn({ edition: 'community' })
@@ -439,14 +516,27 @@ describe('a module above this server’s edition (PLACED_MODULES)', () => {
     await waitFor(() => expect(select).toHaveBeenCalledWith(['finops']))
   })
 
-  it('a server whose license holds the edition shows no tag and no line', async () => {
+  it('a server whose license holds every edition shows no tag and no line', async () => {
     // A commercial build also reads the activation catalog; none here.
     vi.spyOn(consoleApi, 'getActivation').mockRejectedValue(new Error('none'))
-    renderOn({ edition: 'enterprise', licensed_edition: 'engineer' })
+    renderOn({ edition: 'enterprise', licensed_edition: 'business' })
     await screen.findByRole('switch', { name: 'Inventory' })
-    expect(screen.getByRole('switch', { name: 'Inventory' })).toBeEnabled()
-    expect(within(rowOf('Inventory')).queryByText(/Olivares AI/)).toBeNull()
+    for (const name of ['Inventory', 'Cost']) {
+      expect(screen.getByRole('switch', { name })).toBeEnabled()
+      expect(within(rowOf(name)).queryByText(/Olivares AI/)).toBeNull()
+    }
     expect(screen.queryByText(/A module tagged with an edition/)).toBeNull()
+  })
+
+  it('an Engineer server tags only the modules above it', async () => {
+    vi.spyOn(consoleApi, 'getActivation').mockRejectedValue(new Error('none'))
+    renderOn(engineer)
+    await screen.findByRole('switch', { name: 'Inventory' })
+    expect(within(rowOf('Inventory')).queryByText(/Olivares AI/)).toBeNull()
+    expect(
+      within(rowOf('Cost')).getByText('Olivares AI Business'),
+    ).toBeVisible()
+    expect(screen.getByText(/A module tagged with an edition/)).toBeVisible()
   })
 })
 
@@ -580,7 +670,31 @@ describe('what a module change does now, as the engine answers it', () => {
     expect(screen.queryByText('Restarting the engine…')).toBeNull()
   })
 
-  it('saved for the next start: says so as an alert and reads the list again', async () => {
+  it('taken for the next start: a success that says when it applies, and stays said', async () => {
+    const waiting = structuredClone(catalog)
+    for (const m of waiting.modules)
+      if (m.name === 'inventory') m.selected = true
+    vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      ...waiting,
+      restart_required: true,
+      running_sessions: 1,
+    })
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
+    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
+    const said =
+      'Saved. It applies the next time the engine starts; no running session was stopped.'
+    expect(await screen.findByText(said)).toBeVisible()
+    expect(toast.success).toHaveBeenCalledWith(said, undefined)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('Restarting the engine…')).toBeNull()
+    expect(
+      screen.getByRole('switch', { name: 'Inventory' }).closest('li'),
+    ).toHaveAttribute('data-state', 'needsRestart')
+  })
+
+  it('could not follow it now: says it is saved, as an alert, and reads the list again', async () => {
     vi.spyOn(modulesApi, 'select').mockRejectedValue(savedForNextStart)
     const user = userEvent.setup()
     renderIntel(<ModulesSettings />)
@@ -628,7 +742,26 @@ describe('what a module change does now, as the engine answers it', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('Turn on saved for the next start: says so in place of the button', async () => {
+  it('Turn on taken for the next start: says when it applies in place of the button', async () => {
+    vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      ...structuredClone(catalog),
+      restart_required: true,
+    })
+    const user = userEvent.setup()
+    renderIntel(<TurnOnModule module="inventory" />)
+    await user.click(screen.getByRole('button', { name: 'Turn on Inventory' }))
+    expect(
+      await screen.findByText(
+        'Saved. It applies the next time the engine starts; no running session was stopped.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Turn on Inventory' }),
+    ).toBeNull()
+  })
+
+  it('Turn on that could not be followed now: says so in place of the button', async () => {
     vi.spyOn(modulesApi, 'select').mockRejectedValue(savedForNextStart)
     const user = userEvent.setup()
     renderIntel(<TurnOnModule module="inventory" />)
@@ -931,5 +1064,42 @@ describe('Settings > Modules: groups by area, Business tagged', () => {
         screen.getByRole('switch', { name: 'Cost' }).closest('li')!,
       ).queryByText(/Regulated|Identity|Compliance/),
     ).toBeNull()
+  })
+
+  it('shows Unavailable and a localized reason when Documents lacks its converter', async () => {
+    expect(
+      moduleRowState({
+        name: 'documents',
+        selected: true,
+        running: false,
+        applies_live: true,
+        unavailable_code: 'converter_missing',
+        unavailable_reason: 'raw English text from engine',
+      }),
+    ).toBe('unavailable')
+    renderWith([
+      {
+        name: 'documents',
+        selected: true,
+        running: false,
+        applies_live: true,
+        unavailable_code: 'converter_missing',
+        unavailable_reason: 'raw English text from engine',
+      },
+      {
+        name: 'sessions',
+        selected: true,
+        running: true,
+        always_on: true,
+        applies_live: true,
+      },
+    ])
+    const row = (
+      await screen.findByRole('switch', { name: 'Documents' })
+    ).closest('li')!
+    expect(row).toHaveAttribute('data-state', 'unavailable')
+    expect(within(row).getByText('Unavailable')).toBeVisible()
+    expect(within(row).getByText(/olivares-documents/i)).toBeVisible()
+    expect(within(row).queryByText('raw English text from engine')).toBeNull()
   })
 })

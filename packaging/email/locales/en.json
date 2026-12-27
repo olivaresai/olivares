@@ -4,7 +4,8 @@
     "wordmark": "Olivares AI",
     "footerNote": "This is a transactional message from Olivares AI.",
     "fallbackIntro": "If the button does not work, copy this address into your browser:",
-    "signoff": "Olivares AI"
+    "signoff": "Olivares AI",
+    "unnamedServer": "(unnamed server)"
   },
   "signin": {
     "subject": "Sign in to your Olivares AI portal",
@@ -70,16 +71,32 @@
     "howItUpdates": "Your activated server picks up the new paid-through date by itself the next time it renews its activation with licenses.olivares.ai."
   },
   "licenseV2": {
-    "intro": "Your {{EDITION}} activation key is below (shown once). Activate from your web console or with one terminal command; olivares-license.key is also attached for Olivares AI 1.0.0 servers.",
-    "keyHeading": "Your activation key",
-    "keyOnceNote": "This key is shown once here. Keep it in a password manager; you can rotate it at any time in your customer portal.",
-    "consoleHeading": "Option 1 — Activate from the web console (recommended)",
-    "consoleNote": "Open Settings › Edition as an administrator, paste your activation key, and click Activate and switch. Your server activates the license, switches to the licensed build, and keeps all your data.",
-    "terminalHeading": "Option 2 — Activate from your server terminal",
-    "terminalNote": "Run the matching command below. It prompts for your key without echo so it never enters command history or sudo logs (Linux packages/Server, Docker Compose or docker run, where olivares is the container's name, or a binary you installed yourself). In a container the server switches to the licensed build of its version by itself and keeps your data:",
-    "stdinNote": "For automation, pass - to read the key from standard input (for example: sudo olivares activate -). Legacy 1.0.0 servers can keep using the attached olivares-license.key file with the commands further below.",
-    "kubernetesNote": "Kubernetes (the Helm chart; an operator ControlPlane names the same Secret in spec.activation): save the key in activation-key.txt, then put it in a Secret and name it in the release. The server activates at its next start and renews the license by itself:",
-    "legacyActivateHeading": "Olivares AI 1.0.0 servers only: install and activate with a license file"
+    "subject": "Your {{EDITION}} key and how to start",
+    "preheader": "Activate your server with one command. Your data stays where it is.",
+    "heading": "Your {{EDITION}} key",
+    "replaces": "This message replaces any earlier one for this purchase. Only the key below works.",
+    "intro": "Thank you for buying {{EDITION}}. This is your activation key:",
+    "keep": "Keep it in a password manager. We do not store it, so we cannot send it again; you can create a new one in your customer portal at any time.",
+    "keepNoPortal": "Keep it in a password manager. We do not store it, so we cannot send it again.",
+    "runHeading": "1. Have Olivares AI running",
+    "runNote": "If it is not installed yet, start here:",
+    "activateHeading": "2. Activate it",
+    "consoleNote": "In the console, open Settings › Edition as an administrator, paste the key and select Activate and switch.",
+    "terminalNote": "Or run one command on the server. It asks for the key, so the key stays out of your command history.",
+    "kindPackage": "Linux package:",
+    "kindContainer": "Docker:",
+    "kindBinary": "Your own binary:",
+    "changes": "The server changes to {{EDITION}} and restarts. Your people, sessions and files stay.",
+    "checkHeading": "3. Check it",
+    "checkNote": "Settings › Edition shows {{EDITION}}.",
+    "goodHeading": "Good to know",
+    "oneServer": "The key works on one server at a time. To move to another one, run this command there, up to 3 times in 30 days:",
+    "renews": "The server renews its license by itself while it can reach licenses.olivares.ai.",
+    "otherInstalls": "Server on version 1.0.0, Kubernetes or Windows: follow the guide below. Version 1.0.0 uses the attached file olivares-license.key instead of the key above.",
+    "portalHeading": "Your customer portal",
+    "portalNote": "Licenses, downloads and support:",
+    "portalSignin": "Sign in with this email address. We send you a link; there is no password.",
+    "statusPaidThrough": "Your subscription is paid through {{DATE}}."
   },
   "licenseRefunded": {
     "subject": "Your Olivares AI license has ended after a refund",
@@ -87,6 +104,86 @@
     "heading": "Your license has ended",
     "ended": "Your Olivares AI commercial license ended with your refund on {{REFUND_DATE}}. Commercial capabilities stop at the next renewal check or immediately on package downloads.",
     "dataIntact": "All data stored on your server remains intact and Community features stay available."
+  },
+  "licensePlanChanged": {
+    "subject": "You now have {{EDITION}}",
+    "preheader": "Restart your server to use it now. There is nothing to install.",
+    "heading": "You now have {{EDITION}}",
+    "paidThrough": "Your subscription changed to {{EDITION}} and is paid through {{PAID_THROUGH}}.",
+    "restart": "Restart your server to use {{EDITION}} now. If you do not, it changes by itself within 12 hours, when it next renews its license.",
+    "kindPackage": "Linux package:",
+    "kindContainer": "Docker:",
+    "nothingElse": "There is no new key and nothing to install. Your people, sessions and files stay."
+  },
+  "licenseRestored": {
+    "subject": "Your refund is recorded: you have {{EDITION}}",
+    "preheader": "It works until the date you have paid for. We are ending your subscription.",
+    "heading": "{{EDITION}} works until {{PAID_THROUGH}}",
+    "recorded": "Your refund of {{REFUND_DATE}} is recorded and ended the license of that payment.",
+    "now": "You have {{EDITION}} again, and it works until {{PAID_THROUGH}}, the date you have paid for. We are ending your subscription. You can check it in your customer portal, under \"Plan and modules\". If you are charged again, write to us and we refund it.",
+    "updates": "Your server changes to {{EDITION}} by itself within 12 hours, when it next renews its license, or at once if you restart it. Your people, sessions and files stay.",
+    "after": "After that date your server runs as Olivares AI Community, and your data stays.",
+    "keep": "To keep {{EDITION}} after that date, subscribe again here. You get a new key and the steps by email:"
+  },
+  "renewalFailed": {
+    "subject": "We could not collect your Olivares AI renewal",
+    "preheader": "Update your payment method so that your server keeps its edition.",
+    "heading": "Your renewal payment did not go through",
+    "failed": "The payment to renew {{EDITION}} did not go through. Your paid period ends on {{PAID_THROUGH}}.",
+    "until": "Your server keeps {{EDITION}} until {{WORKS_UNTIL}} while it can reach licenses.olivares.ai. After that it runs as Olivares AI Community, and your data stays.",
+    "fix": "Update your payment method in your customer portal:",
+    "late": "If the payment is collected after {{PAID_THROUGH}}, your license may not renew by itself. If it does not, open a support ticket in the portal and we renew it for you."
+  },
+  "planChange": {
+    "portal": "See your plan and modules in the customer portal:",
+    "monthly": "{{PLAN}}, billed monthly",
+    "yearly": "{{PLAN}}, billed yearly",
+    "modules": "{{PLAN}}, with {{MODULES}}",
+    "noModules": "{{PLAN}}, with no modules"
+  },
+  "changeConfirmed": {
+    "subject": "Your Olivares AI plan change took effect",
+    "preheader": "Restart your server to use it now. There is nothing to install.",
+    "heading": "Your plan change took effect",
+    "took": "Your plan change took effect on {{EFFECTIVE_DATE}}.",
+    "plan": "Your plan: {{PLAN}}.",
+    "update": "Your license is updated to match. Restart your server to use it now; if you do not, the server changes by itself within 12 hours, when it next renews its license. There is no new key and nothing to install."
+  },
+  "changeScheduled": {
+    "subject": "Your Olivares AI plan change is scheduled",
+    "preheader": "You keep your current plan until then.",
+    "heading": "Your plan change is scheduled",
+    "takes": "Your plan change takes effect on {{EFFECTIVE_DATE}}, at the end of your paid period. You keep your current plan until then.",
+    "plan": "Your plan from {{EFFECTIVE_DATE}}: {{PLAN}}.",
+    "cancel": "You can cancel the scheduled change in the customer portal before that date."
+  },
+  "changeCanceled": {
+    "subject": "Your scheduled Olivares AI plan change was canceled",
+    "preheader": "Your plan stays as it is.",
+    "heading": "Your scheduled plan change was canceled",
+    "canceled": "The plan change scheduled for {{EFFECTIVE_DATE}} was canceled. Your plan stays as it is."
+  },
+  "changePaymentFailed": {
+    "subject": "The payment for your Olivares AI plan change did not go through",
+    "preheader": "Your plan has not changed.",
+    "heading": "The payment for your plan change did not go through",
+    "failed": "The payment for your plan change did not go through on {{EFFECTIVE_DATE}}, so your plan has not changed.",
+    "retry": "To make the change, update your payment method, then start over in the customer portal to see a new price."
+  },
+  "changeWithdrawn": {
+    "subject": "Your Olivares AI plan change was cleared",
+    "preheader": "Your plan has not changed.",
+    "heading": "Your plan change was cleared",
+    "cleared": "On {{EFFECTIVE_DATE}} the plan change whose payment did not go through was cleared. Your plan has not changed.",
+    "again": "To make a change, choose your modules in the customer portal and see a new price."
+  },
+  "ticketReply": {
+    "subject": "We answered your Olivares AI support ticket",
+    "preheader": "Our answer is below and in your customer portal.",
+    "heading": "We answered your ticket",
+    "about": "Ticket: {{TICKET_SUBJECT}}",
+    "howToReply": "To answer, open the ticket in your customer portal. An answer to this email does not reach the ticket.",
+    "cta": "Open the ticket"
   },
   "v2ActivationAlert": {
     "subject": "Security notice: a server activated your Olivares AI license",
@@ -144,6 +241,13 @@
       "preheader": "A session on your Olivares AI console failed.",
       "heading": "A session failed",
       "line": "The session “{{SESSION_NAME}}” failed."
+    },
+    "asked": {
+      "subject": "Olivares AI: a request needs your approval",
+      "preheader": "An approval request on your Olivares AI console is waiting for you.",
+      "heading": "A request needs your approval",
+      "line": "Nobody decided this request in time. It is now waiting for a decision from someone in “{{SESSION_NAME}}”, and you are in that group.",
+      "cta": "Open the request"
     },
     "cta": "Open the session",
     "why": "You get this email because you turned it on in Settings › Notifications on your Olivares AI console. The Email column and quiet hours there change what is sent."

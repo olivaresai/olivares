@@ -92,6 +92,9 @@ sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
 
+在 Alpine 上，从文件安装的软件包会停留在该版本：`apk upgrade olivares` 显示 `OK`，但不做任何更改。要从已签名的软件仓库升级，
+请按下文添加该仓库，然后以 root 身份运行一次 `apk add olivares`。已安装的版本保持不变，此后 `apk upgrade olivares` 即可升级它。
+
 Arch Linux 软件包仅为 `amd64` 发布，不在 Arch 软件仓库中，也不在 AUR 上。它携带同样的二进制文件和位于
 `/usr/lib/systemd/system/olivares.service` 的 systemd 单元，在不存在 `/etc/olivares/olivares.env` 时根据随包的
 示例创建它，依赖 `git` 和 `passt`，且从不启动服务。
@@ -295,7 +298,7 @@ sudo -u olivares olivares sources validate --name pg-prod --kind pgaudit \
   --config log_path=/var/log/postgresql/postgresql.log \
   --data-dir /var/lib/olivares
 
-# does it actually answer? (opens the source for real)
+# 使用其设置打开数据源；结果会说明是否联系了该数据源
 sudo -u olivares olivares sources test --name pg-prod --kind pgaudit \
   --tenant <your-tenant-id> \
   --config log_path=/var/log/postgresql/postgresql.log \
@@ -329,7 +332,7 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 ### 从软件包仓库升级（apt、dnf 和 apk）
 
 已签名的 APT（`deb822`）、DNF（`rpm-md`）和 APK 仓库已在 `https://packages.olivares.ai` 上线。
-添加了仓库的主机会随操作系统自身的更新接收每个 Olivares AI 版本。`apt` 会校验包含每个软件包哈希的
+添加了仓库的主机在你运行操作系统自身的更新命令时接收每个 Olivares AI 版本。`apt` 会校验包含每个软件包哈希的
 已签名仓库元数据；`dnf` 会校验该元数据以及每个软件包的签名；`apk` 会校验由 RSA 签名的 `APKINDEX.tar.gz`。
 仓库为 apt 提供 `amd64` 和 `arm64`，为 dnf 和 apk 提供 `x86_64` 和 `aarch64`。在 apt 上，
 下载的 `.sources` 文件同时指明仓库并内含 OpenPGP 签名密钥；在 dnf 上，先保存 OpenPGP 签名密钥，再下载
@@ -344,6 +347,11 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 # Alpine Linux (as root)
 apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
+```
+
+```bash
+# openSUSE Leap 16
+sudo install -d -m 0755 /etc/pki/rpm-gpg && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo && sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares && sudo systemctl enable --now olivares
 ```
 
 请在 POSIX Shell（`bash`、`sh` 或 `zsh`，不支持 `fish`）中运行。如果 SHA-256 校验失败，命令会停止并删除该路径下的文件（对于已有安装，`dnf` 已导入密钥因此无影响，而在 `apt` 上会移除 `/etc/apt/sources.list.d/olivares.sources`，直到下一次校验通过后恢复）。
@@ -370,19 +378,83 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 仓库请求密钥：由其他密钥签名的元数据会被拒绝。更换新密钥时，请先核对指纹再手动替换该密钥文件。此后，
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade` 和
 （以 root 身份）`apk upgrade olivares` 可将
-主机更新到最新版本，`dnf-automatic` 可按计划自动执行。请使用上述 apt 命令而不要用 `apt-get upgrade`：
-当新版本新增依赖（如 1.0 起的 git）时，`apt-get upgrade` 会保留旧包不升级。`unattended-upgrades`
-只处理显式允许的来源；可通过 drop-in 添加绑定到该地址的 Olivares AI 规则：
+主机更新到最新版本。请使用上述 apt 命令而不要用 `apt-get upgrade`：
+当新版本新增依赖（如 1.0 起的 git）时，`apt-get upgrade` 会保留旧包不升级。
 
-```text
-// /etc/apt/apt.conf.d/52olivares
-Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
-```
+如果 Alpine 主机是用 `.apk` 文件安装的，请先运行一次 `apk add olivares`；否则 `apk upgrade olivares` 只显示 `OK`，不做任何更改。
 
 每台主机只用一个更新器。从软件包或仓库安装的主机用其包管理器（`apt`、`dnf`、`apk` 或更新的
 软件包）更新；如下一节所述，`olivares upgrade` 拒绝替换由软件包拥有的二进制。
 
 在使用 systemd 的 deb 和 rpm 主机上，软件包升级和版本切换会在任何架构迁移之前，在 `/var/lib/olivares/backups/pre-upgrade/` 下创建迁移前快照，并保留最近 3 个完整快照（如果数据卷已满，启动会在迁移前拒绝并指出该目录）。在 PostgreSQL 上，升级或切换到 `olivares-business` 之前，请安装 `pg_dump`，并在 `/etc/olivares/olivares.env` 的 `OLIVARES_EXTRA_ARGS` 中配置 `--admin-dsn=file:<path>`：缺少任一项时，普通升级会在解包前明确拒绝；通过控制台或 CLI 的版本切换会在调用包管理器之前拒绝，并让 Community 继续运行；通过包管理器手动切换会安装 `olivares-business`，PostgreSQL 保持原样，`olivares` 保持停止，直到你补上缺少的项并运行 `sudo systemctl start olivares`。重新安装相同版本和版本类型（`apt install --reinstall`、`apt remove && apt install` 或 `dnf remove && dnf install`）不会执行迁移，不需要快照，也不会被拒绝。
+
+### 自动更新
+
+**在出厂设置的系统上，任何 Olivares AI 版本都不会自行安装，安全版本也不例外。** 软件包不会启用任何自动更新：
+只有在管理员主动要求的主机上，服务才会自行重启。在启用之前，请在每次发布新版本后运行上面的升级命令。
+
+以下步骤要求主机上已有 Olivares AI 软件包仓库。如果你是从下载的文件安装的，请先添加该仓库：
+[apt、dnf、zypper 和 apk](#从软件包仓库升级aptdnf-和-apk)。持有 Olivares AI Engineer 或 Business 许可证时，
+`olivares activate` 会改为添加[已授权软件包渠道](/zh/how-to/install-a-license/)。
+
+使用包管理器自带的工具即可启用。此后，新版本会在该工具的时间（按主机时钟）安装，正在运行的服务随后立即重启：
+
+| 系统 | 启用方法 | 安装和重启时间 |
+|---|---|---|
+| Debian、Ubuntu | `sudo apt-get install -y unattended-upgrades`，以及下面的第一个文件 | 06:00 至 07:00 之间 |
+| AlmaLinux、Rocky Linux、RHEL | 下面的密钥命令，以及 `sudo dnf install -y dnf-automatic && sudo systemctl enable --now dnf-automatic-install.timer` | 06:00 至 07:00 之间 |
+| Fedora | 下面的密钥命令、`sudo dnf install -y dnf5-plugin-automatic`、下面的第二个文件，以及 `sudo systemctl enable --now dnf5-automatic.timer` | 06:00 至 07:00 之间 |
+| openSUSE Leap | 下面的密钥命令，以及 `sudo zypper install -y os-update && sudo systemctl enable --now os-update.timer` | 00:00 至 02:00 之间 |
+| Alpine Linux | 以 root 身份：`apk add apk-cron && rc-update add crond default && rc-service crond start` | 02:00 至 04:00 之间 |
+| Arch Linux | `pacman` 不会自行安装任何更新 | 你自己重启服务时 |
+| Olivares AI Server | 其夜间 AlmaLinux 更新会排除 `olivares*`。[请自行升级](/zh/explanation/the-server-for-the-sysadmin/) | 你运行升级时 |
+
+在 AlmaLinux、Rocky Linux、RHEL、Fedora 和 openSUSE 上，还要运行一次下面的命令。定时工具无法替你接受仓库的签名密钥：
+如果 rpm 中没有这个密钥（例如从下载的文件安装之后），就不会安装任何 Olivares AI 版本，而 Fedora 上的工具仍可能以成功状态退出：
+
+```bash
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+```
+
+在 Debian 和 Ubuntu 上，`unattended-upgrades` 只处理指定的来源。第二行是 Olivares AI Engineer 或 Business 许可证的渠道：
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Olivares AI,suite=stable,site=packages.olivares.ai";
+    "origin=Olivares AI,suite=entitled-stable,site=licenses.olivares.ai";
+};
+```
+
+在 Fedora 上，该工具出厂时只下载更新，不安装：
+
+```ini
+# /etc/dnf/automatic.conf
+[commands]
+apply_updates = yes
+```
+
+- 在 Debian 和 Ubuntu 上，如果新版本需要的系统软件包来自未列出的来源，该版本会被保留不装。
+  `/var/log/unattended-upgrades/` 会记录是哪个软件包。
+- 其他工具会安装已启用仓库的所有更新，而不只是 Olivares AI。在 AlmaLinux、Rocky Linux、RHEL 和 Fedora 上，
+  `upgrade_type = security` 不会获取任何 Olivares AI 版本。当更新要求时，`os-update` 还会重启主机，除非
+  `/etc/os-update.conf` 中写有 `REBOOT_CMD=none`。
+- 如果主机在该时间处于关机状态，Debian、Ubuntu、AlmaLinux、Rocky Linux、RHEL 和 Fedora 会在下次启动后更新，
+  openSUSE 和 Alpine 则在第二天夜里更新。
+- 重启会停止正在运行的会话；之后可以恢复它们。在 PostgreSQL 上，[上文](#从软件包仓库升级aptdnf-和-apk)的两项前提条件齐备之前，升级会被拒绝。
+
+要在使用 systemd 的主机上选择时间，请运行 `sudo systemctl edit` 并指定定时器名称（`apt-daily-upgrade.timer`、
+`dnf-automatic-install.timer`、`dnf5-automatic.timer` 或 `os-update.timer`）。以下内容将时间设为星期日 03:00；
+`systemctl list-timers` 会显示下一次运行时间：
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=Sun *-*-* 03:00
+RandomizedDelaySec=0
+```
+
+在 Alpine 上，时间位于 `/etc/crontabs/root` 的 `daily` 行，`apk-cron` 会在该时间之后两小时内开始。
 
 ### 软件包安装上的 `olivares upgrade`
 
@@ -453,7 +525,7 @@ Preserve 是软件包移除策略：它保留配置、数据、日志、密钥�
 - **Olivares AI Community 从不联系 Olivares AI；自助付费许可证激活一次并续期租约。**
   许可证签名验证采用本地 Ed25519，没有任何许可证密钥会限制或降级 AGPL 的 Olivares AI Community
   构建。自助购买的 Olivares AI Engineer 或 Olivares AI Business 许可证需要向 `licenses.olivares.ai`
-  进行一次在线激活（`olivares license connect start`），并在网络可达时大约每 12 小时以及在引擎启动时
+  进行一次在线激活（使用激活密钥时为 `olivares activate`，使用许可证文件时为 `olivares license connect start`），并在网络可达时大约每 12 小时以及在引擎启动时
   续期 72 小时租约；运行 `apt-refresh`、`dnf-refresh` 和 `olivares upgrade` 时也会联系该服务。如需在不向
   Olivares AI 发起出站调用的情况下运行，请使用 Olivares AI Community 或离线 Olivares AI Enterprise
   合同许可证。

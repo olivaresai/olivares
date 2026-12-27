@@ -15,13 +15,48 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/core/sensitivity"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
-// ErrRemoteNodeUnavailable identifies a lost remote process without accepting a node's error text.
+// ErrRemoteNodeUnavailable says that a node's connection to this server ended, with a session's
+// process on the node or while the node started one.
 var ErrRemoteNodeUnavailable = errors.New("sessions: remote node unavailable")
 
 // ErrRunNodeUnavailable is a placement verdict, distinct from an unavailable backing store.
 var ErrRunNodeUnavailable = errors.New("sessions: selected node is not available")
+
+// ErrRunNodeOutdated is the placement verdict on a node whose Olivares AI is older than what a
+// session of this server needs there.
+var ErrRunNodeOutdated = errors.New("sessions: selected node runs an older version")
+
+// errNodeOutdated is ErrRunNodeOutdated for the person who starts the session.
+var errNodeOutdated = &codedRunErr{conflictErr("The selected node runs an older Olivares AI, which cannot run a session of this server. Update Olivares AI on that node, restart olivares node run there, and start the session again."), "node_unavailable"}
+
+// RemoteLaunchError is a node's own reason for not starting a session (RemoteLaunchReason).
+type RemoteLaunchError struct{ Reason string }
+
+func (e *RemoteLaunchError) Error() string { return e.Reason }
+
+// remoteReasonMax bounds a node's reason in a log line, an answer and a run's record.
+const remoteReasonMax = 2 << 10
+
+// RemoteLaunchReason is why spec did not start, on one bounded line without the launch's
+// credentials: what a node logs and sends to its server, and what that server then shows.
+func RemoteLaunchReason(err error, spec LaunchSpec) string {
+	var refs []SecretEnvRef
+	var values []EnvVar
+	for _, item := range spec.Env {
+		if secret.IsCredentialName(item.Name) {
+			refs = append(refs, SecretEnvRef{Env: item.Name, Secret: item.Name})
+			values = append(values, item)
+		}
+	}
+	text := newSecretRedactor(refs, values).apply([]byte(strings.TrimPrefix(err.Error(), networkBoundaryErrPrefix)))
+	reason, _ := sensitivity.RedactCredentials(api.RedactLogFloor(string(text)))
+	return logLine(reason, remoteReasonMax)
+}
 
 // checkRunPlacement is the edition and live-node gate shared by create and resume.
 // It runs before any local workspace or credential side effect. In particular, an
@@ -49,6 +84,9 @@ func (m *Module) checkRunPlacement(ctx context.Context, tenant model.TenantID, r
 		if errors.Is(err, ErrRunNodeUnavailable) {
 			return "", &codedRunErr{conflictErr("The selected node is not enrolled and online."), "node_unavailable"}
 		}
+		if errors.Is(err, ErrRunNodeOutdated) {
+			return "", errNodeOutdated
+		}
 		return "", &runErr{http.StatusServiceUnavailable, "The selected node could not be checked; retry the launch."}
 	}
 	return node, nil
@@ -63,7 +101,7 @@ func (m *Module) refuseRemoteInputs(p CreateRunParams) error {
 		return conflictErr("remote sessions currently require native Claude stream-json; run locally for another tool or execution mode")
 	}
 	if p.ProviderHome != nil && p.ProviderHome.AuthSource == AuthSourceAccountHome {
-		return conflictErr("remote sessions cannot use a login saved in this engine's account home, or a key from Providers; run the session on this server")
+		return conflictErr("remote sessions cannot use a login saved in this engine's account home; use a profile on a key from Providers, or run the session on this server")
 	}
 	// Vault secrets stay on the central engine: a remote run would carry their values to the node.
 	if p.GitRead != "" || len(p.Credentials) != 0 || len(p.SecretEnv) != 0 || p.Worktree || p.WorktreeBranch != "" || p.WorktreeFrom != "" || p.WorkspaceRef != "" || p.RepositoryURL != "" || p.WorkspaceDir != "" && !p.WorkspaceDirOwned || len(p.profileRegistries) != 0 || m.rt.SessionDecoys != nil {
@@ -72,9 +110,40 @@ func (m *Module) refuseRemoteInputs(p CreateRunParams) error {
 	return nil
 }
 
+// launchOnNode starts spec on its node. The node reaches the session's provider through this
+// server for as long as runCtx, the run's, lasts.
+func (m *Module) launchOnNode(runCtx context.Context, p *CreateRunParams, spec LaunchSpec) (Process, error) {
+	network, err := egress.RelayProvider(runCtx, spec.NetworkPolicy)
+	if err != nil {
+		return nil, networkBoundaryErr(err)
+	}
+	node := spec
+	node.NetworkPolicy = network
+	proc, err := m.launch(runCtx, m.rt.RunPlacement, node)
+	return proc, nodeLaunchErr(p, spec, err)
+}
+
+// nodeLaunchErr is err, of a launch on a node, in words for the person who started the session:
+// the node's own reason, or that the node is too old or left. Any other error is this server's, as
+// it is.
+func nodeLaunchErr(p *CreateRunParams, spec LaunchSpec, err error) error {
+	var refused *RemoteLaunchError
+	switch {
+	case errors.As(err, &refused):
+		reason := p.outputRedactor().apply([]byte(RemoteLaunchReason(refused, spec)))
+		return boundaryErr{&runErr{http.StatusBadGateway, "node " + p.RunOn + " did not start the session; it says: " + string(reason)}, err}
+	case errors.Is(err, ErrRunNodeOutdated):
+		return errNodeOutdated
+	case errors.Is(err, ErrRemoteNodeUnavailable):
+		return boundaryErr{&runErr{http.StatusBadGateway, "node " + p.RunOn + " lost its connection to this server before it started the session. Check that olivares node run is running there, then start the session again"}, err}
+	}
+	return err
+}
+
 func remoteLaunchSpecRefusal(spec LaunchSpec) error {
 	if spec.RunOn != "" && (spec.ScratchHome != nil || spec.OnStart != nil || len(spec.ConfinementFiles) != 0 || spec.ConfinementFolder != nil ||
-		len(spec.ConfinementReadFiles) != 0 || len(spec.ConfinementNoDelete) != 0) {
+		len(spec.ConfinementReadFiles) != 0 || len(spec.ConfinementNoDelete) != 0 ||
+		spec.NetworkPolicy != nil && len(spec.NetworkPolicy.Listeners) != 0) {
 		return conflictErr("remote sessions cannot use central-only launch handles")
 	}
 	if spec.RunOn != "" && spec.NetworkPolicy == nil && launchNamesEngineControls(spec) {

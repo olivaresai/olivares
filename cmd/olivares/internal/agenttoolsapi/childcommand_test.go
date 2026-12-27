@@ -133,6 +133,15 @@ func TestAToolChildThatCannotBeConfinedDoesNotRun(t *testing.T) {
 	if code, body := call("POST", "/v1/m/agenttools/sign-in", map[string]string{"driver": "codex"}); code != 503 {
 		t.Errorf("sign-in start = %d %v, want 503", code, body)
 	}
+	m.SetChildCommand(func(context.Context, []string, []string, string, ...string) (*exec.Cmd, error) {
+		return nil, fmt.Errorf("build: %w", &confine.HostLimitError{Msg: "this host lacks a setting; set it"})
+	})
+	if code, body := call("POST", "/v1/m/agenttools/sign-in", map[string]string{"driver": "codex"}); code != 503 || !strings.Contains(fmt.Sprint(body), "this host lacks a setting; set it") {
+		t.Errorf("sign-in start = %d %v, want what the host lacks", code, body)
+	}
+	if code, body := call("GET", "/v1/m/agenttools/sign-in?driver=claude", nil); code != 503 || !strings.Contains(fmt.Sprint(body), "this host lacks a setting; set it") {
+		t.Errorf("status read = %d %v, want what the host lacks", code, body)
+	}
 }
 
 // Without confinement on the node, the login and the status read of an

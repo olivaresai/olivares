@@ -5,11 +5,15 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +117,243 @@ func TestStoredToolPinsAreScopedAndPreserveTenantSettings(t *testing.T) {
 				t.Fatal("corrupt pin state downgraded to default")
 			}
 		})
+	}
+}
+
+// What the organization selects is what every session starts that no other selection covers:
+// one with no folder, one of an agent, one in a folder somebody registers later.
+func TestTheOrganizationsVersionCoversWhatNoOtherSelectionDoes(t *testing.T) {
+	for _, be := range profileBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			m, st := openProfileModule(t, be, nil)
+			defer st.Close()
+			ctx := context.Background()
+			tenant, other := ensureTenant(t, st, "whole"), ensureTenant(t, st, "another")
+			folder := func(name string) string {
+				t.Helper()
+				ws, err := m.createWorkspace(ctx, tenant, CreateWorkspaceParams{Name: name, RootPath: t.TempDir(), Actor: "admin", ActorKind: model.ActorUser})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ws.WorkspaceRef
+			}
+			var agent model.Agent
+			if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+				var err error
+				agent, err = sc.Agents().Create(ctx, model.Agent{Name: "Selected", ExternalID: "selected", Kind: "codex", Status: model.StatusActive})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			choose := func(pin ToolVersionPin) error {
+				return m.SetToolVersionPin(ctx, tenant, pin, "admin", model.ActorUser)
+			}
+			starts := func(in model.TenantID, driver, folder, agent, want string) {
+				t.Helper()
+				if got, err := m.ToolVersion(ctx, in, driver, folder, agent); err != nil || got != want {
+					t.Fatalf("%s in folder %q as agent %q starts %q (%v), want %q", driver, folder, agent, got, err, want)
+				}
+			}
+			first, id := folder("First"), agent.ID.String()
+			selections := []ToolVersionPin{
+				{Driver: "codex", WorkspaceRef: first, Version: "0.1"},
+				{Driver: "codex", AgentRef: id, Version: "0.2"},
+				{Driver: "codex", Organization: true, Version: "0.3"},
+			}
+			for _, pin := range selections {
+				if err := choose(pin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			later := folder("Registered later")
+
+			starts(tenant, "codex", "", "", "0.3")
+			starts(tenant, "codex", "", "another agent", "0.3")
+			starts(tenant, "codex", later, "", "0.3")
+			starts(tenant, "codex", first, "", "0.1")
+			starts(tenant, "codex", first, id, "0.2")
+			starts(tenant, "codex", "", id, "0.2")
+			starts(tenant, "claude", later, "", "")
+			starts(other, "codex", "", "", "")
+			if pins, err := m.ToolVersionPins(ctx, tenant); err != nil || !slices.Equal(pins, selections) {
+				t.Fatalf("stored selections = %+v (%v), want %+v", pins, err, selections)
+			}
+
+			// It names one target: the whole organization, or a folder or an agent.
+			for name, pin := range map[string]ToolVersionPin{
+				"no target":                        {Driver: "codex", Version: "0.4"},
+				"the organization beside a folder": {Driver: "codex", Organization: true, WorkspaceRef: first, Version: "0.4"},
+				"the organization beside an agent": {Driver: "codex", Organization: true, AgentRef: id, Version: "0.4"},
+			} {
+				if err := choose(pin); err == nil || !strings.Contains(err.Error(), "or the whole organization") {
+					t.Errorf("%s: %v, want a refusal that names the targets", name, err)
+				}
+			}
+
+			// A release from before the organization could select refuses a list entry that names
+			// neither a folder nor an agent, and with it every start: the list never holds one.
+			settings := func() (listed []ToolVersionPin, own any) {
+				t.Helper()
+				if err := st.View(ctx, tenant, func(sc store.Scope) error {
+					org, err := sc.Org(ctx)
+					if err != nil {
+						return err
+					}
+					b, err := json.Marshal(org.Settings["tool_versions"])
+					if err != nil {
+						return err
+					}
+					own = org.Settings["tool_version_defaults"]
+					return json.Unmarshal(b, &listed)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return listed, own
+			}
+			if listed, own := settings(); !slices.Equal(listed, selections[:2]) || own == nil {
+				t.Fatalf("the stored list = %+v and the organization's own = %v, want %+v and its version apart", listed, own, selections[:2])
+			}
+			if err := choose(ToolVersionPin{Driver: "codex", Organization: true}); err != nil {
+				t.Fatal(err)
+			}
+			starts(tenant, "codex", "", "", "")
+			starts(tenant, "codex", later, "", "")
+			starts(tenant, "codex", first, "", "0.1")
+			if listed, own := settings(); !slices.Equal(listed, selections[:2]) || own != nil {
+				t.Fatalf("after clearing it the stored list = %+v and the organization's own = %v, want %+v and none", listed, own, selections[:2])
+			}
+		})
+	}
+}
+
+// A selection names an agent by its id, and a session the agent starts with its own token
+// carries the agent's external identity. The selection reaches that session too, unless two
+// agents have the identity: then it is not known which of them started it.
+func TestAnAgentsVersionCoversTheSessionsItStartsItself(t *testing.T) {
+	const identity = "agent:reports"
+	for _, be := range profileBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			m, st := openProfileModule(t, be, nil)
+			defer st.Close()
+			ctx := context.Background()
+			var logs bytes.Buffer
+			m.log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			tenant, other := ensureTenant(t, st, "own-token"), ensureTenant(t, st, "same-identity")
+			register := func(in model.TenantID, name string) (id string) {
+				t.Helper()
+				if err := st.Mutate(ctx, in, func(sc store.Scope) error {
+					agent, err := sc.Agents().Create(ctx, model.Agent{Name: name, ExternalID: identity, Kind: "codex", Status: model.StatusActive})
+					id = agent.ID.String()
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			starts := func(in model.TenantID, driver, want string) {
+				t.Helper()
+				if got, err := m.ToolVersion(ctx, in, driver, "", identity); err != nil || got != want {
+					t.Fatalf("the agent's own %s session starts %q (%v), want %q", driver, got, err, want)
+				}
+			}
+			for _, pin := range []ToolVersionPin{
+				{Driver: "codex", AgentRef: register(tenant, "Reports"), Version: "0.2"},
+				{Driver: "codex", Organization: true, Version: "0.1"},
+			} {
+				if err := m.SetToolVersionPin(ctx, tenant, pin, "admin", model.ActorUser); err != nil {
+					t.Fatal(err)
+				}
+			}
+			register(other, "Reports of another organization")
+			starts(tenant, "codex", "0.2")
+			starts(tenant, "claude", "")
+			starts(other, "codex", "")
+
+			if strings.Contains(logs.String(), "several agents") {
+				t.Errorf("the log has %q for an identity of one agent", logs.String())
+			}
+			register(tenant, "Reports again")
+			starts(tenant, "codex", "0.1")
+			if got := logs.String(); !strings.Contains(got, "several agents have this external identity") || !strings.Contains(got, identity) {
+				t.Errorf("the log = %q, want it to name the identity that several agents have", got)
+			}
+		})
+	}
+}
+
+// The reference of a launch may be the id of one agent and the external identity of another.
+// It is the first one's: the other does not take the version selected for it, nor lend its own.
+func TestAnAgentsIDComesBeforeAnExternalIdentityOfTheSameText(t *testing.T) {
+	for _, be := range profileBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			m, st := openProfileModule(t, be, nil)
+			defer st.Close()
+			ctx := context.Background()
+			tenant := ensureTenant(t, st, "same-text")
+			register := func(name, identity string) (id string) {
+				t.Helper()
+				if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+					agent, err := sc.Agents().Create(ctx, model.Agent{Name: name, ExternalID: identity, Kind: "codex", Status: model.StatusActive})
+					id = agent.ID.String()
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			first := register("First", "agent:first")
+			second := register("Second", first)
+			for id, version := range map[string]string{first: "0.1", second: "0.2"} {
+				if err := m.SetToolVersionPin(ctx, tenant, ToolVersionPin{Driver: "codex", AgentRef: id, Version: version}, "admin", model.ActorUser); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for ref, want := range map[string]string{first: "0.1", "agent:first": "0.1", second: "0.2"} {
+				if got, err := m.ToolVersion(ctx, tenant, "codex", "", ref); err != nil || got != want {
+					t.Errorf("a session as %q starts %q (%v), want %q", ref, got, err, want)
+				}
+			}
+		})
+	}
+}
+
+// A stored selection that does not say what it selects is an error, and so is one of another
+// shape: never "nothing selected", which would start another version.
+func TestStoredVersionSelectionsAreReadStrictly(t *testing.T) {
+	entry := func(fields map[string]any) map[string]any {
+		return map[string]any{"tool_versions": []any{fields}}
+	}
+	for name, settings := range map[string]map[string]any{
+		"an entry with no target":          entry(map[string]any{"driver": "codex", "version": "0.1"}),
+		"the organization inside the list": entry(map[string]any{"driver": "codex", "version": "0.1", "workspace_ref": "folder", "organization": true}),
+		"an entry with no version":         entry(map[string]any{"driver": "codex", "workspace_ref": "folder"}),
+		"an entry with no tool":            entry(map[string]any{"version": "0.1", "workspace_ref": "folder"}),
+		"the organization with no version": {"tool_version_defaults": map[string]any{"codex": ""}},
+		"the organization with no tool":    {"tool_version_defaults": map[string]any{"": "0.1"}},
+		"the organization's of a list":     {"tool_version_defaults": []any{"codex"}},
+		"the organization's of nothing":    {"tool_version_defaults": nil},
+	} {
+		if pins, err := readToolVersions(settings); !errors.Is(err, errToolVersionSettings) {
+			t.Errorf("%s reads as %+v (%v), want an error", name, pins, err)
+		}
+	}
+}
+
+// The licensed ring of an earlier release reads the list with toolPins and writes back what it
+// made of it. That takes nothing from the organization's own version and leaves all of it readable.
+func TestTheListWrittenBackKeepsTheOrganizationsVersion(t *testing.T) {
+	folder := ToolVersionPin{Driver: "codex", WorkspaceRef: "folder", Version: "0.1"}
+	organization := ToolVersionPin{Driver: "codex", Organization: true, Version: "0.2"}
+	settings := map[string]any{}
+	writeToolVersions(settings, []ToolVersionPin{organization, folder})
+	listed, err := toolPins(settings)
+	if err != nil || !slices.Equal(listed, []ToolVersionPin{folder}) {
+		t.Fatalf("the list = %+v (%v), want the folder's alone", listed, err)
+	}
+	folder.Version = "0.3"
+	settings["tool_versions"] = []ToolVersionPin{folder}
+	if pins, err := readToolVersions(settings); err != nil || !slices.Equal(pins, []ToolVersionPin{folder, organization}) {
+		t.Errorf("after the list is written back = %+v (%v), want the folder's new version and the organization's", pins, err)
 	}
 }
 

@@ -45,7 +45,8 @@ off and the product says so: never a fabricated empty inventory.
 The keys that matter (from the shipped descriptor; defaults in parentheses):
 
 - **`admin_key`** (secret): the Anthropic Admin API key. Empty = offline
-  catalog only.
+  catalog only. An Admin key cannot list models, so the catalog shows the
+  models this version of the product knows.
 - **`cost_report`** (`true`): pull the **billed** cost report (daily,
   authoritative) alongside the derived usage estimate. The product keeps the
   two apart: estimates reconcile against billed figures, one source of cost
@@ -54,7 +55,8 @@ The keys that matter (from the shipped descriptor; defaults in parentheses):
   **`bucket_width`** (`1d`; also `1h`, `1m`) / **`max_pages`**: pull windows
   and pagination bounds.
 - **`claude_code`** (`false`), also pull the Claude Code Analytics feed
-  (per-developer estimated cost by model) for chargeback.
+  (per-developer estimated cost by model) for chargeback. Yesterday and
+  today (UTC) are read each time.
 - **`claude_code_shadow_auth`** (`true`) (with the analytics feed on, flag
   each developer whose Claude Code usage bills as `customer_type=api`) a
   personal/API key **outside the org subscription**, i.e. identity and spend

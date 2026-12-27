@@ -183,7 +183,7 @@ func licenseKeptSentence(r licenseRelease, dataDir string) string {
 		return ""
 	}
 	return fmt.Sprintf("These add-ons an operator turned on stay on: %s. Olivares AI Community does not start while they are on: "+
-		"to switch back to Community, first turn them off with the Olivares AI Business edition: %s",
+		"to switch back to Community, first turn them off (any edition's binary does it, with no license): %s",
 		strings.Join(r.Kept, ", "), enterpriseDisableCommand(r.Kept, dataDir))
 }
 

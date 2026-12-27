@@ -43,6 +43,8 @@ class Gate(unittest.TestCase):
         (self.root / "bin").mkdir()
         (self.root / "tmp").mkdir()
         shutil.copyfile(ROOT / "scripts/govulncheck-gate.sh", self.root / "scripts/govulncheck-gate.sh")
+        (self.root / "scripts/lib").mkdir()
+        shutil.copyfile(ROOT / "scripts/lib/git-env.sh", self.root / "scripts/lib/git-env.sh")
         self.allow = ALLOW
         (self.root / ".olivares-public-export").touch()
         self.scan = "./connectors"
@@ -60,7 +62,7 @@ class Gate(unittest.TestCase):
         frame.update(changes)
         return {"osv": "GO-2026-6596", "trace": [frame]}
 
-    def grade(self, findings, *, osv=OSV, raw=None, tool_rc=0):
+    def grade(self, findings, *, osv=OSV, raw=None, tool_rc=0, args=()):
         (self.root / ".github" / "linters").mkdir(parents=True, exist_ok=True)
         (self.root / ".github" / "linters" / "govulncheck-allow.yaml").write_text(self.allow)
         self.executable("go", "printf '%s\\n' " + "'" + json.dumps({"Use": [{"DiskPath": self.scan}]}) + "'")
@@ -74,7 +76,7 @@ class Gate(unittest.TestCase):
         scanner = self.executable("scanner", f"cat '{stream}'\nexit {tool_rc}")
         env = {"PATH": str(self.root / "bin") + os.pathsep + os.defpath,
                "TMPDIR": str(self.root / "tmp"), "GOVULNCHECK": str(scanner)}
-        result = subprocess.run(["bash", str(self.root / "scripts/govulncheck-gate.sh")],
+        result = subprocess.run(["bash", str(self.root / "scripts/govulncheck-gate.sh"), *args],
                                 env=env, capture_output=True, text=True, timeout=10)
         return result.returncode, result.stdout + result.stderr
 
@@ -193,6 +195,75 @@ class Gate(unittest.TestCase):
         self.assertIn("GO-2026-1234 EXPIRED 2026-10-02", out)
         self.today = "2026-10-02"
         self.assertEqual(self.grade([])[0], 0, "it expires at the end of its day, not before")
+
+    # A PULL REQUEST ANSWERS FOR WHAT IT ADDS (owner, 2026-12-21): an advisory is published when somebody finds it, and one
+    # about a dependency main already had must not refuse every open pull request.
+    def commit(self, **files):
+        for name, body in files.items():
+            path = self.root / name.replace("__", "/").replace("_", ".")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", "-C", str(self.root)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", "c", "--allow-empty"], check=True)
+
+    def since(self, base, head, findings, **kwargs):
+        self.allow = "allow: []\n"
+        (self.root / ".github/linters").mkdir(parents=True, exist_ok=True)
+        (self.root / ".github/linters/govulncheck-allow.yaml").write_text(self.allow)
+        self.commit(go_work="go 1.27.5\n\ntoolchain go1.27.5\n\nuse (\n\t./connectors\n)\n", connectors__go_mod=base)
+        self.commit(connectors__go_mod=head)
+        return self.grade(findings, args=("--since", "HEAD^"), **kwargs)
+
+    REQUIRES = "module m\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/cilium/cilium v1.20.2 // indirect\n)\n"
+
+    def test_since_a_change_without_a_dependency_scans_nothing(self):
+        rc, out = self.since(self.REQUIRES, self.REQUIRES, [self.finding()], tool_rc=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("this change adds no module", out)
+
+    def test_since_a_vulnerability_of_the_base_is_a_warning(self):
+        rc, out = self.since(self.REQUIRES, self.REQUIRES + "\nrequire example.com/other v1.0.0\n", [self.finding()])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("::warning::vuln:gate: called vulnerability GO-2026-6596", out)
+
+    def test_since_an_added_or_changed_module_blocks(self):
+        for name, base in (("added", "module m\n\ngo 1.27.0\n"),
+                           ("changed", self.REQUIRES.replace("v1.20.2", "v1.20.1")),
+                           ("excluded", self.REQUIRES.replace("require (", "exclude ("))):
+            with self.subTest(name):
+                rc, out = self.since(base, self.REQUIRES, [self.finding()])
+                self.assertEqual(rc, 1, out)
+                self.assertIn("BLOCKING", out)
+
+    def test_since_the_base_has_the_version_it_built_with(self):
+        # What the build used is the highest version the workspace names, or what replaces it; the others are not in it.
+        for name, base in (("another member names it", "cilium v1.20.3\nrequire github.com/cilium/cilium v1.20.2"),
+                           ("a replace held the fix", "cilium v1.20.2\nreplace github.com/cilium/cilium => github.com/cilium/cilium v1.20.3"),
+                           ("a local copy held the fix", "cilium v1.20.2\nreplace github.com/cilium/cilium => ./patched")):
+            with self.subTest(name):
+                rc, out = self.since(f"module m\n\nrequire github.com/cilium/{base}\n", self.REQUIRES, [self.finding()])
+                self.assertEqual(rc, 1, out)
+        fork = "module m\n\nrequire example.com/x v1.0.0\nreplace example.com/x v1.0.0 => github.com/cilium/cilium v1.20.2\n"
+        rc, out = self.since(fork, fork + "require example.com/other v1.0.0\n", [self.finding()])
+        self.assertEqual(rc, 0, out)
+
+    def test_since_the_toolchain_is_a_dependency(self):
+        other = self.REQUIRES + "\nrequire example.com/other v1.0.0\n"
+        rc, out = self.since(self.REQUIRES, other, [self.finding("crypto/tls", module="stdlib", version="v1.27.5")])
+        self.assertEqual(rc, 0, out)
+        rc, out = self.since(self.REQUIRES, other, [self.finding("crypto/tls", module="stdlib", version="v1.27.6")])
+        self.assertEqual(rc, 1, out)
+
+    def test_since_a_base_that_is_not_here_refuses(self):
+        self.commit()
+        rc, out = self.grade([], args=("--since", "0" * 40))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("certifies nothing", out)
+
+    def test_an_unknown_mode_refuses(self):
+        self.assertEqual(self.grade([], args=("--relase",))[0], 2)
 
 
 if __name__ == "__main__":

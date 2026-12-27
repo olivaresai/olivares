@@ -65,6 +65,7 @@ export const CONSOLE_ENTRIES: Readonly<Record<string, readonly string[]>> = {
     'communicationsAdministration',
     'estate',
     'work',
+    'sessionSchedules',
     'agentops',
     'providers',
     'providerProfiles',
@@ -85,10 +86,9 @@ export interface ModulePlacement {
   readsBelow: boolean
 }
 
-/** The modules the route gate places above Community (module spec `edition` and
- * `reads_below`, on a row with a `title`): below its edition a module's routes are
- * refused naming that edition, except GET and HEAD where `readsBelow` keeps
- * stored data readable. A row without a title keeps its own refusal. */
+/** Every built-in module above Community (module spec `edition` and `reads_below`):
+ * below its edition a module's routes are refused naming that edition, except the reads
+ * and removals that `readsBelow` keeps for what it stored. The console's one list. */
 export const PLACED_MODULES: Readonly<Record<string, ModulePlacement>> = {
   accessmap: { edition: 'engineer', readsBelow: false },
   capabilities: { edition: 'engineer', readsBelow: true },
@@ -96,8 +96,11 @@ export const PLACED_MODULES: Readonly<Record<string, ModulePlacement>> = {
   sourcescope: { edition: 'engineer', readsBelow: true },
   catalog: { edition: 'business', readsBelow: true },
   skills: { edition: 'engineer', readsBelow: true },
+  compliance: { edition: 'business', readsBelow: true },
+  deploy: { edition: 'business', readsBelow: true },
   evals: { edition: 'engineer', readsBelow: true },
   eventing: { edition: 'engineer', readsBelow: true },
+  finops: { edition: 'business', readsBelow: true },
   'claude-policy': { edition: 'engineer', readsBelow: true },
   health: { edition: 'engineer', readsBelow: true },
   inventory: { edition: 'engineer', readsBelow: true },
@@ -106,45 +109,16 @@ export const PLACED_MODULES: Readonly<Record<string, ModulePlacement>> = {
   inferenceproxy: { edition: 'engineer', readsBelow: true },
   notify: { edition: 'engineer', readsBelow: true },
   observability: { edition: 'engineer', readsBelow: false },
+  orchestration: { edition: 'business', readsBelow: true },
+  posture: { edition: 'business', readsBelow: true },
+  recording: { edition: 'business', readsBelow: true },
+  redteam: { edition: 'business', readsBelow: true },
+  reporting: { edition: 'business', readsBelow: true },
   sandbox: { edition: 'engineer', readsBelow: true },
   security: { edition: 'engineer', readsBelow: true },
   siemforward: { edition: 'business', readsBelow: false },
   voice: { edition: 'engineer', readsBelow: true },
+  aiterms: { edition: 'business', readsBelow: true },
   'session-cockpit': { edition: 'engineer', readsBelow: true },
-}
-
-/** Every built-in module above Community and the edition that holds it (module spec
- * `edition`, which follows the editions' placement), with or without a title. */
-export const MODULE_EDITIONS: Readonly<Record<string, PaidEdition>> = {
-  accessmap: 'engineer',
-  capabilities: 'engineer',
-  adoption: 'business',
-  sourcescope: 'engineer',
-  catalog: 'business',
-  skills: 'engineer',
-  compliance: 'business',
-  deploy: 'business',
-  evals: 'engineer',
-  eventing: 'engineer',
-  finops: 'business',
-  'claude-policy': 'engineer',
-  health: 'engineer',
-  inventory: 'engineer',
-  knowledge: 'engineer',
-  models: 'engineer',
-  inferenceproxy: 'engineer',
-  notify: 'engineer',
-  observability: 'engineer',
-  orchestration: 'business',
-  posture: 'business',
-  recording: 'business',
-  redteam: 'business',
-  reporting: 'business',
-  sandbox: 'engineer',
-  security: 'engineer',
-  siemforward: 'business',
-  voice: 'engineer',
-  aiterms: 'business',
-  'session-cockpit': 'engineer',
-  agentroles: 'business',
+  agentroles: { edition: 'business', readsBelow: true },
 }

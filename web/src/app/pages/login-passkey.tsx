@@ -11,6 +11,7 @@ import { Notice } from '@/components/ui/notice'
 import { http } from '@/lib/api/client'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { networkErrorText } from '@/lib/api/network-error-text'
+import { proxyRefusalText } from '@/lib/api/remedy'
 import type { LoginResponse, ServerInfo } from '@/lib/api/types'
 import type { WebAuthnChallenge } from '@/features/identity/types'
 import {
@@ -79,6 +80,8 @@ async function signInWithPasskey(
  * the ceremony (a relying party it will not use at this address, options it
  * cannot read) is a passkey that did not sign in too: the engine answered. */
 function refusal(error: Error, t: TFunction): string {
+  const proxy = proxyRefusalText(error, t)
+  if (proxy) return proxy
   if (error instanceof ApiError) {
     if (error.code === UNUSABLE) return t('login.passkeyUnusable')
     if (error.isLockedOut) return t('login.lockedOut')

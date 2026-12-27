@@ -19,8 +19,8 @@ import (
 // TestMoney_AMemberReadsNoCostOfTheirOwnSessions: a member works in a portal that shows no
 // money and holds no provider account, so what their own
 // sessions cost is not theirs to read: none of their session answers carries a cost field,
-// the run they started included, and GET /usage, which is not a member's place, answers
-// 403. The member role is Business's (I10): only that build gives it. A viewer and an editor,
+// the run they started included, and GET /usage, where the build holds it, totals their own
+// sessions in tokens and says no cost. The member role is Business's (I10): only that build gives it. A viewer and an editor,
 // who hold the provider accounts' read, still read what their own sessions cost without
 // finops:spend:read, in Community, Engineer and Business. The usage page is
 // Engineer's (U2): a build without it refuses GET /usage to every caller, naming Engineer.
@@ -82,20 +82,17 @@ func TestMoney_AMemberReadsNoCostOfTheirOwnSessions(t *testing.T) {
 						}
 					}
 					r := h.do("GET", "/v1/m/sessions/usage?group_by=model", person, tenantHdr(tenant))
-					if !caller.wantCosts {
-						if r.code != http.StatusForbidden {
-							t.Fatalf("member /usage = %d %s, want 403", r.code, r.raw)
-						}
-						return
-					}
 					if !usagePageHeld {
 						if r.code != http.StatusForbidden || !strings.Contains(r.raw, `"edition":"engineer"`) {
 							t.Fatalf("%s /usage in a build without the usage page = %d %s, want 403 naming Engineer", caller.role, r.code, r.raw)
 						}
 						return
 					}
-					if r.code != http.StatusOK || len(costKeys(t, r.raw)) == 0 {
-						t.Errorf("%s /usage of their own runs = %d, cost fields %v, want 200 with their cost: %s", caller.role, r.code, costKeys(t, r.raw), r.raw)
+					if keys := costKeys(t, r.raw); r.code != http.StatusOK || (len(keys) > 0) != caller.wantCosts {
+						t.Errorf("%s /usage of their own runs = %d, cost fields %v, want 200 with cost=%t: %s", caller.role, r.code, keys, caller.wantCosts, r.raw)
+					}
+					if !strings.Contains(r.raw, `"scope":"own"`) || !strings.Contains(r.raw, `"input_tokens":10`) {
+						t.Errorf("%s /usage does not total their own runs: %s", caller.role, r.raw)
 					}
 				})
 			}

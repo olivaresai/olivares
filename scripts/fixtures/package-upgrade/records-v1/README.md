@@ -11,6 +11,9 @@ The shipped maintainer scripts write exactly these forms:
 - `/run/olivares.pkg-erased`: the RPM `%preun` of an erase records the service's state before it stops it (enabled,
   active, linger), for its `%postun`, which restores it when another package of the family still provides the unit.
 - `/var/lib/olivares-package/install-state`: a key=value record.
+- `/var/lib/olivares-package/removed-state`: the Debian `prerm remove` records the service's state before it stops it (enabled,
+  active), for the `postinst` of the next install, which puts a disabled service back as it was. It outlives the boot; the
+  install consumes it and the purge deletes it.
 
 Each record begins with its `schema=` line and the common fields.
 

@@ -34,6 +34,7 @@ const KEY = 'BFakeApplicationServerKey_-AAAA'
 const TEXTS: PushTexts = {
   app: 'Olivares AI',
   approval: 'Needs you',
+  asked: 'Asks your group',
   finished: 'Ended',
   failed: 'Failed',
 }
@@ -122,6 +123,7 @@ describe('pushTextsFrom', () => {
       expect(pushTextsFrom(i18n.t.bind(i18n))).toEqual({
         app: 'Olivares AI',
         approval: settings.sessionNotifications.needsYou,
+        asked: settings.sessionNotifications.asked,
         finished: settings.sessionNotifications.ended,
         failed: settings.sessionNotifications.failed,
       })

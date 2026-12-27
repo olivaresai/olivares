@@ -53,7 +53,7 @@ admin 和 owner 到 admin）。因此一个新模块在不发布引擎版本的�
 :::note[查看 access graph 是一项特权操作——这是有意设计]
 模块 III 的 R/RW access map 是产品中最敏感的单一资产：一张关于每个 agent
 能触及什么的地图，对攻击者而言就是一份侦察路线图。所以**读取 access graph
-是一项特权操作**，从 **editor 角色及以上**授予——**绝不**给最低的 viewer。
+是一项特权操作**，从 **admin 角色及以上**授予——**绝不**给最低的 viewer。
 它是**租户范围的**（一次读取只能看到一个租户的图），并且**每次读取都被写入
 审计账本**——谁查看了谁的访问、以及何时。特权、租户范围限定和自审计被有意地
 层叠在一起；参见[安全模型](/zh/explanation/security/security-model/)。
@@ -73,26 +73,27 @@ OLIVARES_PDP_ENGINE=cedar   # or: opa | none
 
 两个引擎都位于同一个接缝之后，而该接缝有一条决定你必须如何对其推理的不变式：
 
-:::tip[PDP 只能收回访问，绝不能增加]
-策略接缝以 **RBAC ∩ native ABAC ∩ external PDP** 的方式取交集组合。一个 PDP
-**只收紧；它绝不放宽** RBAC 已经允许的东西。你不能用 Cedar 或 OPA 策略去*授予*
-角色模型所拒绝的访问——只能去拒绝角色模型本会允许的访问。这是强制执行的，
-而非一项约定。
+:::tip[外部 PDP 只能收回访问，绝不能增加]
+策略接缝以 **RBAC ∩ native ABAC ∩ external PDP** 的方式取交集组合。外部 PDP（`OLIVARES_PDP_ENGINE`）
+**只收紧；它绝不放宽** RBAC 已经允许的东西。你不能用它去*授予*角色模型所拒绝的访问——只能去拒绝
+角色模型本会允许的访问。这是强制执行的，而非一项约定。
+
+你发布的 Cedar 策略（Olivares AI Business）先于角色判定，并且两者都能做到：其中的 `permit` 会把它的操作
+授予所指的每个人，无论其角色如何。
 :::
 
 两个适配器以不同方式保持该不变式，你也据此编写策略：
 
 - **Cedar（嵌入式、主选、pure-Go）。** 你编写 `forbid` 规则。一条匹配的规则
-  即为一项收紧；空规则集意味着 RBAC 的决策成立。Cedar 中的 `permit`
-  绝不能放宽决策。
+  即为一项收紧；空规则集意味着 RBAC 的决策成立。这一层中的 `permit`
+  不起作用。
 - **OPA（经 HTTP）。** 你的 Rego 必须是 **permit-by-default**
   （`default allow := true`，用 `allow := false` 子句表达你的拒绝）。
   `true` 结果意味着不收紧；`false`、缺失结果，或任何传输错误或非 2xx 错误
   **均 fail closed**——请求被拒绝。
 
-一个**无效的 PDP 配置只会禁用外部 PDP** 并记录此事实——native ABAC 和 RBAC
-继续治理。一个配置错误的策略引擎绝不会让请求处于无治理状态，也绝不会让
-引擎宕机。**PDP 施加的每一项收紧都被审计。**
+**PDP 配置无效时，服务器会拒绝启动**并记录原因：
+它绝不会在缺少所配置策略引擎的情况下运行。**PDP 施加的每一项收紧都被审计。**
 
 ## 界面告诉你应据以行动的内容
 
@@ -186,7 +187,7 @@ curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?forma
 permitted-vs-observed 结果。它属于 Olivares AI Engineer。[第一个小时的教程](/zh/tutorials/zero-to-graph/)的最后一节
 演示如何在带 Engineer 许可证的服务器上读取它；access map 模块界面与其他一切一样，
 受同样的 deny-by-default RBAC、租户范围限定和逐次读取审计的约束，
-这也是读取它属于 editor 及以上操作的原因。
+这也是读取它属于 admin 及以上操作（其漂移属于 editor 及以上）的原因。
 
 ## 接下来去哪里
 

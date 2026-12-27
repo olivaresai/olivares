@@ -132,6 +132,9 @@ export const PLACES: readonly Place[] = [
       'sandbox',
       'voice',
       'sourceDiff',
+      // Recurring session schedules (Engineer): the person's own, every person's for an
+      // administrator, each with the reason its last start was refused.
+      'sessionSchedules',
       'session-viewer',
     ],
   },
@@ -375,9 +378,12 @@ export function businessRows(
     path: string
     readsBelow?: boolean
     listedBelow?: boolean
+    yieldsTo?: string
   }) => {
     if (!v.minEdition || v.id === viewId || seen.has(v.id)) return
     seen.add(v.id)
+    // The page it yields to has the row, and opens on this one there (useStandIn).
+    if (v.yieldsTo && navViewById(v.yieldsTo)) return
     const row = { id: v.id, minEdition: v.minEdition, path: v.path }
     if (
       !closed({
@@ -433,9 +439,10 @@ export const useViewOpens = useOpensAtEdition
 
 /**
  * The page that stands in for a view, at its address and in its place: the one that yields
- * its address to it (registry YIELDED_VIEWS), where the edition held here has answered and
- * does not open the view, with its module as it is (the route gate's own question). A
- * Community page is never refused by edition: Security opens on Posture in every console.
+ * to it (registry YIELDED_VIEWS), where the edition held here has answered and does not open
+ * the view, with its module as it is (the route gate's own question). Security opens on
+ * Posture in every console, which no edition refuses, and Cost & FinOps on the budgets that
+ * stay stored.
  * Before that answer, and wherever the view opens, the view answers for itself.
  */
 export function useStandIn(): (view: FeatureView) => FeatureView | undefined {
@@ -552,8 +559,7 @@ function leadOf(place: Place, gate: ViewGate): FeatureView | undefined {
 
 /** Whether two views answer one address: the same view, or a view and the page that
  * yields its address to it. */
-const sameAddress = (a: FeatureView, b: FeatureView) =>
-  a.id === b.id || a.yieldsTo === b.id || b.yieldsTo === a.id
+const sameAddress = (a: FeatureView, b: FeatureView) => a.path === b.path
 
 /** The place a view is the lead page of, for a person the gate describes, or null. The page
  * that stands in for it leads that place in its stead. */

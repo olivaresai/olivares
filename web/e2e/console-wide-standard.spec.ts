@@ -471,6 +471,7 @@ test.describe('the console-wide standard', () => {
     // 58 hand-rolled tables carried FIVE header densities and two header treatments
     // beside `DataTable`'s own. `StaticTable` keeps the grid's decisions, so the two
     // tables on one screen are the same table. Only a browser can say what was painted.
+    test.slow()
     await signIn(page)
     // Administration opens on Access, which holds no table: its tabs that list (scopes,
     // connectors, bindings) are StaticTables, as the ledger's entries are. The first of them
@@ -483,20 +484,25 @@ test.describe('the console-wide standard', () => {
       '/audit',
     ]) {
       await page.goto(path)
-      await page
-        .waitForLoadState('networkidle', { timeout: 5_000 })
-        .catch(() => {})
-      painted = await page.evaluate(() => {
-        const heads = [
-          ...document.querySelectorAll('#main-content table thead th'),
-        ].filter((el) => !el.closest('[role="grid"]'))
-        if (heads.length === 0) return null
-        const read = (el: Element) => {
-          const s = getComputedStyle(el)
-          return `${s.paddingLeft}|${s.paddingRight}|${s.textTransform}|${s.fontSize}`
-        }
-        return [...new Set(heads.map(read))]
-      })
+      // The header itself is awaited: a quiet network does not say that the rows are drawn.
+      painted = await page
+        .waitForFunction(
+          () => {
+            const heads = [
+              ...document.querySelectorAll('#main-content table thead th'),
+            ].filter((el) => !el.closest('[role="grid"]'))
+            if (heads.length === 0) return null
+            const read = (el: Element) => {
+              const s = getComputedStyle(el)
+              return `${s.paddingLeft}|${s.paddingRight}|${s.textTransform}|${s.fontSize}`
+            }
+            return [...new Set(heads.map(read))]
+          },
+          undefined,
+          { timeout: path === '/audit' ? 15_000 : 5_000 },
+        )
+        .then((found) => found.jsonValue())
+        .catch(() => null)
       if (painted) break
     }
     expect(painted, 'the screen painted a table header at all').not.toBeNull()

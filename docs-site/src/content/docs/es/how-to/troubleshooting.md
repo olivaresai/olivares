@@ -24,6 +24,8 @@ usuarios, así que no es una vía de toma de control. El motor imprime un token 
 no es un log que leen otras cuentas: en una terminal, o en el log del contenedor en
 Docker/Kubernetes. Bajo systemd su salida es el journal, que leen los grupos `adm` y `wheel`; ahí
 no imprime ninguno y su panel de primer arranque nombra el comando de arriba.
+Para elegir tú el token, consulta
+[Elegir el token de configuración](/es/how-to/docker-deployment/#elegir-el-token-de-configuración).
 
 ### El setup responde `setup_token_unreadable` (HTTP 503)
 
@@ -44,6 +46,23 @@ sudo olivares first-boot --data-dir /var/lib/olivares --new-token
 Ya existen usuarios en ese directorio de datos — no estás en el primer arranque.
 O inicias sesión con el administrador existente o, para un arranque genuinamente
 nuevo, usa un `--data-dir` nuevo.
+
+### El inicio de sesión dice que el servidor no confía en el proxy inverso
+
+El proxy se conecta desde una dirección que el servidor no conoce, así que el servidor no puede
+confirmar que la petición viene de su propia consola. El log del servidor nombra la dirección en la
+línea que empieza por `refused a request of this server's console`. Si esa dirección es la de tu
+proxy, añádela a `OLIVARES_LOGIN_TRUSTED_PROXIES` (por ejemplo `127.0.0.1/32`) y reinicia el servidor.
+
+Si la página dice que el proxy no transmitió la dirección que abrió el navegador, configura el proxy
+para que la envíe en `X-Forwarded-Proto` y `X-Forwarded-Host`, como en
+[Detrás de un proxy inverso](/es/how-to/change-port-and-certificate/#detrás-de-un-proxy-inverso).
+
+### En un contenedor, un terminal o una sesión de herramienta no arranca
+
+El contenedor se inició sin una opción que una sesión necesita. El rechazo la nombra, y
+[Si los terminales y las sesiones de herramientas no arrancan](/es/how-to/docker-deployment/#si-los-terminales-y-las-sesiones-de-herramientas-no-arrancan)
+dice qué cambiar.
 
 ### El motor advierte sobre claves en el primer arranque
 

@@ -7,9 +7,10 @@ package sessions
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
+	"unicode"
 
+	"github.com/olivaresai/olivares/core/hostcmd"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -34,25 +35,31 @@ const namedHomesEquivalent = "/var/lib/olivares/named-homes"
 // shell and escaped as the regular expression semanage takes.
 func HomeLabelCommand(home string) string {
 	return fmt.Sprintf("sudo semanage fcontext -a -t %s %s && sudo restorecon -RF %s",
-		NamedHomeSELinuxType, shellQuote(regexp.QuoteMeta(home)+"(/.*)?"), shellQuote(home))
+		NamedHomeSELinuxType, shellQuote(hostcmd.FileContextRule(home)), shellQuote(home))
 }
 
 // SharedHomeLabelCommand is the one command line that labels a shared profile's HOME as a folder under the data
 // directory, persistently: a local equivalence rule (semanage takes the path itself, not a regular expression), then
 // restorecon, which gives the HOME the data directory's type and what the engine made in it the types the policy gives
-// a persons folder. It is run by root.
+// a persons folder. It is run by root. It is empty for a path with white space: SELinux separates the two paths of an
+// equivalence rule by it, so no such rule can name that HOME.
 func SharedHomeLabelCommand(home string) string {
+	if strings.ContainsFunc(home, unicode.IsSpace) {
+		return ""
+	}
 	return fmt.Sprintf("sudo semanage fcontext -a -e %s %s && sudo restorecon -RF %s",
 		namedHomesEquivalent, shellQuote(home), shellQuote(home))
 }
 
 // NamedHomeLabel is a provider profile whose named HOME's SELinux type refuses its sessions, and the command that
-// labels it.
+// labels it, empty when no command can (SharedHomeLabelCommand) and when the HOME belongs to another service or to the
+// system (Taken), a person's own home directory among them: its label is not to change.
 type NamedHomeLabel struct {
 	Tenant  model.TenantID
 	Profile string
 	Home    string
 	Type    string
+	Taken   bool
 	Command string
 }
 
@@ -83,6 +90,21 @@ func (m *Module) namedHomeRefusedType(prof ProviderProfile) (typ string, shared 
 	return parts[2], shared
 }
 
+// namedHomeLabel is what doctor says of prof, whose HOME's type typ refuses its sessions. A HOME of one of the
+// product's own types has the type of the other kind of profile, and changes to this one's.
+func namedHomeLabel(tenant model.TenantID, prof ProviderProfile, typ string, shared bool) NamedHomeLabel {
+	l := NamedHomeLabel{Tenant: tenant, Profile: prof.Ref, Home: prof.UserHome, Type: typ,
+		Taken: !hostcmd.FolderFree(prof.UserHome, typ) && typ != NamedHomeSELinuxType && typ != SharedNamedHomeSELinuxType && typ != FolderSELinuxType}
+	switch {
+	case l.Taken:
+	case shared:
+		l.Command = SharedHomeLabelCommand(prof.UserHome)
+	default:
+		l.Command = HomeLabelCommand(prof.UserHome)
+	}
+	return l
+}
+
 // NamedHomesSELinuxRefused lists, for tenants, each provider profile of this engine's environment whose HOME an
 // administrator named and whose SELinux type refuses its sessions, with the command that labels it: olivares doctor
 // names them. It reads the labels as they are; it does not ask whether SELinux enforces.
@@ -101,12 +123,7 @@ func (m *Module) NamedHomesSELinuxRefused(ctx context.Context, tenants []model.T
 			}
 			for _, prof := range profiles {
 				if typ, shared := m.namedHomeRefusedType(prof); typ != "" {
-					command := HomeLabelCommand(prof.UserHome)
-					if shared {
-						command = SharedHomeLabelCommand(prof.UserHome)
-					}
-					out = append(out, NamedHomeLabel{Tenant: tenant, Profile: prof.Ref, Home: prof.UserHome, Type: typ,
-						Command: command})
+					out = append(out, namedHomeLabel(tenant, prof, typ, shared))
 				}
 			}
 			if !page.HasMore || page.Cursor == "" {

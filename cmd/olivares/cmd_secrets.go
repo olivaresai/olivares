@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -20,10 +22,9 @@ import (
 // The `olivares secrets` command: offline CRUD over the runtime secret store
 // (the sealed secrets an operator references from connector configs as
 // `store:<name>`). It opens the same store and engine-held sealer the running
-// engine uses, so a secret stored here resolves at the next Open. On SQLite the
-// engine is single-writer, so run these against a STOPPED engine (or manage
-// secrets live through the console/API while it runs); on Postgres they are safe
-// alongside a running engine.
+// engine uses, so a secret stored here resolves at the next Open. The store has one
+// writer, so run these against a STOPPED engine (or manage secrets live through the
+// console/API while it runs).
 func newSecretsCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
@@ -36,7 +37,10 @@ func newSecretsCmd() *cobra.Command {
 			"notify destination, identity provider or agent config then carries the reference\n" +
 			"store:<name> (or db:<name>), which the engine resolves to the live value at Open.\n" +
 			"These secrets are deployment-wide. An MCP server reads only its organization's\n" +
-			"secrets: store those with olivares mcp secret <name> --value-file <file>.",
+			"secrets: store those with olivares mcp secret <name> --value-file <file>. So does a\n" +
+			"session: enter an env/<name> secret with olivares secrets grants register --value-file.\n" +
+			"Stop the engine before put, rotate or rm, or manage secrets in the console while it runs:\n" +
+			"on PostgreSQL a change beside a running engine is refused with exit code 5.",
 	}
 	addTextJSONFormatFlag(root)
 	root.AddCommand(secretsListCmd(), secretsPutCmd(), secretsRotateCmd(), secretsRemoveCmd(), newSecretsGrantsCmd())
@@ -149,7 +153,9 @@ func secretsPutCmd() *cobra.Command {
 		Use:         "put",
 		Short:       "Create or update a secret (seals the value at rest)",
 		Long: "Provide the value with --value, --value-file <path>, or --value-file - (stdin).\n" +
-			"On an existing secret, an empty value keeps the stored value (edit --description only).",
+			"On an existing secret, an empty value keeps the stored value (edit --description only).\n" +
+			"A new env/<name> is refused: sessions read those from the organization's store, which\n" +
+			"olivares secrets grants register --value-file and the console write.",
 		Example: `  # Store a secret from a file (keeps it out of shell history)
   olivares secrets put --name vault/token --value-file /run/secrets/vault-token --actor ops-oncall --reason onboarding
 
@@ -176,6 +182,9 @@ func secretsPutCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := refuseNewSessionSecret(cmd.Context(), eng.secretStore, name); err != nil {
+				return err
+			}
 			view, err := eng.secretStore.Put(cmd.Context(), op, auth.GlobalSecretScope, name, val, description)
 			if err != nil {
 				return err
@@ -187,7 +196,7 @@ func secretsPutCmd() *cobra.Command {
 			}, res)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&name, "name", "", "secret name (referenced as store:<name>)")
 	cmd.Flags().StringVar(&value, "value", "", "secret value (prefer --value-file to keep it out of shell history)")
@@ -195,6 +204,23 @@ func secretsPutCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "optional non-secret note")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
+}
+
+// refuseNewSessionSecret refuses to start an env/ secret in the deployment's store, as the
+// console's route does (handlePutSecret): sessions read those names only in their
+// organization's store, so the person would be told it is stored and find it missing. One
+// that is already here still updates, for the configuration that names it.
+func refuseNewSessionSecret(ctx context.Context, secrets *auth.SecretStore, name string) error {
+	name = strings.TrimSpace(name)
+	if !strings.HasPrefix(name, "env/") {
+		return nil
+	}
+	if _, found, err := secrets.Get(ctx, auth.GlobalSecretScope, name); err != nil || found {
+		return err
+	}
+	return sentence(exitcode.Usage, "Nothing was stored: %s is a secret that agents use, which belongs in the organization's store, and this command writes the deployment's. "+
+		"Enter it in the console (Administration › Secrets), or in Olivares AI Engineer with: "+
+		"olivares secrets grants register %s --env <VARIABLE> --host https://<host> --value-file <file>", termSafe(name), shellWord(name))
 }
 
 func secretsRotateCmd() *cobra.Command {
@@ -246,7 +272,7 @@ func secretsRotateCmd() *cobra.Command {
 			}, res)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&name, "name", "", "secret name")
 	cmd.Flags().StringVar(&value, "value", "", "new secret value (prefer --value-file)")
@@ -303,7 +329,7 @@ func secretsRemoveCmd() *cobra.Command {
 			}, res)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&name, "name", "", "secret name")
 	addYesFlag(cmd, &yes)

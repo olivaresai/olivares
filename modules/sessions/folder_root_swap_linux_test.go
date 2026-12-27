@@ -8,6 +8,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -158,6 +159,58 @@ func TestFolderRootSwapRaceIsNotWon(t *testing.T) {
 	if wins > 0 {
 		t.Errorf("a rename loop on folder b's root won the window between the use check and the listing after %d tries: %s", tries, first)
 	}
+}
+
+// Whatever a rename loop does, a folder's root is held only when it is the folder at that name,
+// never what a link put there leads to; and a path that runs through a link never is.
+func TestAFolderRootIsNeverHeldThroughALink(t *testing.T) {
+	t.Parallel()
+	root := mustEval(t, t.TempDir())
+	b, link, other := filepath.Join(root, "b"), filepath.Join(root, "b.link"), filepath.Join(root, "other")
+	for _, dir := range []string{b, other} {
+		mustNoErr(t, os.Mkdir(dir, 0o700))
+	}
+	mustNoErr(t, os.Symlink(other, link))
+	want, err := os.Stat(b)
+	mustNoErr(t, err)
+	dir, err := os.Open(other)
+	mustNoErr(t, err)
+	defer dir.Close()
+	if err := dirIs(dir, other); err != nil {
+		t.Errorf("the folder at its own name: %v", err)
+	}
+	if err := dirIs(dir, link); !errors.Is(err, errRootChanged) {
+		t.Errorf("the folder at a link's name: %v, want errRootChanged", err)
+	}
+
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = unix.Renameat2(unix.AT_FDCWD, b, unix.AT_FDCWD, link, unix.RENAME_EXCHANGE)
+			}
+		}
+	}()
+	held, refused := 0, 0
+	for deadline := time.Now().Add(10 * time.Second); held+refused < 50000 && time.Now().Before(deadline) && !t.Failed(); {
+		root, err := openRoot(b)
+		if err != nil {
+			refused++
+			continue
+		}
+		held++
+		if got, err := root.Stat("."); err != nil || !os.SameFile(got, want) {
+			t.Errorf("after %d tries the root held at b is %v, %v: not b", held+refused, got, err)
+		}
+		_ = root.Close()
+	}
+	close(stop)
+	<-done
+	t.Logf("held %d, refused %d", held, refused)
 }
 
 // terminalSwapNode is a folder b outside the data directory, and Ana's terminal home with a

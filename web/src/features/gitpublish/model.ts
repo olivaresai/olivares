@@ -81,8 +81,8 @@ export function sessionTargets(
 
 /** The closed refusal vocabulary the module answers with (errors.go, targets.go,
  * publish.go, changes.go, reconcile.go, routes.go `decode`). Each code has copy under `refusals.<code>`.
- * `secret_detected` is a 403 of a push or pull request whose commit carries what looks like
- * a credential: its copy never names what was found. */
+ * `secret_detected` is a 403 of a push or pull request that would send what looks like a
+ * credential: its copy never shows what was found, only where it is (secretWayOut). */
 export const REFUSAL_CODES = [
   'approval_denied',
   'approval_unavailable',
@@ -181,6 +181,27 @@ export function refusalKey(code: string): string {
   return isKnownRefusal(code) ? `refusals.${code}` : 'refusals.unknown'
 }
 
+/** Where a publication gives what looks like a credential: the file, and the commit when it
+ * is an earlier one, which the push sends too. */
+export interface FoundSecret {
+  path: string
+  commit?: string
+}
+
+/** How to publish without that credential. In the commit itself, amend it; an earlier commit
+ * is rewritten, because the push sends that one too and a later removal leaves it there. */
+export function secretWayOut(
+  secret: FoundSecret,
+  t: TFunction<'gitpublish'>,
+): string {
+  return secret.commit
+    ? t('gitpublish:secret.rewrite', {
+        path: secret.path,
+        commit: secret.commit.slice(0, 12),
+      })
+    : t('gitpublish:secret.amend', { path: secret.path })
+}
+
 /** What one answer to a publication request, reconcile or abandon means. */
 export type PublicationOutcome =
   /** The intent reached a state that needs nothing more from this request. */
@@ -191,7 +212,8 @@ export type PublicationOutcome =
   | { kind: 'rejected'; intent: PublicationIntent }
   /** The engine refused before dispatch, with a code and sometimes the intent it names.
    * A commit_refused names its one cause (`reason`, COMMIT_REFUSED_REASONS) and, where the
-   * cause is Git's or the session's, the engine's words for it (`detail`). */
+   * cause is Git's or the session's, the engine's words for it (`detail`). A secret_detected
+   * says where the credential is (`secret`). */
   | {
       kind: 'refused'
       code: string
@@ -199,6 +221,7 @@ export type PublicationOutcome =
       intentId?: string
       reason?: string
       detail?: string
+      secret?: FoundSecret
     }
   /** No answer arrived. The request may have been recorded: look, do not resend. */
   | { kind: 'unknown' }
@@ -212,6 +235,11 @@ function isIntent(body: unknown): body is PublicationIntent {
     typeof (body as PublicationIntent).id === 'string' &&
     typeof (body as PublicationIntent).state === 'string'
   )
+}
+
+/** The causes of a content_mismatch a person can act on (errors.go `notInFolder`). */
+function isNotInFolderReason(reason: unknown): reason is string {
+  return reason === 'base_not_in_folder' || reason === 'branch_not_in_folder'
 }
 
 /** outcomeOf reads a settled mutation: its data, or the error it failed with. */
@@ -233,7 +261,13 @@ export function outcomeOf(
     }
     const flat =
       typeof body === 'object' && body !== null
-        ? (body as { error?: unknown; intent_id?: unknown; reason?: unknown })
+        ? (body as {
+            error?: unknown
+            intent_id?: unknown
+            reason?: unknown
+            path?: unknown
+            commit?: unknown
+          })
         : {}
     const code = typeof flat.error === 'string' ? flat.error : error.code
     const refused: PublicationOutcome = {
@@ -246,10 +280,17 @@ export function outcomeOf(
     // Nothing to ship because no change of the folder is this session's: said as that.
     if (code === 'nothing_to_ship' && flat.reason === 'nothing_of_this_session')
       refused.reason = flat.reason
+    // The host's branch holds commits the folder lacks: the copy says the way out.
+    if (code === 'content_mismatch' && isNotInFolderReason(flat.reason))
+      refused.reason = flat.reason
     if (code === 'commit_refused' && isCommitRefusedReason(flat.reason)) {
       refused.reason = flat.reason
       if (COMMIT_REFUSED_IN_ENGINE_WORDS.has(flat.reason))
         refused.detail = error.message
+    }
+    if (code === 'secret_detected' && typeof flat.path === 'string') {
+      refused.secret = { path: flat.path }
+      if (typeof flat.commit === 'string') refused.secret.commit = flat.commit
     }
     return refused
   }

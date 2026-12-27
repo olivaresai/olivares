@@ -7,6 +7,8 @@ package api_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -104,6 +106,40 @@ func TestPublicStatus_Unauthenticated(t *testing.T) {
 	}
 }
 
+// What the server watches is listed as a state and its open incidents, without a name, and only
+// when something is watched. It is not the server's own state: a probe of the server stays green
+// while a watched agent is down.
+func TestPublicStatus_ListsWhatTheServerWatchesBesideItsOwnState(t *testing.T) {
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.KnowledgeStatus = stubKnowledgeStatus{status: api.KnowledgeStatus{EmbedderKind: "semantic", RetrievalSemantic: true}}
+		o.StatusComponents = func(context.Context) []api.StatusComponent {
+			return []api.StatusComponent{
+				{Name: "all-down", Subjects: 2, Down: 2, OpenIncidents: 2},
+				{Name: "some-down", Subjects: 3, Down: 1, OpenIncidents: 1},
+				{Name: "slow", Subjects: 1, Degraded: 1, OpenIncidents: 1},
+				{Name: "well", Subjects: 1},
+				{Name: "nothing-watched"},
+			}
+		}
+	})
+	r := h.do("GET", "/status", "", nil, nil)
+	if r.code != http.StatusOK || r.body["status"] != "operational" {
+		t.Fatalf("GET /status = %d %s, want the server operational", r.code, r.raw)
+	}
+	got := map[string]string{}
+	components, _ := r.body["components"].([]any)
+	for _, c := range components {
+		m := c.(map[string]any)
+		if n, watched := m["open_incidents"]; watched {
+			got[m["name"].(string)] = fmt.Sprintf("%v %v", m["status"], n)
+		}
+	}
+	want := map[string]string{"all-down": "outage 2", "some-down": "degraded 1", "slow": "degraded 1", "well": "operational 0"}
+	if !maps.Equal(got, want) {
+		t.Errorf("watched components = %v, want %v", got, want)
+	}
+}
+
 func TestPublicStatus_DegradedWhenConnectorsFail(t *testing.T) {
 	roster := &stubSourceRoster{
 		sources: []api.SourceRosterEntry{
@@ -149,6 +185,40 @@ func TestPublicStatus_OutageWhenAllConnectorsFail(t *testing.T) {
 	connectors := findComponent(r.body, "connectors")
 	if connectors != "outage" {
 		t.Errorf("connectors component = %q, want outage (all enabled connectors failed)", connectors)
+	}
+}
+
+// Several servers of one database share one data directory. The public status has a row for it only
+// while a server has something to say: it waits for the directory, which is a fault, or its own is
+// another one, which is a gap in the installation and leaves the exit code of olivares status at 0.
+func TestPublicStatus_NamesTheDataDirectoryWhenThereIsSomethingToSay(t *testing.T) {
+	var notice api.DataDirectoryNotice
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.KnowledgeStatus = stubKnowledgeStatus{status: api.KnowledgeStatus{
+			EmbedderKind: "semantic", RetrievalSemantic: true, Reason: "embeddings_provider_configured",
+		}}
+		o.DataDirectory = func() api.DataDirectoryNotice { return notice }
+	})
+	for _, tc := range []struct {
+		notice             api.DataDirectoryNotice
+		component, overall string
+	}{
+		{"", "", "operational"},
+		{api.DataDirectoryInUse, "degraded", "degraded"},
+		{api.DataDirectoryUnlocked, "outage", "outage"},
+		{api.DataDirectoryApart, "not_configured", "not_configured"},
+	} {
+		notice = tc.notice
+		r := h.do("GET", "/status", "", nil, nil)
+		if r.code != http.StatusOK {
+			t.Fatalf("GET /status = %d %s", r.code, r.raw)
+		}
+		if got := findComponent(r.body, "data_directory"); got != tc.component {
+			t.Errorf("notice %q: data_directory component = %q, want %q", tc.notice, got, tc.component)
+		}
+		if got, _ := r.body["status"].(string); got != tc.overall {
+			t.Errorf("notice %q: overall status = %q, want %q", tc.notice, got, tc.overall)
+		}
 	}
 }
 

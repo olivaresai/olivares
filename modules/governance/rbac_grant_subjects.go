@@ -24,9 +24,14 @@ type grantRules struct {
 	scopeTrees  []string // tenant, workspace, agent_group, folder
 	expiry      bool     // an end date the caller chooses
 	class       bool     // a scope_class filter
+	// readyRoles are the ready-made roles the edition grants to a person over the whole
+	// organization though it grants no custom role (customRoles false).
+	readyRoles []string //nolint:unused // used by modules/governance/scopedgrant_create.go (//go:build enterprise)
 	// checkScope is an edition's own check of the target inside the transaction (Business:
 	// a vault's folder is granted only through the vault).
 	checkScope func(context.Context, store.Scope, scopeSpec) error //nolint:unused // used by modules/governance/scopedgrant_create.go (//go:build enterprise)
+	// checkRole is an edition's own check of the stored custom role a grant names.
+	checkRole func(customRole) error //nolint:unused // used by modules/governance/scopedgrant_create.go (//go:build enterprise)
 }
 
 // engineerGrantRules: a person, read or work, on one folder, no end date of their choosing.

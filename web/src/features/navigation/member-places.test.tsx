@@ -3,7 +3,8 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE MEMBER'S PORTAL: a person who works in their folders through sessions meets Overview,
-// Sessions, Files and Settings, and no administration page. Nothing here reads a role name:
+// Sessions, Files, their own Usage where the edition has that page, and Settings, and no
+// administration page. Nothing here reads a role name:
 // the projection is `can()` over the permission set whoami reports, through the permission
 // projection the production gate applies to every ordinary view (authorization.ts adds the
 // capability questions and switched-off modules, neither of which a member's places use).
@@ -65,6 +66,11 @@ const MEMBER: Whoami = {
 
 const gate = permissionGate((p) => can(p, { principal: MEMBER, tenant: 't1' }))
 
+// What their own sessions used, where the edition has the page (Engineer): of that place only
+// the page of their own usage. The Community console has no such page.
+const USAGE = isRegistered('usage') ? ['usage'] : []
+const MEMBER_PLACES = ['now', 'sessions', 'files', ...USAGE]
+
 /** The places the ⌘K palette offers pages of. */
 function palettePlaces(listed: ViewGate) {
   const t = i18n.getFixedT('en')
@@ -90,30 +96,23 @@ function gateOf(role: string, permissions: string[]): ViewGate {
 }
 
 describe("a member's portal", () => {
-  it('lists Overview, Sessions and Files, with Settings at the foot', () => {
-    expect(sidebarPlaces(gate).map((p) => p.id)).toEqual([
-      'now',
-      'sessions',
-      'files',
-    ])
+  it('lists Overview, Sessions, Files and their own Usage, with Settings at the foot', () => {
+    expect(sidebarPlaces(gate).map((p) => p.id)).toEqual(MEMBER_PLACES)
     expect(settingsPlace().id).toBe('settings')
   })
 
-  it('offers no page of any other place, and only the workspace in Files', () => {
-    const others = PLACES.filter(
-      (p) => !['now', 'sessions', 'files'].includes(p.id),
-    )
+  it('offers no page of any other place, only the workspace in Files and only their own usage in Usage', () => {
+    const others = PLACES.filter((p) => !MEMBER_PLACES.includes(p.id))
     for (const place of others)
       expect([place.id, placePages(place.id, gate)]).toEqual([place.id, []])
     expect(placePages('files', gate).map((p) => p.id)).toEqual([
       'workspaceDashboard',
     ])
+    expect(placePages('usage', gate).map((p) => p.id)).toEqual(USAGE)
   })
 
   it('keeps People, Tools and Rules out of the palette, while Vault stays under Settings', () => {
-    expect(palettePlaces(gate)).toEqual(
-      new Set(['now', 'sessions', 'files', 'settings']),
-    )
+    expect(palettePlaces(gate)).toEqual(new Set([...MEMBER_PLACES, 'settings']))
     expect(placePages('settings', gate).map((p) => p.id)).toEqual([
       'settings',
       'vault',
@@ -124,7 +123,7 @@ describe("a member's portal", () => {
 // The engine's own member role (core/auth/permission.go memberModulePerms), as whoami reports
 // it: the fixture above, less the message reads, plus the output read, the provider profiles
 // a member launches with and the secrets that agents use granted to them. J6 step 1: with
-// exactly that set, Ana's sidebar holds Overview, Sessions and Files, with Settings at the foot.
+// exactly that set, Ana's sidebar holds the member's places, with Settings at the foot.
 const ENGINE_MEMBER = gateOf('member', [
   'sessions:workspace:read',
   'sessions:workspace:write',
@@ -142,25 +141,20 @@ const ENGINE_MEMBER = gateOf('member', [
 ])
 
 describe("the engine's member role (J6 step 1)", () => {
-  it('lists Overview, Sessions and Files, with Settings at the foot', () => {
-    expect(sidebarPlaces(ENGINE_MEMBER).map((p) => p.id)).toEqual([
-      'now',
-      'sessions',
-      'files',
-    ])
+  it('lists Overview, Sessions, Files and their own Usage, with Settings at the foot', () => {
+    expect(sidebarPlaces(ENGINE_MEMBER).map((p) => p.id)).toEqual(MEMBER_PLACES)
   })
 
   it('offers no page of Tools or of any other place, in the row or the palette', () => {
-    const others = PLACES.filter(
-      (p) => !['now', 'sessions', 'files'].includes(p.id),
-    )
+    const others = PLACES.filter((p) => !MEMBER_PLACES.includes(p.id))
     for (const place of others)
       expect([place.id, placePages(place.id, ENGINE_MEMBER)]).toEqual([
         place.id,
         [],
       ])
+    expect(placePages('usage', ENGINE_MEMBER).map((p) => p.id)).toEqual(USAGE)
     expect(palettePlaces(ENGINE_MEMBER)).toEqual(
-      new Set(['now', 'sessions', 'files', 'settings']),
+      new Set([...MEMBER_PLACES, 'settings']),
     )
     expect(placePages('settings', ENGINE_MEMBER).map((p) => p.id)).toEqual([
       'settings',

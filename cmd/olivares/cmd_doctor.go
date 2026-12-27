@@ -5,6 +5,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -23,6 +25,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +36,7 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/localinstall"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/readyzprobe"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
@@ -148,7 +152,10 @@ type doctorDeps struct {
 	repoGet  func(context.Context, string, string, string, time.Duration) (int, error)
 	// storeKey compares the store key in effect with the check value the store
 	// records (doctorSecretStoreKey). nil means doctor does not ask.
-	storeKey        func(ctx context.Context, dataDir, engine, dsn string, getenv func(string) string) doctorCheck
+	storeKey func(ctx context.Context, dataDir, engine, dsn string, getenv func(string) string) doctorCheck
+	// sealerKeys reports the sealer key files the engine cannot work with, what is sealed under
+	// them and the command that starts over (doctorSealerKeys). nil means doctor does not ask.
+	sealerKeys      func(ctx context.Context, o doctorOptions, getenv func(string) string) doctorCheck
 	folderIntegrity func(context.Context, string) doctorCheck
 	// sharedHomes lists the stored shared provider profiles whose HOME lies in a folder people
 	// work in (doctorSharedHomesInFolders). nil means doctor does not ask.
@@ -156,6 +163,9 @@ type doctorDeps struct {
 	// overlapHomes lists the stored provider profiles whose home lies in, or holds, other people's
 	// homes (doctorHomesOverPeoplesHomes). nil means doctor does not ask.
 	overlapHomes func(context.Context, string) doctorCheck
+	// namedHomes lists the stored provider profiles whose homes someone named by path
+	// (doctorNamedProfileHomes). nil means doctor does not ask.
+	namedHomes func(context.Context, string) doctorCheck
 }
 
 // doctorCommands is the CLOSED SET of external programs `doctor` may run by NAME, and it exists
@@ -192,9 +202,11 @@ func defaultDoctorDeps() doctorDeps {
 
 		toolSignIn:             doctorToolSignIn,
 		storeKey:               doctorSecretStoreKey,
+		sealerKeys:             doctorSealerKeys,
 		folderIntegrity:        doctorFolderIntegrity,
 		sharedHomes:            doctorSharedHomesInFolders,
 		overlapHomes:           doctorHomesOverPeoplesHomes,
+		namedHomes:             doctorNamedProfileHomes,
 		confinement:            confine.Probe,
 		userBusUnhideable:      confine.UserBusUnhideable,
 		executable:             os.Executable,
@@ -356,7 +368,8 @@ func newDoctorCmd() *cobra.Command {
 		Use:         "doctor",
 		Short:       "Check this host's installation and say what to fix",
 		Long: "doctor checks the installed binary and verification anchors, local paths and modes,\n" +
-			"service account and init state, TLS live/ready probes, store status, license, and\n" +
+			"service account and init state, TLS live/ready probes, store status, what the\n" +
+			"server's last check of its database file found, license, and\n" +
 			"optional audit/update checks. It also reports first-hour readiness: whether an\n" +
 			"official coding agent is on PATH, whether the hook PEP env is set, and the next\n" +
 			"first-hour step. Those first-hour checks are optional and never fail a healthy\n" +
@@ -527,10 +540,19 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	ready := doctorProbe(ctx, deps, o, ca, "/readyz", initActive)
 	add(live)
 	add(ready)
-	add(doctorStoreCheck(ctx, deps, o, ca, initActive))
+	store, database := doctorStoreCheck(ctx, deps, o, ca, initActive)
+	if check, ok := doctorDatabaseCheck(deps, o, database); ok {
+		add(check)
+	}
+	add(store)
 	if deps.storeKey != nil {
 		keyCtx, cancel := context.WithTimeout(ctx, o.timeout)
 		add(deps.storeKey(keyCtx, o.dataDir, o.engine, o.dsn, deps.getenv))
+		cancel()
+	}
+	if deps.sealerKeys != nil {
+		keyCtx, cancel := context.WithTimeout(ctx, o.timeout)
+		add(deps.sealerKeys(keyCtx, o, deps.getenv))
 		cancel()
 	}
 	if deps.folderIntegrity != nil {
@@ -548,7 +570,15 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		add(deps.overlapHomes(checkCtx, o.dataDir))
 		cancel()
 	}
+	if deps.namedHomes != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, o.timeout)
+		add(deps.namedHomes(checkCtx, o.dataDir))
+		cancel()
+	}
 	add(doctorLicenseCheck(o.dataDir))
+	if check, ok := doctorLicenseServerCheck(o.dataDir); ok {
+		add(check)
+	}
 	add(doctorLicenseFilesOwnershipCheck(deps, o, accountUID))
 	if check, ok := doctorCommunicationKeyrings(ctx, deps, o, accountUID); ok {
 		add(check)
@@ -567,7 +597,11 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		add(check)
 	}
 	add(doctorBackgroundJobsCheck(ctx, deps, o, ca))
+	if check, ok := doctorSharedDataDirectory(ctx, deps, o, ca); ok {
+		add(check)
+	}
 	add(doctorExposureCheck(ctx, deps, o))
+	add(doctorListenersCheck(deps, o.dataDir))
 	add(doctorHostFirewallCheck(ctx, deps, o))
 	add(doctorAuditCheck(ctx, deps, o))
 	add(doctorPasswordlessCheck(ctx, deps, o))
@@ -630,20 +664,10 @@ func doctorAsRootCommand(named, o doctorOptions, deps doctorDeps) string {
 		{"--unit", o.unit, named.unit != ""},
 	} {
 		if flag.given {
-			command += " " + flag.name + " " + doctorShellWord(flag.value)
+			command += " " + flag.name + " " + shellQuote(flag.value)
 		}
 	}
 	return command
-}
-
-// doctorShellWord is s as one word a POSIX shell reads back unchanged.
-func doctorShellWord(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("/._-+,=@%", r)
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func doctorAutoMode(deps doctorDeps, o doctorOptions, named bool) string {
@@ -831,14 +855,14 @@ func doctorToolHomeCheck(deps doctorDeps, dataDir string) doctorCheck {
 		c.Remediation = "restart the engine, which writes it again"
 		return c
 	}
-	at := found.CheckedAt.Format(time.RFC3339)
+	at := checkedBy(found.Server) + " checked at " + found.CheckedAt.Format(time.RFC3339)
 	switch found.State {
 	case sessions.ToolHomeCheckAsks:
-		c.Status, c.Detail = "pass", "before each session and terminal the engine asks SELinux whether its tool or shell may reach its home (the engine checked at "+at+")"
+		c.Status, c.Detail = "pass", "before each session and terminal the engine asks SELinux whether its tool or shell may reach its home ("+at+")"
 	case sessions.ToolHomeCheckCannotLook:
 		c.Status = "warn"
-		c.Detail = "sessions and terminals start without the check of their home: " + found.Reason + " (the engine checked at " + at + "); SELinux still refuses what its policy refuses"
-		c.Remediation = found.Remedy
+		c.Detail = "sessions and terminals start without the check of their home: " + found.Reason + " (" + at + "); SELinux still refuses what its policy refuses"
+		c.Remediation = stepOn(found.Server, found.Remedy)
 	case sessions.ToolHomeCheckNotApplicable:
 		c.Status, c.Detail = "not_applicable", found.Reason
 	default:
@@ -846,6 +870,31 @@ func doctorToolHomeCheck(deps doctorDeps, dataDir string) doctorCheck {
 		c.Remediation = "restart the engine, which checks when it starts and writes " + record + " again"
 	}
 	return c
+}
+
+// checkedBy names the engine that made a check it recorded in the data directory. Servers that
+// share the directory share its records, so the last one that checked may be another host: then
+// the check says which.
+func checkedBy(server string) string {
+	if checkedHere(server) {
+		return "the engine"
+	}
+	return "the engine on " + server
+}
+
+// stepOn is the step a recorded check asks for, with the host it is for when that is another one.
+func stepOn(server, step string) string {
+	if step == "" || checkedHere(server) {
+		return step
+	}
+	return "on " + server + ": " + step
+}
+
+// checkedHere reports whether a record is this host's, or names no host: an engine before the
+// records named theirs wrote it.
+func checkedHere(server string) bool {
+	here, _ := os.Hostname()
+	return server == "" || server == here
 }
 
 // doctorSessionCeilings reports whether a native session gets its memory and task ceilings,
@@ -871,24 +920,24 @@ func doctorSessionCeilings(deps doctorDeps, dataDir string) doctorCheck {
 		c.Remediation = "restart the engine, which writes it again"
 		return c
 	}
-	at := found.CheckedAt.Format(time.RFC3339)
+	at := checkedBy(found.Server) + " checked at " + found.CheckedAt.Format(time.RFC3339)
 	switch found.State {
 	case sessions.CeilingsApplied:
-		c.Status, c.Detail = "pass", "each session runs in a systemd scope of its own, under its memory and task ceilings (the engine checked at "+at+")"
+		c.Status, c.Detail = "pass", "each session runs in a systemd scope of its own, under its memory and task ceilings ("+at+")"
 	case sessions.CeilingsMissing:
 		c.Status = "fail"
 		if sessions.CeilingsNoSystemd(found.Reason) {
 			c.Status = "warn"
 		}
-		c.Detail = "sessions run without their memory and task ceilings: " + found.Reason + " (the engine checked at " + at + "); one session can take all the memory or fork without bound"
-		c.Remediation = found.Remedy
+		c.Detail = "sessions run without their memory and task ceilings: " + found.Reason + " (" + at + "); one session can take all the memory or fork without bound"
+		c.Remediation = stepOn(found.Server, found.Remedy)
 	case sessions.CeilingsShared:
 		c.Status = "warn"
-		c.Detail = "this engine runs in a container: sessions have no ceilings of their own and share its limits (" + found.Reason + ", checked at " + at + ")"
-		c.Remediation = found.Remedy
+		c.Detail = "this engine runs in a container: sessions have no ceilings of their own and share its limits (" + found.Reason + "; " + at + ")"
+		c.Remediation = stepOn(found.Server, found.Remedy)
 	case sessions.CeilingsOff:
 		c.Status, c.Detail = "warn", "no memory or task ceiling is configured for sessions"
-		c.Remediation = "set OLIVARES_SESSION_MEMORY_MAX and OLIVARES_SESSION_TASKS_MAX, or leave them unset for the defaults"
+		c.Remediation = stepOn(found.Server, "set OLIVARES_SESSION_MEMORY_MAX and OLIVARES_SESSION_TASKS_MAX, or leave them unset for the defaults")
 	default:
 		c.Status, c.Detail = "unknown", "the engine has not checked a session's ceilings yet ("+found.State+")"
 		c.Remediation = "restart the engine, which checks them when it starts and writes " + record + " again"
@@ -966,30 +1015,32 @@ func doctorSessionConfinement(deps doctorDeps, dataDir string) doctorCheck {
 	// person's session from reading another's process arguments and signaling its processes.
 	// It applies from two people on; a server with a single person keeps the host's view of
 	// processes. Doctor does not count the people: it says what each case does here.
+	record := filepath.Join(dataDir, sessions.ProcessViewCheckFile)
+	var engine *sessions.ProcessViewCheck
+	var name string
+	if deps.readFile != nil && dataDir != "" {
+		if raw, err := deps.readFile(record); err == nil {
+			if check, err := sessions.ReadProcessViewCheck(raw); err == nil && !check.CheckedAt.IsZero() {
+				engine = &check
+				name = checkedBy(check.Server)
+			}
+		}
+	}
 	if deps.processViewUnavailable != nil && c.Status == "pass" {
 		const single = "with a single person on this server, sessions, terminals and SFTP see this host's processes, so that person can stop from one a process started in another"
 		const refused = ", so from two people on, sessions, terminals, SFTP, Git commands and MCP servers are refused; "
-		record := filepath.Join(dataDir, sessions.ProcessViewCheckFile)
-		var engine *sessions.ProcessViewCheck
-		if deps.readFile != nil && dataDir != "" {
-			if raw, err := deps.readFile(record); err == nil {
-				if check, err := sessions.ReadProcessViewCheck(raw); err == nil && !check.CheckedAt.IsZero() {
-					engine = &check
-				}
-			}
-		}
 		switch err := deps.processViewUnavailable(); {
 		case engine != nil && engine.Available:
-			c.Detail += "; the engine checked it in its own context (" + engine.Deployment + ", " + engine.CheckedAt.Format(time.RFC3339) + "): from two people on, each session, terminal and SFTP session sees only its own processes; " + single
+			c.Detail += "; " + name + " checked it in its own context (" + engine.Deployment + ", " + engine.CheckedAt.Format(time.RFC3339) + "): from two people on, each session, terminal and SFTP session sees only its own processes; " + single
 			if engine.Exposure != "" {
 				c.Status = "warn"
 				c.Detail += "; " + engine.Exposure
-				c.Remediation = "load the image's session AppArmor profile, /usr/share/olivares/olivares-sessions.conf, and start the container with --security-opt apparmor=olivares-sessions (INSTALL.md shows the commands); a host without AppArmor 4 has no such profile, and SECURITY.md lists what a session reads there"
+				c.Remediation = stepOn(engine.Server, "load the image's session AppArmor profile, /usr/share/olivares/olivares-sessions.conf, and start the container with --security-opt apparmor=olivares-sessions (INSTALL.md shows the commands); a host without AppArmor has no such profile, and SECURITY.md lists what a session reads there")
 			}
 		case engine != nil:
 			c.Status = "warn"
-			c.Detail += "; the engine checked it in its own context (" + engine.Deployment + ", " + engine.CheckedAt.Format(time.RFC3339) + ") and cannot give a confined child a private view of processes (" + engine.Refusal + ")" + refused + single
-			c.Remediation = engine.Remedy
+			c.Detail += "; " + name + " checked it in its own context (" + engine.Deployment + ", " + engine.CheckedAt.Format(time.RFC3339) + ") and cannot give a confined child a private view of processes (" + engine.Refusal + ")" + refused + single
+			c.Remediation = stepOn(engine.Server, engine.Remedy)
 		case err != nil:
 			c.Status = "warn"
 			c.Detail += "; a confined child cannot get a private view of processes (" + err.Error() + ")" + refused + single
@@ -998,6 +1049,32 @@ func doctorSessionConfinement(deps doctorDeps, dataDir string) doctorCheck {
 			// This command could build the view, but it is not under the engine's unit, profile
 			// or policy: it does not say the engine can.
 			c.Detail += "; this command can give a confined child a private view of processes, but it runs outside what confines the engine and the engine has recorded no check of its own in " + record + " (it records one when it starts): start the engine, or run doctor with its --data-dir, to read the engine's answer; " + single
+		}
+	}
+	if engine != nil && engine.SessionMounts != nil && engine.SessionMounts.State != sessions.SessionMountsGiven {
+		mounts := engine.SessionMounts
+		remedy := mounts.Remedy
+		if deps.executable != nil && engine.Deployment != sessions.DeploymentContainer && checkedHere(engine.Server) {
+			if self, err := deps.executable(); err == nil {
+				remedy = cmp.Or(apparmorUsernsRemedy(deps.readFile, self, deps.rootAlone), remedy)
+			}
+		}
+		remedy = stepOn(engine.Server, remedy)
+		if strings.Contains(c.Remediation, remedy) {
+			remedy = c.Remediation
+		} else if c.Remediation != "" {
+			remedy = c.Remediation + "; " + remedy
+		}
+		if mounts.State == sessions.SessionMountsRefused {
+			if c.Status == "pass" {
+				c.Status = "warn"
+			}
+			c.Detail += "; the host of " + name + " (" + engine.Deployment + ") refuses the read-only mounts of a session (" + mounts.Cause + "): with one person on the server sessions start, and Landlock alone keeps them from what they may not write; from two people on they are refused"
+			c.Remediation = remedy
+		} else {
+			c.Status = "fail"
+			c.Detail += "; when it started, " + name + " (" + engine.Deployment + ") could not try the read-only mounts of a session (" + mounts.Cause + "): no session starts until a launch can, and each launch tries again"
+			c.Remediation = remedy
 		}
 	}
 	if deps.tempDirNoExec != nil {
@@ -1874,11 +1951,24 @@ func doctorHTTPGet(ctx context.Context, rawURL, caCert string, timeout time.Dura
 	return resp.StatusCode, body, err
 }
 
+// doctorFenced answers for a request to the engine that air-gap mode refused: doctor could not
+// look, and the engine may be well. A network address the engine listens on has to be in the list.
+func doctorFenced(c *doctorCheck, err error) bool {
+	if !errors.Is(err, airgap.ErrAirgapEgressBlocked) {
+		return false
+	}
+	c.Status, c.Remediation = "unknown", "air-gap mode refused this address; add it to "+airgap.EnvAirgapAllowCIDRs+", then rerun doctor"
+	return true
+}
+
 func doctorProbe(ctx context.Context, deps doctorDeps, o doctorOptions, caCert, path string, initActive bool) doctorCheck {
 	c := doctorCheck{Name: strings.TrimPrefix(path, "/"), Required: true, Detail: o.server + path}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
-	rc, _, err := deps.httpGet(ctx, strings.TrimRight(o.server, "/")+path, caCert, o.timeout)
+	rc, body, err := deps.httpGet(ctx, strings.TrimRight(o.server, "/")+path, caCert, o.timeout)
+	if doctorFenced(&c, err) {
+		return c
+	}
 	if err != nil {
 		if initActive {
 			c.Status, c.Remediation = "fail", "the init manager says active but the TLS endpoint is unreachable; inspect service logs and certificate paths"
@@ -1888,35 +1978,44 @@ func doctorProbe(ctx context.Context, deps doctorDeps, o doctorOptions, caCert, 
 		return c
 	}
 	c.Detail += " status=" + strconv.Itoa(rc)
-	if rc != http.StatusOK {
-		c.Status, c.Remediation = "fail", "inspect service logs; this endpoint must return HTTP 200"
-	} else {
+	switch {
+	case rc == http.StatusOK:
 		c.Status = "pass"
+	case readyzprobe.StandsBy(bytes.NewReader(body)):
+		c.Status = "pass"
+		c.Detail += "; this server stands by, another one on the same database leads"
+	default:
+		c.Status, c.Remediation = "fail", "inspect service logs; this endpoint must return HTTP 200"
 	}
 	return c
 }
 
-func doctorStoreCheck(ctx context.Context, deps doctorDeps, o doctorOptions, caCert string, initActive bool) doctorCheck {
-	c := doctorCheck{Name: "store", Required: true, Detail: o.server + "/status"}
+// doctorStoreCheck reads the engine's store component, and with it what the engine's last check
+// of its database file found (nil when the engine reports none).
+func doctorStoreCheck(ctx context.Context, deps doctorDeps, o doctorOptions, caCert string, initActive bool) (c doctorCheck, database *statusDatabase) {
+	c = doctorCheck{Name: "store", Required: true, Detail: o.server + "/status"}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	rc, body, err := deps.httpGet(ctx, strings.TrimRight(o.server, "/")+"/status", caCert, o.timeout)
+	if doctorFenced(&c, err) {
+		return c, nil
+	}
 	if err != nil {
 		if initActive {
 			c.Status, c.Remediation = "fail", "the active service did not expose a readable public status"
 		} else {
 			c.Status, c.Remediation = "unknown", "start the service, then rerun doctor"
 		}
-		return c
+		return c, nil
 	}
 	if rc != http.StatusOK {
 		c.Status, c.Remediation = "fail", "GET /status must return HTTP 200"
-		return c
+		return c, nil
 	}
 	var status statusResponse
 	if err := json.Unmarshal(body, &status); err != nil {
 		c.Status, c.Remediation = "fail", "the public status response is not valid JSON"
-		return c
+		return c, nil
 	}
 	for _, component := range status.Components {
 		if component.Name != "store" {
@@ -1925,13 +2024,76 @@ func doctorStoreCheck(ctx context.Context, deps doctorDeps, o doctorOptions, caC
 		c.Detail += " status=" + component.Status
 		if component.Status == statusOperational {
 			c.Status = "pass"
-		} else {
-			c.Status, c.Remediation = "fail", "repair the store named by the engine status before admitting traffic"
+			return c, component.Database
 		}
-		return c
+		// A server that stands by does not write, which /status calls degraded. /readyz says whether that is all.
+		if _, ready, err := deps.httpGet(ctx, strings.TrimRight(o.server, "/")+"/readyz", caCert, o.timeout); err == nil && readyzprobe.StandsBy(bytes.NewReader(ready)) {
+			c.Status = "pass"
+			c.Detail += "; this server stands by, and only the one that leads writes"
+			return c, component.Database
+		}
+		c.Status, c.Remediation = "fail", "repair the store named by the engine status before admitting traffic"
+		return c, component.Database
 	}
 	c.Status, c.Remediation = "fail", "the public status omitted its required store component"
-	return c
+	return c, nil
+}
+
+// doctorDatabaseCheck repeats what the running engine's last check of its database file found.
+// Doctor does not read the file: the engine reads it whole, when it starts and once a day, and
+// a second reader of another account could leave files beside it that the engine then refuses.
+// There is no check where the engine reports none: PostgreSQL keeps its own files, and an engine
+// that does not answer is the store check's to say.
+func doctorDatabaseCheck(deps doctorDeps, o doctorOptions, database *statusDatabase) (doctorCheck, bool) {
+	if database == nil {
+		return doctorCheck{}, false
+	}
+	c := doctorCheck{Name: "database", Required: true}
+	file := filepath.Join(o.dataDir, coreStoreFile)
+	if _, err := deps.stat(file); err != nil {
+		file = "the server's database file" // --dsn put it elsewhere
+	}
+	switch database.State {
+	case "intact":
+		c.Status, c.Detail = "pass", "no damage found in "+file+", checked "+database.CheckedAt
+	case "damaged":
+		c.Status, c.Detail = "fail", file+" is damaged: the check of "+database.CheckedAt+" found errors in it, which the server's log lists"
+		c.Remediation = "stop the server, keep a copy of the file (with the -wal and -shm files beside it), and restore the last good backup with " +
+			"`olivares dr restore`. This names the last backup and where its copies are: olivares dr status"
+	default:
+		// No verdict is not a defect: a large file takes minutes to read after a start.
+		c.Status, c.Required = "unknown", false
+		c.Detail = "the server has not read " + file + " to its end since it started"
+		c.Remediation = "run doctor again in some minutes; if it still says this, the server's log says why the file could not be read"
+	}
+	return c, true
+}
+
+// doctorSharedDataDirectory says what the running engine reports about the data directory that the
+// servers of one database share. It is absent while there is nothing to say, which is always so for a
+// server on its own.
+func doctorSharedDataDirectory(ctx context.Context, deps doctorDeps, o doctorOptions, caCert string) (doctorCheck, bool) {
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	rc, body, err := deps.httpGet(ctx, strings.TrimRight(o.server, "/")+"/status", caCert, o.timeout)
+	var status statusResponse
+	if err != nil || rc != http.StatusOK || json.Unmarshal(body, &status) != nil {
+		return doctorCheck{}, false // the store check says so
+	}
+	i := slices.IndexFunc(status.Components, func(c statusComponent) bool { return c.Name == "data_directory" })
+	if i < 0 || status.Components[i].Status == statusOperational {
+		return doctorCheck{}, false
+	}
+	c := doctorCheck{Name: "shared-data-directory", Status: "warn", Required: false, Detail: status.Components[i].Reason,
+		Remediation: "keep one data directory for all servers of the database, and copy into it what the others hold: " + dataDirectoryGuide}
+	switch lock := filepath.Join(o.dataDir, "tool-tmp.lock"); status.Components[i].Status {
+	case statusNotConfigured:
+	case statusOutage:
+		c.Remediation = "make sure that the storage of the data directory answers and that " + lock + " belongs to the user the server runs as"
+	default:
+		c.Remediation = "make sure the server that led before is off; if the storage still keeps its lock, delete " + lock
+	}
+	return c, true
 }
 
 // doctorBackgroundJobsCheck names the background jobs the running engine composes
@@ -1943,6 +2105,9 @@ func doctorBackgroundJobsCheck(ctx context.Context, deps doctorDeps, o doctorOpt
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	rc, body, err := deps.httpGet(ctx, strings.TrimRight(o.server, "/")+"/v1/server-info", caCert, o.timeout)
+	if doctorFenced(&c, err) {
+		return c
+	}
 	if err != nil || rc != http.StatusOK {
 		c.Status, c.Remediation = "unknown", "start the service, then rerun doctor"
 		return c
@@ -1970,7 +2135,7 @@ func doctorBackgroundJobsCheck(ctx context.Context, deps doctorDeps, o doctorOpt
 		guidance = append(guidance, "install the tenant inventory once: olivares db init --superuser-dsn … --data-dir <this data directory>, then restart (deploy/postgres/README.md, \"Jobs that need the tenant inventory\")")
 	}
 	if remedies[api.JobReasonAddonRequiresLicense] {
-		guidance = append(guidance, "install or renew an Identity & Scale license: olivares license install <license file> --data-dir <this data directory>; enable it with olivares enterprise enable identity-scale")
+		guidance = append(guidance, "install or renew an Identity & Scale license (with an activation key: sudo olivares activate; with a license file: olivares license install <license file> --data-dir <this data directory>); enable it with olivares enterprise enable identity-scale")
 	}
 	if remedies[api.JobReasonDirectoryUnavailable] {
 		guidance = append(guidance, "inspect the configured directory source with olivares ldap detail <directory ID>; check its staged generation with olivares ldap check <directory ID> --generation <observed staged generation> --reason <audit reason>, repair its configuration or connection, then run olivares ldap sync <directory ID> --reason <audit reason>")
@@ -2010,6 +2175,18 @@ func doctorLicenseCheck(dataDir string) doctorCheck {
 	}
 	c.Status = "pass"
 	return c
+}
+
+// doctorLicenseServerCheck says that the license was activated on another server, the only one the
+// license service renews it for. It is absent otherwise.
+func doctorLicenseServerCheck(dataDir string) (doctorCheck, bool) {
+	st, ids := activationInForce(dataDir), licenseServerIDs(dataDir)
+	if st == nil || st.Server == "" || len(ids) == 0 || slices.Contains(ids, st.Server) {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{Name: "license-renewal", Status: "warn", Required: false,
+		Detail:      "the license was activated on another server, which renews it while it runs; this server does not renew it",
+		Remediation: otherServerStep}, true
 }
 
 // doctorLicenseFilesOwnershipCheck verifies that existing license and activation lock files in
@@ -2067,7 +2244,7 @@ func doctorLicenseFilesOwnershipCheck(deps doctorDeps, o doctorOptions, accountU
 		}
 		if !info.Mode().IsRegular() {
 			bad = append(bad, fmt.Sprintf("%s (not a regular file: %s)", name, info.Mode()))
-			fixes = append(fixes, fmt.Sprintf("sudo rm -rf %s", path))
+			fixes = append(fixes, fmt.Sprintf("sudo rm -rf %s", shellQuote(path)))
 			continue
 		}
 		gotUID, ok := doctorFileUID(info)
@@ -2088,11 +2265,11 @@ func doctorLicenseFilesOwnershipCheck(deps doctorDeps, o doctorOptions, accountU
 			if wantGID >= 0 {
 				ownerSpec = fmt.Sprintf("%d:%d", wantUID, wantGID)
 			}
-			fix := fmt.Sprintf("sudo chown %s %s", ownerSpec, path)
+			fix := fmt.Sprintf("sudo chown %s %s", ownerSpec, shellQuote(path))
 			if isLock {
-				fix += fmt.Sprintf(" && sudo chmod 0644 %s", path)
+				fix += fmt.Sprintf(" && sudo chmod 0644 %s", shellQuote(path))
 			} else if unreadable {
-				fix += fmt.Sprintf(" && sudo chmod 0600 %s", path)
+				fix += fmt.Sprintf(" && sudo chmod 0600 %s", shellQuote(path))
 			}
 			fixes = append(fixes, fix)
 		}

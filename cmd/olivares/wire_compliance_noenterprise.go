@@ -12,6 +12,9 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // The compliance module (retention, legal holds, erasure with key shred, the frameworks and
@@ -43,6 +46,17 @@ func (s complianceSet) forProfile(moduleProfile) complianceSet { return s }
 
 // useData binds nothing in a Community build.
 func (complianceSet) useData(api.ModuleData) {}
+
+// onHoldLifecycle binds nothing in a Community build: it places no legal hold.
+func (complianceSet) onHoldLifecycle(
+	func(context.Context, model.TenantID, sessions.HoldDetachTarget) (sessions.HoldPlacementOutcome, error),
+	func(model.TenantID) []sessions.NotDetachedFile,
+) {
+}
+
+// useErasedSpace gives nothing to a Community build, which executes no erasure: the replay of a
+// restore has its own (complianceRecords).
+func (complianceSet) useErasedSpace(store.ErasedSpaceReclaimer) {}
 
 // newComplianceModules constructs nothing in a Community build.
 func newComplianceModules(*approvalBridge, holdChecker, *accountEraserAdapter, *erasureTombstoneLog, claudeEraserConfig, claudeFilesConfig, *slog.Logger) (complianceSet, []api.Module) {

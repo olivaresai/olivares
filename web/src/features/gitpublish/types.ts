@@ -233,6 +233,10 @@ export interface ShipResult {
   commit?: string
   committed: boolean
   approval_id?: string
+  /** Where the ship gives what looks like a credential, when it waits because of it; the
+   * commit when it is an earlier one, which the push sends too. */
+  secret_path?: string
+  secret_commit?: string
   push?: PublicationIntent
   pull_request?: PublicationIntent
   pull_request_url?: string

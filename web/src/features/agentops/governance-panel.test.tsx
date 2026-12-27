@@ -101,9 +101,9 @@ describe('GovernancePanel', () => {
     } as never)
 
     renderPanel(baseRun)
-    // PEP provisioned ⇒ governed in line.
+    // The session has a check for its tool calls.
     expect(
-      await screen.findByText(/every tool-call is policed in line/i),
+      await screen.findByText('Each one is checked before it runs'),
     ).toBeInTheDocument()
     // Recording on.
     expect(
@@ -150,19 +150,23 @@ describe('GovernancePanel', () => {
     renderPanel(baseRun)
     // The errored read is surfaced as not-provably-clear — NOT "no active stop".
     await waitFor(() =>
-      expect(screen.getByText(/treated as not-clear/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText('Could not be read, so it may be on'),
+      ).toBeInTheDocument(),
     )
     expect(screen.queryByText(/no active stop/i)).not.toBeInTheDocument()
   })
 
-  it('reports PEP deny-closed when no PEP was provisioned', async () => {
+  it('says every tool call is refused when the session has no check for them', async () => {
     vi.mocked(killswitchApi.state).mockResolvedValue({
       estate_stopped: false,
       active: [],
     })
     renderPanel({ ...baseRun, pep_provisioned: false, approval_ref: undefined })
     expect(
-      await screen.findByText(/every tool-call is denied/i),
+      await screen.findByText(
+        'All refused: this session has no check for them',
+      ),
     ).toBeInTheDocument()
   })
 })

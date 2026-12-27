@@ -286,7 +286,7 @@
     "more": "Mehr",
     "searchCommands": "Suche und Befehle",
     "search": "Suche",
-    "searchGo": "Suchen oder gehen zu…",
+    "searchGo": "Suche, öffnen…",
     "stopAll": "Alle stoppen",
     "workspaceCount": "Arbeitsbereiche: {{count}}",
     "rail": {
@@ -320,9 +320,11 @@
       "checking": "Engine wird geprüft",
       "ready": "Engine bereit",
       "unreachable": "Engine nicht erreichbar",
+      "damaged": "Datenbank beschädigt",
       "offline": "Offline seit {{time}}",
       "line": {
         "unreachable": "Die Engine ist nicht erreichbar. Was auf dem Bildschirm steht, wurde zuvor geladen; Aktionen sind aus, bis sie antwortet.",
+        "damaged": "Die Datenbank des Servers ist beschädigt. Ein Administrator muss den Server anhalten, eine Kopie der Datenbankdatei aufbewahren und die letzte intakte Sicherung wiederherstellen.",
         "offline": "Sie sind offline. Was auf dem Bildschirm steht, wurde zuvor geladen; Aktionen sind aus, bis Sie wieder online sind."
       },
       "actionOff": {

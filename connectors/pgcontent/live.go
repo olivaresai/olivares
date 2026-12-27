@@ -7,14 +7,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
+	"github.com/olivaresai/olivares/connectors/internal/httpx"
 )
 
 // livePageSize is how many document refs one live List/DeltaList page returns.
@@ -28,6 +31,8 @@ const livePageSize = 100
 type liveClient struct {
 	pool *pgxpool.Pool
 	sc   *sourceConfig
+	// capped is set when the last listing stopped at max_rows.
+	capped atomic.Bool
 }
 
 // connString renders the libpq keyword connection string. A supplied dsn (secret)
@@ -146,6 +151,9 @@ func (lc *liveClient) list(ctx context.Context, cursor string) ([]contentsource.
 	if offset >= lc.sc.maxRows {
 		return nil, "", nil
 	}
+	if offset == 0 {
+		lc.capped.Store(false)
+	}
 	limit := livePageSize
 	if offset+limit > lc.sc.maxRows {
 		limit = lc.sc.maxRows - offset
@@ -171,8 +179,12 @@ func (lc *liveClient) list(ctx context.Context, cursor string) ([]contentsource.
 		return nil, "", fmt.Errorf("pgcontent: list: %w", err)
 	}
 	next := ""
-	if len(refs) == limit && offset+limit < lc.sc.maxRows {
+	switch {
+	case len(refs) < limit:
+	case offset+limit < lc.sc.maxRows:
 		next = strconv.Itoa(offset + limit)
+	default:
+		lc.capped.Store(true)
 	}
 	return refs, next, nil
 }
@@ -305,7 +317,7 @@ func stringifyDBValue(v any) string {
 }
 
 // ErrDocumentNotFound is returned by the live Fetch when no row matches the DocID.
-var ErrDocumentNotFound = errors.New("pgcontent: document not found")
+var ErrDocumentNotFound = httpx.Answered(http.StatusNotFound, errors.New("pgcontent: document not found"))
 
 // --- discovery ---------------------------------------------------------------
 

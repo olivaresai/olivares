@@ -32,7 +32,10 @@ import (
 //     the behavior before this policy existed.
 //
 // API tokens never satisfy it: a token carries no human assurance, so every
-// route that refused a token still refuses it under every policy.
+// route that refused a token still refuses it under every policy. The routes that
+// accept a token ask the step-up of people only, and there a token acts with the
+// role it was issued with: the step-up was asked of the person who obtained it
+// (AdministrativeToken).
 const (
 	StepUpNone    = "none"
 	StepUpTOTP    = "totp"
@@ -146,7 +149,7 @@ func stepUpPolicy(ctx context.Context) (policy string, unread bool) {
 // Its answer is a decision of the request, and it files it as every decision does
 // (abandoned.go): made, from memory or from a policy that was read, whatever an earlier
 // decision of the request was left as; or not made, when the strict answer stands in for
-// a policy that could not be read.
+// a policy or a freshness answer that could not be read.
 func StepUpSatisfied(ctx context.Context, p Principal) bool {
 	satisfied, unread := stepUpAnswer(ctx, p)
 	if unread {
@@ -160,10 +163,13 @@ func StepUpSatisfied(ctx context.Context, p Principal) bool {
 }
 
 // stepUpAnswer is StepUpSatisfied's answer, and whether it is the strict one standing in
-// for a policy that could not be read.
+// for a policy, or for the freshness of p's rights data, that could not be read.
 func stepUpAnswer(ctx context.Context, p Principal) (satisfied, unread bool) {
-	if p.Kind != KindUser || p.AAL < AAL1 || p.rightsStale {
+	if p.Kind != KindUser || p.AAL < AAL1 {
 		return false, false
+	}
+	if p.rightsStale != rightsCurrent {
+		return false, p.rightsStale == rightsUnread
 	}
 	if p.AAL >= AAL3 {
 		return true, false

@@ -22,7 +22,8 @@ const engineContinuationMessage = "[Engine restart] Your previous turn was cut w
 	"repeat anything that changes state, then continue the interrupted work."
 
 // approvalCutDetail is added to the reason of a run whose lost process had a tool call
-// waiting on a person's approval (cutRunApprovals): the request is closed, not granted.
+// waiting on a person's approval (cutRunApprovals), and of one the engine's clean stop cut
+// while it waited (cutWaitingApprovals): the request is closed, not granted.
 const approvalCutDetail = "a tool call was waiting for human approval: the request was cut and closed, not approved"
 
 // engineApprovalCutContinuationMessage is the continuation of a turn whose tool call was
@@ -55,6 +56,15 @@ func isEngineContinuation(ctx context.Context) bool {
 // approvalCutKey marks the engine's resume of a run whose cut turn had a tool call
 // waiting on a person's approval (its stopped reason carries approvalCutDetail).
 type approvalCutKey struct{}
+
+// approvalCutNote keeps, in the reason of a run that was resumed, that its cut turn had a
+// tool call waiting on a person's approval, so the session still says it after the resume.
+func approvalCutNote(previousReason string) string {
+	if endedByTheEngine(previousReason) && strings.Contains(previousReason, approvalCutDetail) {
+		return approvalCutDetail
+	}
+	return ""
+}
 
 func withApprovalCut(ctx context.Context, reason string) context.Context {
 	if !strings.Contains(reason, approvalCutDetail) {

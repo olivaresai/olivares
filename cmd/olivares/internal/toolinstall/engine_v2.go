@@ -5,6 +5,7 @@
 package toolinstall
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -439,26 +441,32 @@ func (s stagingAccess) OpenFile(rel string) (*os.File, error) {
 	return s.root.Open(filepath.Join(s.prefix, filepath.FromSlash(rel)))
 }
 
+// InstalledReleases returns the StateInstalled releases for driver under root, the
+// last installed first. It does not execute anything.
+func (e *Engine) InstalledReleases(ctx context.Context, root, driver string) ([]Installed, error) {
+	inv, err := e.list(ctx, root, driver)
+	if err != nil {
+		return nil, err
+	}
+	var releases []Installed
+	for _, in := range inv.Installed {
+		if in.Driver == driver && in.State == StateInstalled {
+			releases = append(releases, in)
+		}
+	}
+	slices.SortStableFunc(releases, func(a, b Installed) int {
+		return cmp.Or(b.InstalledAt.Compare(a.InstalledAt), strings.Compare(b.Version, a.Version))
+	})
+	return releases, nil
+}
+
 // LatestInstalled returns the newest StateInstalled release for driver under
 // root. It is used to pin a session runtime to a managed install. It does not
 // execute anything.
 func (e *Engine) LatestInstalled(ctx context.Context, root, driver string) (Installed, bool, error) {
-	inv, err := e.list(ctx, root, driver)
-	if err != nil {
+	releases, err := e.InstalledReleases(ctx, root, driver)
+	if err != nil || len(releases) == 0 {
 		return Installed{}, false, err
 	}
-	var best *Installed
-	for i := range inv.Installed {
-		in := &inv.Installed[i]
-		if in.Driver != driver || in.State != StateInstalled {
-			continue
-		}
-		if best == nil || in.InstalledAt.After(best.InstalledAt) || (in.InstalledAt.Equal(best.InstalledAt) && in.Version > best.Version) {
-			best = in
-		}
-	}
-	if best == nil {
-		return Installed{}, false, nil
-	}
-	return *best, true, nil
+	return releases[0], true, nil
 }

@@ -78,40 +78,157 @@ to loopback (`--listen 127.0.0.1:8443`) and allow only `443/tcp` externally.
 
 ### Option A: `nftables` (default-deny ingress)
 
+Use this option on a host that runs neither `firewalld` nor `ufw`. If yours runs one of them, use option B or C.
+
+The rules are one table, `inet olivares`, for the connections that come in to the host itself. The rules of Docker, fail2ban and other programs stay as they are, and a connection has to pass all of them.
+
+#### Write the file with your values
+
+Read where your SSH session comes from and the port of the SSH server:
+
+```bash
+echo "$SSH_CONNECTION"
+sudo sshd -T | grep -i '^port '
+```
+
+The first command prints your address, your port, the address of the host and its SSH port. Save the file below as `/etc/nftables.d/olivares.nft` (`sudo mkdir -p /etc/nftables.d` creates the folder) and replace the five values at its top. Your address must be in `admin4` or `admin6`: the table closes SSH to every other address. If your network has no IPv6, leave the two IPv6 values, which are example addresses that nobody has.
+
 ```nft
 #!/usr/sbin/nft -f
-flush ruleset
 
-table inet filter {
+# Replace these five values before you load the file.
+define ssh_port = 22
+define admin4 = { 198.51.100.0/24 }
+define admin6 = { 2001:db8:100::/64 }
+define users4 = { 203.0.113.0/24 }
+define users6 = { 2001:db8:200::/64 }
+
+# Replace this table and no other.
+add table inet olivares
+delete table inet olivares
+
+table inet olivares {
   chain input {
-    type filter hook input priority 0; policy drop;
+    type filter hook input priority filter + 10; policy drop;
 
     iifname "lo" accept
     ct state established,related accept
+
+    # IPv6 does not work without these messages: never limit them.
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, mld-listener-query } accept
     ct state invalid drop
 
-    # SSH from bastion subnet only
-    ip saddr 198.51.100.0/24 tcp dport 22 accept
+    # Answers to a host that gets its address from DHCP
+    udp sport 67 udp dport 68 accept
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 
-    # Olivares AI console/API from LAN or VPN subnet
-    ip saddr 203.0.113.0/24 tcp dport 8443 accept
+    # SSH
+    ip saddr $admin4 tcp dport $ssh_port accept
+    ip6 saddr $admin6 tcp dport $ssh_port accept
 
-    # Optional: Business edge collectors over mTLS
+    # Olivares AI console and API
+    ip saddr $users4 tcp dport 8443 accept
+    ip6 saddr $users6 tcp dport 8443 accept
+
+    # Olivares AI Business: collectors over mTLS
     # ip saddr 192.0.2.0/24 tcp dport 8444 accept
 
-    icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 10/second accept
-    icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } limit rate 10/second accept
-  }
+    # A port that Docker publishes, for clients that come over IPv6
+    # tcp dport 8080 accept
 
-  chain forward {
-    type filter hook forward priority 0; policy drop;
-  }
+    # DNS for Podman networks, DNS and DHCP for libvirt guests
+    # iifname "podman*" meta l4proto { tcp, udp } th dport 53 accept
+    # iifname "virbr*" meta l4proto { tcp, udp } th dport { 53, 67 } accept
 
-  chain output {
-    type filter hook output priority 0; policy accept;
+    # Errors and ping
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
+    icmp type echo-request limit rate 10/second accept
+    icmpv6 type echo-request limit rate 10/second accept
   }
 }
 ```
+
+The table drops every connection that it does not name. For the containers and virtual machines of the host, that includes the ports that Docker publishes when a client comes over IPv6, and the DNS and DHCP that the host gives to Podman networks and libvirt guests. Remove the `#` from the lines that your host needs. It does not limit the ports that containers started by root publish over IPv4: those connections are forwarded and do not come in to the host itself. Publish such a port on `127.0.0.1` or on one address of the host, or limit it in Docker's `DOCKER-USER` chain.
+
+#### Load it with a way back
+
+The first command checks the file, the second one deletes the table five minutes later, and the third one loads it. Each command runs only if the one before it worked:
+
+```bash
+sudo nft -c -f /etc/nftables.d/olivares.nft &&
+  sudo systemd-run --collect --on-active=5min --unit=olivares-nft-undo /usr/sbin/nft delete table inet olivares &&
+  sudo nft -f /etc/nftables.d/olivares.nft
+```
+
+Keep this session open. From your own computer, start a second SSH session (over IPv6 too, if you use it) and open the console. If both work, keep the table:
+
+```bash
+sudo systemctl stop olivares-nft-undo.timer
+```
+
+If they do not work, wait. After about five minutes the table is deleted, and you can correct the file and load it again. Follow the same steps each time you change the file. If the unit below is already enabled, it still says `active` after the table was deleted. `sudo nft list table inet olivares` shows whether the table is loaded.
+
+#### Load it at every start
+
+Save this unit as `/etc/systemd/system/olivares-nft@.service`. It loads and deletes only the table whose name follows the `@`:
+
+```ini
+[Unit]
+Description=Firewall table inet %i
+DefaultDependencies=no
+After=local-fs.target nftables.service ufw.service
+Wants=network-pre.target
+Before=network-pre.target
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+# A restart that systemd refuses as one too many would leave the host without the table.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/%i.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/%i.nft
+# A file with an error keeps the table that is loaded, also on a restart.
+ExecStop=/bin/sh -c '/usr/sbin/nft -c -f /etc/nftables.d/%i.nft && /usr/sbin/nft delete table inet %i'
+
+[Install]
+WantedBy=sysinit.target
+```
+
+Enable it for the table:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now olivares-nft@olivares
+```
+
+Do not enable `nftables.service` for this table. When that service stops or restarts, as in an update of its package, it deletes all the rules on the host, those of Docker included. If it already loads rules of your own, the unit loads this table again after each restart. To remove the table, run `sudo systemctl disable --now olivares-nft@olivares`. If the file has an error, a reload, a restart or a stop of the unit leaves the loaded table as it is. When the host starts, no table is loaded yet, so with an error in the file it starts without this table. Check the file with `sudo nft -c -f /etc/nftables.d/olivares.nft` before you restart the host.
+
+#### Replace the file of an earlier version
+
+Up to version 1.0.5<!-- release-fixed --> the file in this guide began with `flush ruleset`, which deletes the rules of other programs, such as Docker and fail2ban, each time it is loaded. It also accepted SSH only from the example network, so it could close SSH to you. To change to the new file:
+
+1. Load the new table and enable its unit, as above. The old table keeps filtering until step 3. If the host runs `firewalld` or `ufw`, do option B or C in place of this step.
+2. Remove `flush ruleset` and the old table from the old file, which is usually `/etc/nftables.conf` or `/etc/sysconfig/nftables.conf`. If the file has nothing else, run `sudo systemctl disable nftables` without `--now`, because stopping that service deletes all the rules on the host.
+3. Delete the old table by its name: `inet filter` in this guide, and `inet olivares_host`, `inet olivares_sovereign`, `inet olivares_filter` or `inet olivares_mesh` in others. It also closed the ports that your containers publish over IPv4, and the new table does not: limit them first, as described above. Look at it first, because other programs also use the name `inet filter`:
+
+   ```bash
+   sudo nft list table inet filter
+   sudo nft delete table inet filter
+   ```
+
+4. Restart the host. If you cannot do it now, restart the programs whose rules the old file deleted. Restarting Docker also restarts its containers. Leave out the programs that your host does not have:
+
+   ```bash
+   sudo systemctl restart docker
+   sudo systemctl restart firewalld
+   sudo systemctl restart ufw
+   sudo systemctl restart fail2ban
+   ```
+
+   If Docker restarts without the host, its default for forwarded connections stays at `accept`. A restart of the host sets it back to `drop`, unless a file in `/etc/sysctl.d` turns on `net.ipv4.ip_forward`. Restart the host as soon as you can.
 
 ### Option B: `firewalld` (RHEL, AlmaLinux, Rocky Linux)
 
@@ -200,6 +317,9 @@ interrupt active sessions:
 - **RHEL / AlmaLinux / Rocky Linux**: Install `dnf-automatic`, set
   `upgrade_type = security` and `apply_updates = yes` in
   `/etc/dnf/automatic.conf`, and enable `dnf-automatic.timer`.
+
+These settings take the operating system's security updates and no Olivares AI
+release: see [Automatic updates](/how-to/install-from-packages/#automatic-updates).
 
 Verify ownership and permissions on the Olivares AI data directory so only the
 `olivares` service user can read keys and sealed secrets:

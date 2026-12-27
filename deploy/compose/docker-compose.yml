@@ -45,7 +45,7 @@ name: olivares
 services:
   olivares:
     # release
-    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.5}
+    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.6}
     # /release
     # A FIXED NAME, so the documented next step is one argv an operator can type:
     #   docker exec olivares olivares first-boot
@@ -88,6 +88,10 @@ services:
       # The proxies whose X-Forwarded-Host and X-Forwarded-Proto the engine honors
       # (see .env.example). Empty trusts none. Start-time only.
       OLIVARES_LOGIN_TRUSTED_PROXIES: "${OLIVARES_LOGIN_TRUSTED_PROXIES:-}"
+      # The one-time setup token of the first page, chosen by whoever installs this (see
+      # .env.example). Empty: the server makes one and prints it in its log. Read only
+      # while no account exists.
+      OLIVARES_SETUP_TOKEN: "${OLIVARES_SETUP_TOKEN:-}"
       HOME: /var/lib/olivares/home
       # The directory the command above serves, so a bare `olivares first-boot` finds it.
       OLIVARES_DATA_DIR: /var/lib/olivares
@@ -140,7 +144,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-      # AppArmor 4 hosts: load the shipped profile as the README shows before up.
+      # Hosts with AppArmor: load the shipped profile as the README shows before up.
       - apparmor=${OLIVARES_APPARMOR_PROFILE:-docker-default}
       # Docker's default profile plus the user and network namespaces that confine
       # a record-bound Claude Code or Codex session to its provider, the mount

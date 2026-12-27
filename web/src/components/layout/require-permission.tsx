@@ -8,14 +8,20 @@ import { STATE_SENTENCE, STATE_TITLE } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Spinner } from '@/components/ui/spinner'
-import { useRouteAccess } from '@/features/navigation/authorization'
-import { viewLabel } from '@/features/navigation/model'
+import { useMemberApprovals } from '@/features/governance/use-pending-approvals'
+import {
+  useRouteAccess,
+  type RouteAccess,
+} from '@/features/navigation/authorization'
+import { viewDescription, viewLabel } from '@/features/navigation/model'
 import { useViewOpens } from '@/features/navigation/places'
 import { PermittedVisit } from '@/features/navigation/permitted-visit'
 import { PLACED_MODULES } from '@/features/module-spec.gen'
 import type { FeatureView } from '@/features/registry'
 import { useAuth } from '@/lib/auth/context'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { useStoredOnlyView } from '@/features/console/commercial-edition'
+import { StoredOnlyContext } from '@/features/console/stored-only'
 import { cn } from '@/lib/utils'
 import { moduleOfView, useModuleEnabled } from '@/stores/modules'
 import { topBarLabel } from './document-title'
@@ -23,6 +29,7 @@ import { ModuleOffPage } from './module-off-page'
 import { EDITION_SLOTS } from '@/features/edition-slots'
 import { EditionRefusalNote, QueryErrorState } from './query-error-state'
 import { frameFor } from './page-frames'
+import { APPROVALS_SECTION } from './shell-sections'
 import { SystemAdminOnly } from './system-admin-only'
 // ⛔ THE GATE'S SENTENCES ARE FOUNDATION WORDS (`errors:access.*`). Every route renders this
 //    gate, so what it imports is in the startup graph: it used to import the communications
@@ -64,7 +71,11 @@ export function RequirePermission({
 }) {
   const { t } = useTranslation()
   const search = useRouterState({ select: (s) => s.location.searchStr })
-  const access = useRouteAccess(view, search)
+  const route = useRouteAccess(view, search)
+  // The approvals page answers a person of role `member` too: the link that told them their
+  // group is asked opens it (governance-view.tsx shows them the queue alone).
+  const member = useMemberApprovals() && view.id === APPROVALS_SECTION.view
+  const access: RouteAccess = member ? { ...route, kind: 'permitted' } : route
   const moduleOn = useModuleEnabled()(view.permission, view.id)
   const serverInfo = useServerInfo()
   // A view placed above the edition held here (registry `minEdition`, the module spec's for
@@ -82,6 +93,11 @@ export function RequirePermission({
     module && Object.hasOwn(PLACED_MODULES, module)
       ? module
       : view.placedRoute?.capability
+  const lineCapability = capability ?? view.id
+  // It opened below its edition for what it stores: the line stands above the page, and the
+  // page offers its reads and removals only (features/console/stored-only.ts).
+  const storedOnly = useStoredOnlyView()(view)
+  const storedEdition = storedOnly && !edition ? view.minEdition : undefined
   const editionNote =
     view.minEdition && !serverInfo.isSuccess ? (
       serverInfo.isError ? (
@@ -94,7 +110,8 @@ export function RequirePermission({
       )
     ) : edition ? (
       <EditionRefusalNote
-        refusal={{ edition, capability: capability ?? view.id, message: '' }}
+        refusal={{ edition, capability: lineCapability, message: '' }}
+        whole
       />
     ) : null
   // ⛔ ONE POSITION, ALWAYS THE SAME ONE, AND ALWAYS AROUND THE ANSWER THIS GATE ALREADY
@@ -144,13 +161,41 @@ export function RequirePermission({
       <ModuleOffPage view={view} titleHidden={titleHidden} />
     ) : notice ? (
       <>
-        <PageHeader title={label} titleHidden={titleHidden} />
+        <PageHeader
+          title={label}
+          titleHidden={titleHidden}
+          // The line says the edition; the page's own sentence says what that edition adds.
+          description={
+            edition && notice === editionNote
+              ? viewDescription(t, view.id) || undefined
+              : undefined
+          }
+        />
         {notice}
       </>
     ) : (
       <>
-        <ReadOnlyNotice view={view} />
-        {children}
+        {storedEdition ? (
+          <EditionRefusalNote
+            refusal={{
+              edition: storedEdition,
+              capability: lineCapability,
+              message: '',
+            }}
+            readsBelow
+            whole
+            className={cn(
+              'shrink-0',
+              // The work frame carries no padding of its own (page-frames.tsx).
+              frameFor(view.path) === 'work' && 'px-4',
+            )}
+          />
+        ) : member ? null : (
+          <ReadOnlyNotice view={view} />
+        )}
+        <StoredOnlyContext value={storedEdition !== undefined}>
+          {children}
+        </StoredOnlyContext>
         <PermittedVisit id={view.id} />
       </>
     )

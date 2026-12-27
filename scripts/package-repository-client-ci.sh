@@ -20,13 +20,15 @@ repository_url=""
 private_origin=""
 assets=""
 version=""
+previous=""
 evidence_file=""
 staging_id=""
 inside=0
 
 usage() {
-	printf '%s\n' 'usage: package-repository-client-ci.sh --family apt|rpm|apk --image IMAGE (--repository ABS|--repository-url HTTPS) --assets ABS --version MAJOR.MINOR [--evidence-file ABS --staging-id run-N-attempt-N]' \
-		'       package-repository-client-ci.sh --family apt --image IMAGE --private-origin http(s)://PRIVATE-ADDRESS[:PORT] --assets ABS --version MAJOR.MINOR' \
+	printf '%s\n' 'usage: package-repository-client-ci.sh --family apt|rpm|apk --image IMAGE (--repository ABS|--repository-url HTTPS) --assets ABS --version MAJOR.MINOR.PATCH [--previous MAJOR.MINOR.PATCH] [--evidence-file ABS --staging-id run-N-attempt-N]' \
+		'       package-repository-client-ci.sh --family apt --image IMAGE --private-origin http(s)://PRIVATE-ADDRESS[:PORT] --assets ABS --version MAJOR.MINOR.PATCH' \
+		'  --previous: the release the repository keeps beside VERSION (apt and apk): the host also goes back to it and forward again' \
 		'  --private-origin: a test-key staging repository on a 10/8, 172.16/12, 192.168/16, 127/8 or [fd00::/8] address (scripts/lib/private-origin.sh); never published, no evidence'
 }
 
@@ -39,6 +41,7 @@ while [[ "$#" -gt 0 ]]; do
 	--private-origin) private_origin="${2-}"; private_origin_set=1; shift 2 ;;
 	--assets) assets="${2:-}"; shift 2 ;;
 	--version) version="${2:-}"; shift 2 ;;
+	--previous) previous="${2:-}"; shift 2 ;;
 	--evidence-file) evidence_file="${2:-}"; shift 2 ;;
 	--staging-id) staging_id="${2:-}"; shift 2 ;;
 	--inside) inside=1; shift ;;
@@ -49,6 +52,9 @@ done
 
 case "$family" in apt | rpm | apk) ;; *) usage >&2; exit 2 ;; esac
 [[ "$version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { usage >&2; exit 2; }
+if [[ -n "$previous" ]]; then
+	[[ "$family" != rpm ]] && [[ "$previous" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { usage >&2; exit 2; }
+fi
 
 fail() { printf 'package-repository-client: FINDING — %s\n' "$*" >&2; exit 1; }
 blind() { printf 'package-repository-client: COULD NOT LOOK — %s\n' "$*" >&2; exit 2; }
@@ -90,6 +96,7 @@ if [[ "$inside" -eq 0 ]]; then
 	docker_args=(run --rm --pull=always \
 		--env CLIENT_FAMILY="$family" \
 		--env CLIENT_VERSION="$version" \
+		--env CLIENT_PREVIOUS="$previous" \
 		--volume "$assets:/release:ro" \
 		--volume "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd):/tracked-scripts:ro")
 	if [[ -n "$private_origin" ]]; then
@@ -102,7 +109,7 @@ if [[ "$inside" -eq 0 ]]; then
 	docker "${docker_args[@]}" "$image" /bin/sh -eu -c \
 		'if ! command -v bash >/dev/null 2>&1; then apk add --no-cache bash; fi
 		exec bash /tracked-scripts/package-repository-client-ci.sh --inside \
-			--family "$CLIENT_FAMILY" --version "$CLIENT_VERSION"'
+			--family "$CLIENT_FAMILY" --version "$CLIENT_VERSION" --previous "$CLIENT_PREVIOUS"'
 	if [[ -n "$evidence_file" ]]; then
 		printf '%s\n' "$staging_id" >"$evidence_file"
 		chmod 0600 "$evidence_file"
@@ -263,5 +270,32 @@ esac
 [[ -f "$release_asset" ]] || blind "authenticated release asset is absent: $release_asset"
 cmp -s "$downloaded" "$release_asset" || fail 'native client package is not byte-identical to release asset'
 [[ -x /usr/bin/olivares ]] || fail 'native package manager did not install /usr/bin/olivares executable'
+
+# The repository keeps the release before this one: the commands of the upgrade guide go back to it, and a plain upgrade
+# takes this one again.
+installed_is() {
+	local wanted="$1" found
+	case "$family" in
+	apt) found="olivares-$(dpkg-query --show --showformat='${Version}' olivares)" ;;
+	apk) found="$(apk list --installed olivares)"; found="${found%% *}" ;;
+	esac
+	[[ "$found" == "olivares-$wanted" ]] || fail "the host has $found, not olivares $wanted"
+}
+if [[ -n "$previous" ]]; then
+	if [[ "$family" == apt ]]; then
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get -y --no-install-recommends --allow-downgrades install "olivares=$previous"
+		installed_is "$previous"
+		apt-get -y --no-install-recommends install --only-upgrade olivares
+	else
+		apk_name=olivares
+		[[ -z "$repository_url" ]] || apk_name=olivares@olivares
+		apk add "$apk_name=$previous"
+		installed_is "$previous"
+		apk add --upgrade "$apk_name"
+	fi
+	installed_is "$version"
+	printf 'package-repository-client: %s went back from %s to %s and forward again\n' "$family" "$version" "$previous"
+fi
 printf 'package-repository-client: LIVE OK — %s verified signed stable metadata and byte-identical %s\n' \
 	"$family" "${release_asset##*/}"

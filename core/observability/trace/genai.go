@@ -219,7 +219,7 @@ func (t *genAITransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	// Non-Messages request (e.g. the WIF /v1/oauth/token exchange, or any other
 	// Anthropic call): propagate the trace context and pass through, no gen_ai span.
-	if !isAnthropicMessages(req) || !t.p.enabled {
+	if !isAnthropicMessages(req) || !t.p.exporting() {
 		return t.base.RoundTrip(t.p.providerRequest(req.Context(), req))
 	}
 

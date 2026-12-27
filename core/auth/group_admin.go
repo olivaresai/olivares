@@ -78,7 +78,8 @@ var ErrGroupHasNestedGroups = errors.New("auth: other groups are nested under th
 // cannot take such a group over, so removing it is how an organization that
 // turns SCIM on later hands the provider's group to SCIM. The members keep
 // their accounts and memberships and lose at once only what the group gave
-// them. A group another group is nested under is refused
+// them; when that is a role above the actor's, it is not the actor's to take
+// (checkGroupCeiling). A group another group is nested under is refused
 // (ErrGroupHasNestedGroups).
 func (a *Authenticator) DeleteLocalGroup(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID) error {
 	if err := localGroupAdmin(actor, tenant); err != nil {
@@ -93,6 +94,9 @@ func (a *Authenticator) DeleteLocalGroup(ctx context.Context, actor Principal, t
 			if err := checkRoleCeiling(actor, tenant, RoleAdmin); err != nil {
 				return err
 			}
+		}
+		if err := checkGroupCeiling(actor, g, actRemove); err != nil {
+			return err
 		}
 		rows, err := groupMemberRows(ctx, as, g.ID)
 		if err != nil {
@@ -127,7 +131,8 @@ func (a *Authenticator) DeleteLocalGroup(ctx context.Context, actor Principal, t
 // operator group of tenant. Both are idempotent. Only a member of the tenant
 // with no unlifted offboard joins; anyone else is store.ErrNotFound, the answer
 // a missing account gets, so the route probes no foreign ids. Joining a group
-// that maps a role confers that role, so the actor must be able to confer it.
+// that maps a role confers that role, and leaving it takes the role away, so
+// the actor must hold one as high for either (checkGroupCeiling).
 // Every write needs admin authority. Joining also makes the person a subject of
 // the group and of every group it is nested under, and so a holder of every
 // scoped grant whose subject is one of them, delegation included: adminGrant
@@ -142,6 +147,7 @@ func (a *Authenticator) SetLocalGroupMember(ctx context.Context, actor Principal
 		if err := a.localGroupJoinAuthority(ctx, actor, tenant, group, adminGrant); err != nil {
 			return err
 		}
+		defer a.forgetPasskeys(user)
 	}
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if member {
@@ -164,6 +170,9 @@ func (a *Authenticator) SetLocalGroupMember(ctx context.Context, actor Principal
 		if !member {
 			if len(rows) == 0 {
 				return nil
+			}
+			if err := checkGroupCeiling(actor, g, actTakeOut); err != nil {
+				return err
 			}
 			if err := as.GroupMembers().Delete(ctx, rows[0].ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
@@ -189,6 +198,10 @@ func (a *Authenticator) SetLocalGroupMember(ctx context.Context, actor Principal
 		}
 		if g.MappedRole != "" {
 			if err := checkRoleCeiling(actor, g.TargetTenantID, g.MappedRole); err != nil {
+				return err
+			}
+			// A new owner keeps nothing they were given to sign in with and have not made their own.
+			if err := endGivenWaysIn(ctx, as, actor, user, g.TargetTenantID, g.MappedRole); err != nil {
 				return err
 			}
 		}

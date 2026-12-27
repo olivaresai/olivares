@@ -33,6 +33,13 @@ import (
 const intruderArg = "__sandboxrt_proxy_intruder"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == ConfinedGuestArg {
+		if could := overreach(); could != "" {
+			fmt.Fprintln(os.Stderr, "the confined process could "+could)
+			os.Exit(3)
+		}
+		os.Exit(RunConfinedGuest())
+	}
 	if len(os.Args) > 1 && os.Args[1] == confine.HelperArg {
 		os.Exit(confine.RunHelper(os.Args[2:]))
 	}

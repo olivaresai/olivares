@@ -152,7 +152,7 @@ Composition Root sie erneut liest.
 Während Claude Code exportiert und die Quelle deklariert ist, führe eine Claude-Code-Sitzung aus, die
 eine Ressource berührt (eine Datei lesen, einen Befehl ausführen, ein MCP-Tool aufrufen), und schau dann auf die
 Access Map. Das Betrachten des Access Graph ist eine **privilegierte, tenant-begrenzte, auditierte
-Aktion** (Editor-Rolle und höher — niemals der niedrigste Viewer), also verwende ein Token mit der
+Aktion** (Admin-Rolle und höher für den Graphen, Editor-Rolle und höher für den Drift; niemals der niedrigste Viewer), also verwende ein Token mit der
 richtigen Rolle:
 
 - Der Access Graph wird auf der Modul-Route `/v1/m/accessmap/graph` ausgeliefert.

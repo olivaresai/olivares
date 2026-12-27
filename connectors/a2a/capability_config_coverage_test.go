@@ -233,6 +233,41 @@ func TestRequireSecuritySchemeAndCredentialKindCoverage(t *testing.T) {
 	}
 }
 
+// A card that says «HTTP authentication, scheme Bearer» asks for exactly the bearer token
+// a delegation carries. The cards are read from their JSON, as a peer serves them.
+func TestABearerTokenFitsAnHTTPBearerCard(t *testing.T) {
+	for _, tc := range []struct {
+		name, scheme string
+		refused      string // what the refusal names; empty when the token fits
+	}{
+		{name: "v1.0 card", scheme: `{"httpAuthSecurityScheme":{"scheme":"Bearer"}}`},
+		{name: "v1.0 card, another letter case and a token format", scheme: `{"httpAuthSecurityScheme":{"scheme":"bearer","bearerFormat":"JWT"}}`},
+		{name: "v0.x card", scheme: `{"type":"http","scheme":"bearer"}`},
+		{name: "v1.0 card that asks for Basic", scheme: `{"httpAuthSecurityScheme":{"scheme":"Basic"}}`, refused: `[http "Basic"]`},
+		{name: "v0.x card that asks for Digest", scheme: `{"type":"http","scheme":"digest"}`, refused: `[http "digest"]`},
+		{name: "v1.0 card that names no HTTP scheme", scheme: `{"httpAuthSecurityScheme":{}}`, refused: `[http]`},
+		{name: "an API key named bearer", scheme: `{"type":"apiKey","scheme":"bearer"}`, refused: `[apiKey]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			card, err := decodeCardTyped([]byte(`{"name":"billing","securitySchemes":{"main":` + tc.scheme + `}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = requireSecurityScheme(card, "billing", credentialSchemeKind(map[string]string{"Authorization": "Bearer tok"}))
+			if tc.refused == "" {
+				if err != nil {
+					t.Fatalf("a bearer token was refused: %v", err)
+				}
+				return
+			}
+			var refusal *CapabilityError
+			if !errors.As(err, &refusal) || !strings.Contains(refusal.Reason, "incompatible") || !strings.Contains(refusal.Reason, tc.refused) {
+				t.Fatalf("error = %v, want a CapabilityError that names %s", err, tc.refused)
+			}
+		})
+	}
+}
+
 func TestMethodsAndCardHelpersCoverage(t *testing.T) {
 	codeTests := []struct {
 		code int

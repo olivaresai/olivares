@@ -186,7 +186,14 @@ trap 'exit 0' TERM
 sleep 0.3
 sha256sum "$0" > ./started.sha256
 printf '{"type":"system","subtype":"init","session_id":"fixture-session"}\n'
-while IFS= read -r line; do printf '{"type":"assistant","echo":true}\n'; done
+while IFS= read -r line; do
+  case $line in *'"subtype":"initialize"'*)
+    id=${line#*'"request_id":"'}
+    printf '{"type":"control_response","response":{"subtype":"success","request_id":"%%s","response":{"commands":[]}}}\n' "${id%%%%'"'*}"
+    continue;;
+  esac
+  printf '{"type":"assistant","echo":true}\n'
+done
 `, version)
 		f.srv.Publish(t, f.key, version, map[string][]byte{"linux-x64": []byte(body)})
 		f.srv.SetPointer("latest", version)
@@ -206,6 +213,25 @@ while IFS= read -r line; do printf '{"type":"assistant","echo":true}\n'; done
 		browser("pin")
 	} else {
 		call("PUT", agentToolsPath+"/pins", "", map[string]any{"tenant_id": tenant, "driver": "claude", "workspace_ref": ref, "version": "2.1.261"}, 200)
+	}
+	// The organization's own selection, written by the CLI and read back beside the folder's.
+	organization := func(flags ...string) (version any) {
+		t.Helper()
+		cli(append([]string{"tool", "pin", "claude", "--organization"}, flags...)...)
+		for _, row := range call("GET", agentToolsPath+"/pins?tenant_id="+tenant, "", nil, 200)["pins"].([]any) {
+			if pin := row.(map[string]any); pin["organization"] == true {
+				version = pin["version"]
+			} else if pin["workspace_ref"] != ref || pin["version"] != "2.1.261" {
+				t.Fatalf("the organization's selection changed the folder's: %v", pin)
+			}
+		}
+		return version
+	}
+	if got := organization("--version", "2.1.262"); got != "2.1.262" {
+		t.Fatalf("the organization's selection reads %v, want 2.1.262", got)
+	}
+	if got := organization("--clear"); got != nil {
+		t.Fatalf("the organization's selection reads %v after it was cleared", got)
 	}
 	profile, err := sm.CreateProfile(ctx, model.TenantID(tenant), sessions.CreateProfileInput{Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "Journey"})
 	if err != nil {

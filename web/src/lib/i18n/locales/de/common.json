@@ -7,13 +7,17 @@
     "note": {
       "contractName": "Olivares AI Enterprise (nach Vereinbarung)",
       "line": "{{capability}} ist Teil von {{edition}}. Fügen Sie unter <0>Einstellungen > Edition</0> eine Lizenz hinzu oder besuchen Sie <1>{{destination}}</1>.",
+      "lineSeveral": "{{capability}} sind Teil von {{edition}}. Fügen Sie unter <0>Einstellungen > Edition</0> eine Lizenz hinzu oder besuchen Sie <1>{{destination}}</1>.",
       "lineUnnamed": "Dies ist Teil von {{edition}}. Fügen Sie unter <0>Einstellungen > Edition</0> eine Lizenz hinzu oder besuchen Sie <1>{{destination}}</1>.",
       "lineAsk": "{{capability}} ist Teil von {{edition}}. Wenden Sie sich an einen Administrator.",
+      "lineAskSeveral": "{{capability}} sind Teil von {{edition}}. Wenden Sie sich an einen Administrator.",
       "lineUnnamedAsk": "Dies ist Teil von {{edition}}. Wenden Sie sich an einen Administrator.",
       "notActivated": "Diese Lizenz ist gültig, aber auf diesem Server nicht aktiviert. Aktivieren Sie sie hier mit:",
       "notActivatedAsk": "Diese Lizenz ist gültig, aber auf diesem Server nicht aktiviert. Wenden Sie sich an einen Administrator.",
       "readsBelow": "Was bereits gespeichert ist, bleibt lesbar und exportierbar.",
-      "tag": "Teil von {{edition}}"
+      "tag": "Teil von {{edition}}",
+      "lineHeld": "{{capability}}: Teil von {{edition}}. Dieser Server hat {{held}}. Siehe <1>{{destination}}</1>.",
+      "lineUnnamedHeld": "Dies ist Teil von {{edition}}. Dieser Server hat {{held}}. Siehe <1>{{destination}}</1>."
     },
     "capabilities": {
       "connections": "Verbindungen registrieren und gewähren",
@@ -84,6 +88,11 @@
     "learnMore": "Mehr erfahren",
     "openMenu": "Menü öffnen",
     "help": "Dokumentation zu dieser Ansicht öffnen"
+  },
+  "kept": {
+    "unsent": "Ihr Text in diesem Feld wurde nicht gesendet.",
+    "restore": "Wiederherstellen",
+    "discard": "Verwerfen"
   },
   "states": {
     "loading": "Wird geladen…",

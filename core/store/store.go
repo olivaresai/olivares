@@ -375,14 +375,14 @@ type DispositionPreflight interface {
 	CheckReplacement(context.Context, model.Record) error
 }
 
-// DispositionBarrier serializes a destruction outside the core store with
-// preservation-authority changes for the same tenant using the store's tenant
-// disposition lock.
+// DispositionBarrier runs a destruction outside the core store while the rules it asked
+// (tenant's legal holds, a folder's retention period) cannot change.
 //
-// The barrier acquires the tenant's disposition lock, runs check inside a
-// read-only scope pinned to tenant, and runs destroy only if check returns nil.
-// The disposition lock stays held until destroy returns, so no preservation
-// authority record for tenant can commit between check and destroy.
+// The barrier takes the tenant's disposition lock as a destruction does (DispositionLockKey),
+// runs check inside a read-only scope pinned to tenant, and runs destroy only if check returns
+// nil. The lock stays held until destroy returns, so no change of those rules commits between
+// check and destroy. Destructions of one tenant do not exclude each other: what two of them
+// must not do at once to the same thing is their own to order.
 type DispositionBarrier interface {
 	WithDispositionBarrier(
 		ctx context.Context,
@@ -390,4 +390,26 @@ type DispositionBarrier interface {
 		check func(Scope) error,
 		destroy func(context.Context) error,
 	) error
+}
+
+// ErasedSpaceReclaimer is the optional capability of a store that keeps its rows in files of its
+// own. SQLite leaves what a deletion or a change took out of a table in the database file, where
+// anyone who can read the file still reads it, until something writes over it: the erasure of a
+// person is complete only when those bytes are gone too. A store whose server owns the files
+// (PostgreSQL) has nothing to do here, and each method answers nil.
+//
+// Every other use of the store waits while one of them runs, and none may be called while the
+// caller holds a scope of the store.
+type ErasedSpaceReclaimer interface {
+	// ErasedSpaceRoom answers an error that says how much space is missing, and where, when the
+	// file system that holds the store cannot take what ReclaimErasedSpace writes there. It
+	// changes nothing: an erasure asks it before it deletes anything.
+	ErasedSpaceRoom(ctx context.Context) error
+	// ReclaimErasedSpace writes the store's file again from the rows it holds and empties its
+	// write-ahead log, so nothing deleted or changed before the call stays in either.
+	ReclaimErasedSpace(ctx context.Context) error
+	// SettleErasedSpace empties the write-ahead log into the store's file. It is enough for a row
+	// deleted since the last ReclaimErasedSpace: the store clears a deleted row where it lay, and
+	// its earlier image stays only in the log and in the file the log has not reached yet.
+	SettleErasedSpace(ctx context.Context) error
 }

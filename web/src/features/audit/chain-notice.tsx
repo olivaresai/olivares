@@ -35,7 +35,9 @@ export function ChainNotice() {
   if (!report.ok) {
     return (
       <p role="status" data-slot="chain-notice">
-        <StatusChip tone="bad">{t('verify.invalid')}</StatusChip>
+        <StatusChip tone="bad" className="whitespace-normal">
+          {t('verify.invalid')}
+        </StatusChip>
       </p>
     )
   }
@@ -51,7 +53,10 @@ export function ChainNotice() {
         : t('notice.attested', { seq: cps.latest_attested_seq })
   return (
     <p role="status" data-slot="chain-notice">
-      <StatusChip tone="ok">{words}</StatusChip>
+      {/* A sentence, not a state word: it takes a second line on a phone. */}
+      <StatusChip tone="ok" className="whitespace-normal">
+        {words}
+      </StatusChip>
     </p>
   )
 }

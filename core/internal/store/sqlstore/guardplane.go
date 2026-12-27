@@ -601,48 +601,110 @@ func verifyGuardCompletedV7History(
 	dia dialect.Dialect,
 	current guardManifest,
 ) (guardEditionHistory, error) {
-	graph, err := guardEditionGraphFor(current)
+	boot, err := guardEditionCompiled.get(current)
 	if err != nil {
 		return guardEditionHistory{}, err
 	}
-	var attempts []string
-	// The rendered attempts are for a human; `causes` keeps the ERROR VALUES so the
-	// summary below can still be inspected with errors.Is. Rendering a cause with
-	// %v and keeping only the string severs the chain: the prose survives and the
-	// type does not, and a caller can then no longer tell a broken guard chain from
-	// any other reason this lineage walk gave up. The trunk's checkpoint test says
-	// exactly that in its own words — without the named error "this test would pass
-	// without a checkpoint".
-	var causes []error
-	for _, epoch := range graph.epochsDescending() {
+	shapeErr := verifyGuardControlPlaneShape(ctx, q, dia)
+	var (
+		actual  []guardReceipt
+		readErr error
+	)
+	if shapeErr == nil {
+		actual, readErr = readGuardBootstrapReceiptHistory(ctx, q, dia)
+	}
+	if shapeErr != nil || readErr != nil {
+		// Control-plane shape and receipt-ledger reads do not depend on the edition;
+		// evaluate only the newest edition (current) so corrupt rows or DB errors stay
+		// bounded to one compiled graph and preserve transient errors in Unwrap.
+		history, verr := verifyGuardEditionHistory(ctx, q, dia, current)
+		if verr == nil && guardEditionHistoryCompletesV7(history.Kind) {
+			return history, nil
+		}
+		cause := verr
+		if cause == nil {
+			cause = fmt.Errorf("%w: history %q has no completed v7 witness", ErrGuardManifestNoEdge, history.Kind)
+		}
+		return guardEditionHistory{}, formatGuardCompletedV7WalkError(
+			fmt.Sprintf("epoch %d: %v", current.CodeEpoch, cause), 0, []error{cause})
+	}
+	matcher := boot.newActualMatcher(actual)
+	var (
+		matchedAttempt  string
+		fallbackAttempt string
+		newestEpoch     int64
+		hasNewest       bool
+		refusedCount    int
+		causes          []error
+	)
+	// Only the most informative edition's refusal is rendered into Error() (with a
+	// count of other refused compiled editions); `causes` keeps every ERROR VALUE
+	// reachable via guardCompletedV7WalkError.Unwrap without re-rendering them.
+	for _, epoch := range boot.graph.epochsDescending() {
 		if epoch < 2 {
 			// Epoch 1 predates the guard edition edges entirely: it has no v7
 			// witness to complete, and asking for one would report a missing edge
 			// rather than the missing completion this selector is about.
 			continue
 		}
-		node, _ := graph.node(epoch)
+		node, _ := boot.graph.node(epoch)
+		if !hasNewest {
+			newestEpoch = epoch
+			hasNewest = true
+		}
+		fastPath := node.Manifest.Format == guardManifestFormat &&
+			node.Manifest.CodeEpoch <= guardCodeEpoch &&
+			len(missingGuardTablesForEpoch(node.Manifest, node.Manifest.CodeEpoch)) == 0 &&
+			len(boot.parentEpochs(epoch)) > 0
+		matchedReceipts := false
+		if fastPath {
+			matches, merr := boot.matchActualAsRoot(epoch, actual, matcher)
+			if merr == nil && len(matches) == 0 {
+				causes = append(causes, ErrGuardBootstrapReceiptsInvalid)
+				refusedCount++
+				continue
+			}
+			if merr == nil && len(matches) > 0 {
+				matchedReceipts = true
+			}
+		}
 		history, verr := verifyGuardEditionHistory(ctx, q, dia, node.Manifest)
 		if verr == nil && guardEditionHistoryCompletesV7(history.Kind) {
 			return history, nil
 		}
-		if verr != nil {
-			attempts = append(attempts, fmt.Sprintf("epoch %d: %v", epoch, verr))
-			causes = append(causes, verr)
-			continue
+		cause := verr
+		if cause == nil {
+			cause = fmt.Errorf("%w: history %q has no completed v7 witness", ErrGuardManifestNoEdge, history.Kind)
 		}
-		attempts = append(attempts, fmt.Sprintf("epoch %d: history %q has no completed v7 witness",
-			epoch, history.Kind))
+		causes = append(causes, cause)
+		attempt := fmt.Sprintf("epoch %d: %v", node.Manifest.CodeEpoch, cause)
+		if matchedReceipts && matchedAttempt == "" {
+			matchedAttempt = attempt
+		} else if fallbackAttempt == "" {
+			fallbackAttempt = attempt
+		}
+		refusedCount++
 	}
-	summary := fmt.Errorf("%w: tracked core v7 has no completed history in the compiled predecessor lineage (%s)",
-		ErrGuardManifestNoEdge, strings.Join(attempts, "; "))
-	if len(causes) == 0 {
-		return guardEditionHistory{}, summary
+	chosen := matchedAttempt
+	if chosen == "" && hasNewest {
+		diagEpoch := boot.selectGuardMismatchDiagnosticEpoch(actual, newestEpoch)
+		if diffs, derr := boot.mismatchDiagnostic(diagEpoch, actual); derr == nil {
+			diagNode, _ := boot.graph.node(diagEpoch)
+			verr := fmt.Errorf("%w: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
+				ErrGuardBootstrapReceiptsInvalid, strings.Join(diffs, "; "))
+			// Added, never in place of a cause: one of them may be a read that failed in passing.
+			causes = append(causes, verr)
+			chosen = fmt.Sprintf("epoch %d: %v", diagNode.Manifest.CodeEpoch, verr)
+		}
 	}
-	// errors.Join keeps BOTH reachable: ErrGuardManifestNoEdge, which says why the
-	// walk ended, and every cause it met on the way — so the message reads the same
-	// and errors.Is stops lying about what it found.
-	return guardEditionHistory{}, errors.Join(append([]error{summary}, causes...)...)
+	if chosen == "" {
+		chosen = fallbackAttempt
+	}
+	otherRefused := 0
+	if refusedCount > 1 {
+		otherRefused = refusedCount - 1
+	}
+	return guardEditionHistory{}, formatGuardCompletedV7WalkError(chosen, otherRefused, causes)
 }
 
 type guardEditionMigrationAction string
@@ -942,7 +1004,7 @@ func transitionGuardEditionInTx(
 	}
 	if revision != history.Revision || retained != history.Retained {
 		return fmt.Errorf("%w: predecessor inventory changed between classification and transition",
-			ErrGuardManifestNoEdge)
+			ErrGuardHistoryChanged)
 	}
 	target, err := guardBootstrapRollout(current, revision, retained)
 	if err != nil {
@@ -1938,7 +2000,7 @@ func verifyGuardHistoricalGatePath(
 		}
 		gate, gerr := verifyGuardGateTuple(ctx, q, dia, rollout)
 		if gerr != nil {
-			return fmt.Errorf("%w: historical epoch-%d gate is absent or divergent: %v",
+			return fmt.Errorf("%w: historical epoch-%d gate is absent or divergent: %w",
 				ErrGuardManifestNoEdge, manifest.CodeEpoch, gerr)
 		}
 		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, manifest, rollout, gate,
@@ -2055,7 +2117,7 @@ func openOrVerifyGuardRollout(
 		locked.Revision != history.Revision || locked.Retained != history.Retained {
 		return guardRolloutContext{}, gateProjection{}, false, fmt.Errorf(
 			"%w: current guard history changed before pending-opened (history=%s gate=%s)",
-			ErrGuardManifestNoEdge, locked.Kind, locked.GateState)
+			ErrGuardHistoryChanged, locked.Kind, locked.GateState)
 	}
 	if _, err := appendGateEvent(ctx, tx, dia, gateEvent{
 		RolloutID:        rolloutID,
@@ -2548,21 +2610,28 @@ func guardBootstrapReceiptSetDifference(got, want []guardReceipt) string {
 			}
 		}
 		if match < 0 {
-			return fmt.Sprintf("%s has no bootstrap receipt (unit %s) in rollout %s",
-				expected.Key, expected.UnitID, expected.RolloutID)
+			return fmt.Sprintf("%s has no bootstrap receipt in rollout %s",
+				guardReceiptRelationLabel(expected.Key), expected.RolloutID)
 		}
 		if diff := receiptDifference(got[match], expected); diff != "" {
-			return fmt.Sprintf("receipt %s/%s differs: %s", expected.UnitID, expected.Kind, diff)
+			return fmt.Sprintf("receipt %s/%s differs: %s", guardReceiptRelationLabel(expected.Key), expected.Kind, diff)
 		}
 		used[match] = true
 	}
 	for i, receipt := range got {
 		if !used[i] {
 			return fmt.Sprintf("unexpected receipt %s/%s under rollout %s",
-				receipt.UnitID, receipt.Kind, receipt.RolloutID)
+				guardReceiptRelationLabel(receipt.Key), receipt.Kind, receipt.RolloutID)
 		}
 	}
 	return ""
+}
+
+func guardReceiptRelationLabel(k guardKey) string {
+	if k.Relation != "" {
+		return k.Relation
+	}
+	return k.String()
 }
 
 func verifyGuardBootstrapReceiptClaims(receipts []guardReceipt, format int64) error {
@@ -2626,7 +2695,7 @@ func readGuardBootstrapReceiptHistory(ctx context.Context, q guardEditionQuerier
 	rows, err := q.QueryContext(ctx, dia.Rebind("SELECT "+guardReceiptColumns+" FROM "+guardOnly(dia)+guardReceiptsTable+
 		" WHERE receipt_kind = ? ORDER BY rollout_id, event_ordinal"), guardReceiptKindBootstrap)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	defer rows.Close()
 	var out []guardReceipt
@@ -2646,7 +2715,7 @@ func readGuardBootstrapReceiptHistory(ctx context.Context, q guardEditionQuerier
 		out = append(out, receipt)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	return out, nil
 }
@@ -2654,23 +2723,23 @@ func readGuardBootstrapReceiptHistory(ctx context.Context, q guardEditionQuerier
 func verifyGuardReceiptRolloutChains(ctx context.Context, q guardEditionQuerier, dia dialect.Dialect) error {
 	rows, err := q.QueryContext(ctx, "SELECT DISTINCT rollout_id FROM "+guardOnly(dia)+guardReceiptsTable+" ORDER BY rollout_id")
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	var rolloutIDs []string
 	for rows.Next() {
 		var rolloutID string
 		if err := rows.Scan(&rolloutID); err != nil {
 			_ = rows.Close()
-			return fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+			return fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 		}
 		rolloutIDs = append(rolloutIDs, rolloutID)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	if err := rows.Close(); err != nil {
-		return fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	for _, rolloutID := range rolloutIDs {
 		if _, err := guardRolloutReceipts(ctx, q, dia, rolloutID); err != nil {
@@ -2869,7 +2938,7 @@ func readGuardBootstrapReceipts(ctx context.Context, q rowQuerier, dia dialect.D
 	rows, err := q.QueryContext(ctx, dia.Rebind("SELECT "+guardReceiptColumns+" FROM "+guardOnly(dia)+guardReceiptsTable+
 		" WHERE receipt_kind = ? ORDER BY rollout_id, event_ordinal"), guardReceiptKindBootstrap)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	defer rows.Close()
 	out := map[string]guardReceipt{}

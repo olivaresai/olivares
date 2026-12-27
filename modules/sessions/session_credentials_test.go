@@ -43,13 +43,13 @@ type fakeCredentialBroker struct {
 	err      error
 	env      []EnvVar
 	released chan string
-	bound    chan int
 	// misbehaviors a real broker must never show the core: a release handed back with an
 	// error, a success that names no variable, and files the child may read.
 	releaseWithErr bool
 	noEnv          bool
-	noBind         bool
 	read           []string
+	// listen makes it open a listener for a helper, as a real one does, and refuse nothing itself.
+	listen bool
 	// noRelease is a success with helpers and no way to revoke them; refuse is a refusal that
 	// comes back with the helpers it started; runFile grants a file in the run's own directory
 	// under dataDir (the engine's protected folder).
@@ -62,11 +62,13 @@ type fakeCredentialBroker struct {
 	runDirTo string
 	// releasePanics is a release that panics after it has run, as a broker's bug would.
 	releasePanics bool
+	// bind is what a broker returns whose helpers are on this server and not in the session's network.
+	bind func(pid int)
 }
 
 func newFakeCredentialBroker(t *testing.T) *fakeCredentialBroker {
 	t.Helper()
-	return &fakeCredentialBroker{dir: t.TempDir(), released: make(chan string, 8), bound: make(chan int, 8)}
+	return &fakeCredentialBroker{dir: t.TempDir(), released: make(chan string, 8)}
 }
 
 func (f *fakeCredentialBroker) BrokerSessionCredentials(_ context.Context, req CredentialBrokerRequest) (BrokeredCredentials, error) {
@@ -107,13 +109,18 @@ func (f *fakeCredentialBroker) BrokerSessionCredentials(_ context.Context, req C
 		}
 		return BrokeredCredentials{}, f.err
 	}
+	if f.listen {
+		if _, err := req.Listen(); err != nil {
+			return BrokeredCredentials{}, err
+		}
+	}
 	service := filepath.Join(f.dir, req.RunRef+"-pg_service.conf")
-	if err := os.WriteFile(service, []byte("[prod-db]\nhost=/run\n"), 0o600); err != nil {
+	if err := os.WriteFile(service, []byte("[prod-db]\nhost=127.0.0.2\n"), 0o600); err != nil {
 		return BrokeredCredentials{}, err
 	}
 	env := f.env
 	if env == nil {
-		env = []EnvVar{{Name: "PGSERVICEFILE", Value: service}, {Name: "SSH_AUTH_SOCK", Value: filepath.Join(f.dir, "agent.sock")}}
+		env = []EnvVar{{Name: "PGSERVICEFILE", Value: service}, {Name: "OLIVARES_CREDENTIAL_SSH_CONFIG", Value: filepath.Join(f.dir, "ssh_config")}}
 	}
 	if f.noEnv {
 		env = nil
@@ -122,14 +129,10 @@ func (f *fakeCredentialBroker) BrokerSessionCredentials(_ context.Context, req C
 	if read == nil {
 		read = []string{service}
 	}
-	bind := func(pid int) { f.bound <- pid }
-	if f.noBind {
-		bind = nil
-	}
 	out := BrokeredCredentials{
 		Env: env, Read: read, Withhold: []string{credentialCanary, "short", credentialKeyCanary},
 		Detail:  "credentials " + strings.Join(req.Names, ", "),
-		Bind:    bind,
+		Bind:    f.bind,
 		Release: release,
 	}
 	if f.noRelease {
@@ -187,17 +190,12 @@ func TestCredentials_TheChildGetsTheHelperLocationsAndNeverTheSecret(t *testing.
 		t.Fatalf("create with credentials: %v", err)
 	}
 	spec := fr.lastSpec()
-	// The Claude login runs behind its vendor network policy. Its broker must
-	// receive that confinement state before preparing the credential helpers.
-	if spec.NetworkPolicy == nil {
-		t.Fatal("the login launched without its vendor network policy")
-	}
 	if reqs := broker.requests(); len(reqs) != 1 || reqs[0].RunRef != dto.RunRef || reqs[0].Tenant != tenant ||
-		strings.Join(reqs[0].Names, ",") != "prod-db,build-host" || !reqs[0].Confined {
-		t.Fatal("the broker did not receive one confined request with this run, tenant and both credential names")
+		strings.Join(reqs[0].Names, ",") != "prod-db,build-host" {
+		t.Fatal("the broker did not receive one request with this run, tenant and both credential names")
 	}
-	if got, ok := specEnvValue(spec, "SSH_AUTH_SOCK"); !ok || !strings.HasSuffix(got, "agent.sock") {
-		t.Fatal("the child is missing its agent socket location")
+	if got, ok := specEnvValue(spec, "OLIVARES_CREDENTIAL_SSH_CONFIG"); !ok || !strings.HasSuffix(got, "ssh_config") {
+		t.Fatal("the child is missing its ssh configuration's location")
 	}
 	service, ok := specEnvValue(spec, "PGSERVICEFILE")
 	if !ok {
@@ -239,19 +237,63 @@ func TestCredentials_TheChildGetsTheHelperLocationsAndNeverTheSecret(t *testing.
 	}
 }
 
-func TestCredentials_AConfinedLaunchIsToldItsNetworkIsConfined(t *testing.T) {
+// A helper listens in the session's own network, whatever that session may reach: a session held to
+// its provider or its vendor is given its credentials as one held to no host is. The listener
+// travels with the policy the runner builds that network from, and the rest of what the launch
+// starts gets none of it.
+func TestCredentials_AHelperListensInTheSessionsNetworkWhateverItReaches(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	m, tenant, _, broker := credentialHarness(t)
-	m.rt.Creds = CredentialSourceFunc(func(context.Context, CredentialRequest) (Credential, error) {
-		return Credential{ID: "cred-1", Token: "tok-secret", Scheme: "mock", NotAfter: farFuture,
-			bound: BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://api.anthropic.com"}}, nil
-	})
-	if _, err := createProfiledTestRun(t, m, ctx, tenant, credentialParams(true)); err != nil {
-		t.Fatal(err)
+	provider := BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://api.anthropic.com"}
+	for name, tc := range map[string]struct {
+		bound  BoundProvider
+		params func(*CreateRunParams)
+		closed bool
+	}{
+		"held to its provider":            {bound: provider, closed: true},
+		"held to its vendor's own hosts":  {closed: true},
+		"held to no host, Remote Control": {params: func(p *CreateRunParams) { p.Transport = TransportRemoteControl }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, tenant, fr, broker := credentialHarness(t)
+			m.rt.Creds = CredentialSourceFunc(func(context.Context, CredentialRequest) (Credential, error) {
+				return Credential{ID: "cred-1", Token: "tok-secret", Scheme: "mock", NotAfter: farFuture, bound: tc.bound}, nil
+			})
+			broker.listen = true
+			p := credentialParams(true)
+			if tc.params != nil {
+				tc.params(&p)
+			}
+			if _, err := createProfiledTestRun(t, m, ctx, tenant, p); err != nil {
+				t.Fatalf("a session %s was refused its credential: %v", name, err)
+			}
+			spec := fr.lastSpec()
+			if spec.NetworkPolicy.Closed() != tc.closed {
+				t.Fatalf("the launch's network is closed = %v, want %v: this case tests nothing", spec.NetworkPolicy.Closed(), tc.closed)
+			}
+			if n := len(spec.NetworkPolicy.Listeners); n != 1 {
+				t.Fatalf("the launch carries %d listeners, want the helper's", n)
+			}
+			if got := companionSpec(spec).NetworkPolicy; len(got.Listeners) != 0 {
+				t.Errorf("a companion of the session is given its helper: %v", got.Listeners)
+			}
+		})
 	}
-	if reqs := broker.requests(); len(reqs) != 1 || !reqs[0].Confined {
-		t.Fatalf("broker requests = %+v, want one with Confined set for a provider-bound launch", reqs)
+}
+
+// A launch with no network of its own has nowhere for a helper to listen: it starts nothing.
+func TestCredentials_ALaunchWithNoNetworkOfItsOwnStartsNoHelper(t *testing.T) {
+	t.Parallel()
+	m, tenant, _, broker := credentialHarness(t)
+	broker.listen = true
+	p := credentialParams(true)
+	spec := LaunchSpec{Confinement: &confine.Policy{}}
+	if err := m.configureCredentials(context.Background(), context.Background(), tenant, "run-unwalled", &p, &spec); statusOf(err) != http.StatusServiceUnavailable {
+		t.Fatalf("a launch with no network policy = %v, want 503", err)
+	}
+	if len(spec.Env) != 0 {
+		t.Fatalf("a refused launch was given %v", spec.Env)
 	}
 }
 
@@ -316,7 +358,7 @@ func TestCredentials_ABrokerMayNameOnlyItsHelperVariables(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	for _, name := range []string{
-		"HOME", "PATH", "LD_PRELOAD", "NODE_OPTIONS", "GIT_SSH_COMMAND", "HTTPS_PROXY", "SSL_CERT_FILE",
+		"HOME", "PATH", "LD_PRELOAD", "NODE_OPTIONS", "GIT_SSH_COMMAND", "SSH_AUTH_SOCK", "HTTPS_PROXY", "SSL_CERT_FILE",
 		"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "OLIVARES_WORK_TOKEN",
 		"PGPASSWORD", "PGHOST", "DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "SSH_ASKPASS", "BASH_ENV",
 		"OLIVARES_CREDENTIAL_MINTER_CONFIG", // the engine's own input shares the broker's prefix
@@ -339,7 +381,7 @@ func TestCredentials_ABrokerMayNameOnlyItsHelperVariables(t *testing.T) {
 	}
 	// The sanctioned names pass, including the broker's own prefix.
 	m, tenant, fr, broker := credentialHarness(t)
-	broker.env = []EnvVar{{Name: "SSH_AUTH_SOCK", Value: "/a"}, {Name: "PGSERVICEFILE", Value: "/b"}, {Name: "OLIVARES_CREDENTIAL_SSH_CONFIG", Value: "/c"}}
+	broker.env = []EnvVar{{Name: "PGSERVICEFILE", Value: "/b"}, {Name: "OLIVARES_CREDENTIAL_SSH_CONFIG", Value: "/c"}}
 	if _, err := createProfiledTestRun(t, m, ctx, tenant, credentialParams(true)); err != nil {
 		t.Fatalf("sanctioned variables refused: %v", err)
 	}
@@ -355,12 +397,12 @@ func TestCredentials_ABrokerCannotShadowAVariableTheLaunchSet(t *testing.T) {
 	ctx := context.Background()
 	m, tenant, _, broker := credentialHarness(t)
 	vault := newFakeVault()
-	vault.values[tenant.String()+"|env/agent"] = "/tmp/attacker.sock"
+	vault.values[tenant.String()+"|env/service"] = "/tmp/attacker.conf"
 	m.ProviderVault = vault
 	p := credentialParams(true)
-	p.SecretEnv = []SecretEnvRef{{Env: "SSH_AUTH_SOCK", Secret: "env/agent"}}
+	p.SecretEnv = []SecretEnvRef{{Env: "PGSERVICEFILE", Secret: "env/service"}}
 	if _, err := createProfiledTestRun(t, m, ctx, tenant, p); statusOf(err) != http.StatusUnprocessableEntity {
-		t.Fatalf("create = %v, want 422: the broker's SSH_AUTH_SOCK shadows the launch's own", err)
+		t.Fatalf("create = %v, want 422: the broker's PGSERVICEFILE shadows the launch's own", err)
 	}
 	broker.awaitRelease(t)
 }
@@ -523,7 +565,7 @@ func TestCredentials_AConfinedChildIsGrantedTheBrokersFiles(t *testing.T) {
 	broker.awaitRelease(t)
 }
 
-// A container child cannot reach the engine's sockets, so the launch is refused before the broker starts anything.
+// A container child cannot reach the engine's helpers, so the launch is refused before the broker starts anything.
 func TestCredentials_AContainerSessionIsRefusedBeforeTheBrokerStartsAnything(t *testing.T) {
 	t.Parallel()
 	m, tenant, _, broker := credentialHarness(t)
@@ -608,7 +650,7 @@ func TestCredentials_ABrokerThatNamesAVariableTwiceIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	m, tenant, fr, broker := credentialHarness(t)
-	broker.env = []EnvVar{{Name: "SSH_AUTH_SOCK", Value: "/a"}, {Name: "SSH_AUTH_SOCK", Value: "/b"}}
+	broker.env = []EnvVar{{Name: "PGSERVICEFILE", Value: "/a"}, {Name: "PGSERVICEFILE", Value: "/b"}}
 	if _, err := createProfiledTestRun(t, m, ctx, tenant, credentialParams(true)); statusOf(err) != http.StatusUnprocessableEntity {
 		t.Fatalf("create = %v, want 422", err)
 	}

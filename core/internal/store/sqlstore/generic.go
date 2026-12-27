@@ -148,7 +148,7 @@ func (r *genericRepo) insertWithIDAt(
 		if r.scope == nil {
 			return nil, store.ErrInvalidDescriptor
 		}
-		if err := r.scope.lockDispositionAuthority(ctx); err != nil {
+		if err := r.scope.lockDisposition(ctx, dispositionChange); err != nil {
 			return nil, err
 		}
 		if _, err := r.scope.Org(ctx); err != nil {
@@ -290,19 +290,9 @@ func rowLockSuffix(engine store.Engine) string {
 // List returns a page of rows in the pinned tenant matching q.
 func (r *genericRepo) List(ctx context.Context, q model.Query) ([]model.Record, model.Page, error) {
 	cols := r.desc.AllColumns()
-	var where []string
-	args := []any{r.tenant.String()}
-	where = append(where, "tenant_id = ?")
-	if !q.IncludeDeleted && r.desc.SoftDelete {
-		where = append(where, "deleted_at IS NULL")
-	}
-	for _, f := range q.Filters {
-		frag, vals, err := r.filterFragment(f)
-		if err != nil {
-			return nil, model.Page{}, err
-		}
-		where = append(where, frag)
-		args = append(args, vals...)
+	where, args, err := r.whereClause(q.Filters, q.IncludeDeleted)
+	if err != nil {
+		return nil, model.Page{}, err
 	}
 
 	orderBy, customSort, err := r.orderClause(q.Sort)
@@ -658,6 +648,24 @@ func (r *genericRepo) relation() string {
 		return directoryWriterRelation(r.dia, r.desc.Table)
 	}
 	return r.desc.Table
+}
+
+// whereClause renders the predicates of a read of this tenant's rows, to be joined with AND,
+// and their bound values.
+func (r *genericRepo) whereClause(filters []model.Filter, includeDeleted bool) ([]string, []any, error) {
+	where, args := []string{"tenant_id = ?"}, []any{r.tenant.String()}
+	if !includeDeleted && r.desc.SoftDelete {
+		where = append(where, "deleted_at IS NULL")
+	}
+	for _, f := range filters {
+		frag, vals, err := r.filterFragment(f)
+		if err != nil {
+			return nil, nil, err
+		}
+		where = append(where, frag)
+		args = append(args, vals...)
+	}
+	return where, args, nil
 }
 
 // filterFragment renders one validated filter predicate and returns its bound
@@ -1019,20 +1027,21 @@ func (r *genericRepo) checkDisposition(ctx context.Context, id model.ID, next mo
 	default:
 		return store.ErrInvalidDescriptor
 	}
+	mode := dispositionAct
 	if d.Preservation == model.PreservationAuthority {
-		if err := r.scope.lockDispositionAuthority(ctx); err != nil {
-			return err
-		}
-	} else {
-		if err := r.scope.lockDisposition(ctx); err != nil {
-			return err
-		}
+		mode = dispositionChange
+	}
+	if err := r.scope.lockDisposition(ctx, mode); err != nil {
+		return err
 	}
 	old, err := r.get(ctx, id, true)
 	if err != nil {
 		return err
 	}
-	if next != nil && d.Preservation == model.PreservationMaterial && d.PreservesMaterialOnUpdate != nil && d.PreservesMaterialOnUpdate(old, next) {
+	// A hold keeps what is stored. An update that replaces no stored value destroys
+	// nothing, so no hold is asked: what comes after a hold is still recorded.
+	if next != nil && d.Preservation == model.PreservationMaterial &&
+		(len(d.Replaces(old, next)) == 0 || d.PreservesMaterialOnUpdate != nil && d.PreservesMaterialOnUpdate(old, next)) {
 		return nil
 	}
 	policy := r.scope.s.reg.disposition

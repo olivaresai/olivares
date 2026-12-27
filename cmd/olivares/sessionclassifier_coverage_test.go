@@ -49,10 +49,15 @@ func TestSecurityWorkspaceClassifierTable(t *testing.T) {
 		},
 		{
 			name:      "url with embedded credentials maps to secret.credential",
-			text:      "dsn=https://demo:placeholder@example.com/app",
+			text:      "dsn=https://demo:" + "Vq7Zt2Kp9Xw4" + "@example.com/app",
 			wantClass: sensitivity.SecretCredential,
 			wantRule:  "url-userinfo",
 			wantCount: 1,
+		},
+		{
+			name:      "source code that names secrets produces no hits",
+			text:      "password = get_password_from_user()\napi_key = os.environ[\"API_KEY\"]\ndsn = \"postgres://app:${DB_PASS}@db/app\"\n",
+			wantCount: 0,
 		},
 	}
 

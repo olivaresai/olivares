@@ -10,17 +10,31 @@ import (
 	"slices"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // LauncherNow returns p, the principal a session was launched with, holding in tenant the
 // groups its account is in now, read by the rule a target that names people is matched with
 // (MCPGatewayStore.Launcher): a group counts only for a member of tenant, and an excluded
 // account is no member. A grant asked with it after the launch reaches the person through a
-// group only while they are still in it. Everything else of p is kept. A
-// superadmin, or a principal with no account, is returned as it is.
+// group only while they are still in it. A token is in no group, so a session started with
+// one is given nothing through its person's: they bind it instead (RestrictingGroupsIn).
+// Everything else of p is kept. A superadmin, or a principal with no account, is returned
+// as it is.
 func (a *Authenticator) LauncherNow(ctx context.Context, tenant model.TenantID, p Principal) (Principal, error) {
 	if p.UserID.IsZero() || p.Superadmin {
 		return p, nil
+	}
+	if p.Kind == KindToken {
+		var groups map[model.TenantID][]string
+		if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+			var err error
+			groups, _, err = membershipsOf(ctx, as, tenant, p.UserID, p.actAs)
+			return err
+		}); err != nil {
+			return Principal{}, err
+		}
+		return p.withRestrictingGroups(groups), nil
 	}
 	now, err := NewMCPGatewayStore(a.st).Launcher(ctx, tenant, p.UserID)
 	if err != nil {

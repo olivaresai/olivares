@@ -1192,7 +1192,7 @@ func deterministicPrincipalAuthoritySealFixture(t *testing.T) Principal {
 
 func TestPrincipalAuthoritySealGoldenCanonicalOrderAndValidShapeMutations(t *testing.T) {
 	baseline := deterministicPrincipalAuthoritySealFixture(t)
-	const wantGolden = "4067650ec70103668a61039d6b5f6f69c72e0364fb9c8b84006b21053e572a81"
+	const wantGolden = "7650f1fc5f18c5a39aee2f196b5132d1c38658ddabfdbe742757ce06af341f68"
 	if got := hex.EncodeToString(baseline.evidence.seal[:]); got != wantGolden {
 		t.Fatalf("authority seal golden = %s, want %s", got, wantGolden)
 	}
@@ -1284,7 +1284,7 @@ func TestPrincipalAuthoritySealCoversStandingValues(t *testing.T) {
 		t.Fatalf("compute the standing authority seal: %v", err)
 	}
 	standing.evidence.seal = seal
-	const wantGolden = "f61508c24832079b4b5aa54683269cbd127ddab91545566ba60e0a45923c68eb"
+	const wantGolden = "a154be73cc708a99217728cad409c12af274fa13996fe67b75af140344fa963a"
 	if got := hex.EncodeToString(seal[:]); got != wantGolden {
 		t.Fatalf("standing authority seal golden = %s, want %s", got, wantGolden)
 	}
@@ -1314,18 +1314,23 @@ func TestPrincipalAuthoritySealCoversStandingValues(t *testing.T) {
 func TestPrincipalAuthoritySealProtocolInventoryAndSemanticCanonicalization(t *testing.T) {
 	wantPrincipalFields := []string{
 		// PasswordChangeRequired, like Email, is a hot-path gate read from the account
-		// on each request; the closed evidence shape carries it false and v6 encodes neither.
+		// on each request; the closed evidence shape carries it false and v7 encodes neither.
 		"Kind", "UserID", "CredID", "Superadmin", "DisplayName", "Email", "PasswordChangeRequired", "AAL", "AMR",
 		"AgentIdentity", "SessionIdentity", "SessionWorkspaceID", "SessionRunRef", "SessionFence",
-		"grants", "groups", "audiences", "actAs", "confined", "restricted", "askOrigin",
-		"localVia", "localSubject", "localMeta", "localSystem", "credentialRef", "sessionOrigin", "evidence",
+		"grants", "groups", "restricting", "audiences", "actAs", "confined", "restricted", "askOrigin",
+		"localVia", "localSubject", "localMeta", "localSystem", "credentialRef",
+		// scheduleLaunchRun, like sessionOrigin, never enters evidence: the closed shape refuses it.
+		"scheduleLaunchRun", "sessionOrigin", "evidence",
 		// rightsStale is a per-request freshness mark (freshness.go), deliberately
 		// outside the seal preimage: it is derived each request, not standing authority.
 		"rightsStale", "excluded", "suspended", "sessionScope", "floors",
+		// agents is what the path that rebuilds a principal asks the lifecycle about; the
+		// closed evidence shape carries none and v7 encodes none.
+		"agents",
 	}
 	principalType := reflect.TypeOf(Principal{})
 	if principalType.NumField() != len(wantPrincipalFields) {
-		t.Fatalf("Principal field count = %d, want sealed v6 inventory %d; review and version the seal",
+		t.Fatalf("Principal field count = %d, want sealed v7 inventory %d; review and version the seal",
 			principalType.NumField(), len(wantPrincipalFields))
 	}
 	for i, want := range wantPrincipalFields {
@@ -1351,6 +1356,11 @@ func TestPrincipalAuthoritySealProtocolInventoryAndSemanticCanonicalization(t *t
 	withSessionOrigin.sessionOrigin = &sessionPrincipalOrigin{}
 	if validPrincipalAuthoritySeal(withSessionOrigin) {
 		t.Fatal("native seal admitted a session issuer origin")
+	}
+	withScheduleRun := cloneEvidencePrincipal(baseline)
+	withScheduleRun.scheduleLaunchRun = "run-1"
+	if validPrincipalAuthoritySeal(withScheduleRun) {
+		t.Fatal("native seal admitted the run of a schedule-launch credential")
 	}
 	zone := time.FixedZone("semantic-offset", 5*60*60+30*60)
 	sameInstants := cloneEvidencePrincipal(baseline)
@@ -1401,6 +1411,16 @@ func TestPrincipalAuthoritySealProtocolInventoryAndSemanticCanonicalization(t *t
 	}
 	if validPrincipalAuthoritySeal(presentEmptyRestriction) {
 		t.Fatal("restricted=nil collapsed into a present-empty credential ceiling")
+	}
+}
+
+// The agents behind a token are asked about before a sealed principal is answered with, so
+// none is left on it, and a principal that still names one has no authority to seal.
+func TestPrincipalAuthoritySealRejectsUnaskedAgents(t *testing.T) {
+	principal := deterministicPrincipalAuthoritySealFixture(t)
+	principal.agents = []credentialAgent{{tenant: principal.evidence.tenant, ref: "agent:unasked"}}
+	if validPrincipalAuthorityShape(principal) || validPrincipalAuthoritySeal(principal) {
+		t.Fatal("the closed evidence shape accepted an agent absent from its v7 preimage")
 	}
 }
 

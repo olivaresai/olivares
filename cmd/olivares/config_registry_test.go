@@ -49,6 +49,29 @@ func TestUnknownConfigEnvKeys(t *testing.T) {
 	}
 }
 
+// A family whose members are all registered by name is not a prefix: an invented member is an unknown key that both
+// gates and the start name, not a setting that counts as valid and that nothing reads.
+func TestConfigRegistryRefusesAnInventedMemberOfACompleteFamily(t *testing.T) {
+	invented := []string{ // sorted, the order the error lists them in
+		"OLIVARES_AUDIT_ARCHIVE_LEGAL_HOLD",
+		"OLIVARES_DR_OFFSITE_KEY",
+		"OLIVARES_HOOK_PEP_SERVER",
+		"OLIVARES_LEDGER_KMS_KEY_ID",
+		"OLIVARES_OIDC_CLIENT_SECRET_FILE",
+		"OLIVARES_VECTOR_URL",
+		"OLIVARES_WIF_AUDIENCE",
+	}
+	clearOlivaresEnv(t)
+	for _, key := range invented {
+		t.Setenv(key, "true")
+	}
+	t.Setenv("OLIVARES_AUDIT_LEGALHOLD_RECONCILE", "true")
+	assertOlivaresKeysRejected(t, invented, map[string]string{"OLIVARES_AUDIT_LEGALHOLD_RECONCILE": "true"})
+	if got := unknownConfigEnvKeys(os.Environ()); !reflect.DeepEqual(got, invented) {
+		t.Errorf("the start names %v as ignored, want %v", got, invented)
+	}
+}
+
 func TestConfigRegistryAcceptsDSNAndSecretRefKeys(t *testing.T) {
 	environ := []string{
 		"OLIVARES_DSN=x",

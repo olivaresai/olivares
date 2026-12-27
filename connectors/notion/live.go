@@ -47,7 +47,7 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	}
 	token := strings.TrimSpace(cfg.Get("credential_ref"))
 	return &liveClient{
-		http:    &http.Client{},
+		http:    content.NewLiveHTTPClient(0),
 		baseURL: strings.TrimRight(baseURL, "/"),
 		token:   token,
 	}, nil
@@ -65,13 +65,9 @@ type notionSearchPage struct {
 	Object         string `json:"object"`
 	ID             string `json:"id"`
 	LastEditedTime string `json:"last_edited_time"`
-	Properties     struct {
-		Title struct {
-			Title []struct {
-				PlainText string `json:"plain_text"`
-			} `json:"title"`
-		} `json:"title"`
-	} `json:"properties"`
+	// Properties by name. The title is the one whose type is "title"; in a database a
+	// person names it.
+	Properties map[string]json.RawMessage `json:"properties"`
 }
 
 type notionBlocksResponse struct {
@@ -103,6 +99,48 @@ type notionRichText struct {
 	PlainText string `json:"plain_text"`
 }
 
+// OmitsDeletes says that DeltaList never names a deleted document (contentsource.DeletionBlind).
+func (s *Source) OmitsDeletes() bool { return true }
+
+// ConfirmDeleted asks Notion for one page (contentsource.DeletionConfirmer). Notion says
+// that its search is no complete inventory, so a page missing from it is not a deleted page:
+// https://developers.notion.com/reference/search-optimizations-and-limitations
+// A page in the trash is deleted. A 404 is a missing page or one no longer shared.
+func (s *Source) ConfirmDeleted(ctx context.Context, docID string) (bool, error) {
+	if s.live == nil {
+		return true, nil // an export lists everything it has
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.live.baseURL+"/pages/"+url.PathEscape(docID), nil)
+	if err != nil {
+		return false, fmt.Errorf("notion: build page request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Notion-Version", notionAPIVersion)
+	if s.live.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.live.token)
+	}
+	resp, err := s.live.http.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("notion: page request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return true, nil
+	default:
+		return false, fmt.Errorf("notion: page returned HTTP %d", resp.StatusCode)
+	}
+	var page struct {
+		Archived bool `json:"archived"`
+		InTrash  bool `json:"in_trash"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, content.MaxBodyBytes*16)).Decode(&page); err != nil {
+		return false, fmt.Errorf("notion: parse page: %w", err)
+	}
+	return page.Archived || page.InTrash, nil
+}
+
 // DeltaList calls the Notion POST /search endpoint and returns pages modified
 // since sinceToken. sinceToken is an ISO 8601 timestamp (the last sync
 // high-water mark); filtering is performed client-side because the Notion
@@ -116,10 +154,8 @@ type notionRichText struct {
 // │ deleted or archived pages removed since the last sync. Consequently,        │
 // │ DeltaList will NEVER return ChangeDeleted entries.                          │
 // │                                                                             │
-// │ Deleted pages can only be detected via full-list reconciliation: comparing  │
-// │ List's current live page set against the previously indexed set and issuing │
-// │ deletes for any IDs that have disappeared. The sync handler performs this   │
-// │ orphan detection separately, outside of DeltaList, during full sync passes. │
+// │ After each delta the engine lists the pages, and asks ConfirmDeleted about  │
+// │ each stored page the list no longer has before it removes that page.        │
 // └─────────────────────────────────────────────────────────────────────────────┘
 //
 // Timestamps never expire, so Expired is always false. All returned entries
@@ -127,11 +163,10 @@ type notionRichText struct {
 // changes from content changes.
 //
 // ResumeToken is the RFC3339 timestamp of the most recently edited changed page
-// in the response. Notion search pagination is not drained here today, so
-// NextToken remains empty and the engine treats the pass as complete.
+// in the response. Every page of the search is read here, so NextToken stays empty.
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("notion: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("notion: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
 
 	// Parse sinceToken as a reference timestamp (zero value = include all pages).
@@ -144,71 +179,55 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 		// token triggers a full re-sync rather than a hard error.
 	}
 
-	const searchBody = `{"sort":{"direction":"descending","timestamp":"last_edited_time"},"filter":{"property":"object","value":"page"}}`
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		s.live.baseURL+"/search",
-		bytes.NewBufferString(searchBody),
-	)
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("notion: build delta request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Notion-Version", notionAPIVersion)
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-
-	resp, err := s.live.http.Do(req)
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("notion: delta request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.DeltaPage{}, fmt.Errorf("notion: delta returned HTTP %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("notion: read delta body: %w", err)
-	}
-
-	var sr notionSearchResponse
-	if err := json.Unmarshal(body, &sr); err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("notion: parse delta response: %w", err)
-	}
-
 	// Timestamps never expire — Expired is always false.
 	page := contentsource.DeltaPage{}
 	var latestEditedAt time.Time
-	for _, p := range sr.Results {
-		if strings.TrimSpace(p.ID) == "" {
-			continue
+	// The search is read newest first, up to the first page older than sinceToken.
+	for cursor, more := "", true; more; {
+		sr, err := s.searchChanged(ctx, cursor)
+		if err != nil {
+			return contentsource.DeltaPage{}, err
 		}
-		editedAt := parseTime(p.LastEditedTime)
-		// Client-side filtering: skip pages not modified after sinceToken.
-		if !sinceTime.IsZero() && !editedAt.After(sinceTime) {
-			continue
+		for _, p := range sr.Results {
+			if strings.TrimSpace(p.ID) == "" {
+				continue
+			}
+			editedAt := parseTime(p.LastEditedTime)
+			// Client-side filtering: skip pages not modified after sinceToken.
+			if !sinceTime.IsZero() && !editedAt.After(sinceTime) {
+				more = more && editedAt.IsZero()
+				continue
+			}
+			// Track the most recent changed page to use as the persisted resume token.
+			if editedAt.After(latestEditedAt) {
+				latestEditedAt = editedAt
+			}
+			page.Changes = append(page.Changes, contentsource.DeltaEntry{
+				DocRef: contentsource.DocRef{
+					DocID:       content.Truncate(p.ID, content.MaxRefLen),
+					Title:       notionPageTitle(p),
+					ContentType: "text/plain",
+					ModifiedAt:  editedAt,
+				},
+				// All changes are ChangeContent — the Notion search API does not
+				// distinguish ACL-only changes from content changes.
+				//
+				// ChangeDeleted is never emitted. See the package-level doc on DeltaList
+				// for the full explanation and how deleted pages are found.
+				ChangeKind: contentsource.ChangeContent,
+			})
 		}
-		// Track the most recent changed page to use as the persisted resume token.
-		if editedAt.After(latestEditedAt) {
-			latestEditedAt = editedAt
+		next := ""
+		if sr.HasMore && sr.NextCursor != nil {
+			next = strings.TrimSpace(*sr.NextCursor)
 		}
-		page.Changes = append(page.Changes, contentsource.DeltaEntry{
-			DocRef: contentsource.DocRef{
-				DocID:       content.Truncate(p.ID, content.MaxRefLen),
-				Title:       notionPageTitle(p),
-				ContentType: "text/plain",
-				ModifiedAt:  editedAt,
-			},
-			// All changes are ChangeContent — the Notion search API does not
-			// distinguish ACL-only changes from content changes.
-			//
-			// ChangeDeleted is never emitted. See the package-level doc on DeltaList
-			// for the full explanation and the required orphan-detection fallback.
-			ChangeKind: contentsource.ChangeContent,
-		})
+		if next == "" {
+			break
+		}
+		if next == cursor {
+			return contentsource.DeltaPage{}, errors.New("notion: delta: the search gave the same cursor twice")
+		}
+		cursor = next
 	}
 
 	// ResumeToken stays empty when this pass had zero changes; the engine then
@@ -218,6 +237,49 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 	}
 
 	return page, nil
+}
+
+// searchChanged reads one page of the search, newest edit first.
+func (s *Source) searchChanged(ctx context.Context, cursor string) (notionSearchResponse, error) {
+	var sr notionSearchResponse
+	payload := map[string]any{
+		"page_size": 100,
+		"sort":      map[string]string{"direction": "descending", "timestamp": "last_edited_time"},
+		"filter":    map[string]string{"property": "object", "value": "page"},
+	}
+	if cursor != "" {
+		payload["start_cursor"] = cursor
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return sr, fmt.Errorf("notion: build delta body: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.live.baseURL+"/search", bytes.NewReader(data))
+	if err != nil {
+		return sr, fmt.Errorf("notion: build delta request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Notion-Version", notionAPIVersion)
+	if s.live.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.live.token)
+	}
+	resp, err := s.live.http.Do(req)
+	if err != nil {
+		return sr, fmt.Errorf("notion: delta request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return sr, fmt.Errorf("notion: delta returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
+	if err != nil {
+		return sr, fmt.Errorf("notion: read delta body: %w", err)
+	}
+	if err := json.Unmarshal(body, &sr); err != nil {
+		return sr, fmt.Errorf("notion: parse delta response: %w", err)
+	}
+	return sr, nil
 }
 
 func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.DocRef, string, error) {
@@ -291,10 +353,21 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 }
 
 func notionPageTitle(p notionSearchPage) string {
-	if len(p.Properties.Title.Title) == 0 {
-		return ""
+	for _, raw := range p.Properties {
+		// The shape of the other properties differs by type; one that does not fit is not the title.
+		var prop struct {
+			Title []notionRichText `json:"title"`
+		}
+		if json.Unmarshal(raw, &prop) != nil || len(prop.Title) == 0 {
+			continue
+		}
+		var sb strings.Builder
+		for _, t := range prop.Title {
+			sb.WriteString(t.PlainText)
+		}
+		return content.Truncate(sb.String(), content.MaxTitleLen)
 	}
-	return content.Truncate(p.Properties.Title.Title[0].PlainText, content.MaxTitleLen)
+	return ""
 }
 
 // fetchLive reads a Notion page's child blocks and extracts only plain text from
@@ -440,7 +513,7 @@ func blockPlainText(block notionAPIBlock) string {
 // └─────────────────────────────────────────────────────────────────────────────┘
 func (s *Source) FetchACL(ctx context.Context, _ string) (contentsource.ACLResult, error) {
 	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("notion: FetchACL requires live mode")
+		return contentsource.ACLResult{}, fmt.Errorf("notion: FetchACL requires live mode: %w", contentsource.ErrNoPermissions)
 	}
 	if err := ctx.Err(); err != nil {
 		return contentsource.ACLResult{}, err

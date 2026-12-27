@@ -71,11 +71,14 @@ type authWhoamiResponse struct {
 	DisplayName string            `json:"display_name"`
 	Superadmin  bool              `json:"superadmin"`
 	Grants      []authWhoamiGrant `json:"grants"`
+	// OnlyTenant is the installation's only organization, for a superadmin that belongs to none.
+	OnlyTenant string `json:"only_tenant"`
 }
 
 type authWhoamiGrant struct {
-	Tenant string `json:"tenant"`
-	Role   string `json:"role"`
+	Tenant     string `json:"tenant"`
+	TenantName string `json:"tenant_name"`
+	Role       string `json:"role"`
 	// Permissions is the effective permission set the principal holds in Tenant.
 	Permissions []string `json:"permissions"`
 }
@@ -355,7 +358,8 @@ func newAuthLoginCmd() *cobra.Command {
 			"after the server's host unless you pass --context.\n\n" +
 			"Every command also takes --server, --tenant, --token-file, --ca-cert, --pin-sha256,\n" +
 			"--insecure and --timeout, as listed below, to reach an engine without a saved sign-in\n" +
-			"(scripts). They are not repeated in each command's help.",
+			"(scripts); without --tenant it works in your only organization. They are not repeated in\n" +
+			"each command's help.",
 		Example: `  olivares login
   olivares login --server https://olivares.example.com --email ana@example.com
   olivares login --server https://olivares.example.com --email ana@example.com --password-file ./pw --totp-code-file -
@@ -473,6 +477,9 @@ func newAuthLoginCmd() *cobra.Command {
 			}
 			if resolved.Tenant == "" && len(whoami.Grants) == 1 {
 				resolved.Tenant = whoami.Grants[0].Tenant
+			}
+			if resolved.Tenant == "" && len(whoami.Grants) == 0 {
+				resolved.Tenant = whoami.OnlyTenant
 			}
 			// An address of the engine on this machine was trusted through its certificate
 			// (localEngineTrust): the sign-in keeps that trust, as the form without --server does.
@@ -1208,14 +1215,19 @@ func fetchAuthWhoami(ctx context.Context, resolved cliResolvedConfig, flags *aut
 	if err != nil {
 		return authWhoamiResponse{}, redactCodedServer(err, resolved.Token)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resolved.Server+"/v1/auth/whoami", nil)
+	return readAuthWhoami(ctx, client, resolved.Server, headers)
+}
+
+// readAuthWhoami is GET /v1/auth/whoami with a client and headers the caller already has.
+func readAuthWhoami(ctx context.Context, client *http.Client, server string, headers http.Header) (authWhoamiResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server+"/v1/auth/whoami", nil)
 	if err != nil {
-		return authWhoamiResponse{}, redactCoded(err, resolved.Token)
+		return authWhoamiResponse{}, redactCoded(err, strings.TrimPrefix(headers.Get("Authorization"), "Bearer "))
 	}
 	req.Header = headers.Clone()
-	resp, err := cliDo(client, req)
+	resp, err := cliSend(client, req)
 	if err != nil {
-		return authWhoamiResponse{}, redactCodedServer(err, resolved.Token)
+		return authWhoamiResponse{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {

@@ -37,11 +37,12 @@ func newAgentProfileCmd() *cobra.Command {
 			"home and the child's user home.\n\n" +
 			"A profile is NOT a credential. `olivares provider` registers the credential and\n" +
 			"`olivares provider bind` joins the two.\n\n" +
-			"The homes must already exist on the machine that runs the engine. The server\n" +
-			"validates them there and never creates a missing one: an empty fallback home would\n" +
-			"give a session a fresh provider identity nobody configured.",
+			"Without --config-home and --user-home the engine makes and keeps the profile's homes.\n" +
+			"An administrator of the organization may name both instead: they must already exist\n" +
+			"on the machine that runs the engine, and the server validates them there and never\n" +
+			"creates a missing one.",
 		Example: "  olivares agent profile ls\n" +
-			"  olivares agent profile create --driver claude --config-home ~/.claude --user-home ~ --name \"Claude (work)\"\n" +
+			"  olivares agent profile create --driver claude --auth-source provider_account_home --name \"Claude (work)\"\n" +
 			"  olivares agent profile update ppf_01J8ABCDEF --tools Read,Grep,Edit\n" +
 			"  olivares agent profile get ppf_01J8ABCDEF -o json\n" +
 			"  olivares agent profile rm ppf_01J8ABCDEF --yes",
@@ -73,9 +74,11 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 			"Everything else is repairable in place — the label, active/disabled, the\n" +
 			"authorized authentication source, the bound provider, and the session policy\n" +
 			"(--tools and --permission-mode), and the installed programs and npm registries\n" +
-			"its sessions get (--program and --npm-registry), and the hosts an API-key\n" +
-			"session may reach beside its provider (--egress-host). A running child keeps what\n" +
+			"its sessions get (--program and --npm-registry), and the hosts the session\n" +
+			"proxy handles as declared endpoints (--egress-host). A running child keeps what\n" +
 			"its own launch resolved; the change governs the next launch and the next resume.\n\n" +
+			"Declared hosts do not limit where a session can go. Your router, firewall and\n" +
+			"DNS do.\n\n" +
 			"Use `agent profile rm` to retire a profile for good.",
 		Example: "  olivares agent profile update ppf_01J8ABCDEF --name \"Claude (prod)\"\n" +
 			"  olivares agent profile update ppf_01J8ABCDEF --tools Read,Grep,Edit\n" +
@@ -173,7 +176,7 @@ func newAgentProfileUpdateCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&registries, "npm-registry", nil,
 		"an npm registry those sessions install from: url=<https URL>[,scope=@name][,secret=env/<vault secret>] (repeatable; --npm-registry \"\" withdraws them all)")
 	cmd.Flags().StringSliceVar(&egressHosts, "egress-host", nil,
-		"a host those sessions may reach beside their provider, such as github.com (repeatable or comma-separated; --egress-host \"\" withdraws them all; needs tenant administration)")
+		"a host to declare to the session proxy, such as github.com; it does not limit where those sessions can go (repeatable or comma-separated; --egress-host \"\" withdraws them all; needs tenant administration)")
 	_ = cmd.RegisterFlagCompletionFunc("state", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{
 			"active\taccepts launches, resumes and bindings",
@@ -326,10 +329,12 @@ func newAgentProfileCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "create",
-		Short:       "Register a provider profile for homes that already exist on this node",
-		Long: "create registers one profile. The server canonicalises both paths on the node that\n" +
-			"owns them — absolute, symlinks resolved, existing, a directory — and refuses anything\n" +
-			"else. It creates nothing, installs nothing and logs in to nothing.\n\n" +
+		Short:       "Register a provider profile on this node",
+		Long: "create registers one profile. Without --config-home and --user-home the engine makes\n" +
+			"and keeps its homes. An administrator of the organization may name both: the server\n" +
+			"canonicalises the paths on the node that owns them — absolute, symlinks resolved,\n" +
+			"existing, a directory — and refuses anything else. It installs nothing and logs in to\n" +
+			"nothing.\n\n" +
 			"--auth-source decides where the child's provider identity comes from:\n" +
 			"  provider_account_home   the login already saved inside the profile's own homes;\n" +
 			"                          Olivares injects nothing and never reads that file\n" +
@@ -343,9 +348,10 @@ func newAgentProfileCreateCmd() *cobra.Command {
 			"(--tools Read,Grep,Edit) or declare none out loud (--tools \"\").\n" +
 			"A driver that negotiates its tools in its own protocol (codex, grok, opencode)\n" +
 			"refuses the flag rather than storing a policy nobody would apply.",
-		Example: "  olivares agent profile create --driver claude --config-home /home/ops/.claude --user-home /home/ops --name \"Claude (work)\"\n" +
+		Example: "  olivares agent profile create --driver claude --name \"Claude (prod)\" \\\n" +
+			"      --auth-source managed_injection --provider prv_01J8ABCDEF\n" +
 			"  olivares agent profile create --driver claude --config-home /home/ops/.claude --user-home /home/ops \\\n" +
-			"      --name \"Claude (prod)\" --auth-source managed_injection --provider prv_01J8ABCDEF",
+			"      --name \"Claude (work)\" --auth-source provider_account_home",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := cfg.resolve(); err != nil {
@@ -356,6 +362,9 @@ func newAgentProfileCreateCmd() *cobra.Command {
 				// profile that carries a credential it is not allowed to use. Refusing is
 				// better than choosing for the operator: the flag is one word away.
 				return sessionCLIUsage("--provider needs --auth-source managed_injection: a bound credential is only used by a profile authorized to receive one")
+			}
+			if strings.TrimSpace(configHome) == "" && strings.TrimSpace(userHome) == "" && authSource == "" {
+				return sessionCLIUsage("without --config-home and --user-home, name how the tool signs in: --auth-source provider_account_home, or --auth-source managed_injection with --provider")
 			}
 			body := map[string]any{
 				"driver": driver, "config_home": configHome, "user_home": userHome,
@@ -392,8 +401,8 @@ func newAgentProfileCreateCmd() *cobra.Command {
 	}
 	cfg.addFlags(cmd)
 	cmd.Flags().StringVar(&driver, "driver", "", "official CLI this profile launches: claude, codex, grok or opencode")
-	cmd.Flags().StringVar(&configHome, "config-home", "", "absolute path of the CLI's configuration home on the engine host")
-	cmd.Flags().StringVar(&userHome, "user-home", "", "absolute path of the child's user home on the engine host")
+	cmd.Flags().StringVar(&configHome, "config-home", "", "the CLI's configuration home, an absolute path on the engine host; only an administrator of the organization names it (default: the engine makes and keeps it)")
+	cmd.Flags().StringVar(&userHome, "user-home", "", "the child's user home, an absolute path on the engine host, named with --config-home (default: the engine makes and keeps it)")
 	cmd.Flags().StringVar(&name, "name", "", "your own label for this profile")
 	cmd.Flags().StringVar(&authSource, "auth-source", "",
 		"provider_account_home (the login saved in the homes) or managed_injection (a credential the engine supplies)")
@@ -404,8 +413,6 @@ func newAgentProfileCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&permissionMode, "permission-mode", "",
 		"permission mode those sessions run under: default | acceptEdits | plan | auto | dontAsk | bypassPermissions")
 	_ = cmd.MarkFlagRequired("driver")
-	_ = cmd.MarkFlagRequired("config-home")
-	_ = cmd.MarkFlagRequired("user-home")
 	_ = cmd.RegisterFlagCompletionFunc("driver", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{
 			"claude\tClaude Code",
@@ -463,7 +470,7 @@ func printProfileTable(w io.Writer, items []map[string]any) error {
 	r := renderTo(w)
 	r.Table(profileTable(items))
 	if len(items) == 0 {
-		r.Next("olivares agent profile create --driver claude --config-home <dir> --user-home <dir> --name \"Claude\"")
+		r.Next("olivares agent profile create --driver claude --auth-source provider_account_home --name \"Claude\"")
 	}
 	return nil
 }

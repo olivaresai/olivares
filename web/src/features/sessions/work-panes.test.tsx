@@ -6,7 +6,7 @@
 //
 // What these cases are for is the distinction the product's own rule makes (§5): nothing here, a read that failed, and a permission boundary are three different
 // screens. A pane is the cheapest place to collapse them into one, so each is driven.
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -203,9 +203,9 @@ describe('SessionNarrative — work told as work', () => {
     // Ended: the duration figure is the engine's final one, never extrapolated
     // (an active session's ticking figure has its own tests).
     renderNarrative({
-      live: live({ summary: 'Filed PR #7723', cc_state: 'ended' }),
+      live: live({ summary: 'Filed PR #77', cc_state: 'ended' }),
     })
-    expect(await screen.findByText('Filed PR #7723')).toBeInTheDocument()
+    expect(await screen.findByText('Filed PR #77')).toBeInTheDocument()
     const facts = screen.getByTestId('narrative-facts')
     expect(facts).toHaveTextContent('worked for 15s')
     expect(facts).toHaveTextContent('2 tool calls')
@@ -302,6 +302,51 @@ describe('SessionNarrative — work told as work', () => {
     )
     expect(status).toHaveTextContent(/interrupted/i)
     expect(status).toHaveTextContent(/resume/i)
+  })
+
+  const CUT =
+    'a tool call was waiting for human approval: the request was cut and closed, not approved'
+  const turn = (source: string) => ({
+    ordinal: 2,
+    command_id: null,
+    state: 'open' as const,
+    source,
+    started_at: '2026-12-21T10:00:00Z',
+  })
+
+  it('tells the person that a restart closed the approval the session waited on', async () => {
+    renderNarrative({
+      runs: [
+        run({
+          state: 'stopped',
+          reason: `the engine stopped; resume the session to continue; ${CUT}`,
+        }),
+      ],
+    })
+    expect(
+      await screen.findByText(/A restart closed the approval request/),
+    ).toHaveTextContent(/did not run/)
+    expect(screen.getByText(/interrupted by a restart/)).toBeInTheDocument()
+  })
+
+  it('still says it after the resume, until the next turn of the person', async () => {
+    const reason = `resumed automatically after the engine stopped; ${CUT}`
+    renderNarrative({
+      runs: [
+        run({ state: 'running', reason, last_turn: turn('continuation') }),
+      ],
+    })
+    expect(
+      await screen.findByText(/A restart closed the approval request/),
+    ).toBeInTheDocument()
+    cleanup()
+    renderNarrative({
+      runs: [run({ state: 'running', reason, last_turn: turn('user') })],
+    })
+    expect(await screen.findByTestId('narrative-menu')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/A restart closed the approval request/),
+    ).toBeNull()
   })
 })
 
@@ -659,7 +704,9 @@ describe('SessionContextPane — the scope this session ran under', () => {
       />,
     )
     const pane = await screen.findByTestId('session-context')
-    expect(within(pane).getByText(/not policed in line/i)).toBeInTheDocument()
+    expect(
+      within(pane).getByText('Tool calls are not checked here.'),
+    ).toBeInTheDocument()
     // The run's own fact, exactly: rows the run did not report also read "Not recorded".
     expect(
       within(pane).getByText('Input and output are not recorded.'),

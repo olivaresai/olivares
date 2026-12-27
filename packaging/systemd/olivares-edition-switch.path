@@ -6,9 +6,18 @@
 Description=Watch for Olivares AI paid edition switch requests
 Documentation=https://docs.olivares.ai/how-to/install-a-license/
 ConditionPathExists=!/usr/libexec/olivares/olivares-entitled-repo
+# The watch needs the data directory, which can be on network storage. By default a path unit is also ordered before
+# basic.target, so a machine whose storage did not answer started nothing else, its SSH server included. These are
+# the default dependencies without that one.
+DefaultDependencies=no
+Requires=sysinit.target
+After=sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target
 
+# One file only. With a second PathChanged= whose file does not exist, systemd arms its watches again at every
+# change in the directory, and can lose the change of the first file.
 [Path]
-PathChanged=/var/lib/olivares/public/edition-switch.request
 PathChanged=/var/lib/olivares/public/license.changed
 Unit=olivares-edition-switch.service
 

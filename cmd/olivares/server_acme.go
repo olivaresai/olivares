@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-acme/lego/v4/challenge"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -28,6 +29,11 @@ import (
 // acmeRenewEvery is how often the server asks whether its ACME certificate is due (ACMERenewBefore).
 const acmeRenewEvery = 24 * time.Hour
 
+// acmeStandbyWait is how long a server that stands by leaves a due certificate to the one that leads.
+// Servers that share their data directory share the certificate, and two that renew it at once
+// overwrite each other's DNS record. A standby with a data directory of its own renews that much later.
+const acmeStandbyWait = 48 * time.Hour
+
 // These messages can reach both the administrative console and the server log.
 // Upstream errors can include provider responses and credentials.
 type acmeFailure string
@@ -37,6 +43,7 @@ const (
 	acmeReadSettings      acmeFailure = "Could not read the saved ACME settings."
 	acmeOpenCredential    acmeFailure = "Could not open the saved DNS provider credential."
 	acmeConfigureProvider acmeFailure = "Could not configure the DNS provider. Check its settings."
+	acmeAirgap            acmeFailure = "Air-gap mode does not reach this DNS provider: it connects only to this server and to the addresses in " + airgap.EnvAirgapAllowCIDRs + "."
 	acmeIssueCertificate  acmeFailure = "Could not obtain or install the certificate. Check the ACME directory, DNS provider settings and server address."
 	acmeReloadCertificate acmeFailure = "Could not reload the issued certificate."
 )
@@ -422,6 +429,9 @@ func (a *serverACME) loadProvider(ctx context.Context) (secure.ACMESettings, cha
 		return s, nil, problem
 	}
 	dns, err := secure.BuildACMEDNSProvider(s.Provider, fields)
+	if errors.Is(err, secure.ErrACMEAirgap) {
+		return s, nil, acmeAirgap
+	}
 	if err != nil {
 		return s, nil, acmeConfigureProvider
 	}
@@ -466,7 +476,7 @@ func (a *serverACME) attempt(ctx context.Context, force bool) {
 	issued := force
 	if force {
 		err = issuer.IssueInto(ctx, a.certPath, a.keyPath, a.host(), now)
-	} else {
+	} else if a.st.Leader().Active() || secure.ACMERenewOverdue(a.certPath, acmeStandbyWait, now) {
 		issued, err = issuer.RenewInto(ctx, a.certPath, a.keyPath, a.host(), now)
 	}
 	if err != nil {

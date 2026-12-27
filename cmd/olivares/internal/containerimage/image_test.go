@@ -221,11 +221,12 @@ command -v ssh curl jq less ps ip tar gzip unshare pasta slirp4netns`)
 	if len(wanted) == 0 {
 		t.Fatal("packages.json names no rpm dependency")
 	}
-	// A rich dependency «(X if Y)» asks for X only where Y is installed, and «(A or B)» asks
-	// for either alternative, as rpm itself reads it (`rpm -q --whatprovides` takes one plain
-	// capability name at a time).
+	// A rich dependency «(X if Y)» asks for X only where Y is installed, «(X unless Y)» only
+	// where it is not, and «(A or B)» asks for either alternative, as rpm itself reads it
+	// (`rpm -q --whatprovides` takes one plain capability name at a time).
 	ifRe := regexp.MustCompile(`^\((.+?) if (\S+)\)$`)
 	orRe := regexp.MustCompile(`^\((\S+) or (\S+)\)$`)
+	unlessRe := regexp.MustCompile(`^\((\S+) unless (\S+)\)$`)
 	var plain []string
 	for _, w := range wanted {
 		if m := ifRe.FindStringSubmatch(w); m != nil {
@@ -233,6 +234,17 @@ command -v ssh curl jq less ps ip tar gzip unshare pasta slirp4netns`)
 				plain = append(plain, m[1])
 			} else {
 				t.Logf("%s: the image holds no %s, so the rpm asks nothing of it", w, m[2])
+			}
+			continue
+		}
+		if m := unlessRe.FindStringSubmatch(w); m != nil {
+			switch {
+			case m[1] == "olivares-documents":
+				t.Logf("%s: the image builds that package's converter in place, and the runtime above ran it", w)
+			case exec.Command("docker", "run", "--rm", "--entrypoint", "rpm", img.alma, "-q", "--whatprovides", m[2]).Run() == nil:
+				t.Logf("%s: the image holds %s, so the rpm asks nothing of it", w, m[2])
+			default:
+				plain = append(plain, m[1])
 			}
 			continue
 		}
@@ -286,7 +298,7 @@ func imageContracts(t *testing.T, img images) {
 	check("Volumes", keys(c.Volumes), "[/var/lib/olivares]")
 	check("ExposedPorts", keys(c.ExposedPorts), "[8443/tcp 8444/tcp]")
 	check("Cmd", c.Cmd, "[serve --data-dir /var/lib/olivares]")
-	check("Healthcheck", c.Healthcheck.Test, "[CMD /usr/local/bin/olivares readyz --server=https://127.0.0.1:8443 --ca-cert=/var/lib/olivares/public/tls.crt --timeout=3s]")
+	check("Healthcheck", c.Healthcheck.Test, "[CMD /usr/local/bin/olivares readyz --data-dir=/var/lib/olivares --timeout=3s]")
 	if n := len(c.Entrypoint); n == 0 || c.Entrypoint[n-1] != "/usr/local/bin/olivares" {
 		t.Errorf("Entrypoint %v does not end in the engine", c.Entrypoint)
 	}
@@ -572,7 +584,7 @@ func readmeBlock(t *testing.T, name, volume, httpsPort, grpcPort string) string 
 		{"-v olivares-data:/var/lib/olivares", "-v " + volume + ":/var/lib/olivares"},
 		// The AppArmor branch loads a profile into the host's AppArmor with sudo; a test on a
 		// shared host does not, and these servers start no session.
-		{"/sys/kernel/security/apparmor/features/namespaces/mask", "/nonexistent/apparmor/features/namespaces/mask"},
+		{"if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then", "if false; then"},
 	} {
 		if !strings.Contains(block, r.old) {
 			t.Fatalf("INSTALL.md's Docker block lost %q:\n%s", r.old, block)

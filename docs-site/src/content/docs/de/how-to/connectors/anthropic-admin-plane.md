@@ -45,7 +45,8 @@ aus ist und das Produkt sagt das — niemals ein fabriziertes leeres Inventar.
 Die Schlüssel, die zählen (aus dem ausgelieferten Descriptor; Defaults in Klammern):
 
 - **`admin_key`** (Secret) — der Anthropic Admin API Key. Leer = nur Offline-
-  Katalog.
+  Katalog. Ein Admin Key kann keine Modelle auflisten; der Katalog zeigt dann die
+  Modelle, die diese Produktversion kennt.
 - **`cost_report`** (`true`) — den **abgerechneten** Kostenbericht ziehen (täglich,
   autoritativ) neben der abgeleiteten Nutzungsschätzung. Das Produkt hält die
   beiden auseinander: Schätzungen werden gegen abgerechnete Zahlen abgeglichen, eine Quelle der Kosten
@@ -54,7 +55,8 @@ Die Schlüssel, die zählen (aus dem ausgelieferten Descriptor; Defaults in Klam
   **`bucket_width`** (`1d`; auch `1h`, `1m`) / **`max_pages`** — Pull-Fenster
   und Paginierungsgrenzen.
 - **`claude_code`** (`false`) — auch den Claude Code Analytics Feed ziehen
-  (geschätzte Kosten pro Entwickler nach Modell) für Chargeback.
+  (geschätzte Kosten pro Entwickler nach Modell) für Chargeback. Gelesen werden
+  jedes Mal gestern und heute (UTC).
 - **`claude_code_shadow_auth`** (`true`) — bei aktivem Analytics-Feed jeden
   Entwickler flaggen, dessen Claude-Code-Nutzung als `customer_type=api` abgerechnet wird — ein
   persönlicher/API-Key **außerhalb des Org-Abonnements**, d. h. Identität und Spend,

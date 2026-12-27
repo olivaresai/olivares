@@ -401,9 +401,14 @@ func TestEnterpriseLeaseMutexAndRequestLockNeverInvert(t *testing.T) {
 // TestHelpExitCodesMatchesExit7Contract verifies N7: `olivares help exit-codes` matches exitcode.go
 // and the CLI reference for exit 7.
 func TestHelpExitCodesMatchesExit7Contract(t *testing.T) {
-	got := newExitCodesTopic().Long
-	if !strings.Contains(got, "or has already ended at it") {
-		t.Fatalf("`olivares help exit-codes` omits \"or has already ended at it\":\n%s", got)
+	got := strings.ReplaceAll(newExitCodesTopic().Long, "\n     ", " ")
+	for _, want := range []string{
+		"or has already ended at it",
+		"`license uninstall` when the license is removed and the add-ons it turned on could not be turned off",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("`olivares help exit-codes` omits %q:\n%s", want, got)
+		}
 	}
 }
 

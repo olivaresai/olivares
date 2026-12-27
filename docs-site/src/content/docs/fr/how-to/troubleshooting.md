@@ -26,6 +26,8 @@ où sa sortie n'est pas un log que d'autres comptes lisent : dans un terminal, o
 conteneur sous Docker/Kubernetes. Sous systemd, sa sortie est le journal, que lisent les groupes
 `adm` et `wheel` ; il n'y en affiche aucun et son panneau de premier démarrage nomme la commande
 ci-dessus.
+Pour choisir vous-même le jeton, voir
+[Choisir le token de configuration](/fr/how-to/docker-deployment/#choisir-le-token-de-configuration).
 
 ### Le setup répond `setup_token_unreadable` (HTTP 503)
 
@@ -46,6 +48,24 @@ sudo olivares first-boot --data-dir /var/lib/olivares --new-token
 Des utilisateurs existent déjà dans ce répertoire de données — vous n'êtes pas au premier
 démarrage. Soit connectez-vous avec l'administrateur existant, soit, pour un démarrage
 réellement neuf, utilisez un `--data-dir` frais.
+
+### La connexion indique que le serveur ne fait pas confiance au proxy inverse
+
+Le proxy se connecte depuis une adresse que le serveur ne connaît pas ; le serveur ne peut donc pas
+confirmer que la requête vient de sa propre console. Le log du serveur nomme l'adresse sur la ligne
+qui commence par `refused a request of this server's console`. Si cette adresse est celle de votre
+proxy, ajoutez-la à `OLIVARES_LOGIN_TRUSTED_PROXIES` (par exemple `127.0.0.1/32`) et redémarrez le
+serveur.
+
+Si la page indique que le proxy n'a pas transmis l'adresse ouverte dans le navigateur, réglez le proxy
+pour qu'il l'envoie dans `X-Forwarded-Proto` et `X-Forwarded-Host`, comme dans
+[Derrière un proxy inverse](/fr/how-to/change-port-and-certificate/#derrière-un-proxy-inverse).
+
+### Dans un conteneur, un terminal ou une session d'outil ne démarre pas
+
+Le conteneur a été lancé sans une option dont une session a besoin. Le refus la nomme, et
+[Si les terminaux et les sessions d'outils ne démarrent pas](/fr/how-to/docker-deployment/#si-les-terminaux-et-les-sessions-doutils-ne-démarrent-pas)
+indique quoi changer.
 
 ### Le moteur avertit à propos des clés au premier démarrage
 

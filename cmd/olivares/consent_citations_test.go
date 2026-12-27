@@ -254,7 +254,7 @@ func relocatedCitation(kind model.Kind, cited string, first, last int) (string, 
 }
 
 // Historical custody is limited to exact kind/reason/citation triples, and to Community or,
-// in the licensed build, to the five citations the licensed overlay replaces
+// in the licensed build, to the four citations the licensed overlay replaces
 // (overlayReplacedCitations). Shared citations in the same reason must still resolve in the
 // current tree.
 func historicalBusinessNoneCitation(community bool, kind model.Kind, reason, cited string) bool {
@@ -270,8 +270,8 @@ func historicalBusinessNoneCitation(community bool, kind model.Kind, reason, cit
 }
 
 // overlayReplacedCitations are the historical citations that name a line of a file the
-// licensed overlay replaces with its own version: nhilifecycle_sweep.go, agentidentity.go,
-// roster.go and core/auth/caep_events.go. The line is the one this tree's history recorded,
+// licensed overlay replaces with its own version: nhilifecycle_sweep.go, agentidentity.go
+// and core/auth/caep_events.go. The line is the one this tree's history recorded,
 // and the replacement may end before it; this tree cannot read the replacement. The licensed
 // build skips exactly these when the recorded triple matches. Every other historical
 // citation has no custody there and must resolve, as every current one does.
@@ -279,11 +279,10 @@ var overlayReplacedCitations = []string{
 	"nhilifecycle_sweep.go:492",
 	"nhilifecycle_sweep.go:494",
 	"agentidentity.go:269",
-	"modules/governance/roster.go:277",
 	"core/auth/caep_events.go:182",
 }
 
-// The licensed build skips a historical citation only for the five lines of the files its
+// The licensed build skips a historical citation only for the four lines of the files its
 // overlay replaces, and only under the kind and reason already recorded. Community keeps its
 // custody of all of them.
 func TestHistoricalCitationCustodyInTheLicensedBuildIsLimitedToOverlayFiles(t *testing.T) {
@@ -295,7 +294,6 @@ func TestHistoricalCitationCustodyInTheLicensedBuildIsLimitedToOverlayFiles(t *t
 		{"governance.nhi_lifecycle", "monitor, alert or blocked, compared at nhilifecycle_sweep.go:492", "nhilifecycle_sweep.go:492"},
 		{"governance.nhi_lifecycle", "a lifecycle reason returned with a block and rendered: nhilifecycle_sweep.go:494, nhilifecycle.go:277", "nhilifecycle_sweep.go:494"},
 		{"governance.nhi_lifecycle", "empty or agent, compared at agentidentity.go:269", "agentidentity.go:269"},
-		{"core.identity", "closed governance keys and allow-listed, non-identifying directory attributes: modules/governance/roster.go:45, modules/governance/roster.go:277", "modules/governance/roster.go:277"},
 		{"core.set_seen_jti", "a SET publisher id, compared to refuse a replay and resolved to a publisher: core/auth/set_publisher.go:237, core/auth/caep_events.go:182", "core/auth/caep_events.go:182"},
 	}
 	if len(replaced) != len(overlayReplacedCitations) {
@@ -318,8 +316,8 @@ func TestHistoricalCitationCustodyInTheLicensedBuildIsLimitedToOverlayFiles(t *t
 			t.Errorf("the licensed build skipped %s under a kind nobody recorded", c.cited)
 		}
 	}
-	// A recorded citation outside the five is Community's alone, even in a file the overlay
-	// replaces: roster.go:339 is a line of the same file as roster.go:277.
+	// A recorded citation outside the four is Community's alone, even in a file the overlay
+	// replaces: nhilifecycle_sweep.go:431 is a line of the same file as nhilifecycle_sweep.go:492.
 	for _, c := range []historicalCitation{
 		{"finops.cost_center", "operator display text or tags of a cost center, rendered only: costcenter.go:42-56", "costcenter.go:42-56"},
 		{"governance.collection", "a directory source name, a lookup key and a rendered label: roster.go:339, roster.go:512", "roster.go:339"},
@@ -423,13 +421,12 @@ var historicalBusinessNoneCitations = map[historicalNoneDeclaration][]string{
 	{"governance.routine_policy", "tenant, workspace or user: routines.go:201-208, routinepolicy_resolve.go:338-357"}:                                                    {"routines.go:201-208", "routinepolicy_resolve.go:338-357"},
 	{"governance.routine_policy", "a cron pattern, canonicalized and compared as a schedule: routinepolicy_resolve.go:292-300"}:                                          {"routinepolicy_resolve.go:292-300"},
 	{"governance.routine_policy", "an environment id collected into the blocked set: routinepolicy_resolve.go:282-289"}:                                                  {"routinepolicy_resolve.go:282-289"},
-	// The directory roster sync stayed in Business (roster.go:339, :369, :399, :277 of 46cfbf0c's parent); the inventory
+	// The directory roster sync stayed in Business (roster.go:339, :369, :399 of 46cfbf0c's parent); the inventory
 	// readers the same declarations cite moved to identity_inventory.go and relocate above.
 	{"governance.collection", "directory group metadata whose email, UPN and credential keys are dropped before storage (roster.go:51, roster.go:399); no reader decodes it: roster.go:512"}: {"roster.go:399"},
 	{"governance.collection", "a directory source name, a lookup key and a rendered label: roster.go:339, roster.go:512"}:                                                                    {"roster.go:339"},
 	{"governance.collection", "a directory group ref, a lookup key and a rendered label: roster.go:339, roster.go:512"}:                                                                      {"roster.go:339"},
 	{"governance.collection_member", "a directory source name, part of the edge's lookup key: roster.go:369"}:                                                                                {"roster.go:369"},
-	{"core.identity", "closed governance keys and allow-listed, non-identifying directory attributes: modules/governance/roster.go:45, modules/governance/roster.go:277"}:                    {"modules/governance/roster.go:277"},
 	{"core.set_seen_jti", "a SET publisher id, compared to refuse a replay and resolved to a publisher: core/auth/set_publisher.go:237, core/auth/caep_events.go:182"}:                       {"core/auth/caep_events.go:182"},
 	// Module VII deploy moved to Business; its readers sit in the private overlay.
 	{"deploy.definition", "a source provenance label, never a principal; credential-like values are refused and catalog applies compare it to the approved entry label: definitions.go:114, lifecycle.go"}: {"definitions.go:114"},
@@ -500,13 +497,12 @@ func TestHistoricalBusinessNoneCitationsAreExact(t *testing.T) {
 		{"governance.collection", "a directory group ref, a lookup key and a rendered label: roster.go:339, roster.go:512", "roster.go:339"},
 		{"governance.collection", "directory group metadata whose email, UPN and credential keys are dropped before storage (roster.go:51, roster.go:399); no reader decodes it: roster.go:512", "roster.go:399"},
 		{"governance.collection_member", "a directory source name, part of the edge's lookup key: roster.go:369", "roster.go:369"},
-		{"core.identity", "closed governance keys and allow-listed, non-identifying directory attributes: modules/governance/roster.go:45, modules/governance/roster.go:277", "modules/governance/roster.go:277"},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			if !historicalBusinessNoneCitation(true, tc.kind, tc.reason, tc.cited) {
 				t.Error("lost exact immutable historical citation")
 			}
-			// The licensed build resolves its actual reader, except the five lines of files
+			// The licensed build resolves its actual reader, except the four lines of files
 			// its overlay replaces (overlayReplacedCitations).
 			if replaced := slices.Contains(overlayReplacedCitations, tc.cited); historicalBusinessNoneCitation(false, tc.kind, tc.reason, tc.cited) != replaced {
 				t.Errorf("the licensed build skips %s = %v, want %v", tc.cited, !replaced, replaced)

@@ -10,7 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 > laboratory (that program targets network IT products in federal acquisitions; see the FAR note
 > below). What this page claims is narrower and verifiable: the product **listens, connects,
 > parses, stores and displays IPv6 addresses with functional parity to IPv4**, audited
-> systematically on 2026-07-09 with the evidence linked per row, and regression-tested.
+> systematically on 2026-07-09 with the evidence linked per row, and regression-tested. The file paths,
+> the listener row and the throttling row were checked again on 2026-12-23.
 
 ## Why this page exists (the federal driver, re-verified at the primary source)
 
@@ -44,28 +45,30 @@ The product is a single Go binary that listens (REST/console + gRPC + auxiliary 
 dials dozens of upstreams (connectors), and parses/records addresses (audit, forensics, session
 runtime). The 2026-07-09 audit swept all 2,789 Go files plus deploy/packaging; every category below
 lists its verdict and the load-bearing evidence. "None found" rows are explicit audit results,
-not omissions.
+not omissions. The paths are files of the public repository; where the evidence is in code of a licensed
+edition, the row says so.
 
 | Category | Verdict (2026-07-09) | Evidence |
 |---|---|---|
-| Listeners | All `net.Listen`/`ListenPacket` use dual-stack-capable `"tcp"`/`"udp"`; **zero** `"tcp4"`/`"udp4"` anywhere | `cmd/olivares/cmd_serve.go` (serveHTTP/serveGRPC), `core/serverhandover/handover.go:34` (SO_REUSEPORT, family-agnostic), listener connectors (claude, envoy, ssf, cowork, aaa) |
-| Container/K8s binds | Fixed by this audit: defaults are `:8443`/`:8444` (Go dual-stack), `0.0.0.0:P` binds **IPv4 only** in Go and made v6-only pods unreachable | Olivares AI Business chart values, `./business-install.yaml`, `deploy/compose/*.yml`, Olivares AI Business operator controller (the reconciler), `cmd/olivares/cmd_setup.go`, `INSTALL.md` |
-| host:port parsing | `net.SplitHostPort`/`JoinHostPort` everywhere; the four manual-split asymmetries found were fixed in the same pass | fixed: `modules/security/anomaly.go` (bare-v6 egress misclassification), `connectors/a2a/pushrecv.go` (`[::1]` dev exemption), `connectors/mqtt/config.go` + `connectors/kmip/kmip.go` (default-port heuristics); house pattern: `connectors/syslog/syslog.go` |
+| Listeners | The listeners of the server and of the connectors use dual-stack-capable `"tcp"`/`"udp"`. One listener is IPv4 on purpose: the egress bridge on `127.0.0.1` inside a session's own network namespace, a local hop that needs no IPv4 network | `cmd/olivares/serve_listeners.go` (serveHTTP/serveGRPC), `core/serverhandover/handover.go` (SO_REUSEPORT, family-agnostic), listener connectors (claude, envoy, ssf, cowork, aaa); `modules/sessions/egress/namespace_linux.go` (the bridge) |
+| Container/K8s binds | Fixed by this audit: defaults are `:8443`/`:8444` (Go dual-stack), `0.0.0.0:P` binds **IPv4 only** in Go and made v6-only pods unreachable | Olivares AI Business chart values, `deploy/compose/*.yml`, Olivares AI Business operator controller (the reconciler), `cmd/olivares/cmd_setup.go`, `INSTALL.md` |
+| host:port parsing | `net.SplitHostPort`/`JoinHostPort` everywhere; the four manual-split asymmetries found were fixed in the same pass | fixed: `connectors/mqtt/config.go` + `connectors/kmip/kmip.go` (default-port heuristics), and two in code of the licensed editions (a bare IPv6 address in the egress anomaly check, and `[::1]` in the A2A push receiver) |
 | URL building | `net.JoinHostPort` (brackets v6); the one string-concat found was fixed | fixed: `connectors/secretref/k8s.go` (IPv6 `KUBERNETES_SERVICE_HOST`); already correct: `connectors/runtime/k8s.go`, `connectors/email`, `connectors/internal/wsclient` |
 | Egress gate (isolated runs) | v6-clean: bracket-aware authority parsing, semantic (not textual) IP-rule matching incl. v4-mapped, pinned dial via `JoinHostPort`; CIDR rules accept v6 prefixes | `core/runtime/sandboxrt/proxy.go` (splitHostPort, ipAllowed, pinned dial) |
-| IP parsing/validation | `net.ParseIP`/`net/netip`/`net.ParseCIDR` only; **no IPv4-only regexes found** (Go or web console) | e.g. `core/api/authzen_config.go`, `core/api/metrics_config.go`, `core/auth/federation_config.go`, `modules/eventing/dispatch.go` |
-| Peer identity / throttling | Client IP always via `SplitHostPort(RemoteAddr)`; API rate-limit keys on principal/tenant, not IP; `X-Forwarded-For` deliberately not trusted. Open residual: the login throttle keys on the WHOLE address, with no /64 aggregation, so a client holding a routed IPv6 prefix presents a fresh key per address, the account key is what bounds it meanwhile | `core/api/handlers_auth.go`, `core/auth/throttle.go`, `core/api/middleware_ratelimit.go` |
+| IP parsing/validation | `net.ParseIP`/`net/netip`/`net.ParseCIDR` only; **no IPv4-only regexes found** (Go or web console) | e.g. `core/api/authzen_config.go`, `core/api/metrics_config.go`, `core/auth/federation_config.go` |
+| Peer identity / throttling | Client IP via `SplitHostPort(RemoteAddr)`; API rate-limit keys on principal/tenant, not IP. `X-Forwarded-For` is ignored unless the request comes from a proxy that you name in `--login-trusted-proxies` (IPv4 or IPv6 CIDRs), and then it sets only the address that the login throttle counts. Open residual: the login throttle keys on the WHOLE address, with no /64 aggregation, so a client holding a routed IPv6 prefix presents a fresh key per address, the account key is what bounds it meanwhile | `core/api/handlers_auth.go`, `core/auth/throttle.go`, `core/api/middleware_ratelimit.go`, `cmd/olivares/login_trusted_proxies.go` |
 | Address rendering/logging | Endpoint refs always `JoinHostPort` (v6 renders bracketed, `tcp://[fd00::1]:443`) | `connectors/ebpf/network.go`, `connectors/internal/meshobs/meshobs.go`, `connectors/envoy/als.go` |
-| Storage | **No raw IP columns exist** in the schema (audited); egress log stores host and port as separate fields | `modules/voice/schema.go` (redacted SIP only), `core/runtime/sandboxrt` EgressEvent |
-| TLS | Dev/self-signed certs carry both `127.0.0.1` and `::1` SANs; hostname verification works for v6 literals | `core/secure/tls.go:142` |
-| gRPC clients | Standard gRPC target resolution (`[v6]:port` supported); TLS ServerName derived via `SplitHostPort` | `cmd/olivares/collector.go`, `connectors/hubble/hubble.go` |
+| Storage | **No raw IP columns exist** in the schema (audited); egress log stores host and port as separate fields | `modules/schema/voice/schema.go` (SIP addresses stored only in redacted form), `core/runtime/sandboxrt` EgressEvent |
+| TLS | Dev/self-signed certs carry both `127.0.0.1` and `::1` SANs; hostname verification works for v6 literals | `core/secure/tls.go` |
+| gRPC clients | Standard gRPC target resolution (`[v6]:port` supported); TLS ServerName derived via `SplitHostPort` | `connectors/hubble/hubble.go` |
 
 ## Tests that pin the parity
 
 - Per-fix regression tests with compressed, bracketed, zoned (`fe80::1%eth0`) and v4-mapped
-  (`::ffff:192.0.2.1`) forms in `modules/security`, `connectors/{a2a,mqtt,kmip,secretref}`,
-  plus Olivares AI Business operator source default-bind assertions.
-- A real-socket E2E suite (`cmd/olivares/e2e_ipv6_test.go`): the nuclear install flow
+  (`::ffff:192.0.2.1`) forms in `connectors/{mqtt,kmip,secretref}`. The fixes in code of the
+  licensed editions have their tests beside that code, with the default-bind assertions of the
+  Olivares AI Business operator.
+- A real-socket E2E suite (`cmd/olivares/e2e_ipv6_test.go`): the whole first-run flow
   (setup → login → org → authenticated read) served over **`https://[::1]`** with certificate
   verification on (no InsecureSkipVerify), a gRPC call over `[::1]`, and a dual-stack `:0` bind
   asserting both `127.0.0.1` and `[::1]` connect.
@@ -94,8 +97,9 @@ not omissions.
   in the audit suggests an asymmetry there, but we only claim what we test.
 - **Upstream dependencies.** A connector's remote endpoint may itself be v4-only (their side,
   not ours); the connector config accepts whatever address family the upstream publishes.
-- Loopback-v4 defaults on bare hosts (above) are a security default, not a v6 gap; `::1` binds
-  are first-class.
+- **Optional listeners.** The agent gateway, the hook and approval listeners and the OTLP receivers
+  serve programs on the same host, so they keep an IPv4 loopback default (`127.0.0.1`). Set `[::1]` as
+  their address on a host without IPv4.
 
 *Audit and fixes: 2026-07-09, evidence per row above. M-21-07 quotes verified
 against the primary PDF the same day.*

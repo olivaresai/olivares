@@ -12,6 +12,7 @@
     "figures": {
       "components": "组件",
       "componentsCaption": "引擎、其连接器、会话工具以及此组织的 MCP 服务器",
+      "componentsCaptionDepartment": "引擎、其连接器和会话工具",
       "signature": "签名已验证",
       "sbom": "附带 SBOM",
       "vulnerabilities": "漏洞",
@@ -128,7 +129,7 @@
     "provenance": "溯源",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "修复 SLA",
+    "remediation": "修复目标",
     "airgap": "隔离网络"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "CVE 修复 SLA",
-    "description": "自上游针对我方发布制品中可达漏洞的修复可用之时起算的修复目标。这些目标自首个打标签的发布版本起生效。",
+    "title": "CVE 修复目标",
+    "description": "自上游针对我方发布制品中可达漏洞的修复可用之时起算的修复目标。这些目标自首个签名发布版本起已经生效。它们是我方工程实践的目标，不是 SLA。",
     "cadenceTitle": "补丁速率节奏",
     "schedule": "调度",
     "columns": {

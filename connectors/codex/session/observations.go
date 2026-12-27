@@ -79,7 +79,7 @@ func EdgeFor(req Request, dec Decision) (model.EdgeObservation, bool) {
 		OriginKind:   originSession,
 		OriginRef:    dec.SessionSID,
 		ResourceKind: req.ResourceKind,
-		ResourceRef:  req.ResourceRef,
+		ResourceRef:  req.RecordedRef(),
 		Mode:         model.AccessMode(req.Mode),
 		Source:       signalCodexHook,
 		// Attributed, not approximate: the session id came from Codex's own hook payload
@@ -143,6 +143,7 @@ func DenyFinding(req Request, dec Decision) (model.FindingReport, bool) {
 		Title:       fmt.Sprintf("codex %s denied (%s): %s", req.Event, posture, orUnknown(req.Tool)),
 		DetailHash:  detailHash(req.Event, req.Tool, req.ResourceRef, req.Mode, dec.Reason),
 		OccurredAt:  req.At,
+		AgentRef:    dec.AgentRef,
 	}, true
 }
 

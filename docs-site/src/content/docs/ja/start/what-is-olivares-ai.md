@@ -1,18 +1,16 @@
 ---
 title: Olivares AI とは？
 description: >-
-  Olivares AI は、あなたが運用するインフラ上で、チームが使う AI ツールを統合・管理・保護します:
-  セッション、リソース、権限、ポリシー、予算、監査。Olivares AI Community、Olivares AI Engineer、Olivares AI Business が
-  それぞれ何を含むか。
+  Olivares AI は、複数の人で使う 1 台の AI サーバーです。公式の AI ツールとローカルモデルを自分の Linux マシンで
+  動かし、ブラウザーから使います。各エディションに含まれるもの。
 ---
 
-Olivares AI は、Claude Code、Codex、Antigravity、OpenCode など、チームが使う AI ツールを、
-あなたが運用するインフラ上で統合・管理・保護します。ツールのセッションをリソースや ID に
-つなぎ、権限、ポリシー、予算、監査の証拠を備えます。Go バイナリにはコンソールが含まれます。
+Olivares AI は、家族、小さなチーム、会社など、複数の人で使う 1 台の AI サーバーです。Linux マシンに
+一度インストールすれば、一人ひとりがブラウザーから Claude Code、Antigravity、OpenCode、Codex、ローカルモデルを使えます。サーバーと Web コンソールは
+1 つのプログラムです。
 
-Olivares AI に必須のテレメトリはありません。モデル API への呼び出し、SIEM と Webhook の出力、
-外部の埋め込みプロバイダーは、あなたの設定で選びます。これはアーキテクチャと設定の説明であり、
-保証ではありません。
+テレメトリは送信しません。モデルのプロバイダーも、ログ、Webhook、埋め込み用のテキストを別のサービスに
+送るかどうかも、あなたが決めます。
 
 ## 3 つのエディション
 

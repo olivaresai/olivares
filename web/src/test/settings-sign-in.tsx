@@ -41,10 +41,12 @@ vi.mock('@/lib/auth/context', async () => {
         session_ttl_seconds: 43200,
       },
       isSuperadmin: state.admin,
-      can: (permission: string) =>
-        permission === 'tenant:admin'
-          ? (state.tenantAdmin ?? state.admin)
-          : permission === 'system:admin' && state.admin,
+      can: (permission: string) => {
+        const tenantAdmin = state.tenantAdmin ?? state.admin
+        if (permission === 'tenant:admin') return tenantAdmin
+        if (permission === 'token:read') return tenantAdmin && !state.department
+        return permission === 'system:admin' && state.admin
+      },
       activeTenant: 'tenant-one',
       grants: [],
     }),
@@ -148,6 +150,7 @@ beforeEach(() => {
     })
   state.admin = true
   state.tenantAdmin = undefined
+  state.department = false
   state.business = undefined
   state.build = 'community'
   state.tier = 'community'

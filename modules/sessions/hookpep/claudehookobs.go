@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/claude"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
@@ -138,17 +139,28 @@ func claudeDenyFinding(in claude.HookDecisionInput, allowed bool, reason string)
 // Best-effort by construction: a publish failure is logged and the verdict
 // stands. It is called after the decision is anchored, so nothing here can
 // change what the caller was told.
-func (d *Decider) publishDecisionSignal(ctx context.Context, tenant model.TenantID, in claude.HookDecisionInput, allowed bool, reason string) {
+//
+// The finding of a written policy's refusal names the session and the agent the credential
+// proved, so what counts an agent's findings counts it. A stop's, a person's or an outage's
+// refusal is not the session's doing and names neither; what the content firewall refuses has
+// findings of its own, which do (publishHookInspectionFindings), and is not counted twice.
+func (d *Decider) publishDecisionSignal(ctx context.Context, tenant model.TenantID, in claude.HookDecisionInput, p auth.Principal, refused *refusal, allowed bool, reason string) {
 	if d.Bus == nil || tenant.IsZero() {
 		return
 	}
 	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claudePublishTimeout)
 	defer cancel()
+	// What is recorded names the program or the skill, not the decision's own reference; it is
+	// derived before the redaction, which then covers it too.
+	in.ResourceKind, in.ResourceRef, in.Mode = in.ObservedResource()
 	in = d.retainedHookInput(pctx, in)
 	if edge, ok := claudeEdgeFor(in, allowed, d.Clock()); ok {
 		d.publishHookObs(pctx, tenant, edge)
 	}
 	if f, ok := claudeDenyFinding(in, allowed, reason); ok {
+		if refused.byPolicy {
+			f.SessionRef, f.AgentRef = p.SessionIdentity, p.AgentIdentity
+		}
 		d.publishHookObs(pctx, tenant, f)
 	}
 }

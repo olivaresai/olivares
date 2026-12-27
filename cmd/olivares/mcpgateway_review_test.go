@@ -46,6 +46,12 @@ func mintReviewToken(t *testing.T, aud, scope string) (token string, jwks []byte
 // mintReviewTokens mints one token for each subject, all verified by the same key set.
 func mintReviewTokens(t *testing.T, aud, scope string, subjects ...string) (tokens []string, jwks []byte) {
 	t.Helper()
+	return mintIssuerTokens(t, "https://auth.review.example", aud, scope, subjects...)
+}
+
+// mintIssuerTokens is mintReviewTokens for tokens of the named issuer.
+func mintIssuerTokens(t *testing.T, issuer, aud, scope string, subjects ...string) (tokens []string, jwks []byte) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("gen key: %v", err)
@@ -58,7 +64,7 @@ func mintReviewTokens(t *testing.T, aud, scope string, subjects ...string) (toke
 	now := time.Now()
 	for _, subject := range subjects {
 		std := jwt.Claims{
-			Issuer:   "https://auth.review.example",
+			Issuer:   issuer,
 			Subject:  subject,
 			Audience: jwt.Audience{aud},
 			IssuedAt: jwt.NewNumericDate(now.Add(-time.Minute)),

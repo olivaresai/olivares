@@ -187,7 +187,7 @@ func TestMailNamesAnUnnamedSession(t *testing.T) {
 		{model.Record{colRunRef: "run-one", colRunTitle: "Fix the build"}, "Fix the build"},
 		{model.Record{colRunRef: "run-one"}, "run-one"},
 	} {
-		h.m.deliverMail(context.Background(), fm, tenant, model.NewID().String(), pushFinished, tc.run)
+		h.m.deliverMail(context.Background(), fm, tenant, model.NewID().String(), pushFinished, AttentionMail{Kind: pushFinished, Name: mailName(tc.run), URL: noticePath(tc.run)})
 		sent := fm.all()
 		if got := sent[len(sent)-1].mail.Name; got != tc.want {
 			t.Errorf("mail names %q, want %q", got, tc.want)
@@ -210,7 +210,7 @@ func TestMailChecksTheLaunchersEmailChoice(t *testing.T) {
 			fm := &fakeMail{}
 			h.m.rt.Mailer = fm
 			h.m.rt.EmailAllowed = tc.allowed
-			h.m.deliverMail(context.Background(), fm, tenant, model.NewID().String(), pushFinished, model.Record{colRunRef: "run-one", colRunName: "Review"})
+			h.m.deliverMail(context.Background(), fm, tenant, model.NewID().String(), pushFinished, AttentionMail{Kind: pushFinished, Name: "Review", URL: "/sessions"})
 			if sent := fm.all(); len(sent) != 0 {
 				t.Fatalf("mailed %+v", sent)
 			}

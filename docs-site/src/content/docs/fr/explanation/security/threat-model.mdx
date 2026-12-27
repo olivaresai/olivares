@@ -8,10 +8,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI s'exécute sur vos propres hôtes et construit
-une carte de ce que chaque agent peut toucher. Cela rend un défaut du fournisseur
-équivalent à une compromission du client — le produit est donc conçu pour passer un
-pentest d'entreprise dès le premier jour, et le modèle de menace est publié, non caché.
+Olivares AI tourne **sur votre propre infrastructure** et démarre les outils d'IA que vos équipes utilisent. Un défaut du produit est une brèche dans vos propres systèmes ; le modèle de menace est donc public. Aucun tiers n'a encore testé le produit : [Confiance et approvisionnement](/fr/explanation/security/trust-and-procurement/) dit ce qui est attesté aujourd'hui et ce qui ne l'est pas.
 
 <Aside type="caution" title="Ceci est un document défensif">
 Cette page décrit des **frontières de confiance et des mitigations**. Elle n'expose
@@ -44,14 +41,7 @@ publie la *posture*, non les preuves au niveau du code.
 - **Données minimales.** Le graphe stocke des **relations** — origine → ressource,
   lecture/écriture, source, confiance, horodatage — **jamais** de charges utiles, corps
   SQL, secrets ou données personnelles. *Ce qui n'est pas stocké ne peut pas fuiter.*
-- **Auto-hébergé = aucun fournisseur dans le chemin des données.** Il n'y a pas de
-  télémétrie obligatoire, aucun appel sortant vers Olivares AI par défaut, et Olivares AI est hors des chemins d’observation et d’application des règles. L'éditeur n'est contacté que lorsque vous lui demandez
-  quelque chose — `olivares upgrade`, ou un téléchargement par abonnement des modules
-  commerciaux et de leurs mises à jour — jamais comme effet de bord de l'exécution. Et `olivares upgrade --endpoint` dirige même cela vers votre propre miroir.
-  Ne franchit le périmètre du client que ce que celui-ci configure à cette fin :
-  les appels à ses API de modèles, les sorties SIEM/webhook qu'il raccorde et, s'il en
-  provisionne un, un fournisseur externe d'embeddings. Ce sont des tiers choisis par le
-  client ; l'affirmation ci-dessus concerne **Olivares AI** et ne s'étend pas à eux.
+- **Auto-hébergé : Olivares AI n'est pas sur le chemin des données.** L'entreprise est hors des chemins d'observation et d'application des règles. Il n'y a pas de télémétrie obligatoire. Olivares AI Community n'appelle jamais Olivares AI. Olivares AI Engineer et Olivares AI Business achetés en ligne renouvellent leur licence auprès de `licenses.olivares.ai`, et un contrat Olivares AI Enterprise peut inclure une licence qui ne demande aucun appel. [Ce qui quitte votre réseau](/fr/explanation/security/security-model/#auto-hébergé--le-client-décide-de-ce-qui-franchit-son-périmètre) donne tous les cas. Si une licence payante ne peut pas se renouveler, ses fonctions s'arrêtent à la fin du bail de 72 heures et le reste du serveur continue de fonctionner. Les services que vous connectez sont des tiers que vous avez choisis ; cette affirmation ne les couvre pas.
 
 ## Actifs
 
@@ -64,7 +54,7 @@ publie la *posture*, non les preuves au niveau du code.
 | **Les credentials du panel** | L'accès signifie voir l'ensemble du parc d'agents du client. |
 
 Parce que le graphe d'accès est l'actif le plus sensible, **le consulter est une action
-privilégiée** — accordée à partir du rôle *éditeur* et au-dessus, **jamais** au rôle de
+privilégiée** — accordée à partir du rôle *admin* et au-dessus, **jamais** au rôle de
 *visualiseur* le plus bas — **limitée au tenant**, et **chaque lecture est auditée**.
 Défense en couches : privilège, isolation des tenants, et auto-audit.
 

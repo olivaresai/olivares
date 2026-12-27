@@ -51,7 +51,8 @@ tasks:
     cmds:
       - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
       - go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-      - go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      # gitleaks takes its version from the linker; scripts/scan-secrets.py refuses one that does not say 8.30.1.
+      - go install -ldflags "-X=github.com/zricethezav/gitleaks/v8/version.Version=8.30.1" github.com/zricethezav/gitleaks/v8@v8.30.1
       - go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0
 
   build:
@@ -540,15 +541,6 @@ tasks:
     cmds:
       - go test -count=1 -timeout 45m -run '^(TestDRPostgresPITRRestoresToAnInstantBetweenTwoAuditEvents|TestDRRestoreOverAnOccupiedPostgresTarget|TestDRRestoreReplaceFailsWholeWhenTheLockTableIsTooSmall|TestDRRestoreReplaceIsWholeOrNotAtAllOnTheDefaultLockTable|TestDRVerifyPostgresLeavesNothingOnAScratchServerWithoutTheInventory)$' ./cmd/olivares
 
-  security:drill:
-    desc: >-
-      PSIRT advisory-pipeline drill (docs/PSIRT-RUNBOOK.md §7): producer → signed
-      feed → offline affected/patched/boundary checks → tamper and wrong-key
-      refusals, with measured end-to-end time. Touches no real data, so it is
-      CI-safe. A non-zero exit means the advisory pipeline is broken.
-    cmds:
-      - go run ./cmd/olivares security drill
-
   security:feed:package:
     desc: >-
       Package + verify a signed out-of-band advisory feed per the runbook, NEVER
@@ -818,6 +810,7 @@ tasks:
       - bash scripts/check-boundary.sh
       - bash scripts/test-gates-failclosed.sh fast
       - python3 scripts/test-govulncheck-gate.py
+      - python3 scripts/test-dependency-census.py
 
   cosign:guard:
     desc: >-
@@ -856,6 +849,7 @@ tasks:
       - python3 scripts/test-require-green-run.py
       - bash scripts/check-workflow-node-setup.sh
       - python3 scripts/test-ci-evidence.py -v
+      - bash scripts/test-ci-ensure-full-git-objects.sh
       - bash scripts/test-race-full-yield.sh
       - python3 scripts/test-patch-velocity-remediation.py
       - python3 scripts/check-ci-evidence.py
@@ -887,6 +881,8 @@ tasks:
       - task: lint:pr-suite-shards
       - task: lint:race-groups
       - bash scripts/check-migrations.sh
+      - bash scripts/check-migration-contiguity.sh
+      - bash scripts/check-d1-migrations.sh
       - task: lint:playwright-configs
       - task: lint:playwright-wired
       - task: lint:playwright-sleeps
@@ -980,6 +976,7 @@ tasks:
           bash scripts/test-release-finalize-stable.sh --first-stable || exit $?
           python3 scripts/test-require-green-run.py || exit $?
           bash scripts/test-resolve-bare-manifest-digest.sh || exit $?
+          bash scripts/test-describe-image-index.sh || exit $?
           bash scripts/test-cosign-verified-mode.sh || exit $?
           bash scripts/test-gen-vex.sh || exit $?
       - bash scripts/test-release-wiring.sh
@@ -1001,6 +998,7 @@ tasks:
           nfpm_bin="$(bash scripts/ensure-nfpm.sh --dest "$dest")"
           PATH="$(dirname "$nfpm_bin"):$PATH"
           export PATH
+          python3 scripts/test-scan-secrets.py
           python3 scripts/test-artifact-secrets.py
 
   lint:installer-matrix:
@@ -1166,6 +1164,7 @@ tasks:
       - bash scripts/test-uninstall-migration.sh
       - bash scripts/test-nfpm-openrc.sh
       - python3 scripts/test-native-release-packages.py
+      - python3 scripts/test-documents-package.py
       - python3 scripts/test-native-package-publication.py
 
   lint:nfpm-apk-postinstall-runtime:
@@ -1193,6 +1192,7 @@ tasks:
     desc: Build monthly and patch packages with pinned tools; verify native metadata, ordering and reproducibility.
     cmds:
       - python3 scripts/test-native-release-packages.py
+      - python3 scripts/test-documents-package.py
       - python3 scripts/test-native-package-publication.py
       - bash scripts/test-selinux-package-export.sh
 
@@ -1205,6 +1205,7 @@ tasks:
       the ccf7ea20 effects; the format contract refuses by name; the appliance never
       starts. Exit 2 means it could not look, never a pass.
     cmds:
+      - python3 packaging/tests/test_packaging_contracts.py
       - bash scripts/test-package-upgrade-scripts-sweep.sh
       - bash scripts/test-package-upgrade-scripts.sh
       - bash scripts/test-package-upgrade-matrix.sh --selftest-static
@@ -1259,7 +1260,8 @@ tasks:
       A paid edition's 403 edition_required fails the capability probes of docs-captures.sh and web-e2e-demo.sh
       (scripts/lib/edition-probe.sh holds the one rule; scripts/test-edition-probe.sh pins it and that each probe
       applies it once it reads the build's edition, and that quickstart-smoke.sh reads no edition without applying
-      it). pr-lint-fast runs it on every development pull request. No network, no engine, no build.
+      it). A development pull request that changes what it reads runs it (.github/ci/pr-batteries.txt), and every
+      nightly battery. No network, no engine, no build.
 
     cmds:
       - bash scripts/test-edition-probe.sh
@@ -1285,9 +1287,28 @@ tasks:
       - bash scripts/check-no-enterprise-imports.sh
 
   lint:public:
-    desc: Shared public pull-request and scheduled-battery checks (Python, Bash and Go).
+    desc: >-
+      Shared public checks whose answer depends on the tree they read (Python, Bash and Go). Pull requests, the
+      scheduled battery and every export run them; the checks' own tests are lint:public:selftest.
     cmds:
       - python3 scripts/render-release-notes.py "$(sed -e '/^#/d' -e '/^$/d' RELEASE-VERSION)" >/dev/null
+      - sh scripts/check-release-version.sh
+      - python3 scripts/check-release-download-fallback.py
+      - python3 -I scripts/test-public-workflow-cache-poisoning.py
+      - python3 scripts/check-source-language.py --public-tooling .
+      - task: lint:spdx
+      - bash scripts/check-boundary.sh
+      - bash scripts/check-gofmt.sh
+      - bash scripts/check-migrations.sh {{if eq (default "" .FIRST_INSTALL) "true"}}--first-install{{end}}
+      - python3 -I scripts/check-playwright-configs.py
+      - python3 -I scripts/check-playwright-wired.py
+      - python3 -I scripts/check-playwright-sleeps.py
+
+  lint:public:selftest:
+    desc: >-
+      The tests of the shared public checks and of the project's own tooling, and the partition of the test suite.
+      Their answer depends on the tools, not on the product: pull requests and the scheduled battery run them.
+    cmds:
       - python3 scripts/test-require-green-run.py
       - bash scripts/test-commit-trailers.sh
       - python3 scripts/test-source-language.py
@@ -1304,19 +1325,14 @@ tasks:
       - python3 scripts/test-ensure-nfpm.py
       - python3 scripts/test-compat-release-fallback.py
       - bash scripts/test-json-parity.sh
-      - python3 scripts/check-release-download-fallback.py
-      - python3 -I scripts/test-public-workflow-cache-poisoning.py
       - python3 -m unittest discover -s scripts/userspace -p test_package_setup.py -v
       - python3 -m unittest discover -s scripts/userspace -p test_browser_setup.py -v
       - python3 -m unittest discover -s scripts/userspace -p test_worktree_setup.py -v
       - task: lint:pr-suite-shards:selftest
-      - python3 scripts/check-source-language.py --public-tooling .
-      - task: lint:spdx
       - task: lint:boundary
       - task: lint:gofmt
       - task: lint:pr-suite-shards
       - task: lint:race-groups
-      - bash scripts/check-migrations.sh {{if eq (default "" .FIRST_INSTALL) "true"}}--first-install{{end}}
       - task: lint:playwright-configs
       - task: lint:playwright-wired
       - task: lint:playwright-sleeps
@@ -1421,8 +1437,10 @@ tasks:
   lint:error-mappers:
     desc: >-
       Every func(http.ResponseWriter, error) and func(http.ResponseWriter, *http.Request, error) in
-      modules/ must reach the shared mapping (api.StoreErrorStatus, api.StoreErrorBody or their
-      ForRequest forms), so a store or license sentinel gets the same answer everywhere. Measured
+      modules/ must reach the shared mapping (api.StoreErrorBodyForRequest, or
+      api.StoreErrorStatusForRequest to ask), so a store or license sentinel gets the same answer
+      everywhere, and no call of the mapping may lose the reason of a 500: the answer is asked for
+      with the request, so the log says why it failed beside the request id. Measured
       2026-08-12: thirty-six hand-written copies, and four sentinels core/api had long mapped
       (tenant_suspended, tenant_not_in_service, not_leader, residency_violation) were in at most two of
       them — a suspended tenant was answered 423 by /v1/orgs and 500 "internal error" by every /v1/m/
@@ -1430,10 +1448,11 @@ tasks:
     cmds:
       # THE RED CASES RUN FIRST AND ON EVERY PUSH. A gate
       # nobody has watched fail reports green because it looked at nothing: the
-      # self-test builds twenty-four throwaway trees, fifteen of them RED by construction
+      # self-test builds throwaway trees, most of them RED by construction
       # (including a mapper that only NAMES api.StoreErrorStatus in a comment and a
-      # string, which is what a text gate would have approved, and the sessions
-      # writeStoreError answering a store error itself).
+      # string, which is what a text gate would have approved, the sessions
+      # writeStoreError answering a store error itself, and a mapper that asks for the
+      # answer without its request).
       #
       # TMPDIR IS SET HERE AND NOT LEFT TO THE CALLER, same as lint:export above and
       # proto:breaking below. The gate builds a small Go helper and then EXECUTES it, and
@@ -2056,9 +2075,8 @@ tasks:
       Consolidated security evidence: SAST (full informational gosec
       scan across every rule), dependency vulnerabilities (govulncheck), the
       secret-scan status (gitleaks) and SBOM presence, rendered to
-      docs/security/gate-report.md. This is the product-led assurance artifact the
-      trust center links in place of an external audit. Regenerable; the
-      re-executable adversarial security campaign consumes it.
+      dist/security/gate-report.md (not kept in Git). The adversarial security
+      campaign starts from it.
     cmds:
       - bash scripts/security-report.sh
 
@@ -2070,7 +2088,7 @@ tasks:
     cmds:
       - task: security:report
       - bash scripts/with-pg-env.sh bash scripts/go-work-each.sh go test -run Campaign ./...
-      - 'echo "Deterministic floor complete (docs/security/gate-report.md + Campaign regression tests)."'
+      - 'echo "Deterministic floor complete (dist/security/gate-report.md + Campaign regression tests)."'
 
   image:
     desc: Build the hardened distroless container image from source (docs/SECURITY-HARDENING.md).

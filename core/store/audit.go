@@ -290,6 +290,16 @@ type FilteredCanonicalWalker interface {
 	WalkFilteredCanonical(ctx context.Context, fromSeq int64, f AuditFilter, fn func(ev model.AuditEvent, metaCanonical string) error) error
 }
 
+// ActionWalker is another OPTIONAL AuditLog capability: every event of one exact action,
+// with the canonical metadata it stores, read through the store's action index, so its cost
+// follows how many of them there are and not the ledger's length. It is for a rare
+// structural event a start looks for (audit.FindKeyRetirements). The order is the index's,
+// by instant and then by sequence. A verifier keeps the full walk: it must read the same
+// rows the chain covers.
+type ActionWalker interface {
+	WalkAction(ctx context.Context, action string, fn func(ev model.AuditEvent, metaCanonical string) error) error
+}
+
 // FilteredReverseWalker is the newest-first twin of FilteredWalker, another OPTIONAL
 // AuditLog capability: the same AuditFilter applied by the store, yielding the
 // matching events with seq <= toSeq in DESCENDING sequence order, so a filtered

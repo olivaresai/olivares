@@ -19,15 +19,16 @@
     "kind": "종류",
     "key": "키",
     "lastRotated": "마지막 교체",
-    "usedBy": "사용 프로필",
-    "usedByUnread": "각 키를 사용하는 프로필을 읽을 수 없습니다.",
-    "usedByPartial": "일부 프로필을 읽지 못했습니다. 키를 표시된 것보다 더 많은 프로필이 사용할 수 있습니다.",
+    "usedBy": "계정",
+    "usedByUnread": "각 키를 사용하는 계정을 읽을 수 없습니다.",
+    "usedByPartial": "일부 계정을 읽지 못했습니다. 키를 표시된 것보다 더 많은 계정이 사용할 수 있습니다.",
     "state": "상태",
     "connection": "연결",
     "actions": "작업",
     "spend": "지출(30일)",
     "spendUnread": "각 키의 지출을 읽을 수 없습니다.",
-    "spendOwn": "내 지출(30일)"
+    "spendOwn": "내 지출(30일)",
+    "usedByNone": "없음"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,18 @@
     "okHint": "프로바이더가 응답했고 이 자격 증명을 수락했습니다.",
     "refusedHint": "프로바이더가 응답했고 이 자격 증명을 거부했습니다. 교체하십시오.",
     "unreachableHint": "엔드포인트가 응답하지 않았습니다. 자격 증명에 대해서는 아무것도 말해주지 않습니다.",
-    "models": "모델 {{n}}개",
     "latency": "{{ms}} ms",
     "at": "{{when}} 테스트됨",
     "cause": "원인: {{detail}}",
     "local": {
       "neverHint": "이 엔드포인트는 테스트되지 않았습니다. 등록은 작동한다는 증거가 아닙니다.",
       "okHint": "로컬 엔드포인트가 응답했고 모델을 나열했습니다.",
+      "noModel": "아직 모델 없음",
+      "noModelHint": "Ollama가 응답했지만 아직 모델이 없습니다. Ollama가 실행 중인 컴퓨터에서 ‘ollama pull’ 뒤에 모델 이름을 붙여 다운로드한 다음 연결을 테스트하세요.",
       "refusedHint": "엔드포인트가 메타데이터 요청을 거부했습니다. 접근 설정을 확인하십시오.",
       "unreachableHint": "로컬 엔드포인트가 응답하지 않았습니다. 주소와 가용성을 확인하십시오."
-    }
+    },
+    "models_other": "모델 {{count}}개"
   },
   "actions": {
     "test": "연결 테스트",
@@ -218,13 +221,13 @@
     }
   },
   "spend": {
-    "notReported": "미보고",
+    "notReported": "비용 미보고",
     "none": "세션 없음",
     "ownNone": "내 세션 없음"
   },
   "organization": {
     "choice": "조직 키",
-    "choiceHint": "누구의 개인 키도 아닙니다. 모두와 공유하거나 할당하기 전까지는 관리자만 사용할 수 있습니다. 선택하지 않으면 키는 본인 전용입니다.",
+    "choiceHint": "누구의 개인 키도 아닙니다. 기본적으로 이 서버의 모든 사람과 공유되며 언제든지 공유를 중지할 수 있습니다. 선택하지 않으면 키는 본인 전용입니다.",
     "share": "모두와 공유",
     "unshare": "공유 중지",
     "sharedDone": "서버의 모든 사람과 공유됨",
@@ -233,7 +236,11 @@
     "departmentBadge": "부서 소유",
     "sharedBadge": "공유됨",
     "departmentChoice": "부서 프로바이더",
-    "departmentChoiceHint": "개인 소유가 아닙니다. 전체에 공유하거나 부서에 할당할 때까지 관리자와 헬프데스크가 관리합니다."
+    "departmentChoiceHint": "개인 소유가 아닙니다. 부서에 할당하거나 공유를 중지할 때까지 기본적으로 이 서버의 모든 사람과 공유됩니다. 선택을 해제하면 본인 전용이 됩니다.",
+    "unsharedNotice": "이 조직 프로바이더는 한 번 공유하기 전까지 관리자만 사용할 수 있습니다: {{names}}.",
+    "sharedOpenNotice": "이 키는 서버의 모든 사람과 공유되어 있습니다: {{names}}. 제한하려면 부서에 할당하세요.",
+    "sharedOpenNoticeEngineer": "이 키는 서버의 모든 사람과 공유되어 있습니다: {{names}}. 관리자로 제한하려면 공유를 중지하세요.",
+    "dismissNotice": "닫기"
   },
   "ownerless": {
     "note": "Olivares AI Community에서는 소유자가 없는 프로바이더 키를 관리자만 사용합니다. 각자 여기에서 자신의 프로바이더를 추가하며, Olivares AI Engineer는 하나의 키를 모두와 공유합니다.",

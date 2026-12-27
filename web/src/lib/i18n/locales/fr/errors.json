@@ -31,6 +31,7 @@
     "title": "SELinux bloque l’accès à ce dossier",
     "descriptionAdd": "SELinux sur ce serveur empêche Olivares d’accéder à {{folder}}, car son étiquette actuelle est {{selinuxType}} au lieu de {{requiredType}}. Étiquetez-le sur le serveur, puis réessayez.",
     "descriptionOpen": "SELinux sur ce serveur empêche Olivares d’ouvrir {{folder}}, car son étiquette actuelle est {{selinuxType}} au lieu de {{requiredType}}. Étiquetez-le sur le serveur, puis réessayez.",
+    "descriptionTaken": "SELinux sur ce serveur empêche Olivares d’utiliser {{folder}}. Son étiquette, {{selinuxType}}, appartient à un autre service ou au système ; la modifier retirerait le dossier à ce service. Utilisez un autre dossier.",
     "descriptionGeneric": "SELinux sur ce serveur empêche Olivares d’accéder à ce dossier. Étiquetez-le sur le serveur, puis réessayez.",
     "commandLabel": "Exécuter sur le serveur"
   },
@@ -147,12 +148,17 @@
     "password_change_required": "Choisissez votre propre mot de passe, puis réessayez.",
     "password_confirmation_required": "Confirmez votre mot de passe là où cela vous est demandé, puis réessayez : un facteur configuré après cette connexion ne compte qu’avec lui.",
     "port_set_by_deployment": "Modifiez --listen là où ce serveur démarre, ou supprimez-le pour choisir le port dans Paramètres › Adresse du serveur.",
+    "proxy_address_missing": "Faites envoyer par le proxy inverse l’adresse ouverte par le navigateur : https dans X-Forwarded-Proto, et l’hôte, avec son port sauf s’il s’agit du 443, dans Host ou X-Forwarded-Host.",
+    "proxy_not_trusted": "Ajoutez le réseau du proxy inverse à OLIVARES_LOGIN_TRUSTED_PROXIES (ou à --login-trusted-proxies) là où ce serveur démarre, puis redémarrez-le. Le journal du serveur indique l’adresse du proxy.",
     "rate_limited": "Attendez un instant, puis réessayez.",
     "recording_consent_required": "Acceptez l’avis d’enregistrement, puis réessayez.",
     "request_body_too_large": "Envoyez un corps de requête plus petit.",
     "role_ceiling": "Demandez à une personne dont le rôle est au moins celui que vous attribuez d’effectuer ce changement.",
+    "role_ceiling_group_above": "Demandez à une personne dont le rôle est au moins celui que donne ce groupe d’effectuer ce changement.",
     "role_ceiling_person_above": "Demandez à une personne dont le rôle est au moins celui de cette personne d’effectuer ce changement.",
+    "role_ceiling_directory": "Demandez à un propriétaire de l’organisation d’effectuer ce changement.",
     "scope_active_idp_exists": "Désactivez d’abord le fournisseur d’identité actuel.",
+    "secret_store_key_lost": "La clé sous laquelle les secrets enregistrés sont scellés est perdue sur le serveur : son fichier est vide ou absent, comme le laisse une coupure de courant. Les secrets enregistrés ne peuvent pas être ouverts et aucun ne peut être enregistré. Un administrateur exécute olivares doctor sur le serveur : il nomme le fichier, ce qui est perdu et la seule commande qui repart de zéro.",
     "secret_store_key_mismatch": "Démarrez ce serveur avec la clé de stockage qu’utilisent les autres serveurs du stockage (OLIVARES_SECRET_STORE_KEY ou secret-store.key du répertoire de données) ; `olivares doctor` indique quelle clé ce serveur lit.",
     "setup_complete": "Ce moteur est déjà configuré : connectez-vous avec l’un de ses comptes.",
     "setup_required": "Terminez d’abord la configuration : ouvrez la console et saisissez le jeton de configuration à usage unique que le moteur a affiché au premier démarrage.",
@@ -174,8 +180,11 @@
   "tenantMovedNone": "aucune organisation",
   "roleCeiling": {
     "grant": "Vous ne pouvez pas attribuer un rôle supérieur au vôtre.",
-    "personAbove": "Le rôle de cette personne est supérieur au vôtre : votre rôle ne permet pas ce changement."
+    "personAbove": "Le rôle de cette personne est supérieur au vôtre : votre rôle ne permet pas ce changement.",
+    "groupAbove": "Ce groupe donne un rôle supérieur au vôtre : votre rôle ne permet pas ce changement.",
+    "directory": "L’annuaire de l’organisation donne son rôle à cette personne : seul un propriétaire peut effectuer ce changement."
   },
+  "proxyRefused": "Le serveur a refusé cette demande à cause du proxy inverse placé devant lui.",
   "sourceBindingRefused": {
     "model": "Votre organisation ne vous permet pas d’utiliser ici le modèle {{ref}}. Choisissez un autre modèle, ou demandez à un administrateur de modifier sa liaison de source.",
     "provider": "Votre organisation ne vous permet pas d’utiliser ici le fournisseur {{ref}}. Choisissez un autre fournisseur, ou demandez à un administrateur de modifier sa liaison de source.",

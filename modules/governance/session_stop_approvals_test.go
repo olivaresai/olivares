@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -190,4 +192,81 @@ func TestCutSessionApprovalsCountsTheRequestsStillWaiting(t *testing.T) {
 	if n, err = h.gov.CutSessionApprovals(ctx, tenant, []string{"session-cut"}, "system", model.ActorSystem); err != nil || n != 0 {
 		t.Fatalf("a second cut = %d %v, want nothing left waiting", n, err)
 	}
+}
+
+// A request that a restart closed says so to everybody who can still open it: the read, a late
+// decision and the ledger name the restart. A request that a person had already decided keeps
+// its answer, and one that a person's stop canceled names no restart.
+func TestARequestARestartClosedSaysSo(t *testing.T) {
+	for _, backend := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(backend), func(t *testing.T) {
+			opts := harnessOpts{}
+			if backend == store.EnginePostgres {
+				pg := enginetest.IsolatedPostgres(t)
+				opts = harnessOpts{engine: backend, dsn: pg.App, adminDSN: pg.Admin}
+			}
+			h := newHarnessWith(t, opts)
+			admin := h.adminLogin()
+			tenant := h.createOrg(admin, "restart-closes")
+			ctx := context.Background()
+			read := func(id string) resp {
+				return h.do("GET", "/v1/m/governance/approvals/"+id, admin, nil, tenantHdr(tenant))
+			}
+			cut := h.engineSessionApproval(tenant, "claude.hook.tool", "claude.tool", "Bash", "session-cut")
+			decided := h.engineSessionApproval(tenant, "claude.hook.tool", "claude.tool", "Edit", "session-cut")
+			if r := h.decide(admin, tenant, decided, "approve"); r.code != http.StatusOK {
+				t.Fatalf("approve = %d %s", r.code, r.raw)
+			}
+			// The call that waited on this one died before the engine could close it.
+			withdrawn := h.engineSessionApproval(tenant, "claude.hook.tool", "claude.tool", "Write", "session-withdrawn")
+			if err := h.gov.CancelSessionApprovals(ctx, tenant, []string{"session-withdrawn"}, "operator", model.ActorUser); err != nil {
+				t.Fatal(err)
+			}
+			if r := read(withdrawn); r.body["status"] != "canceled" || r.body["closed_by_restart"] != nil {
+				t.Fatalf("a person's stop reads as a restart: %s", r.raw)
+			}
+			if n, err := h.gov.CutSessionApprovals(ctx, tenant, []string{"session-cut"}, "system", model.ActorSystem); err != nil || n != 1 {
+				t.Fatalf("cut = %d %v, want 1", n, err)
+			}
+			for range 2 { // the second finds it recorded
+				if ok, err := h.gov.CutApproval(ctx, tenant, withdrawn, "system", model.ActorSystem); err != nil || !ok {
+					t.Fatalf("cut the withdrawn request = %v %v, want true", ok, err)
+				}
+			}
+			if ok, err := h.gov.CutApproval(ctx, tenant, decided, "system", model.ActorSystem); err != nil || ok {
+				t.Fatalf("cut the decided request = %v %v, want false", ok, err)
+			}
+			if r := read(decided); r.body["status"] != "approved" || r.body["closed_by_restart"] != nil {
+				t.Fatalf("the restart changed a request a person decided: %s", r.raw)
+			}
+			for _, id := range []string{cut, withdrawn} {
+				if r := read(id); r.body["status"] != "canceled" || r.body["closed_by_restart"] != true {
+					t.Fatalf("the closed request does not name the restart: %s", r.raw)
+				}
+				if r := h.decide(admin, tenant, id, "approve"); r.code != http.StatusConflict || !strings.Contains(r.raw, "the server restarted while this request waited") {
+					t.Fatalf("a late decision = %d %s, want 409 naming the restart", r.code, r.raw)
+				}
+				if n := restartCancellations(t, h, tenant, id); n != 1 {
+					t.Fatalf("ledger lines naming the restart for %s = %d, want 1", id, n)
+				}
+			}
+		})
+	}
+}
+
+// restartCancellations counts the ledger lines that record a restart closing the request id.
+func restartCancellations(t *testing.T, h *harness, tenant model.TenantID, id string) int {
+	t.Helper()
+	n := 0
+	if err := h.st.View(context.Background(), tenant, func(sc store.Scope) error {
+		return sc.Audit().(store.CanonicalWalker).WalkCanonical(context.Background(), 1, func(line model.AuditEvent, meta string, _ []byte) error {
+			if line.Action == "governance.approval.cancel" && line.TargetID == model.ID(id) && strings.Contains(meta, `"closed_by_restart":true`) {
+				n++
+			}
+			return nil
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

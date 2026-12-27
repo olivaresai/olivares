@@ -368,7 +368,9 @@ const SCREENS: Screen[] = [
         new URL(c.page.url()).pathname,
         'the setup engine still waits for first-boot setup',
       ).toBe('/setup')
-      await heading(c.page, 'First-boot setup').waitFor({ timeout: 30_000 })
+      await heading(c.page, 'Create the administrator').waitFor({
+        timeout: 30_000,
+      })
       await c.shot('setup')
     },
   },

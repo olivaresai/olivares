@@ -77,3 +77,24 @@ func (a *abandonedAnswer) Write(p []byte) (int, error) {
 
 // Unwrap keeps the base writer's Flush, deadlines and Hijack reachable (statusRecorder).
 func (a *abandonedAnswer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// RequestContext is the context of the request w answers, for an error writer that is handed
+// the writer and the error alone: the shared mapping asks it whether the caller left, and
+// names the request in the log (StoreErrorBodyForRequest). It is the context the engine
+// marked, found under every writer a module laid over it that has Unwrap, as
+// http.ResponseController finds the connection. A writer that answers no request of this
+// server (a background sweep's, a test's recorder) gives context.Background().
+//
+// A function that holds the request passes r.Context().
+func RequestContext(w http.ResponseWriter) context.Context {
+	for {
+		if a, ok := w.(*abandonedAnswer); ok {
+			return a.ctx
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return context.Background()
+		}
+		w = u.Unwrap()
+	}
+}

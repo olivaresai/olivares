@@ -17,6 +17,7 @@ Les guides pratiques sont des recettes orientées objectifs pour des tâches pr�
 - [Installation hors ligne](/fr/how-to/air-gap-install/)
 - [Durcir un déploiement](/fr/how-to/security-hardening/)
 - [Sauvegarder et restaurer](/fr/how-to/backup-and-restore/)
+- [Haute disponibilité](/fr/how-to/high-availability/)
 - [Mettre à niveau et revenir en arrière](/fr/how-to/upgrade-and-rollback/)
 - [Surveiller avec Prometheus](/fr/how-to/monitor-with-prometheus/)
 - [Dépannage](/fr/how-to/troubleshooting/)

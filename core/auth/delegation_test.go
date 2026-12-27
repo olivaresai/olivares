@@ -689,6 +689,32 @@ func TestVerifyLifecycleInvalidations(t *testing.T) {
 	}
 }
 
+// A handle minted from a token is refused once the token's owner is confined, as one minted
+// from the owner's session is ("confinement introduced" above).
+func TestVerifyTokenSourceRefusedOnceItsOwnerIsConfined(t *testing.T) {
+	f := newDelegFixture(t)
+	subject, err := f.a.Authenticate(f.ctx, f.subjectSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, _, err := f.a.IssueToken(f.ctx, subject, auth.TokenSpec{Name: "source", BoundTenant: f.tenant, Role: auth.RoleEditor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, _, err := f.a.MintDelegationHandle(f.ctx, f.admin, auth.MintDelegationRequest{
+		SubjectToken: source, PEPServiceID: f.serviceA.ID, Operations: []string{"messages"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.GrantMembership(f.ctx, f.super, f.subjectUserID, f.tenant, auth.RoleEditor, model.NewID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.VerifyAndClaimDelegation(f.ctx, f.pepA, handleProof(handle), freshPresented("n-confined-token", "messages")); !errors.Is(err, auth.ErrDelegationInvalid) {
+		t.Fatalf("verify err = %v, want ErrDelegationInvalid", err)
+	}
+}
+
 // --- Claim / replay ----------------------------------------------------------
 
 func TestVerifyIdempotentRetrySameKey(t *testing.T) {

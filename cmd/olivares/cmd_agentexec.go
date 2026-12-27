@@ -104,20 +104,6 @@ func (r agentExecResult) decode(into any) error {
 	return nil
 }
 
-// requireAgentExecTarget refuses a call this plane cannot address: it needs a server, a
-// token and a tenant, and names the flag or variable that is missing.
-func requireAgentExecTarget(resolved cliResolvedConfig) error {
-	switch {
-	case resolved.Server == "":
-		return missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
-	case resolved.Token == "":
-		return missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
-	case resolved.Tenant == "":
-		return missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
-	}
-	return nil
-}
-
 // do performs the request and classifies every failure exactly once.
 //
 // The unresolved-precondition branch is a USAGE error (exit 2), not a server
@@ -132,7 +118,7 @@ func (c agentExecCall) do(cmd *cobra.Command) (agentExecResult, error) {
 	if err != nil {
 		return agentExecResult{}, redactCoded(err, c.flags.token)
 	}
-	if err := requireAgentExecTarget(resolved); err != nil {
+	if resolved, err = c.flags.target(cmd, resolved); err != nil {
 		return agentExecResult{}, err
 	}
 	client, headers, err := cliTransport(cliTransportOptions{

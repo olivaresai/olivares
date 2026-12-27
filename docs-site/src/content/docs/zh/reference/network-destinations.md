@@ -102,7 +102,7 @@ description: 会话工具的服务器端与浏览器端目标地址、来源以�
 
 每个原生会话都运行在会话代理后方独立的网络命名空间中，并带有套接字过滤器：它绝不能访问服务器自身的回环地址、自身地址、其所运行容器的网络、云元数据服务（`169.254.169.254`）及任何其他链路本地地址，也不打开任何 Unix 套接字。无法为会话提供此边界的服务器不会启动该会话。策略会指明由代理自身处理的目标地址。Claude Code、Codex、OpenCode、Gemini CLI、Antigravity、Qwen Code、Mistral Vibe、Kimi Code 和 GLM Agent 上绑定的提供商即记录中的端点。OpenCode 的自有登录使用其模型提供商的主机表；缺少或未知提供商时拒绝启动。Cursor 的自有登录使用其固定主机表。Claude Code、Codex 和 Gemini CLI 在各自账号登录下使用为其厂商登录列出的主机（`core/driverfacts/facts.go` 中的 `SessionHosts`），以及目录中已批准的远程仓库。其他所有启动均不限定主机：Claude Code Remote Control 子进程、通过此服务器网关进行推理的 Claude Code 会话，以及 Grok Build、Antigravity、Mistral Vibe 和其他主机未测量的工具，都会像服务器一样访问你所在组织的网络，且仅声明它们调用的引擎自身端点：此服务器的推理网关（作为代理不解密的隧道的 `https` 网关）、未在代理后测量的工具记录端点，以及钩子和会话 MCP 端点。在目录中打开的终端同样不限定主机。
 
-容器启动使用相同的提供商策略。不限定主机的容器启动会保留其容器运行时自身的网络（绝不映射服务器回环地址），并通过中继访问引擎的回环端点；SELinux 路径在需要引擎回环端点时会保留主机网络。这是 `modules/sessions/container_runner.go` 中函数 `Launch`、`engineLoopbackPolicy` 和 `runArgs` 的现有路径。
+容器启动使用相同的提供商策略。不限定主机的容器启动会保留其容器运行时自身的网络（绝不映射服务器回环地址），并通过中继访问引擎的回环端点，在 SELinux 主机上也是如此，绝不使用主机网络。这是 `modules/sessions/container_runner.go` 中函数 `Launch`、`engineLoopbackPolicy` 和 `runArgs` 的现有路径。
 
 源码位于 `modules/sessions/child_launch.go` 的函数 `sessionNetworkPolicy`、`launchNetworkPolicy`、`openNetworkPolicy`、`childNetworkPolicy`、`openCodeUnknownHosts` 和 `launchChild`，以及终端对应的 `modules/sessions/terminal_network.go` 中的 `terminalNetwork`。已声明的配置档案注册表由 `modules/sessions/provider_profile_packages.go` 中的 `applyProfileRegistries` 添加。该表是一份清单，并不表示列出的每个目标地址都经过该代理。
 

@@ -1,0 +1,39 @@
+;
+; Archive created at 2026-12-24 16:41:56 UTC
+;     dbname: estate
+;     TOC Entries: 29
+;     Compression: -1
+;     Dump Version: 1.14-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 15.19 (Ubuntu 15.19-1.pgdg24.04+2)
+;     Dumped by pg_dump version: 15.19 (Ubuntu 15.19-1.pgdg24.04+2)
+;
+;
+; Selected TOC Entries:
+;
+6; 2615 16385 SCHEMA - other olivares
+221; 1255 16386 FUNCTION public olivares_directory_inventory_v1(text, text) olivares
+218; 1259 16405 TABLE other sessions_workspace olivares
+216; 1259 16388 TABLE public a_big_one olivares
+3430; 0 0 COMMENT public TABLE a_big_one olivares
+215; 1259 16387 SEQUENCE public a_big_one_id_seq olivares
+3431; 0 0 SEQUENCE OWNED BY public a_big_one_id_seq olivares
+217; 1259 16397 TABLE public sessions_workspace olivares
+220; 1259 16414 TABLE public z_child olivares
+219; 1259 16410 VIEW public z_view olivares
+3263; 2604 16391 DEFAULT public a_big_one id olivares
+3421; 2613 16423 BLOB - 16423 olivares
+3419; 0 16405 TABLE DATA other sessions_workspace olivares
+3417; 0 16388 TABLE DATA public a_big_one olivares
+3418; 0 16397 TABLE DATA public sessions_workspace olivares
+3420; 0 16414 TABLE DATA public z_child olivares
+3432; 0 0 SEQUENCE SET public a_big_one_id_seq olivares
+3422; 0 0 BLOBS - BLOBS 
+3267; 2606 16395 CONSTRAINT public a_big_one a_big_one_pkey olivares
+3269; 2606 16403 CONSTRAINT public sessions_workspace sessions_workspace_pk olivares
+3265; 1259 16396 INDEX public a_big_one_body olivares
+3270; 2606 16418 FK CONSTRAINT public z_child z_child_id_fkey olivares
+3415; 3256 16404 POLICY public sessions_workspace one_tenant olivares
+3414; 0 16397 ROW SECURITY public sessions_workspace olivares

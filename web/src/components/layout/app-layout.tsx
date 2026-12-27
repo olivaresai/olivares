@@ -208,13 +208,16 @@ function TenantShell() {
   const { status, activeTenant, grants, principal, can } = useAuth()
   const queryClient = useQueryClient()
   const credentialGeneration = useSessionStore((s) => s.credentialGeneration)
+  // Until the person has chosen their own password the engine refuses every read below, and a
+  // refused read is not asked again by itself (lib/api/query.ts): the shell, which sends them
+  // to choose it first, asks for nothing on the way.
+  const answered =
+    status === 'authenticated' && !principal?.password_change_required
   // The engine's tool table (engine-tools.ts), read before the shell paints: every tool
   // name, list and binding rule below answers from it. The splash waits while the answer
   // is coming (an organization is chosen, or about to be: one membership); a failed read
   // paints, and the status bar says so with Retry.
-  const tools = useQuery(
-    engineToolsQuery(status === 'authenticated' ? activeTenant : null),
-  )
+  const tools = useQuery(engineToolsQuery(answered ? activeTenant : null))
   const toolsComing =
     status === 'authenticated' &&
     !tools.data &&
@@ -226,7 +229,7 @@ function TenantShell() {
   // sessions view paints its interactive controls without a second serial round trip.
   useEffect(() => {
     if (
-      status !== 'authenticated' ||
+      !answered ||
       !activeTenant ||
       pathname !== '/sessions' ||
       typeof can !== 'function'
@@ -262,7 +265,7 @@ function TenantShell() {
       })
     }
   }, [
-    status,
+    answered,
     activeTenant,
     pathname,
     principal?.user_id,

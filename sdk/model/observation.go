@@ -244,6 +244,14 @@ type FindingReport struct {
 	// SubjectKind and SubjectRef name what the finding is about.
 	SubjectKind string
 	SubjectRef  string
+	// SessionRef and AgentRef name who did what the finding reports: the session it was
+	// raised in, by its canonical Olivares AI ID, and the agent that acted. A producer sets
+	// only what the server's own credential proved, never what the caller declared, and
+	// neither when the finding is not the session's doing (a person's refusal, an
+	// emergency stop). Empty means unknown. The plugin wire carries neither, so a finding of
+	// an external connector names no session.
+	SessionRef string `json:",omitempty"`
+	AgentRef   string `json:",omitempty"`
 	// Title is a short, non-sensitive summary safe to display.
 	Title string
 	// DetailHash is a hex SHA-256 of the redacted detail; the raw detail is not

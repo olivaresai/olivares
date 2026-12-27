@@ -27,9 +27,32 @@ func lockChildTemp(path string) (*os.File, error) {
 			return f, ErrChildTempHeld
 		}
 		_ = f.Close()
+		if lockUnsupported(err) {
+			return nil, fmt.Errorf("lock the child temporary root: %w (%w)", ErrRootLockUnsupported, err)
+		}
 		return nil, fmt.Errorf("lock the child temporary root: %w", err)
 	}
 	return f, nil
+}
+
+// lockUnsupported reports the answers of a storage that keeps no flock: a network file system whose
+// lock service is not there, or a file system that never had one.
+func lockUnsupported(err error) bool {
+	return errors.Is(err, syscall.ENOLCK) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.ENOTSUP) ||
+		errors.Is(err, syscall.ENOSYS) || errors.Is(err, syscall.EINVAL)
+}
+
+// openNoFollow opens a file by its name and never through a symbolic link.
+const openNoFollow = syscall.O_NOFOLLOW | syscall.O_CLOEXEC
+
+// unlockChildTemp gives f's lock back and closes it. The unlock comes first because a child being
+// started at that moment may still have a copy of the descriptor.
+func unlockChildTemp(f *os.File) {
+	if f == nil {
+		return
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	_ = f.Close()
 }
 
 // waitChildTemp blocks until this process holds f's exclusive flock.

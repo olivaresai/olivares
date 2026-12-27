@@ -62,7 +62,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusOK, nil)
 		return
 	}
-	status, body, _ := api.StoreErrorBody(err)
+	status, body, _ := api.StoreErrorBodyForRequest(api.RequestContext(w), err)
 	writeJSON(w, status, body)
 }
 

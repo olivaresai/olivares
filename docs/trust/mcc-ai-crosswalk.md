@@ -3,64 +3,89 @@ SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# MCC-AI crosswalk: EU model contractual clauses → platform capability
+# MCC-AI crosswalk: the EU model clauses for buying AI
 
-> **What MCC-AI is (verified against the official documents, 2026-06-12).** The
-> European Commission's Community of Practice on Public Procurement of AI publishes
-> model contractual clauses for buying AI: **MCC-AI-High-Risk** (21 articles,
-> sections A–F, annexes A–H) and **MCC-AI-Light** (15 articles; the cover sheet
-> says "MCC-AI-High-Light", the body uses "MCC-AI-Light") plus a Commentary,
-> version **February 2025**, announced 2025-03-05, available in 24 EU languages
-> (public-buyers-community.ec.europa.eu). They are **voluntary templates** aligned
-> to the AI Act, not a full contract and not an official Commission position.
->
-> **Dual reading of this crosswalk.** (1) If a public buyer procures an AI system
-> *governed by* Olivares AI, the platform is how the buyer **operates and evidences**
-> the supplier's MCC-AI obligations at runtime. (2) Where a buyer attaches MCC-AI
-> clauses to the Olivares AI contract itself: the server is governance tooling,
-> not a high-risk AI system in typical use: most Section B obligations apply to
-> the AI systems it governs, not to it; we answer per clause below.
+The European Commission publishes model contract clauses that a public body can add when it buys an AI
+system. This page says, clause by clause, what Olivares AI gives you, in which edition, and what stays
+with the supplier of the AI system.
 
-## MCC-AI-High-Risk: clause → capability → evidence
+## The clauses
 
-| Art. | Clause | Platform support | Evidence |
-|---|---|---|---|
-| 2 | Risk management system | Per-agent risk classification (EU tier × NIST), governed dual-control review; continuous findings | `GET /v1/m/compliance/risk`; findings API |
-| 3 | Data and data governance | Dataset registry + sealed AIBOM lineage; PII discovery/DLP labels; residency attestation + egress scan | AIBOM/SPDX exports; discovery/DLP labels; `GET /v1/m/compliance/residency` |
-| 4 | Technical documentation & instructions for use | Annex-IV-shaped doc pack generated from live evidence | [eu-ai-act-annex-iv.md](./eu-ai-act-annex-iv.md) |
-| 5 | Record-keeping | Append-only, hash-chained, signed audit ledger; session recording (Olivares AI Business); 7-year retention + WORM archival | Ledger verify; session recording; `docs/RECORDS-MANAGEMENT.md` |
-| 6 | Transparency of the AI system | Inventory/transparency record; model cards; gap: Art-50-style content marking is not provided by the platform | Inventory; model cards |
-| 7 | Human oversight | Deny-by-default HITL approvals, quorum/SoD, AAL3 step-up, audited break-glass, graduated kill switch | Approvals; step-up; break-glass; kill switch |
-| 8 | Accuracy, robustness and cybersecurity | Evals + regression gates; adversarial red-team; guardrails (ASI01–10); hardened supply chain; published SLOs | Evals; red-team; `scripts/verify-release.sh`; [`docs/17-PRODUCTION-READINESS-SLO.md`](../17-PRODUCTION-READINESS-SLO.md) |
-| 9 | Compliance with Section B | Live control status + gap analysis per framework | `GET /v1/m/compliance/frameworks/eu_ai_act/status` / `…/gaps` |
-| 10 | Quality management system | Partial: engineering QMS evidence (CI gates, change ledger, signed releases); the organizational QMS narrative is provider work | [soc2-readiness.md](./soc2-readiness.md) §gaps |
-| 11 | Conformity assessment | Sealed, ledger-anchored evidence packages exportable for assessment (JSON/CSV/OSCAL) | `GET /v1/m/compliance/evidence/{id}/export` |
-| 12 | ⟨Optional⟩ Fundamental rights impact assessment | **Gap**: FRIA is human/legal work; the platform supplies inputs (risk classes, access/impact surface) but cannot evidence the assessment (mirrors ISO 42001 A.5.4 nil mapping) | [iso-42001-readiness.md](./iso-42001-readiness.md) |
-| 13 | Corrective actions | Findings→remediation under the published SLA; model retire/deprecate; kill switch; signed patch releases | `SECURITY.md`; kill switch |
-| 14 | ⟨Optional⟩ Explanation of individual decision-making | Partial: reconstructable per-session timeline (who/what/when, tools, approvals), **not** model-internal explanations | Session timeline; ledger forensics |
-| 15–18 | Rights to data sets, handover, indemnification | Structural answer: **self-hosted, no mandatory telemetry and no outbound calls to the vendor by default**, so what crosses the buyer's perimeter is what the buyer configures to cross it, model API calls, the SIEM/webhook outputs they wire, an external embedding provider if they provision one; exports are open formats (JSON/CSV/OSCAL/CycloneDX/SPDX); handover is a non-event | [reference-architecture.md](./reference-architecture.md) |
-| 19 | ⟨Optional⟩ AI register | Inventory + posture export feed the buyer's register directly (machine-readable) | `GET /v1/m/posture/export` |
-| 20 | Compliance and audit | Read-only auditor access via RBAC; offline ledger verification (`--pubkey`); evidence exports; full audit trail of the audit itself (evidence reads are audited) | Compliance module routes |
-| 21 | Costs | Contractual matter; the platform adds per-identity/per-outcome cost accounting for transparency | FinOps cost accounting |
+| Document | For | Contents |
+|---|---|---|
+| MCC-AI-High-Risk | High-risk AI | 21 articles in sections A to F, annexes A to H |
+| MCC-AI-Light | AI that is not high-risk | 15 articles in sections A to C, annexes A to H |
 
-**Annexes A–H** (system description, data sets, technical documentation,
-instructions, transparency, oversight, accuracy, robustness/cybersecurity): each
-maps to the corresponding row above; the Annex-IV packaging workflow produces the
-technical annexes from live evidence.
+Both are version February 2025. They come with a commentary, in 24 languages, from the
+[Public Buyers Community](https://public-buyers-community.ec.europa.eu/communities/procurement-ai/resources/updated-eu-ai-model-contractual-clauses).
+They are voluntary: the Commission calls them a working document in progress, and the buyer is responsible
+for the use of them. Checked on 2026-12-23.
 
-## MCC-AI-Light (non-high-risk procurement)
+## Two ways to use this page
 
-The Light variant keeps the Section B themes (risk management, data governance,
-documentation, record-keeping, transparency, oversight, accuracy/robustness/
-cybersecurity, compliance, FRIA, individual-decision explanation) without QMS/
-conformity-assessment/audit machinery. Rows 2–9, 12, 14 above apply unchanged.
-This is the realistic variant for procuring **Olivares AI itself** (governance
-tooling): our per-clause answers are the same, including the two
-partials/gaps (FRIA, model-internal explainability).
+- **You buy an AI system from another supplier and run it with Olivares AI.** The clauses bind that
+  supplier. Olivares AI gives you your own records, approvals and a way to stop the system.
+- **You add the clauses to a contract for Olivares AI.** Olivares AI starts, approves and records AI tools.
+  We do not consider it a high-risk AI system in normal use, so MCC-AI-Light is the realistic version. Your
+  counsel decides for your case.
 
-## Buyer quick-start
+## MCC-AI-High-Risk, clause by clause
 
-A public buyer evaluating against MCC-AI can replay this crosswalk in under an
-hour: deploy single-node ([reference-architecture.md](./reference-architecture.md)
-§T1), then call the endpoints in the Evidence column: every claim above is a
-live API response or a repo artifact, not prose.
+"Every edition" includes Olivares AI Community. [Editions](../editions.md) places each capability.
+
+| Art. | Clause | What Olivares AI gives you | Edition | Where to check |
+|---|---|---|---|---|
+| 2 | Risk management system | A suggested risk level for each agent, which a person confirms or changes | Business | `GET /v1/m/compliance/risk` |
+| 2 | Risk management system | Security findings about agents and sources | Engineer | `GET /v1/m/security/findings` |
+| 3 | Data and data governance | A register of the data sets that you use for your own models | Engineer | `GET /v1/m/models/datasets` |
+| 3 | Data and data governance | A bill of materials for each model that you own, and a record of the region where data stays | Business | `GET /v1/m/models/aiboms`, `GET /v1/m/compliance/residency` |
+| 4 | Technical documentation and instructions for use | One technical file per AI system in the shape of Annex IV of the AI Act. It marks the sections that you or the supplier must write | Business | `POST /v1/m/compliance/eu-ai-act/annex-iv`, [template](./eu-ai-act-annex-iv.md) |
+| 5 | Record-keeping | A signed record in which each entry depends on the one before. No retention schedule deletes it | Every edition | `olivares audit verify` |
+| 5 | Record-keeping | Recording of privileged sessions, and an archive of the record in storage that lets nobody change it (WORM) | Business | `GET /v1/m/recording/sessions`, `olivares audit archive verify` |
+| 6 | Transparency of the AI system | An inventory of agents, tools and connections, and a model card for each model that you own | Engineer | `GET /v1/m/models/owned-models/{id}/model-card` |
+| 6 | Transparency of the AI system | **Not provided:** marks on AI-generated content (Article 50 of the AI Act) | None | Nothing to check |
+| 7 | Human oversight | An action with risk waits until a person approves it, and a critical action needs two people. A kill switch stops one agent, the agents of one person or all of them | Every edition | `GET /v1/m/governance/approvals`, `GET /v1/m/governance/killswitch/state` |
+| 7 | Human oversight | Emergency access with a reason and an end time | Business | `GET /v1/m/governance/breakglass` |
+| 8 | Accuracy, robustness and cybersecurity | Signed releases that you can verify, and a vulnerability scan of every release | Every edition | [`scripts/verify-release.sh`](../../scripts/verify-release.sh), [`SECURITY.md`](../../SECURITY.md) |
+| 8 | Accuracy, robustness and cybersecurity | Evals that score the answers of a model or an agent against your own test cases, and guardrails on the requests that go through the server's inference proxy | Engineer | `/v1/m/evals`, `/v1/m/inferenceproxy` |
+| 8 | Accuracy, robustness and cybersecurity | Red-team runs | Business | `/v1/m/redteam` |
+| 9 | Compliance with Section B | The state of each AI Act requirement that the server can check, and the gaps | Business | `GET /v1/m/compliance/frameworks/eu_ai_act/status` and `…/gaps` |
+| 10 | Quality management system | **Partial.** Our development leaves evidence: automatic checks, signed releases and a public change history. Olivares AI has no certified quality system | Every edition | [soc2-readiness.md](./soc2-readiness.md) |
+| 11 | Conformity assessment | Sealed evidence packages in JSON, CSV or OSCAL. The supplier does the assessment | Business | `GET /v1/m/compliance/evidence/{id}/export` |
+| 12 | Fundamental rights impact assessment (optional) | **Not provided.** People do this assessment. The risk levels and the inventory are inputs | None | Nothing to check |
+| 13 | Corrective actions | The kill switch, and signed patch releases. Our times to fix a vulnerability are targets, not guarantees | Every edition | [`SECURITY.md`](../../SECURITY.md) |
+| 13 | Corrective actions | Findings with a state: open, triaged, resolved or dismissed | Engineer | `GET /v1/m/security/findings` |
+| 14 | Explanation of individual decision-making (optional) | **Partial.** The history of a session: who started it, what they asked, what the tool did and what was approved. It does not explain why a model gave an answer | Every edition | `GET /v1/m/sessions/runs/{ref}/events` |
+| 15 to 17 | Rights to data sets and their handover | Your data is on the server that you run: a SQLite or PostgreSQL database and the data directory | Every edition | [What leaves your network](#what-leaves-your-network) |
+| 18 | Indemnities | A contract term, not a feature | Contract | Your contract |
+| 19 | AI register (optional) | The inventory, the drift of the access map and the findings in JSON | Business | `GET /v1/m/posture/export` |
+| 20 | Compliance and audit | An administrator reads the signed record, and checks it with a public key that is kept outside the server | Every edition | `olivares audit verify --pubkey` |
+| 20 | Compliance and audit | A custom role for an auditor, who then reads the record and the evidence and changes nothing | Business | `GET /v1/m/governance/rbac/roles` |
+| 21 | Costs | A contract term. The server shows the cost of each session | Every edition | `GET /v1/m/sessions/runs` |
+| 21 | Costs | Spend by person, team and project | Business | `GET /v1/m/finops/spend/export` |
+
+Annexes A to H describe the AI system itself: its purpose, data sets, technical documentation, instructions,
+transparency, oversight, accuracy and security. The supplier writes them. Rows 3, 4 and 6 to 8 give you
+material for them.
+
+## MCC-AI-Light
+
+Articles 2 to 8 are the same subjects as in the table. Article 9 joins compliance, information and
+corrective actions (rows 9, 13 and 20). Articles 10 and 11 are the fundamental rights assessment and the
+explanation (rows 12 and 14), and articles 12 to 15 are the rights to data sets and the indemnities (rows 15
+to 18). The Light version has no articles for a quality management system, a conformity assessment, a register
+or costs.
+
+## What leaves your network
+
+There is no mandatory telemetry. Olivares AI Community makes no call to Olivares AI. Olivares AI Engineer and
+Olivares AI Business bought online call `licenses.olivares.ai` to activate the license and to renew its 72-hour
+lease. An Olivares AI Enterprise contract can include a license that the server verifies on its own, without
+that call. Everything else that leaves your network is something that you set up or run: calls to your model
+APIs, SIEM and webhook outputs, an external embedding provider, `olivares upgrade`.
+
+## Check it yourself
+
+Install Olivares AI Community on one server and check the rows for "Every edition". To check the Engineer
+and Business rows, write to `enterprise@olivares.ai` about an evaluation. There is no self-serve paid trial
+license.

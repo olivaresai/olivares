@@ -88,13 +88,14 @@ func buildCodexHookPEPServer(eng *engine, sess *sessions.Module, log *slog.Logge
 	}
 
 	dec := &codexHookDecider{
-		tenant:   tid,
-		authr:    eng.authr,
-		eval:     eng.policyEval,
-		sessions: sess,
-		store:    eng.store,
-		clock:    time.Now,
-		log:      log,
+		tenant:    tid,
+		authr:     eng.authr,
+		eval:      eng.policyEval,
+		suspended: suspendedBy(eng.circuitBreaker),
+		sessions:  sess,
+		store:     eng.store,
+		clock:     time.Now,
+		log:       log,
 	}
 
 	pep := session.NewPEP(dec, codexObserver(eng, tid, log), time.Now)

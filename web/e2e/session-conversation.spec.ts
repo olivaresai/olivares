@@ -129,7 +129,9 @@ test.describe('the session surface is a conversation', () => {
     const reply = conversation.locator('[data-kind="assistant"]').last()
     await expect(reply.locator('li')).toHaveCount(2)
     await expect(reply.locator('strong')).toHaveText('Identify clients:')
-    await expect(reply.locator('li code')).toHaveText('README.md')
+    await expect(
+      reply.locator('li').getByRole('link', { name: 'README.md' }),
+    ).toBeVisible()
     await expect(reply.locator('pre code')).toHaveText('make test')
     await expect(reply).not.toContainText('**')
     await expect(reply).not.toContainText('```')

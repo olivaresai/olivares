@@ -80,7 +80,7 @@ func cmaFixtureServer(t *testing.T) *httptest.Server {
 			case r.URL.Query().Get("memory_store_id") == "memstore_out":
 				// The dream attach probe: one foreign session mounts the unadmitted output.
 				body, ok = `{"data":[`+attachedSession+`]}`, true
-			case r.URL.Query()["statuses"] != nil:
+			case r.URL.Query()["statuses[]"] != nil:
 				body, ok = `{"data":[`+activeSession+`]}`, true
 			}
 		}

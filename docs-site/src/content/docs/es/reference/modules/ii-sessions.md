@@ -16,7 +16,7 @@ I (inventario) materializa el estate durable, el módulo II mantiene una **capa
 operativa en vivo** por sesión sobre el mismo flujo de observaciones — y muestra
 solo lo que ese flujo lleva honestamente.
 
-Olivares AI <!-- release -->1.0.5<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
+Olivares AI <!-- release -->1.0.6<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
 [perfil de proveedor](/how-to/operate-provider-sessions/). Esa vía gestionada
 es el mismo módulo. No sustituye la capa ni fusiona dos homes que anuncian el
 mismo id de sesión del proveedor.
@@ -70,9 +70,18 @@ antes del spawn (`web/src/features/agentops/types.ts`).
 Con la política SELinux (`olivares-selinux`, en modo enforcing), un `user_home` que nombra un administrador
 necesita un tipo, puesto una vez como root. El HOME de un perfil que la organización comparte toma las etiquetas
 de una carpeta bajo el directorio de datos:
-`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+
+```bash
+sudo stat -c %C /srv/named-oc | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc
+```
+
 El HOME del perfil propio de una persona toma el tipo de un home de cuenta:
-`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+
+```bash
+sudo stat -c %C /srv/named-own | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own
+```
+
+Si el comando imprime una etiqueta, la carpeta es de otro servicio o del sistema y nada cambia: use otra carpeta. Cambiar esa etiqueta le quitaría la carpeta a su servicio.
 Una carpeta creada con `mkdir` conserva el tipo de su ruta, y SELinux rechaza toda sesión del perfil. Bajo
 `/var/lib/olivares` un perfil que la organización comparte no necesita ningún paso. `olivares doctor` nombra cada
 HOME así con su orden (comprobación `selinux-named-homes`).
@@ -272,6 +281,7 @@ fallo, no un límite.
 Una carpeta de sesión es una ruta en el host del motor, así que un recurso compartido de red es una carpeta una vez que el host lo ha montado. `olivares netfolder add` lo hace con las unidades de montaje de systemd y registra el punto de montaje como carpeta; el montaje sigue siendo de systemd, y las unidades son ficheros normales que puedes leer y editar. La gestión de carpetas de red (`olivares netfolder`) requiere **Olivares AI Engineer** (en Olivares AI Community termina con código `9`). Ejecútalo como root en el host del motor:
 
 ```sh
+sudo olivares login
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
 sudo olivares netfolder add data fileserver:/export --mode write_no_delete
 olivares netfolder ls
@@ -309,7 +319,7 @@ TimeoutIdleSec=0
 WantedBy=remote-fs.target
 ```
 
-Para NFS escribe `Type=nfs4`, `What=fileserver:/export` y `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`, y no crea fichero de credenciales. En un host que aplica SELinux con la política del appliance añade `context=system_u:object_r:olivares_workspace_t:s0` a las opciones, la etiqueta que ya usan el motor y sus herramientas de sesión para una carpeta. Para eliminar una carpeta, ejecuta `systemctl disable --now` en sus dos unidades, bórralas junto con su fichero de credenciales y desregistra la carpeta.
+Para NFS escribe `Type=nfs4`, `What=fileserver:/export` y `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2`, y no crea fichero de credenciales. En un host que aplica SELinux con la política del appliance añade `context=system_u:object_r:olivares_workspace_t:s0` a las opciones, la etiqueta que ya usan el motor y sus herramientas de sesión para una carpeta. Para eliminar una carpeta, ejecuta `sudo olivares netfolder rm <name>`: desregistra la carpeta, que desaparece de la lista de todas las personas, la desmonta y borra sus dos unidades y su fichero de credenciales. Mientras una sesión trabaja en la carpeta se niega, salvo que añadas `--force`.
 
 - **Todos los que tienen la carpeta actúan como una sola cuenta.** Los ficheros se leen y escriben como la cuenta que presenta el montaje: `uid=` y `gid=` para SMB, el mapeo de usuarios de la exportación para NFS. El recurso compartido no distingue a las personas. Olivares AI decide quién recibe la carpeta.
 - **La carpeta propia de una persona lee como esa persona.** `--owner <id de usuario>` registra una carpeta SMB como la propia de una persona, igual que una carpeta personal: su contenido es solo suyo y los administradores siguen encontrando la carpeta para gestionarla. Indique con `--user` y la contraseña el inicio de sesión SMB propio de esa persona y el servidor de ficheros aplica sus permisos: dos personas que montan el mismo recurso compartido ven cada una lo que su propia cuenta puede abrir. Añada una carpeta por persona, cada una con su nombre. NFS no distingue a las personas y no admite propietario. El administrador escribe la contraseña de la persona una sola vez y queda en el fichero de credenciales legible solo por root, como la de la cuenta compartida; la sesión de la persona nunca la tiene. Un ticket Kerberos por sesión, para que la persona no tenga que entregar su contraseña a nadie, no está construido. Comprobado con dos cuentas de un dominio Samba AD sobre un mismo recurso: la carpeta de cada persona listó su propio directorio y el común, leyó su propio fichero, y el servidor de ficheros rechazó el fichero de la otra persona.

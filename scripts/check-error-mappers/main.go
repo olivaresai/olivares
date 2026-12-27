@@ -3,9 +3,10 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 // Command check-error-mappers fails when a product module answers a store or
-// license error on its own authority instead of the product's.
+// license error on its own authority instead of the product's, or asks for the
+// product's answer in a way that loses why a request failed.
 //
-// WHAT IT ENFORCES. Every function with one of the shapes
+// WHAT IT ENFORCES. Two rules. The first: every function with one of the shapes
 //
 //	func <name>(w http.ResponseWriter, err error)
 //	func <name>(w http.ResponseWriter, r *http.Request, err error)
@@ -15,13 +16,29 @@
 // points over one decision (storeErrorAnswer): api.StoreErrorStatus, api.StoreErrorBody
 // (the same answer with the envelope built), and their ForRequest forms, which take
 // the request's context so a caller who left is answered 408. The second
-// shape is the first with the request handed in: the sessions writers took it in
-// , and a gate that read only the first lost all nine of them without a word
-// (dev). That is the whole rule, and it is a
+// shape is the first with the request handed in: when the sessions writers took it,
+// a gate that read only the first lost all nine of them without a word.
+// That is the whole of it, and it is a
 // reachability question rather than a coverage one on purpose: coverage would mean
 // re-listing the canonical sentinel set in this gate, and then a sentinel added to
 // core/api tomorrow needs an edit here AND in every module before anything goes
 // green. Reachability needs neither.
+//
+// THE SECOND RULE: NO CALL OF THE MAPPING LOSES THE REASON OF A 500. The answer of an
+// error the mapping does not know is «internal error» and no more, so its reason must
+// reach the log, beside the request id that the answer carries. StoreErrorBodyForRequest
+// does that where it builds the answer (api.LogRequestFailed). Three ways of calling the
+// mapping undo it, and each is named wherever it is written, in a mapper or not:
+//
+//   - api.StoreErrorBody holds no request, so its line has no id to be found by;
+//   - api.StoreErrorBodyForRequest given context.Background() or context.TODO() is the same
+//     call with a longer name;
+//   - api.StoreErrorStatus and api.StoreErrorStatusForRequest only ask, and log nothing. Their
+//     third result says whether the error is a known one: a caller that drops it answers an
+//     unknown error like any other and nobody hears of it.
+//
+// About thirty mappers did the first until olivaresai/olivares: a list that failed on a
+// damaged database answered 500, and no line of the log said why.
 //
 // WHY IT EXISTS, measured on 2026-08-12 over modules/. The tree held THIRTY-SIX
 // copies of one error mapper, no gate watched them, and they had drifted where
@@ -91,6 +108,10 @@
 // which is a different instrument and a bigger one. A gate that says what it cannot do
 // is worth more than one that is believed to do more than it does.
 //
+// The second rule reads each call where it is written, with the same limits: a context that
+// is not the request's but is not spelled context.Background() either is not seen, and
+// neither is a third result that is read and then ignored.
+//
 // THREE ANSWERS: clean / offenders named / CANNOT LOOK.
 package main
 
@@ -120,7 +141,7 @@ var canonicalFuncs = map[string]bool{
 }
 
 // canonicalNames is how the reports name the mapping.
-const canonicalNames = "api.StoreErrorStatus, api.StoreErrorBody or their ForRequest forms"
+const canonicalNames = "the shared mapping (api.StoreErrorBodyForRequest, or api.StoreErrorStatusForRequest to ask)"
 
 // fn is one top-level function: whether it has the family signature, whether it
 // calls the canonical mapper itself, and which same-package functions it calls.
@@ -199,6 +220,7 @@ func check(root string) (int, string) {
 	// package reaches the mapper. One variant that does not is one build that does not.
 	all := []*fn{}
 	byName := map[string][]*fn{} // "<pkgdir>\x00<funcname>" -> every declaration
+	var lost []string            // the calls that break the second rule
 	parseFailed := ""
 
 	walkErr := filepath.Walk(root, func(p string, i os.FileInfo, err error) error {
@@ -225,6 +247,10 @@ func check(root string) (int, string) {
 		alias := canonicalAlias(f)
 		httpAlias := importAlias(f, "net/http")
 		constraint := buildConstraint(src)
+		for _, l := range lostReasons(f, alias, importAlias(f, "context")) {
+			at := &fn{file: p, line: fset.Position(l.pos).Line, name: l.fn, constraint: constraint}
+			lost = append(lost, at.where()+": "+l.why)
+		}
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.FuncDecl)
 			if !ok || fd.Body == nil {
@@ -298,6 +324,21 @@ func check(root string) (int, string) {
 			"  means the scan stopped matching, not that the mappers stopped existing.\n", root)
 	}
 
+	if len(lost) > 0 {
+		sort.Strings(lost)
+		out.WriteString("check-error-mappers: FAIL — these calls lose the reason of a 500:\n\n")
+		for _, l := range lost {
+			out.WriteString("  " + l + "\n")
+		}
+		out.WriteString("\n" +
+			"  Ask for the answer with the request, so that the log says why it failed beside the\n" +
+			"  request id the answer carries. Where only the writer is at hand, it knows its request:\n\n" +
+			"      status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)\n" +
+			"      status, body, _ := api.StoreErrorBodyForRequest(api.RequestContext(w), err)\n\n" +
+			"  A caller that has its own answer for an error the mapping does not know asks\n" +
+			"  api.StoreErrorStatusForRequest, reads the third result, and logs that error with\n" +
+			"  api.LogRequestFailed.\n\n")
+	}
 	if len(offenders) > 0 {
 		sort.Strings(offenders)
 		out.WriteString("check-error-mappers: FAIL — these error mappers answer on their own authority:\n\n")
@@ -309,8 +350,8 @@ func check(root string) (int, string) {
 			"  must reach " + canonicalNames + ",\n" +
 			"  directly or through another function of its own package, so the product answers a\n" +
 			"  store or license sentinel the same way everywhere. Handle whatever is genuinely\n" +
-			"  yours first, then let the shared mapping have the rest; a writer that holds the\n" +
-			"  request asks with it:\n\n" +
+			"  yours first, then let the shared mapping have the rest, asked with the request\n" +
+			"  (r.Context(), or api.RequestContext(w) where only the writer is at hand):\n\n" +
 			"      default:\n" +
 			"          status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)\n" +
 			"          writeJSON(w, status, body)\n\n" +
@@ -321,10 +362,12 @@ func check(root string) (int, string) {
 			"  consults the mapping — see modules/deploy/lifecycle.go execUnavailable for the\n" +
 			"  shape and for why there is no allowlist here.\n\n")
 		out.WriteString(fmt.Sprintf("  (%d mappers examined, %d offending)\n", len(family), len(offenders)))
+	}
+	if len(lost)+len(offenders) > 0 {
 		return 1, out.String()
 	}
 
-	out.WriteString(fmt.Sprintf("check-error-mappers: OK — %d error mappers examined under %s; every one reaches %s\n",
+	out.WriteString(fmt.Sprintf("check-error-mappers: OK — %d error mappers examined under %s; every one reaches %s, and no call loses the reason of a 500\n",
 		len(family), root, canonicalNames))
 	return 0, out.String()
 }
@@ -416,25 +459,7 @@ func importAlias(f *ast.File, path string) string {
 // cannot resolve, and crediting it on the strength of the identifier is the same
 // mistake one level down.
 func scanBody(body *ast.BlockStmt, self, dir, apiAlias string, e *fn) {
-	shadowed := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch v := n.(type) {
-		case *ast.AssignStmt:
-			for _, lhs := range v.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok && id.Name == apiAlias {
-					shadowed = true
-				}
-			}
-		case *ast.ValueSpec:
-			for _, id := range v.Names {
-				if id.Name == apiAlias {
-					shadowed = true
-				}
-			}
-		}
-		return true
-	})
-
+	shadowed := isShadowed(body, apiAlias)
 	var walk func(n ast.Node, live bool)
 	walk = func(n ast.Node, live bool) {
 		switch v := n.(type) {
@@ -472,6 +497,109 @@ func scanBody(body *ast.BlockStmt, self, dir, apiAlias string, e *fn) {
 		}
 	}
 	walk(body, true)
+}
+
+// isShadowed reports whether n declares or assigns a local called name.
+func isShadowed(n ast.Node, name string) bool {
+	shadowed := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range v.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && id.Name == name {
+					shadowed = true
+				}
+			}
+		case *ast.ValueSpec:
+			for _, id := range v.Names {
+				if id.Name == name {
+					shadowed = true
+				}
+			}
+		}
+		return true
+	})
+	return shadowed
+}
+
+// lostReason is one use of the mapping that loses the reason of a 500: where, in which
+// top-level function, and why.
+type lostReason struct {
+	pos token.Pos
+	fn  string
+	why string
+}
+
+// lostReasons applies the second rule to every declaration of a file, whatever its
+// signature. apiAlias and ctxAlias are what the file calls core/api and context.
+func lostReasons(f *ast.File, apiAlias, ctxAlias string) []lostReason {
+	if apiAlias == "" {
+		return nil
+	}
+	var out []lostReason
+	for _, d := range f.Decls {
+		if isShadowed(d, apiAlias) {
+			continue // the first rule refuses the mapper; here the name is not the package's
+		}
+		name := "(package level)"
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			name = fd.Name.Name
+		}
+		lose := func(at ast.Node, why string) { out = append(out, lostReason{at.Pos(), name, why}) }
+		// The calls whose third result nobody reads. ast.Inspect visits a statement before
+		// what it holds, so a call is here before it is judged.
+		dropped := map[ast.Node]bool{}
+		ast.Inspect(d, func(n ast.Node) bool {
+			switch v := n.(type) {
+			case *ast.ExprStmt:
+				dropped[v.X] = true
+			case *ast.AssignStmt:
+				if len(v.Lhs) == 3 && len(v.Rhs) == 1 && isIdent(v.Lhs[2], "_") {
+					dropped[v.Rhs[0]] = true
+				}
+			case *ast.ValueSpec:
+				if len(v.Names) == 3 && len(v.Values) == 1 && v.Names[2].Name == "_" {
+					dropped[v.Values[0]] = true
+				}
+			case *ast.SelectorExpr:
+				if isIdent(v.X, apiAlias) && v.Sel.Name == "StoreErrorBody" {
+					lose(v, "api.StoreErrorBody names no request")
+				}
+			case *ast.CallExpr:
+				callee, ok := v.Fun.(*ast.SelectorExpr)
+				if !ok || !isIdent(callee.X, apiAlias) {
+					return true
+				}
+				switch callee.Sel.Name {
+				case "StoreErrorBodyForRequest":
+					if len(v.Args) > 0 && isNoRequest(v.Args[0], ctxAlias) {
+						lose(v, "api.StoreErrorBodyForRequest is given a context of no request")
+					}
+				case "StoreErrorStatus", "StoreErrorStatusForRequest":
+					if dropped[v] {
+						lose(v, "api."+callee.Sel.Name+" drops its third result, so nobody logs an unknown error")
+					}
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// isNoRequest reports whether e is context.Background() or context.TODO().
+func isNoRequest(e ast.Expr, ctxAlias string) bool {
+	c, ok := e.(*ast.CallExpr)
+	if !ok || ctxAlias == "" {
+		return false
+	}
+	callee, ok := c.Fun.(*ast.SelectorExpr)
+	return ok && isIdent(callee.X, ctxAlias) && (callee.Sel.Name == "Background" || callee.Sel.Name == "TODO")
+}
+
+func isIdent(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
 }
 
 // noteCall records one call. resultUsed=false means the call statement threw its

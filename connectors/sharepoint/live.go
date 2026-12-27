@@ -13,9 +13,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/connectors/internal/content"
+	"github.com/olivaresai/olivares/connectors/internal/signin"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -30,20 +32,21 @@ type liveClient struct {
 	siteID       string
 	driveID      string
 	graphBase    string
-	token        string
+	session      *signin.Session
+	now          func() time.Time
 }
 
 // newLiveClient constructs a liveClient from resolved configuration.
-// The credential_ref setting is expected to hold the already-resolved bearer
-// token (the composition root resolves the secret reference before Open).
+// graph_base and login_base are not declared settings: they are for Microsoft's national
+// clouds, and a workspace, which may use only declared ones, cannot name another host for a
+// credential.
 func newLiveClient(cfg sdk.Config) (*liveClient, error) {
-	siteID := strings.TrimSpace(cfg.Get("site_id"))
+	siteID := setting(cfg, "site_id")
 	if siteID == "" {
 		return nil, errors.New("sharepoint: site_id is required for live mode")
 	}
-	driveID := strings.TrimSpace(cfg.Get("drive_id"))
-	token := strings.TrimSpace(cfg.Get("credential_ref"))
-	graphBaseRaw := strings.TrimSpace(cfg.Get("graph_base"))
+	driveID := setting(cfg, "drive_id")
+	graphBaseRaw := setting(cfg, "graph_base")
 	if graphBaseRaw == "" {
 		graphBaseRaw = "https://graph.microsoft.com/v1.0"
 	}
@@ -51,15 +54,41 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sharepoint: invalid graph_base: %w", err)
 	}
+	session, err := newSession(cfg, graphBase)
+	if err != nil {
+		return nil, fmt.Errorf("sharepoint: %w", err)
+	}
 	return &liveClient{
 		http:         content.NewLiveHTTPClient(0),
 		downloadHTTP: content.NewDownloadHTTPClient(0),
 		siteID:       siteID,
 		driveID:      driveID,
 		graphBase:    graphBase,
-		token:        token,
+		session:      session,
+		now:          time.Now,
 	}, nil
 }
+
+func setting(cfg sdk.Config, key string) string { return strings.TrimSpace(cfg.Get(key)) }
+
+// root is the library the source reads: drive_id's, or else the site's default one.
+func (lc *liveClient) root() string {
+	if lc.driveID != "" {
+		return lc.graphBase + "/drives/" + url.PathEscape(lc.driveID)
+	}
+	return lc.graphBase + "/sites/" + url.PathEscape(lc.siteID) + "/drive"
+}
+
+func (lc *liveClient) item(docID string) (string, error) {
+	if strings.TrimSpace(docID) == "" {
+		return "", errors.New("sharepoint: docID is required")
+	}
+	return lc.root() + "/items/" + url.PathEscape(docID), nil
+}
+
+// changesSelect is what a list of changes says of each item. It has no permissions: an item
+// has them in a request of its own (FetchACL).
+const changesSelect = "?$select=id,name,parentReference,lastModifiedDateTime,file,folder,package,root,deleted"
 
 // graphDeltaResponse is the shape of a Microsoft Graph delta endpoint response.
 type graphDeltaResponse struct {
@@ -68,101 +97,101 @@ type graphDeltaResponse struct {
 	Value     []driveItem `json:"value"`
 }
 
-// DeltaList calls the Microsoft Graph delta endpoint and returns a page of
-// changes since sinceToken. sinceToken is the persisted Graph deltaLink on the
-// first pass call and a Graph nextLink on subsequent pagination calls. Both are
-// validated to share graphBase's origin and HTTPS requirement before sending
-// the Bearer token. When the token has expired (HTTP 410 or 404) the returned
-// page carries Expired=true so the caller can trigger a full re-sync.
+// DeltaList returns one page of the changes since sinceToken. A token is the link Microsoft
+// Graph gave to go on with, after the ID of the library it is for (saveLink); it must share
+// graphBase's origin before it is sent the Bearer token. A link that has expired, and one of
+// another library, give an Expired page with today's link, so that the engine lists the
+// library and then goes on from there.
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("sharepoint: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
-
-	var reqURL string
-	if strings.TrimSpace(sinceToken) != "" {
-		validated, err := content.ValidateSameOriginURL(s.live.graphBase, sinceToken)
-		if err != nil {
+	reqURL := s.live.root() + "/root/delta" + changesSelect
+	if sinceToken = strings.TrimSpace(sinceToken); sinceToken != "" {
+		driveID, link, ok := strings.Cut(sinceToken, " ")
+		if !ok {
+			driveID, link = "", sinceToken
+		}
+		var err error
+		if reqURL, err = content.ValidateSameOriginURL(s.live.graphBase, link); err != nil {
 			return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: invalid delta link: %w", err)
 		}
-		reqURL = validated
-	} else {
-		reqURL = fmt.Sprintf(
-			"%s/sites/%s/drive/root/delta?$select=id,name,parentReference,lastModifiedDateTime,permissions,sensitivityLabel,deleted",
-			s.live.graphBase, url.PathEscape(s.live.siteID),
-		)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: build delta request: %w", err)
-	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-
-	resp, err := s.live.http.Do(req)
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: delta request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	// 410 Gone or 404 Not Found means the delta token has expired.
-	if resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound {
-		return contentsource.DeltaPage{Expired: true}, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: delta returned HTTP %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: read delta body: %w", err)
-	}
-
-	var gr graphDeltaResponse
-	if err := json.Unmarshal(body, &gr); err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: parse delta response: %w", err)
-	}
-
-	nextLink := strings.TrimSpace(gr.NextLink)
-	if nextLink != "" {
-		validatedNext, err := content.ValidateSameOriginURL(s.live.graphBase, nextLink)
-		if err != nil {
-			return contentsource.DeltaPage{}, fmt.Errorf("sharepoint: unsafe @odata.nextLink: %w", err)
+		if driveID != s.live.driveID {
+			return s.live.startAgain(ctx)
 		}
-		nextLink = validatedNext
 	}
-
-	page := contentsource.DeltaPage{
-		NextToken:   nextLink,
-		ResumeToken: strings.TrimSpace(gr.DeltaLink),
+	var gr graphDeltaResponse
+	switch err := s.live.getJSON(ctx, "delta", reqURL, &gr); {
+	case isStatus(err, http.StatusGone), isStatus(err, http.StatusNotFound):
+		return s.live.startAgain(ctx)
+	case err != nil:
+		return contentsource.DeltaPage{}, err
 	}
+	nextLink, err := s.live.nextLink(gr.NextLink)
+	if err != nil {
+		return contentsource.DeltaPage{}, err
+	}
+	page := contentsource.DeltaPage{NextToken: s.live.saveLink(nextLink), ResumeToken: s.live.saveLink(gr.DeltaLink)}
 	for _, item := range gr.Value {
-		if strings.TrimSpace(item.ID) == "" {
+		if strings.TrimSpace(item.ID) == "" || !item.holdsContent() {
 			continue
 		}
-		entry := contentsource.DeltaEntry{
-			DocRef: contentsource.DocRef{
-				DocID:       content.Truncate(item.ID, content.MaxRefLen),
-				Title:       content.Truncate(item.Name, content.MaxTitleLen),
-				ContentType: "text/plain",
-				ModifiedAt:  parseTime(item.LastModifiedDateTime),
-			},
-		}
-		switch {
-		case item.Deleted != nil:
+		entry := contentsource.DeltaEntry{DocRef: item.ref(), ChangeKind: contentsource.ChangeContent}
+		if item.Deleted != nil {
 			entry.ChangeKind = contentsource.ChangeDeleted
-		case len(item.Permissions) > 0 || strings.TrimSpace(item.SensitivityLabel.DisplayName) != "":
-			// Presence of permission or label data in a delta item indicates an
-			// ACL or classification change; treat as ACL refresh.
-			entry.ChangeKind = contentsource.ChangeACL
-		default:
-			entry.ChangeKind = contentsource.ChangeContent
 		}
 		page.Changes = append(page.Changes, entry)
 	}
 	return page, nil
+}
+
+// saveLink is a link with the library it is for. The site's default library has no ID here,
+// and its links stay as earlier versions stored them.
+func (lc *liveClient) saveLink(link string) string {
+	link = strings.TrimSpace(link)
+	if link == "" || lc.driveID == "" {
+		return link
+	}
+	return lc.driveID + " " + link
+}
+
+// startAgain asks for a full listing, with the link the next changes start from. The link is
+// taken before the listing, so nothing that changes meanwhile is lost.
+func (lc *liveClient) startAgain(ctx context.Context) (contentsource.DeltaPage, error) {
+	var gr graphDeltaResponse
+	if err := lc.getJSON(ctx, "delta", lc.root()+"/root/delta?token=latest", &gr); err != nil {
+		return contentsource.DeltaPage{}, err
+	}
+	if strings.TrimSpace(gr.DeltaLink) == "" {
+		return contentsource.DeltaPage{}, errors.New("sharepoint: the answer has no @odata.deltaLink")
+	}
+	return contentsource.DeltaPage{Expired: true, ResumeToken: lc.saveLink(gr.DeltaLink)}, nil
+}
+
+// nextLink checks the link to the next page of an answer.
+func (lc *liveClient) nextLink(link string) (string, error) {
+	if link = strings.TrimSpace(link); link == "" {
+		return "", nil
+	}
+	link, err := content.ValidateSameOriginURL(lc.graphBase, link)
+	if err != nil {
+		return "", fmt.Errorf("sharepoint: unsafe @odata.nextLink: %w", err)
+	}
+	return link, nil
+}
+
+// holdsContent reports that an item is a file. A deleted item no longer says what it was.
+func (item driveItem) holdsContent() bool {
+	return item.Deleted != nil || item.Folder == nil && item.Package == nil && item.Root == nil
+}
+
+func (item driveItem) ref() contentsource.DocRef {
+	return contentsource.DocRef{
+		DocID:       content.Truncate(item.ID, content.MaxRefLen),
+		Title:       content.Truncate(item.Name, content.MaxTitleLen),
+		ContentType: "text/plain",
+		ModifiedAt:  parseTime(item.LastModifiedDateTime),
+	}
 }
 
 // listLive enumerates driveItems through Microsoft Graph delta without a
@@ -172,68 +201,26 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 	if s.live == nil {
 		return nil, "", errors.New("sharepoint: List requires live mode")
 	}
-
-	reqURL := strings.TrimSpace(cursor)
-	if reqURL != "" {
-		validated, err := content.ValidateSameOriginURL(s.live.graphBase, reqURL)
-		if err != nil {
+	reqURL := s.live.root() + "/root/delta" + changesSelect
+	if cursor = strings.TrimSpace(cursor); cursor != "" {
+		var err error
+		if reqURL, err = content.ValidateSameOriginURL(s.live.graphBase, cursor); err != nil {
 			return nil, "", fmt.Errorf("sharepoint: invalid list cursor: %w", err)
 		}
-		reqURL = validated
-	} else {
-		reqURL = fmt.Sprintf(
-			"%s/sites/%s/drive/root/delta?$select=id,name,parentReference,lastModifiedDateTime,deleted",
-			s.live.graphBase, url.PathEscape(s.live.siteID),
-		)
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, "", fmt.Errorf("sharepoint: build list request: %w", err)
-	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-
-	resp, err := s.live.http.Do(req)
-	if err != nil {
-		return nil, "", fmt.Errorf("sharepoint: list request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("sharepoint: list returned HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
-	if err != nil {
-		return nil, "", fmt.Errorf("sharepoint: read list body: %w", err)
-	}
-
 	var gr graphDeltaResponse
-	if err := json.Unmarshal(body, &gr); err != nil {
-		return nil, "", fmt.Errorf("sharepoint: parse list response: %w", err)
+	if err := s.live.getJSON(ctx, "list", reqURL, &gr); err != nil {
+		return nil, "", err
 	}
-
-	nextLink := strings.TrimSpace(gr.NextLink)
-	if nextLink != "" {
-		validatedNext, err := content.ValidateSameOriginURL(s.live.graphBase, nextLink)
-		if err != nil {
-			return nil, "", fmt.Errorf("sharepoint: unsafe @odata.nextLink: %w", err)
-		}
-		nextLink = validatedNext
+	nextLink, err := s.live.nextLink(gr.NextLink)
+	if err != nil {
+		return nil, "", err
 	}
-
 	refs := make([]contentsource.DocRef, 0, len(gr.Value))
 	for _, item := range gr.Value {
-		if strings.TrimSpace(item.ID) == "" || item.Deleted != nil {
-			continue
+		if strings.TrimSpace(item.ID) != "" && item.Deleted == nil && item.holdsContent() {
+			refs = append(refs, item.ref())
 		}
-		refs = append(refs, contentsource.DocRef{
-			DocID:       content.Truncate(item.ID, content.MaxRefLen),
-			Title:       content.Truncate(item.Name, content.MaxTitleLen),
-			ContentType: "text/plain",
-			ModifiedAt:  parseTime(item.LastModifiedDateTime),
-		})
 	}
 	return refs, nextLink, nil
 }
@@ -245,36 +232,19 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 	if s.live == nil {
 		return contentsource.Document{}, errors.New("sharepoint: Fetch requires live mode")
 	}
-	if strings.TrimSpace(docID) == "" {
-		return contentsource.Document{}, errors.New("sharepoint: docID is required")
-	}
-
-	escapedID := url.PathEscape(docID)
-	var reqURL string
-	if s.live.driveID != "" {
-		reqURL = fmt.Sprintf("%s/drives/%s/items/%s/content", s.live.graphBase, url.PathEscape(s.live.driveID), escapedID)
-	} else {
-		reqURL = fmt.Sprintf("%s/sites/%s/drive/items/%s/content", s.live.graphBase, url.PathEscape(s.live.siteID), escapedID)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	itemURL, err := s.live.item(docID)
 	if err != nil {
-		return contentsource.Document{}, fmt.Errorf("sharepoint: build fetch request: %w", err)
+		return contentsource.Document{}, err
 	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-
-	resp, err := s.live.downloadHTTP.Do(req)
+	resp, err := s.live.get(ctx, "fetch", s.live.downloadHTTP, itemURL+"/content")
 	if err != nil {
-		return contentsource.Document{}, fmt.Errorf("sharepoint: fetch request: %w", err)
+		if errors.As(err, new(statusError)) && s.live.hasNoContent(ctx, itemURL) {
+			return contentsource.Document{}, fmt.Errorf("sharepoint: the item is a folder or has no file content: %w", contentsource.ErrSkipDocument)
+		}
+		return contentsource.Document{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.Document{}, fmt.Errorf("sharepoint: fetch returned HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes))
+	text, err := s.ReadText(ctx, resp.Body)
 	if err != nil {
 		return contentsource.Document{}, fmt.Errorf("sharepoint: read fetch body: %w", err)
 	}
@@ -282,15 +252,27 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
+	doc := contentsource.Document{
+		Source:   contentsource.SourceSharePoint,
+		DocID:    content.Truncate(docID, content.MaxRefLen),
+		Title:    contentDispositionTitle(resp.Header.Get("Content-Disposition")),
+		SpaceRef: "site:" + s.live.siteID,
+	}
+	text.Describe(&doc, contentType)
+	return doc, nil
+}
 
-	return contentsource.Document{
-		Source:      contentsource.SourceSharePoint,
-		DocID:       content.Truncate(docID, content.MaxRefLen),
-		Title:       contentDispositionTitle(resp.Header.Get("Content-Disposition")),
-		Body:        string(body),
-		ContentType: contentType,
-		SpaceRef:    "site:" + s.live.siteID,
-	}, nil
+// hasNoContent reports whether Graph says that an item is not a file. A delta names the
+// folders and the root of the drive too, and a saved delta link keeps the fields that were
+// asked for when it was made, so this is asked for the item whose content did not come.
+// Without an answer the item may be a file.
+func (lc *liveClient) hasNoContent(ctx context.Context, itemURL string) bool {
+	var item struct {
+		ID   string          `json:"id"`
+		File json.RawMessage `json:"file"`
+	}
+	err := lc.getJSON(ctx, "item", itemURL+"?$select=id,file", &item)
+	return err == nil && item.ID != "" && item.File == nil
 }
 
 func contentDispositionTitle(header string) string {
@@ -304,78 +286,121 @@ func contentDispositionTitle(header string) string {
 	return content.Truncate(strings.TrimSpace(params["filename"]), content.MaxTitleLen)
 }
 
-// FetchACL calls the Graph items endpoint for a single document and returns
-// its current permission groups and sensitivity labels.
-func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
+// maxPermissionPages bounds the pages of one item's permissions.
+const maxPermissionPages = 1000
+
+// FetchACL returns who may read one item: the groups and the people it is shared with,
+// directly, from a folder above it or by a link made for them. A link for anyone who has it,
+// or for the whole organization, names nobody and adds nobody. Microsoft Graph has no
+// sensitivity label in an item, so there is none here.
+// https://learn.microsoft.com/en-us/graph/api/driveitem-list-permissions
+func (s *Source) FetchACL(ctx context.Context, docID string) (_ contentsource.ACLResult, err error) {
+	defer contentsource.OnlyReaders(&err)
 	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("sharepoint: FetchACL requires live mode")
+		return contentsource.ACLResult{}, fmt.Errorf("sharepoint: FetchACL requires live mode: %w", contentsource.ErrNoPermissions)
 	}
-	if strings.TrimSpace(docID) == "" {
-		return contentsource.ACLResult{}, errors.New("sharepoint: docID is required")
+	itemURL, err := s.live.item(docID)
+	if err != nil {
+		return contentsource.ACLResult{}, err
 	}
+	var acl []string
+	next := itemURL + "/permissions"
+	for range maxPermissionPages {
+		var answer struct {
+			NextLink string            `json:"@odata.nextLink"`
+			Value    []graphPermission `json:"value"`
+		}
+		if err := s.live.getJSON(ctx, "acl", next, &answer); err != nil {
+			return contentsource.ACLResult{}, err
+		}
+		for _, p := range answer.Value {
+			if p.reads(s.live.now()) {
+				acl = append(acl, p.holders()...)
+			}
+		}
+		if next, err = s.live.nextLink(answer.NextLink); err != nil {
+			return contentsource.ACLResult{}, err
+		}
+		if next == "" {
+			return contentsource.ACLResult{ACL: contentsource.Readers(content.CleanACL(acl))}, nil
+		}
+	}
+	return contentsource.ACLResult{}, fmt.Errorf("sharepoint: the permissions did not end after %d pages", maxPermissionPages)
+}
 
-	escapedID := url.PathEscape(docID)
-	// Build the item URL; prefer drives/{driveId} when a drive ID is configured,
-	// fall back to sites/{siteId}/drive for the site's default drive.
-	var reqURL string
-	if s.live.driveID != "" {
-		reqURL = fmt.Sprintf(
-			"%s/drives/%s/items/%s?$select=id,permissions,sensitivityLabel",
-			s.live.graphBase, url.PathEscape(s.live.driveID), escapedID,
-		)
-	} else {
-		reqURL = fmt.Sprintf(
-			"%s/sites/%s/drive/items/%s?$select=id,permissions,sensitivityLabel",
-			s.live.graphBase, url.PathEscape(s.live.siteID), escapedID,
-		)
-	}
+// reads reports that p lets its holders read the item now. Every role Microsoft documents
+// (read, write, owner) does; the first moment of year 1 means no end.
+func (p graphPermission) reads(now time.Time) bool {
+	end := parseTime(p.ExpirationDateTime)
+	return end.IsZero() || now.Before(end)
+}
 
+func (p graphPermission) holders() []string {
+	var acl []string
+	for _, to := range append([]graphIdentities{p.GrantedToV2}, p.GrantedToIdentitiesV2...) {
+		if g := to.SiteGroup.DisplayName; g != "" {
+			acl = append(acl, "group:"+g)
+		}
+		if g := to.Group.DisplayName; g != "" {
+			acl = append(acl, "group:"+g)
+		} else if to.Group.ID != "" {
+			acl = append(acl, "group:"+to.Group.ID)
+		}
+		if to.User.ID != "" {
+			acl = append(acl, "user:"+to.User.ID)
+		}
+	}
+	return acl
+}
+
+// statusError is an answer that is not 200.
+type statusError struct {
+	what   string
+	status int
+}
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("sharepoint: %s returned HTTP %d", e.what, e.status)
+}
+
+// UpstreamStatus is the HTTP status of the answer (contentsource.Refused).
+func (e statusError) UpstreamStatus() int { return e.status }
+
+func isStatus(err error, status int) bool {
+	var answered statusError
+	return errors.As(err, &answered) && answered.status == status
+}
+
+// get sends one request, signed in, and returns an answer of 200 with its body open. what
+// names the request in an error.
+func (lc *liveClient) get(ctx context.Context, what string, client *http.Client, reqURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("sharepoint: build acl request: %w", err)
+		return nil, fmt.Errorf("sharepoint: build %s request: %w", what, err)
 	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-
-	resp, err := s.live.http.Do(req)
+	resp, err := lc.session.Do(client, req)
 	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("sharepoint: acl request: %w", err)
+		return nil, fmt.Errorf("sharepoint: %s request: %w", what, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		return nil, statusError{what, resp.StatusCode}
+	}
+	return resp, nil
+}
+
+func (lc *liveClient) getJSON(ctx context.Context, what, reqURL string, out any) error {
+	resp, err := lc.get(ctx, what, lc.http, reqURL)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.ACLResult{}, fmt.Errorf("sharepoint: acl returned HTTP %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
 	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("sharepoint: read acl body: %w", err)
+		return fmt.Errorf("sharepoint: read %s body: %w", what, err)
 	}
-
-	var item driveItem
-	if err := json.Unmarshal(body, &item); err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("sharepoint: parse acl response: %w", err)
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("sharepoint: parse %s response: %w", what, err)
 	}
-
-	acl := make([]string, 0, len(item.Permissions))
-	for _, p := range item.Permissions {
-		if g := p.GrantedToV2.SiteGroup.DisplayName; g != "" {
-			acl = append(acl, "group:"+g)
-		}
-		if g := p.GrantedToV2.Group.DisplayName; g != "" {
-			acl = append(acl, "group:"+g)
-		}
-	}
-
-	var extLabels []string
-	if label := strings.TrimSpace(item.SensitivityLabel.DisplayName); label != "" {
-		extLabels = append(extLabels, "purview:"+strings.ToLower(label))
-	}
-
-	return contentsource.ACLResult{
-		ACL:            content.CleanACL(acl),
-		ExternalLabels: extLabels,
-		Classification: strings.ToLower(strings.TrimSpace(item.SensitivityLabel.DisplayName)),
-	}, nil
+	return nil
 }

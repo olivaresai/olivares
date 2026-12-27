@@ -23,6 +23,7 @@ done
 
 contract() {
 	python3 -I - "$root" "$@" <<'PY'
+import difflib
 import json
 import os
 import pathlib
@@ -154,6 +155,7 @@ command = read("cmd/olivares/cmd_readyz.go")
 probe = read("cmd/olivares/internal/readyzprobe/probe.go")
 probe_test = read("cmd/olivares/internal/readyzprobe/probe_test.go")
 compose = read("deploy/compose/docker-compose.yml")
+proxy = read("deploy/compose/docker-compose.proxy.yml")
 standby = read("deploy/compose/docker-compose.standby-not-ready.ci.yml")
 postgres_overlay = read("deploy/compose/docker-compose.postgres.yml")
 workflow = read(".github/workflows/compose-ready.yml")
@@ -282,7 +284,12 @@ assert "## Work on a host project folder" in read("deploy/compose/README.md"), (
 # preparation reachable from every documented quick install, before Compose starts.
 assert "apparmor=${OLIVARES_APPARMOR_PROFILE:-docker-default}" in compose
 apparmor = read("deploy/apparmor/olivares-sessions.conf")
-assert "  userns," in apparmor
+# AppArmor 3 (Debian 12, Ubuntu 22.04) does not know the userns rule, and its parser refuses a file that
+# has one. Under the 3.0 feature set the profile leaves user namespaces alone on both versions.
+assert re.search(r"^abi <abi/3\.0>,$", apparmor, re.M) and not re.search(r"^\s*userns\b", apparmor, re.M), (
+    "the shipped AppArmor profile must load with the AppArmor 3 parser: abi 3.0 and no userns rule"
+)
+APPARMOR_ASK = "docker info --format '{{.SecurityOptions}}' | grep -q apparmor"
 # On a server of two or more people a session mounts a /proc of its own, and the kernel
 # refuses that mount while entries of the container's /proc are covered, as Docker's masked
 # and read-only paths cover them. So Compose starts the engine with those paths uncovered,
@@ -417,16 +424,16 @@ if compose_install is not None:
     section = text.split("### Docker Compose", 1)[1]
     block = section.split("```", 2)[1]
     up = block.index(" up --wait")
-    for token in ("set -e\n", "userns_create", "deploy/apparmor/olivares-sessions.conf",
+    for token in ("set -e\n", APPARMOR_ASK, "deploy/apparmor/olivares-sessions.conf",
                   "sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions",
                   "export OLIVARES_APPARMOR_PROFILE=olivares-sessions"):
         assert token in block[:up], f"{doc_name} must prepare AppArmor before Compose up: {token}"
 # The README quick install runs Compose too: Docker's default AppArmor profile refuses the session
-# namespaces wherever AppArmor controls them (Debian 13 measured), so it prepares the same profile.
+# namespaces or mounts wherever Docker uses AppArmor, so it prepares the same profile.
 for readme, text in compose_readmes:
     block = text.split("git clone --depth 1 https://github.com/olivaresai/olivares.git", 1)[1]
     block = block[:block.index(" up --wait")]
-    for token in ("userns_create", "deploy/apparmor/olivares-sessions.conf",
+    for token in (APPARMOR_ASK, "deploy/apparmor/olivares-sessions.conf",
                   "sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions",
                   "export OLIVARES_APPARMOR_PROFILE=olivares-sessions"):
         assert token in block, f"{readme} must prepare AppArmor before Compose up: {token}"
@@ -840,6 +847,32 @@ assert len(re.findall(
     r"Docker qualification\s+remains unmeasured until the\s+dispatch workflow succeeds",
     docs,
 )) == len(doc_texts)
+
+# docker-compose.proxy.yml is the base file for a server behind a proxy that terminates TLS. It is
+# a complete file because a platform takes one, so what is not about the proxy stays equal here: a
+# fix of the base file reaches both. It serves plain HTTP, so it publishes no port.
+bare = lambda text: [line for line in code_lines(text).splitlines() if line.strip()]
+want = "\n".join(bare(compose)) + "\n"
+for old, new in (
+    ("    container_name: olivares\n", ""),
+    ('      OLIVARES_PUBLIC_URL: "${OLIVARES_PUBLIC_URL:-}"\n',
+     '      OLIVARES_PLAIN_HTTP_BEHIND_PROXY: "true"\n'
+     '      OLIVARES_PUBLIC_URL: "${OLIVARES_PUBLIC_URL:?set it to the https:// address browsers open at your proxy}"\n'),
+    ("${OLIVARES_LOGIN_TRUSTED_PROXIES:-}",
+     "${OLIVARES_LOGIN_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8}"),
+    ('    ports:\n'
+     '      - "${OLIVARES_BIND:-0.0.0.0}:8443:8443"   # HTTPS: REST API + web UI\n'
+     '      - "${OLIVARES_BIND:-0.0.0.0}:8444:8444"   # gRPC: ControlPlane/ingest API\n', ""),
+    ("        - --server=https://127.0.0.1:8443\n        - --ca-cert=/var/lib/olivares/public/tls.crt\n",
+     "        - --server=http://127.0.0.1:8443\n"),
+):
+    assert want.count(old) == 1, f"docker-compose.yml no longer has the line that docker-compose.proxy.yml replaces: {old!r}"
+    want = want.replace(old, new)
+drift = [line for line in difflib.ndiff(want.splitlines(), bare(proxy)) if line[0] in "+-"]
+assert not drift, (
+    "docker-compose.proxy.yml must be docker-compose.yml with only the lines of a server behind a proxy "
+    f"changed, and publish no port; change both files together: {drift[:6]}"
+)
 PY
 }
 
@@ -865,6 +898,7 @@ for path in \
 	cmd/olivares/internal/readyzprobe/probe.go \
 	cmd/olivares/internal/readyzprobe/probe_test.go \
 	deploy/compose/docker-compose.yml \
+	deploy/compose/docker-compose.proxy.yml \
 	deploy/compose/docker-compose.postgres.yml \
 	deploy/compose/docker-compose.standby-not-ready.ci.yml \
 	deploy/compose/docker-compose.ready-no-ports.ci.yml \

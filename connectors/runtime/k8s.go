@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/netbind"
@@ -326,7 +327,7 @@ func k8sHTTPClient(caFile string, insecure bool, timeout time.Duration) (*http.C
 	}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: tlsCfg}),
+		Transport: keyguard.Transport(netbind.WrapOutboundTransport(&http.Transport{TLSClientConfig: tlsCfg})),
 	}, nil
 }
 

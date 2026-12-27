@@ -48,7 +48,8 @@ var ErrConnectorUnavailable = errors.New("connector unavailable in this edition"
 // candidate connector could not be opened with the supplied configuration. Its
 // message is deliberately generic — a connector's own Open error runs against the
 // RESOLVED config and can embed a live credential, so the detail is logged at Debug
-// in the composition root and never surfaced. Mapped to 422 (the request was
+// in the composition root and never surfaced. A text the connector wrote for the person
+// who set it up is added to it (auth.ClientErrorf). Mapped to 422 (the request was
 // understood; the connection did not succeed).
 var ErrConnectorTestFailed = errors.New("the connector could not be opened with the supplied configuration")
 

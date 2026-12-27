@@ -60,7 +60,7 @@ func TestManagedMCPForwarderDropsTheLeastRecentlyUsedPrincipalAtTheLimit(t *test
 func TestManagedMCPResponseIsReadToTheConnectorBound(t *testing.T) {
 	body := `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"` + strings.Repeat("x", 9<<20) + `"}]}}`
 	resp := &http.Response{Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
-	raw, err := readManagedMCPResponse(resp, 7)
+	raw, err := readMCPResponse(resp, 7, nil)
 	if err != nil || len(raw) != len(body) {
 		t.Fatalf("a 9 MiB response = %d bytes, err %v; want it whole", len(raw), err)
 	}

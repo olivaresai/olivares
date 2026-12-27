@@ -22,7 +22,7 @@
 
 Name:           olivares-selinux
 Version:        1.0.0
-Release:        62%{?dist}
+Release:        69%{?dist}
 Summary:        SELinux policy module of Olivares AI
 License:        AGPL-3.0-only
 URL:            https://github.com/olivaresai/olivares
@@ -69,6 +69,12 @@ Summary:        SELinux policy module of the Olivares AI Server appliance
 Requires:       olivares-selinux = %{version}-%{release}
 Requires:       selinux-policy-%{selinuxtype}
 Requires:       container-selinux
+# An installed Server takes this package with the Community release it belongs to, also when no Server release of that
+# number is out: olivares-appliance-base, which refuses an older Business, then stays at the number before. The edition step
+# of a base older than the version below asks dnf for olivares-business of any version, so without this it would replace
+# Community by an older Business, whose engine refuses the newer data. From that version on, the step asks for its own floor.
+# The ~ lets the candidates of that version through: rpm sorts them before it.
+Conflicts:      olivares-business < 1.0.6~
 Requires(post): olivares-selinux = %{version}-%{release}
 Requires(post): selinux-policy-%{selinuxtype}
 Requires(post): policycoreutils-python-utils
@@ -101,11 +107,16 @@ sed -i 's/@POLICY_MODULE_VERSION@/%{version}/' *.te
 make -f %{_datadir}/selinux/devel/Makefile %{modulename}.pp
 %{_libexecdir}/selinux/hll/pp %{modulename}.pp %{modulename}.cil
 # N-RELAY-DMI (denied.tsv): the relay reads no sysfs link, such as /sys/class/dmi/id on the way to the host's product
-# UUID. Fedora's base policy lets every domain read them (allow domain sysfs_t:lnk_file read), and no allow rule of a
-# module takes an access away; a constraint does. The module language has no statement for one, CIL has: it is
-# appended to the CIL the converter made.
+# UUID. N-TOOL-SYSFS-LIST: a tool does not list the machine's devices. N-DOC-SYSFS-DIR, -FILE and -LINK: the document
+# converter reads nothing of sysfs. Fedora's base policy lets every domain read sysfs (allow domain sysfs_t:dir, file
+# and lnk_file read), and no allow rule of a module takes an access away; a constraint does. The module language has no
+# statement for one, CIL has: it is appended to the CIL the converter made.
 cat >>%{modulename}.cil <<'OLIVARES_CONSTRAINTS'
 (constrain (lnk_file (read)) (or (neq t1 olivares_container_relay_t) (neq t2 sysfs_t)))
+(constrain (dir (read)) (or (neq t1 olivares_tool_t) (neq t2 sysfs_t)))
+(constrain (dir (read)) (or (neq t1 olivares_documents_t) (neq t2 sysfs_t)))
+(constrain (file (read)) (or (neq t1 olivares_documents_t) (neq t2 sysfs_t)))
+(constrain (lnk_file (read)) (or (neq t1 olivares_documents_t) (neq t2 sysfs_t)))
 OLIVARES_CONSTRAINTS
 # The sha256 of the CIL, which semodule -lfull -m prints for the module it installed from it: the scriptlets, and the
 # product's package before it installs, compare the store's module with this package's.
@@ -160,21 +171,21 @@ if [ -n "$stale" ]; then
 echo "$stale" | %{_sbindir}/semanage import -S %{selinuxtype} $reload || echo "olivares-selinux: semanage could not delete the record of tcp 81 that the appliance's module now holds (see semanage port -l -C)" >&2
 fi
 fi
-# The selinux-policy macros, expanded on the builder, end by running /usr/libexec/selinux/varrun-convert.sh, which
-# openSUSE does not ship: where it is missing, the shell's line about it is left out of what the person sees; every
-# other line the macro prints is shown as it came.
-olivares_stderr() {
-[ -n "$1" ] || return 0
-if [ -e %{_libexecdir}/selinux/varrun-convert.sh ]; then cat "$1" >&2; else grep -v '/selinux/varrun-convert\.sh: ' "$1" >&2; fi
-rm -f "$1"
-return 0
-}
-olivares_err=$(mktemp 2>/dev/null) || olivares_err=
-{
-%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2
-} 2>"${olivares_err:-/dev/fd/2}"
-olivares_stderr "$olivares_err"
-# The macro ignores semodule's exit status. A module semodule refused (its error is printed above) leaves the engine
+# The steps of the distribution's install macro (selinux_modules_install) without varrun-convert.sh, its last, which builds
+# the host's whole policy a second time (14.6 s of 27.8 s on AlmaLinux 10) to repeat under /run the file contexts that
+# modules give for /var/run. This module gives its own for /run/olivares and none for /var/run, so that build changes
+# nothing for it. Newer macros also delete the module extra_varrun, which holds those repeated contexts, before semodule,
+# and refresh the store when semodule refuses: nothing is deleted here, so there is nothing to make again. As in the
+# macro, a host set to another policy gets no module.
+SELINUXTYPE=
+[ ! -e /etc/selinux/config ] || . /etc/selinux/config
+if [ "$SELINUXTYPE" = %{selinuxtype} ]; then
+%{_sbindir}/semodule -n -s %{selinuxtype} -X 200 -i %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2 || :
+if selinuxenabled; then
+%{_sbindir}/load_policy || echo "olivares-selinux: load_policy could not reload the SELinux policy; it is reloaded at the next boot" >&2
+fi
+fi
+# A module semodule refused (its error is printed above) leaves the engine
 # outside olivares_t, and an upgrade whose new module semodule refused keeps the previous one at 200: the store must
 # hold this package's own module at 200, whose checksum %%build wrote. Otherwise the scriptlet says so in one sentence
 # and exits 1, so that the transaction fails: dnf 5, rpm on Fedora and zypper then exit non-zero, and the product's
@@ -201,11 +212,11 @@ fi
 # persons folder held). The engine's package, installed after this one in the same transaction, restarts the engine in
 # olivares_t, so the state is labeled here, on every install and upgrade, as soon as the module is in the store:
 # labeled only in %%posttrans, the engine failed until a reboot, and an upgraded engine resumed its sessions on the old
-# labels until the relabel.
+# labels until the relabel. The Ollama the engine starts again with itself needs its folders' types by then too (C175,
+# C176). Without -F restorecon keeps container_file_t (customizable_types), which a container runtime gives its models.
 if selinuxenabled; then
 if [ -d /var/lib/olivares ]; then
-if [ -d /var/lib/olivares/ollama ] && [ ! -L /var/lib/olivares/ollama ]; then exclude="-e /var/lib/olivares/ollama"; else exclude=; fi
-%{_sbindir}/restorecon -R $exclude /var/lib/olivares || echo "olivares-selinux: could not label engine state; the engine cannot read it in olivares_t until restorecon -R -e /var/lib/olivares/ollama /var/lib/olivares" >&2
+%{_sbindir}/restorecon -R /var/lib/olivares || echo "olivares-selinux: could not label engine state; the engine cannot read it in olivares_t until restorecon -R /var/lib/olivares" >&2
 fi
 if [ -d /etc/olivares ]; then
 %{_sbindir}/restorecon -R /etc/olivares || echo "olivares-selinux: could not label /etc/olivares; the engine may not read its configuration in olivares_t until restorecon -R /etc/olivares" >&2
@@ -280,17 +291,20 @@ if [ -n "$delete" ]; then
 echo "$delete" | grep -v '^# ' | %{_sbindir}/semanage import -S %{selinuxtype} $reload || echo "olivares-selinux: semanage could not delete the local SELinux records that name the policy module's types, so SELinux keeps the module %{modulename} (sudo semanage export lists them)" >&2
 fi
 # The folders those file-context records covered. The record the install guide's command makes is the folder and
-# everything in it ("/srv/team(/.*)?"); for any other expression, the folder that holds every path it matches.
+# everything in it ("/srv/team(/.*)?", with [[:space:]] for a space in the path); for any other expression, the folder that holds every path it matches.
 folders=$(echo "$delete" | sed -n "s/^fcontext -d .*'\(.*\)'\$/\1/p" | sed 's|(/\.\*)?$||' | awk '{
 s = $0; folder = ""; cut = 0
 while (s != "") { c = substr(s, 1, 1); if (c == "\\") { folder = folder substr(s, 2, 1); s = substr(s, 3); continue }
+if (substr(s, 1, 11) == "[[:space:]]") { folder = folder " "; s = substr(s, 12); continue }
 if (index("[](){}|^$*+?", c)) { cut = 1; break } folder = folder c; s = substr(s, 2) }
 if (cut) sub("/[^/]*$", "", folder)
 if (folder != "") print folder }')
 # The steps of the distribution's uninstall macro (selinux_modules_uninstall), which discards semodule's answer
 # ("&> /dev/null || :") and so hid a refusal: here the answer is shown when semodule refuses. varrun-convert.sh, the
 # macro's last step, is the RHEL family's, and openSUSE ships none: the macro expanded on the builder ran it there anyway
-# and printed "No such file or directory" at every erase; it runs where it exists.
+# and printed "No such file or directory" at every erase; it runs where it exists. It makes extra_varrun, the /run file
+# contexts of other packages' modules, again from the store's file contexts, in which extra_varrun must not be any more:
+# the removal builds them, and after a refusal the refresh does.
 varrun=%{_libexecdir}/selinux/varrun-convert.sh
 [ ! -x "$varrun" ] || rm -rf %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/400/extra_varrun
 if answer=$(%{_sbindir}/semodule -n -X 200 -s %{selinuxtype} -r %{modulename} 2>&1); then
@@ -299,6 +313,7 @@ else
 removed=
 echo "$answer" >&2
 echo "olivares-selinux: SELinux keeps the policy module %{modulename}: semodule refused to remove it (its answer is above). sudo semodule -X 200 -r %{modulename} shows the cause again, and sudo semanage export lists the local records that may still name its types" >&2
+[ ! -x "$varrun" ] || %{_sbindir}/semodule --refresh -n -s %{selinuxtype} || :
 fi
 if selinuxenabled; then
 %{_sbindir}/load_policy || echo "olivares-selinux: load_policy could not reload the SELinux policy; it is reloaded at the next boot" >&2
@@ -320,9 +335,11 @@ fi
 fi
 
 %posttrans
+# zypper runs this under "rpm -vv", which traces the shell, and hides only the trace lines that begin with "+ ".
+set +x
 # The module %%post left to this scriptlet (see there): the store holds container and pasta now. The store lacks the
 # module olivares only on a first install (an upgrade keeps the previous one), so the port records are a first
-# install's. The lines from the install macro to the port records are %%post's own.
+# install's. The lines from the install steps to the port records are %%post's own.
 deferred=
 modules=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull 2>/dev/null) || modules=
 names=$(echo "$modules" | awk '{ print $2 }')
@@ -330,21 +347,21 @@ if ! echo "$modules" | grep -Eq '^200 %{modulename}[[:space:]]' && echo "$names"
 deferred=yes
 set -- 1
 if selinuxenabled; then reload=; else reload=-N; fi
-# The selinux-policy macros, expanded on the builder, end by running /usr/libexec/selinux/varrun-convert.sh, which
-# openSUSE does not ship: where it is missing, the shell's line about it is left out of what the person sees; every
-# other line the macro prints is shown as it came.
-olivares_stderr() {
-[ -n "$1" ] || return 0
-if [ -e %{_libexecdir}/selinux/varrun-convert.sh ]; then cat "$1" >&2; else grep -v '/selinux/varrun-convert\.sh: ' "$1" >&2; fi
-rm -f "$1"
-return 0
-}
-olivares_err=$(mktemp 2>/dev/null) || olivares_err=
-{
-%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2
-} 2>"${olivares_err:-/dev/fd/2}"
-olivares_stderr "$olivares_err"
-# The macro ignores semodule's exit status. A module semodule refused (its error is printed above) leaves the engine
+# The steps of the distribution's install macro (selinux_modules_install) without varrun-convert.sh, its last, which builds
+# the host's whole policy a second time (14.6 s of 27.8 s on AlmaLinux 10) to repeat under /run the file contexts that
+# modules give for /var/run. This module gives its own for /run/olivares and none for /var/run, so that build changes
+# nothing for it. Newer macros also delete the module extra_varrun, which holds those repeated contexts, before semodule,
+# and refresh the store when semodule refuses: nothing is deleted here, so there is nothing to make again. As in the
+# macro, a host set to another policy gets no module.
+SELINUXTYPE=
+[ ! -e /etc/selinux/config ] || . /etc/selinux/config
+if [ "$SELINUXTYPE" = %{selinuxtype} ]; then
+%{_sbindir}/semodule -n -s %{selinuxtype} -X 200 -i %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2 || :
+if selinuxenabled; then
+%{_sbindir}/load_policy || echo "olivares-selinux: load_policy could not reload the SELinux policy; it is reloaded at the next boot" >&2
+fi
+fi
+# A module semodule refused (its error is printed above) leaves the engine
 # outside olivares_t, and an upgrade whose new module semodule refused keeps the previous one at 200: the store must
 # hold this package's own module at 200, whose checksum %%build wrote. Otherwise the scriptlet says so in one sentence
 # and exits 1, so that the transaction fails: dnf 5, rpm on Fedora and zypper then exit non-zero, and the product's
@@ -401,10 +418,10 @@ exit 1
 fi
 %selinux_relabel_post -s %{selinuxtype}
 # The diff-only macro skips unchanged contexts. Repair state left with old labels too,
-# including account homes, workspaces, tool scratch and installed executables.
-# Preserve the managed Ollama container's runtime labels on its model storage.
+# including account homes, workspaces, tool scratch, installed executables and the managed Ollama's folders. The
+# container_file_t that a container runtime gives its models stays, as in %%post.
 if [ -d /var/lib/olivares ]; then
-%{_sbindir}/restorecon -R -e /var/lib/olivares/ollama /var/lib/olivares || echo "olivares-selinux: could not label engine state; some engine state may keep an old label; run restorecon -R -e /var/lib/olivares/ollama /var/lib/olivares" >&2
+%{_sbindir}/restorecon -R /var/lib/olivares || echo "olivares-selinux: could not label engine state; some engine state may keep an old label; run restorecon -R /var/lib/olivares" >&2
 fi
 # The configuration folder: the network folders' credentials there have a type the engine may not read, while it
 # reads the rest. A credential an earlier module or an earlier install left with the configuration's type is relabeled.
@@ -421,6 +438,9 @@ if [ -e "$program" ]; then
 %{_sbindir}/restorecon "$program" || echo "olivares-selinux: could not label $program; the engine runs unconfined until restorecon $program" >&2
 fi
 done
+if [ -d /usr/lib/olivares/markitdown ]; then
+%{_sbindir}/restorecon -R /usr/lib/olivares/markitdown || echo "olivares-selinux: could not label /usr/lib/olivares/markitdown; document conversion may fail until restorecon -R /usr/lib/olivares/markitdown" >&2
+fi
 # The product's package started the engine before the module installed above was in the store, so it runs without
 # its domain: it restarts, relabeled, in olivares_t. An engine that is not running starts there when it starts.
 # On other hosts, an engine that runs outside olivares_t while the module is in the store enters it at a restart,

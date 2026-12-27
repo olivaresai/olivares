@@ -1,0 +1,320 @@
+[
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl, sha256 c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf",
+  "files": {
+   "lib/python3.12/site-packages/cffi/cparser.py": "598fa8c785064ae552613b609b4d8598681b99cb9a6812b79a816591d1529ac5"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI charset_normalizer-3.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl, sha256 3d31298449090ab8d47b7b1b2a555ff73cac7ed438a08b7ac160980c7ebed649",
+  "files": {
+   "lib/python3.12/site-packages/charset_normalizer-3.5.2.dist-info/METADATA": "89ce6362bb7be88558f4be99a98f5d1b4da93d19cd0323e5ee0bac05cf883dfb"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI click-8.5.0-py3-none-any.whl, sha256 255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360",
+  "files": {
+   "lib/python3.12/site-packages/click/shell_completion.py": "18522f75ddffe655e943978d1953255c447842867d3fd67fbdc1543d3df7da09"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI numpy-2.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl, sha256 fbde6962867ee75b48b0ee29b2b9372ec5d617799dbaf38e82dc0596f2f7738a",
+  "files": {
+   "lib/python3.12/site-packages/numpy/_core/arrayprint.py": "ea1e7577acc4048383d842a628827e33dc544f06842ab5848b3ee3bb298eaea2",
+   "lib/python3.12/site-packages/numpy/_core/einsumfunc.py": "4b4fc2d54ebe6b533f680fde2fa468d30449c2d44afc73041b6debb6e302dedf",
+   "lib/python3.12/site-packages/numpy/ma/core.py": "3769cfcdf00cc677411b711aa2af2a6b3bc784fc82ba75df3464a03320924a65"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl, sha256 1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536",
+  "files": {
+   "lib/python3.12/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.cpython-312-x86_64-linux-gnu.so": "610a1f1700874da6b18c408888281ea75e03591f637ce0292f169c978ad46b15"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI pandas-3.1.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl, sha256 028490c8ac2e03e18c9b08b7f3612e149b03570209bcf741d23833a7a5377ab2",
+  "files": {
+   "lib/python3.12/site-packages/pandas/_testing/asserters.py": "a5b120b54690e94713f227bbc47e13ec4b93786acd61791a88d5852ee6fb6bf5",
+   "lib/python3.12/site-packages/pandas/core/indexes/category.py": "185e945d3ffbdf902b0a4af0485d14479cc37fe09a86c36c7174f2d614286a63",
+   "lib/python3.12/site-packages/pandas/core/util/hashing.py": "fb6ea73260e46af0c3ba7f7846bf43e9118c3e7230790786be593ae3d2375a31",
+   "lib/python3.12/site-packages/pandas/io/formats/excel.py": "8fc2c80d471ee5c1eff42db92382c3f8d4f5e60a728a433ae493c57a6c53e93a",
+   "lib/python3.12/site-packages/pandas/io/formats/string.py": "7e87dad30a87e98e1dc1d0d3d610dc685d8ee51fec085e1e2a3d615d3d6a01d3",
+   "lib/python3.12/site-packages/pandas/plotting/_matplotlib/core.py": "f9e7ef7b4f2287641fbaa840a4096140ace62295a57bcc5cd17844a957889ea0",
+   "lib/python3.12/site-packages/pandas/plotting/_matplotlib/tools.py": "10c33eac0ee4a84c1f21d99ebb378fb37080e1b713606d48dfab8eb57a83e7a4"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI pdfplumber-0.11.10-py3-none-any.whl, sha256 7741ea81bf165b474b153e6789d10d18e06b6ddcf3ec84289c3ef2fed6802580",
+  "files": {
+   "lib/python3.12/site-packages/pdfplumber-0.11.10.dist-info/METADATA": "11a7f2c3a00208fe38389ad3022fbcde4610aec3b9ded312d82701eda1f56c23"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl, sha256 42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+  "files": {
+   "lib/python3.12/site-packages/PIL/EpsImagePlugin.py": "a6f288068186c0a0cf3ca3709552df4e7c7b332069d8907fd7618c7a43a04460",
+   "lib/python3.12/site-packages/PIL/TiffTags.py": "1aedff2bce1102bd7857bb5f894986bc788bc6c811c5b2753c38d493d25be964"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI pycparser-3.12-py3-none-any.whl, sha256 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+  "files": {
+   "lib/python3.12/site-packages/pycparser/c_parser.py": "b8c9a31bc8e57a075de2c44821995ba339653fa19d29e2dfbe2ea864a7381e48"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI pypdfium2-5.15.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl, sha256 837520be94ab80285a5ac0db3ba7d1a331b1c811b69246f273b1c18a1923aea5",
+  "files": {
+   "lib/python3.12/site-packages/pypdfium2/internal/consts.py": "392066ae4081cf603658849f79fcddbdb1869619b1e4bf18de8d4c548e83b56b"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI python_dateutil-4.0.0-py3-none-any.whl, sha256 a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+  "files": {
+   "lib/python3.12/site-packages/dateutil/parser/_parser.py": "38903d7ed00c73abb58e7fd83228539b2885f54de4dbf3ee0ba49e62782b68bb",
+   "lib/python3.12/site-packages/dateutil/tz/_factories.py": "173866ce4e5166afa5946ae0960872ee52d36107ac0c86b52b17790f4c81c592"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI python_dotenv-1.2.4-py3-none-any.whl, sha256 42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+  "files": {
+   "lib/python3.12/site-packages/python_dotenv-1.2.4.dist-info/METADATA": "87cfee6042412d48df1100ea7822684988c3f2b79de7a250f4717f4df3026d6f"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI requests-2.34.2-py3-none-any.whl, sha256 2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+  "files": {
+   "lib/python3.12/site-packages/requests/models.py": "d1bc0d990abf5d5ebee05f890911b4363fadf2d5264b686a963df47c529b6ace",
+   "lib/python3.12/site-packages/requests/utils.py": "657fd02343b2586bbd138a4ec0f03ceeb7610c2712f96ac54f28a708bf7d079c"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "PyPI urllib3-2.8.0-py3-none-any.whl, sha256 0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+  "files": {
+   "lib/python3.12/site-packages/urllib3/connectionpool.py": "6a147869216b94449a053e869d4311cba23294551c83ee20fe5d2f1eaff50a3e",
+   "lib/python3.12/site-packages/urllib3/util/response.py": "bd013adfdba81218f5be98c4771bb994d22124249466477ba6a965508d0164e0",
+   "lib/python3.12/site-packages/urllib3/util/ssl_.py": "72c779c13f6e2afa22149d75f98a5fab0cdc886193515d9dae62e12354fd61c4",
+   "lib/python3.12/site-packages/urllib3/util/ssl_match_hostname.py": "16de38289cd3cc632629f7ff6573fdd658b65785a19af132d7a3ca05cbf8bd99"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "amd64",
+  "origin": "python-build-standalone cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz, sha256 482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad",
+  "files": {
+   "lib/python3.12/_collections_abc.py": "d4945c8410c4bab351741b04bca3de066f7c27ed7e38df89e206a96617102ffb",
+   "lib/python3.12/_osx_support.py": "363d3240acbba18a270bd3161f1ddb478f8492dc14fc451b2dc314db5c5ee09c",
+   "lib/python3.12/_pyio.py": "22a2730be3230802593c75c930387e635809c6d82420e5234ef8d9cd1166ac8d",
+   "lib/python3.12/_pylong.py": "05da132ba902633430bf12b5007fa1983630de423e29402998e9edc349bdf591",
+   "lib/python3.12/asyncio/base_events.py": "53b71bbbd79e7fb2251460119afc379ebd71bbc599d9018313cc62ef218ae795",
+   "lib/python3.12/asyncio/selector_events.py": "b77c4b8a85f1e1e2882a2bf3bd85a4b1c1fcfd7cb37ed0d8d8eb5f9a2ea44231",
+   "lib/python3.12/asyncio/unix_events.py": "1fff06cce78763800f05f4d2bebfcdbc07ebf9564ca7e7222e0d91e39dee08c9",
+   "lib/python3.12/bdb.py": "171ba6b07dc5d3b9f718f3890fedc97e1fe750e39855f4342d71514169ccc29a",
+   "lib/python3.12/contextlib.py": "8b7a477f978a8532852fd81e241c78182516bc4975d672d580a5848a76e11eb6",
+   "lib/python3.12/ctypes/util.py": "a54310b64a080b0103f3de5df86b21d884bc2985760f3596ab85d458eae8cba5",
+   "lib/python3.12/functools.py": "de4a1d37c795e2a065124b5c49357893433bc6bb111b41277ccc9930ef08d4c9",
+   "lib/python3.12/imaplib.py": "ab3d485f7ee89deaf132533cd135888326be3c92a88ede79a16fa4c0e4709632",
+   "lib/python3.12/importlib/_bootstrap_external.py": "e6ad72f3f0f9b65c99ab52598cd02ab748511dcdce1dd51f18dace9be9a680c6",
+   "lib/python3.12/logging/__init__.py": "43f86bbc08fdd5c7b6e697abffe1381f534a92bb32e1f1aee8360d6a142592a1",
+   "lib/python3.12/logging/handlers.py": "e0d31066e1d11142dc795af60351ea3610c2a08ff1cedf705743ce4522517495",
+   "lib/python3.12/multiprocessing/connection.py": "c2f2d6f3d32d48d4d8c51a7d7c98766a04e958cae72a67c7f905438a7c332bdd",
+   "lib/python3.12/multiprocessing/heap.py": "f6bb79bb99b9ae484935f0d68822e9603a1622dd0b6c4966c79db232a93ba614",
+   "lib/python3.12/smtplib.py": "f19369e751e199f5dfc05882e2f77b6a692719cebd8a18c84552544a0b93e963",
+   "lib/python3.12/socket.py": "7d4d4c66e6f4bcc961ab462c4f08002ca97def8713a4be1c7373bdbd970a5274",
+   "lib/python3.12/tempfile.py": "3ec83814c27f9f99f97a3c016baa398616111d50d0627d99612c8376c69447f1",
+   "lib/python3.12/threading.py": "846f450ae794e4aab823a163f8c71d27751148af33e91dd3de886686a4e8ebfb",
+   "lib/python3.12/unittest/mock.py": "1de18141992c6742bff27e77c0cbe46d53d6a5ab1850574a536910508823fc5c",
+   "lib/python3.12/weakref.py": "56f8d313fb74019e53eb9287400702fbce788b7fe30e097b0b6e06296f3f080c",
+   "lib/python3.12/xmlrpc/client.py": "c77e7072ab9aaab6c6f16f89f2e7d528183b816df5d9f80e490f773ab45fe238",
+   "lib/python3.12/zipimport.py": "a96f1d7a7b6aaf421a3cf382b94b1422f4f0ad452fdd0bb61d635b560d7a4e91"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI cffi-2.1.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl, sha256 68e62fe11f30d5ca8289242866f0a5291402d8529ca2178ab8afc5c9694ae890",
+  "files": {
+   "lib/python3.12/site-packages/cffi/cparser.py": "598fa8c785064ae552613b609b4d8598681b99cb9a6812b79a816591d1529ac5"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI charset_normalizer-3.5.2-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl, sha256 b91363207bd9dc966a691e959bb47f64b30f7ac4b072be9968b366982f7db77c",
+  "files": {
+   "lib/python3.12/site-packages/charset_normalizer-3.5.2.dist-info/METADATA": "89ce6362bb7be88558f4be99a98f5d1b4da93d19cd0323e5ee0bac05cf883dfb"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI click-8.5.0-py3-none-any.whl, sha256 255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360",
+  "files": {
+   "lib/python3.12/site-packages/click/shell_completion.py": "18522f75ddffe655e943978d1953255c447842867d3fd67fbdc1543d3df7da09"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI numpy-2.5.4-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl, sha256 fe4d21ab149f15e4e6043dfb0de87e6e5f34ac176cde83060e9802981fca2ac2",
+  "files": {
+   "lib/python3.12/site-packages/numpy/_core/arrayprint.py": "ea1e7577acc4048383d842a628827e33dc544f06842ab5848b3ee3bb298eaea2",
+   "lib/python3.12/site-packages/numpy/_core/einsumfunc.py": "4b4fc2d54ebe6b533f680fde2fa468d30449c2d44afc73041b6debb6e302dedf",
+   "lib/python3.12/site-packages/numpy/ma/core.py": "3769cfcdf00cc677411b711aa2af2a6b3bc784fc82ba75df3464a03320924a65"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl, sha256 0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc",
+  "files": {
+   "lib/python3.12/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.cpython-312-aarch64-linux-gnu.so": "bf19c0eb7bb73a4ddf7687744c77cf41619eecbb1bccdc1f2fb27ccc07d3eb53"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI pandas-3.1.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl, sha256 0f628bb9a4681695da1dcc04efef86bc8c67095300d8da928b9886259cb0dada",
+  "files": {
+   "lib/python3.12/site-packages/pandas/_testing/asserters.py": "a5b120b54690e94713f227bbc47e13ec4b93786acd61791a88d5852ee6fb6bf5",
+   "lib/python3.12/site-packages/pandas/core/indexes/category.py": "185e945d3ffbdf902b0a4af0485d14479cc37fe09a86c36c7174f2d614286a63",
+   "lib/python3.12/site-packages/pandas/core/util/hashing.py": "fb6ea73260e46af0c3ba7f7846bf43e9118c3e7230790786be593ae3d2375a31",
+   "lib/python3.12/site-packages/pandas/io/formats/excel.py": "8fc2c80d471ee5c1eff42db92382c3f8d4f5e60a728a433ae493c57a6c53e93a",
+   "lib/python3.12/site-packages/pandas/io/formats/string.py": "7e87dad30a87e98e1dc1d0d3d610dc685d8ee51fec085e1e2a3d615d3d6a01d3",
+   "lib/python3.12/site-packages/pandas/plotting/_matplotlib/core.py": "f9e7ef7b4f2287641fbaa840a4096140ace62295a57bcc5cd17844a957889ea0",
+   "lib/python3.12/site-packages/pandas/plotting/_matplotlib/tools.py": "10c33eac0ee4a84c1f21d99ebb378fb37080e1b713606d48dfab8eb57a83e7a4"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI pdfplumber-0.11.10-py3-none-any.whl, sha256 7741ea81bf165b474b153e6789d10d18e06b6ddcf3ec84289c3ef2fed6802580",
+  "files": {
+   "lib/python3.12/site-packages/pdfplumber-0.11.10.dist-info/METADATA": "11a7f2c3a00208fe38389ad3022fbcde4610aec3b9ded312d82701eda1f56c23"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI pillow-13.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl, sha256 8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d",
+  "files": {
+   "lib/python3.12/site-packages/PIL/EpsImagePlugin.py": "a6f288068186c0a0cf3ca3709552df4e7c7b332069d8907fd7618c7a43a04460",
+   "lib/python3.12/site-packages/PIL/TiffTags.py": "1aedff2bce1102bd7857bb5f894986bc788bc6c811c5b2753c38d493d25be964",
+   "lib/python3.12/site-packages/pillow.libs/libfreetype-6d43b1fe.so.6.20.6": "2199d7712872109686ed67f98e42f8156111db5322160aeb316eec2cd68ce4d5",
+   "lib/python3.12/site-packages/pillow.libs/libjpeg-80045241.so.62.4.0": "668f819ff49df3b7c0fe73af54c97d171e9635ffeede98fb1307c919b85e3cfa"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI pycparser-3.12-py3-none-any.whl, sha256 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+  "files": {
+   "lib/python3.12/site-packages/pycparser/c_parser.py": "b8c9a31bc8e57a075de2c44821995ba339653fa19d29e2dfbe2ea864a7381e48"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI pypdfium2-5.15.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl, sha256 b289c929fd260570192b85780ba33389d8d2b125690209247b054e89c2bbb542",
+  "files": {
+   "lib/python3.12/site-packages/pypdfium2/internal/consts.py": "392066ae4081cf603658849f79fcddbdb1869619b1e4bf18de8d4c548e83b56b"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI python_dateutil-4.0.0-py3-none-any.whl, sha256 a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+  "files": {
+   "lib/python3.12/site-packages/dateutil/parser/_parser.py": "38903d7ed00c73abb58e7fd83228539b2885f54de4dbf3ee0ba49e62782b68bb",
+   "lib/python3.12/site-packages/dateutil/tz/_factories.py": "173866ce4e5166afa5946ae0960872ee52d36107ac0c86b52b17790f4c81c592"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI python_dotenv-1.2.4-py3-none-any.whl, sha256 42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+  "files": {
+   "lib/python3.12/site-packages/python_dotenv-1.2.4.dist-info/METADATA": "87cfee6042412d48df1100ea7822684988c3f2b79de7a250f4717f4df3026d6f"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI requests-2.34.2-py3-none-any.whl, sha256 2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+  "files": {
+   "lib/python3.12/site-packages/requests/models.py": "d1bc0d990abf5d5ebee05f890911b4363fadf2d5264b686a963df47c529b6ace",
+   "lib/python3.12/site-packages/requests/utils.py": "657fd02343b2586bbd138a4ec0f03ceeb7610c2712f96ac54f28a708bf7d079c"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "PyPI urllib3-2.8.0-py3-none-any.whl, sha256 0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+  "files": {
+   "lib/python3.12/site-packages/urllib3/connectionpool.py": "6a147869216b94449a053e869d4311cba23294551c83ee20fe5d2f1eaff50a3e",
+   "lib/python3.12/site-packages/urllib3/util/response.py": "bd013adfdba81218f5be98c4771bb994d22124249466477ba6a965508d0164e0",
+   "lib/python3.12/site-packages/urllib3/util/ssl_.py": "72c779c13f6e2afa22149d75f98a5fab0cdc886193515d9dae62e12354fd61c4",
+   "lib/python3.12/site-packages/urllib3/util/ssl_match_hostname.py": "16de38289cd3cc632629f7ff6573fdd658b65785a19af132d7a3ca05cbf8bd99"
+  }
+ },
+ {
+  "package": "olivares-documents",
+  "arch": "arm64",
+  "origin": "python-build-standalone cpython-3.12.16%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz, sha256 377068f63325422b75679c9c1b3f9a73d5630ea545b289cfe4bc6b969dfd1c20",
+  "files": {
+   "lib/python3.12/_collections_abc.py": "d4945c8410c4bab351741b04bca3de066f7c27ed7e38df89e206a96617102ffb",
+   "lib/python3.12/_osx_support.py": "363d3240acbba18a270bd3161f1ddb478f8492dc14fc451b2dc314db5c5ee09c",
+   "lib/python3.12/_pyio.py": "22a2730be3230802593c75c930387e635809c6d82420e5234ef8d9cd1166ac8d",
+   "lib/python3.12/_pylong.py": "05da132ba902633430bf12b5007fa1983630de423e29402998e9edc349bdf591",
+   "lib/python3.12/asyncio/base_events.py": "53b71bbbd79e7fb2251460119afc379ebd71bbc599d9018313cc62ef218ae795",
+   "lib/python3.12/asyncio/selector_events.py": "b77c4b8a85f1e1e2882a2bf3bd85a4b1c1fcfd7cb37ed0d8d8eb5f9a2ea44231",
+   "lib/python3.12/asyncio/unix_events.py": "1fff06cce78763800f05f4d2bebfcdbc07ebf9564ca7e7222e0d91e39dee08c9",
+   "lib/python3.12/bdb.py": "171ba6b07dc5d3b9f718f3890fedc97e1fe750e39855f4342d71514169ccc29a",
+   "lib/python3.12/contextlib.py": "8b7a477f978a8532852fd81e241c78182516bc4975d672d580a5848a76e11eb6",
+   "lib/python3.12/ctypes/util.py": "a54310b64a080b0103f3de5df86b21d884bc2985760f3596ab85d458eae8cba5",
+   "lib/python3.12/functools.py": "de4a1d37c795e2a065124b5c49357893433bc6bb111b41277ccc9930ef08d4c9",
+   "lib/python3.12/imaplib.py": "ab3d485f7ee89deaf132533cd135888326be3c92a88ede79a16fa4c0e4709632",
+   "lib/python3.12/importlib/_bootstrap_external.py": "e6ad72f3f0f9b65c99ab52598cd02ab748511dcdce1dd51f18dace9be9a680c6",
+   "lib/python3.12/logging/__init__.py": "43f86bbc08fdd5c7b6e697abffe1381f534a92bb32e1f1aee8360d6a142592a1",
+   "lib/python3.12/logging/handlers.py": "e0d31066e1d11142dc795af60351ea3610c2a08ff1cedf705743ce4522517495",
+   "lib/python3.12/multiprocessing/connection.py": "c2f2d6f3d32d48d4d8c51a7d7c98766a04e958cae72a67c7f905438a7c332bdd",
+   "lib/python3.12/multiprocessing/heap.py": "f6bb79bb99b9ae484935f0d68822e9603a1622dd0b6c4966c79db232a93ba614",
+   "lib/python3.12/smtplib.py": "f19369e751e199f5dfc05882e2f77b6a692719cebd8a18c84552544a0b93e963",
+   "lib/python3.12/socket.py": "7d4d4c66e6f4bcc961ab462c4f08002ca97def8713a4be1c7373bdbd970a5274",
+   "lib/python3.12/tempfile.py": "3ec83814c27f9f99f97a3c016baa398616111d50d0627d99612c8376c69447f1",
+   "lib/python3.12/threading.py": "846f450ae794e4aab823a163f8c71d27751148af33e91dd3de886686a4e8ebfb",
+   "lib/python3.12/unittest/mock.py": "1de18141992c6742bff27e77c0cbe46d53d6a5ab1850574a536910508823fc5c",
+   "lib/python3.12/weakref.py": "56f8d313fb74019e53eb9287400702fbce788b7fe30e097b0b6e06296f3f080c",
+   "lib/python3.12/xmlrpc/client.py": "c77e7072ab9aaab6c6f16f89f2e7d528183b816df5d9f80e490f773ab45fe238",
+   "lib/python3.12/zipimport.py": "a96f1d7a7b6aaf421a3cf382b94b1422f4f0ad452fdd0bb61d635b560d7a4e91"
+  }
+ }
+]

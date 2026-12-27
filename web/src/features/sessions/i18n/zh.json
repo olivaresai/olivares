@@ -87,7 +87,8 @@
     "cannotOpenPullRequest": "你的角色无法在此仓库上打开拉取请求。",
     "sendAgain": "再次点击会发送同一请求，已完成的操作不会重复。",
     "staleLease": "此面板之外有人更改了仓库中的分支，因此未推送任何内容。再次推送前，请在 Git 发布中查看。",
-    "secretDetected": "该提交包含疑似凭据的内容，因此“{{action}}”未发送任何内容。请将其从提交中移除，或使用交付：推送发出前需要另一位成员批准。",
+    "secretDetected": "要发送的内容包含疑似凭据，因此“{{action}}”未发送任何内容。",
+    "secretShip": "或使用交付：推送发出前需要另一位成员批准。",
     "sourceRefused": "只有启动此会话的成员或管理会话的成员才能发布其工作。",
     "cannotSeeRemote": "你的角色无法查看此文件夹的已批准仓库。",
     "pullOpened": "拉取请求 #{{number}} 已创建。",
@@ -234,7 +235,7 @@
     "duration": "时长",
     "firstSeen": "首个事件",
     "lastSeen": "最后事件",
-    "minimalData": "此处仅显示元数据。按照设计，引擎绝不会在此携带 SQL、负载或密钥（最小化数据）。",
+    "minimalData": "此处仅显示谁、做了什么、在何时。查询及其内容和密钥不会显示。",
     "viewAccess": "访问映射",
     "viewInventory": "已发现的资源"
   },
@@ -376,8 +377,8 @@
       "remote-control": "远程控制"
     },
     "postureValue": {
-      "enforced": "强制执行——其工具调用在发生时即被校验",
-      "observed": "仅观察——其工具调用被记录，但不被校验"
+      "enforced": "每次工具调用在执行前都会检查",
+      "observed": "工具调用会被记录，但不会检查"
     },
     "sessionRef": "会话引用",
     "engine": "引擎",
@@ -419,6 +420,7 @@
       "open": "打开"
     },
     "idlePolicyStopped": "已停止以释放内存。",
+    "engineCutApprovalClosed": "重启关闭了此会话正在等待的审批请求，调用未运行。如果会话仍需要它，会再次请求。",
     "engineCutApprovalStopped": "此会话因重启而中断，需要审批后才能继续恢复。",
     "engineCutStopped": "此会话因重启而中断。请恢复会话以继续该回合。"
   },
@@ -454,6 +456,7 @@
     "markUnread": "标记为未读",
     "markRead": "标记为已读",
     "unreadMark": "未读",
+    "startedBySchedule": "由计划 {{name}} 启动",
     "markFailed": "未能更改标记。"
   },
   "undo": {
@@ -551,8 +554,8 @@
     "engine": "智能体引擎",
     "posture": "治理姿态",
     "governance": "服务器的记录",
-    "pepOn": "工具调用受到在线管控。",
-    "pepOff": "工具调用未受在线管控。",
+    "pepOn": "每次工具调用在执行前都会检查。",
+    "pepOff": "此处不检查工具调用。",
     "recordOn": "输入与输出被固定为证据。",
     "recordOff": "不记录输入与输出。",
     "approval": "审批",
@@ -1068,7 +1071,8 @@
       "activity": "活动",
       "now": "现在",
       "ago": "{{time}}前"
-    }
+    },
+    "allFinishedHint": "它们仍在此列表中，在你显示之前保持隐藏。"
   },
   "thread": {
     "copyReference": "复制引用",
@@ -1315,7 +1319,8 @@
       "reasons": "它可以运行的内容",
       "accept": "按当前状态接受",
       "undo": "撤销我的接受"
-    }
+    },
+    "endedLegalHold": "由于此文件夹已设置法律保留，终端已关闭。其中的文件不可更改，现在新打开的终端可以读取它们。"
   },
   "strip": {
     "needYou_other": "{{count}} 个需要你处理",

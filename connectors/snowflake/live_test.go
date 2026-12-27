@@ -367,8 +367,8 @@ func TestSnowflakeRejectsSQLInjectionAndInvalidIdentifiers(t *testing.T) {
 	if !strings.Contains(captured.Statement, `WHERE "LAST_MODIFIED" > ?`) {
 		t.Fatalf("Statement = %q, want parameterized WHERE clause", captured.Statement)
 	}
-	if captured.Bindings["1"].Value != "2026-06-10T00:00:00Z" {
-		t.Fatalf("Bindings[1] = %+v, want 2026-06-10T00:00:00Z", captured.Bindings["1"])
+	if captured.Bindings["1"].Value != "2026-06-10T00:00:00+00:00" {
+		t.Fatalf("Bindings[1] = %+v, want 2026-06-10T00:00:00+00:00", captured.Bindings["1"])
 	}
 }
 
@@ -438,7 +438,7 @@ func TestSnowflakeFetchACLScopedToOriginatingTable(t *testing.T) {
 	}
 
 	// Unknown row must fail closed rather than unioning tables.
-	if _, err := s.FetchACL(context.Background(), "MISSING_ROW"); err == nil {
+	if _, err := s.FetchACL(context.Background(), "MISSING_ROW"); !contentsource.Refused(err) {
 		t.Fatal("expected FetchACL to fail closed for unknown docID")
 	}
 }
@@ -522,8 +522,8 @@ func TestSnowflakeLiveListAndDeltaPaginateBeyondSinglePage(t *testing.T) {
 		}
 		cursor = next
 	}
-	if got := strings.Join(listIDs, ","); got != "R1,R2,R3,R4" {
-		t.Fatalf("List IDs = %q, want R1,R2,R3,R4", got)
+	if got := strings.Join(listIDs, ","); got != "T1:R1,T1:R2,T1:R3,T2:R4" {
+		t.Fatalf("List IDs = %q, want each row with its table", got)
 	}
 
 	// Drain DeltaList across all pages and tables; ResumeToken must be empty until final page.
@@ -550,8 +550,8 @@ func TestSnowflakeLiveListAndDeltaPaginateBeyondSinglePage(t *testing.T) {
 		finalResume = page.ResumeToken
 		break
 	}
-	if got := strings.Join(deltaIDs, ","); got != "R1,R2,R3,R4" {
-		t.Fatalf("DeltaList IDs = %q, want R1,R2,R3,R4", got)
+	if got := strings.Join(deltaIDs, ","); got != "T1:R1,T1:R2,T1:R3,T2:R4" {
+		t.Fatalf("DeltaList IDs = %q, want each row with its table", got)
 	}
 	if finalResume != "2026-06-04T00:00:00Z" {
 		t.Fatalf("final ResumeToken = %q, want 2026-06-04T00:00:00Z", finalResume)

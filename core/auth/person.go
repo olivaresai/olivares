@@ -303,6 +303,24 @@ func TwoDistinctPeople(a, b PersonRef, onUndetermined UndeterminedPolicy) (bool,
 	}
 }
 
+// LauncherDecides reports whether decider may decide alone what a session asked for: they are
+// the person who started that session, in their own signed-in session. The session acted in
+// their name, so what they decide on is its work and not their own. Whatever else acts for a
+// person never decides, or a session could ask and answer with no person in between: an API
+// token, a delegated handle, a session, an agent, a workflow run that keeps their credential,
+// the engine itself, Ask Olivares.
+//
+// session is the engine's own stamp from the credential that asked, never a caller's word; an
+// empty one is something a person asked for themself, which this does not cover.
+func LauncherDecides(session string, launcher PersonRef, decider Principal) bool {
+	signIn, presented := decider.Ref()
+	_, delegated := decider.ActAs()
+	return session != "" && decider.Kind == KindUser && presented && !signIn.binding.bound() && !delegated &&
+		!decider.IsPurposeRestricted() && !decider.IsSessionCredential() &&
+		decider.SessionIdentity == "" && decider.SessionRunRef == "" && decider.AgentIdentity == "" &&
+		launcher.Compare(PersonRefOf(decider)) == PersonSame
+}
+
 // DistinctPeople counts how many distinct ACCOUNTS a set of parties represents, and how
 // many carry no account attribution. It is the quorum form of the same rule: a
 // threshold ("at least 2 distinct approvers") is a comparison repeated, and counting raw

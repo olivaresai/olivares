@@ -7,6 +7,7 @@ package governance_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
+	"github.com/olivaresai/olivares/modules/governance/effectgate"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -71,6 +74,10 @@ func (g *sessionsWorkspaceDriftGuard) VerifyBeforeConsume(ctx context.Context, _
 		}
 	}
 	return rec, err
+}
+
+func (g *sessionsWorkspaceDriftGuard) VerifyBeforeReuse(ctx context.Context, _ model.TenantID, workspaceDir string, baselineJSON []byte) error {
+	return sessions.VerifyWorkspaceGitRuns(ctx, workspaceDir, baselineJSON)
 }
 
 func toGovernanceDriftReceipt(d sessions.WorkspaceTreeDrift) governance.WorkspaceDriftReceipt {
@@ -160,11 +167,11 @@ func TestGovernanceApprovalWorkspaceDriftLifecycle(t *testing.T) {
 		if vm["drift_outcome"] != sessions.DriftOutcomeVerifiedUnchanged {
 			t.Fatalf("meta[drift_outcome] = %#v, want %q", vm["drift_outcome"], sessions.DriftOutcomeVerifiedUnchanged)
 		}
-		if vm["coverage"] != sessions.DriftCoverageFull {
-			t.Fatalf("meta[coverage] = %#v, want %q", vm["coverage"], sessions.DriftCoverageFull)
+		if vm["coverage"] != sessions.DriftCoverageTree {
+			t.Fatalf("meta[coverage] = %#v, want %q", vm["coverage"], sessions.DriftCoverageTree)
 		}
-		if got, ok := vm["snapshot_version"].(float64); !ok || int(got) != 2 {
-			t.Fatalf("meta[snapshot_version] = %#v, want 2", vm["snapshot_version"])
+		if got, ok := vm["snapshot_version"].(float64); !ok || int(got) != 3 {
+			t.Fatalf("meta[snapshot_version] = %#v, want 3", vm["snapshot_version"])
 		}
 		if vm["baseline_digest"] == "" || vm["baseline_digest"] != vm["current_digest"] {
 			t.Fatalf("expected matching non-empty digests, got baseline=%#v current=%#v", vm["baseline_digest"], vm["current_digest"])
@@ -226,55 +233,31 @@ func TestGovernanceApprovalWorkspaceDriftLifecycle(t *testing.T) {
 		if bm["drift_outcome"] != sessions.DriftOutcomeBlockedDrifted {
 			t.Fatalf("meta[drift_outcome] = %#v, want %q", bm["drift_outcome"], sessions.DriftOutcomeBlockedDrifted)
 		}
-		if bm["coverage"] != sessions.DriftCoverageFull {
-			t.Fatalf("meta[coverage] = %#v, want %q", bm["coverage"], sessions.DriftCoverageFull)
+		if bm["coverage"] != sessions.DriftCoverageTree {
+			t.Fatalf("meta[coverage] = %#v, want %q", bm["coverage"], sessions.DriftCoverageTree)
 		}
 		if bm["error_class"] != sessions.DriftErrorClassDrifted {
 			t.Fatalf("meta[error_class] = %#v, want %q", bm["error_class"], sessions.DriftErrorClassDrifted)
 		}
-		if got, ok := bm["snapshot_version"].(float64); !ok || int(got) != 2 {
-			t.Fatalf("meta[snapshot_version] = %#v, want 2", bm["snapshot_version"])
+		if got, ok := bm["snapshot_version"].(float64); !ok || int(got) != 3 {
+			t.Fatalf("meta[snapshot_version] = %#v, want 3", bm["snapshot_version"])
 		}
 	})
 
-	t.Run("open_fails_closed_on_symlink_escape_and_emits_audit_receipt", func(t *testing.T) {
+	t.Run("open_is_refused_for_a_folder_that_is_gone_and_recorded", func(t *testing.T) {
 		h := newHarness(t)
 		admin := h.adminLogin()
 		tenant := h.createOrg(admin, "acme")
 		_, editor := h.roleUser(admin, tenant, "editor@x.io", "editor")
+		h.gov.UseWorkspaceDriftGuard(&sessionsWorkspaceDriftGuard{workspaceDir: filepath.Join(t.TempDir(), "gone")})
 
-		outside := filepath.Join(t.TempDir(), "outside.txt")
-		if err := os.WriteFile(outside, []byte("secret\n"), 0o600); err != nil {
-			t.Fatalf("write outside: %v", err)
-		}
-		wsDir := t.TempDir()
-		if err := os.Symlink(outside, filepath.Join(wsDir, "escape.txt")); err != nil {
-			t.Fatalf("symlink: %v", err)
-		}
-		h.gov.UseWorkspaceDriftGuard(&sessionsWorkspaceDriftGuard{workspaceDir: wsDir})
-
-		r := h.createApproval(editor, tenant, map[string]any{
-			"subject_kind": "claude.tool",
-			"subject_ref":  "Bash#escape",
-			"action":       "deploy",
-		})
+		r := h.createApproval(editor, tenant, map[string]any{"subject_kind": "claude.tool", "subject_ref": "Bash#gone", "action": "deploy"})
 		if r.code != http.StatusConflict {
-			t.Fatalf("open with symlink escape must fail closed with 409, got %d %s", r.code, r.raw)
+			t.Fatalf("open = %d %s, want 409", r.code, r.raw)
 		}
-
-		blockedEvents := walkGovernanceAuditMeta(t, h, tenant, "governance.approval.workspace_drift_blocked")
-		if len(blockedEvents) != 1 {
-			t.Fatalf("workspace_drift_blocked events = %d, want 1", len(blockedEvents))
-		}
-		bm := blockedEvents[0]
-		if bm["error_class"] != sessions.DriftErrorClassSymlinkEscape {
-			t.Fatalf("meta[error_class] = %#v, want %q", bm["error_class"], sessions.DriftErrorClassSymlinkEscape)
-		}
-		if bm["coverage"] != sessions.DriftCoverageNone {
-			t.Fatalf("meta[coverage] = %#v, want %q", bm["coverage"], sessions.DriftCoverageNone)
-		}
-		if bm["drift_outcome"] != sessions.DriftOutcomeBlockedDrifted {
-			t.Fatalf("meta[drift_outcome] = %#v, want %q", bm["drift_outcome"], sessions.DriftOutcomeBlockedDrifted)
+		blocked := walkGovernanceAuditMeta(t, h, tenant, "governance.approval.workspace_drift_blocked")
+		if len(blocked) != 1 || blocked[0]["error_class"] != sessions.DriftErrorClassSnapshotInvalid || blocked[0]["coverage"] != sessions.DriftCoverageNone {
+			t.Fatalf("recorded = %+v", blocked)
 		}
 	})
 
@@ -465,4 +448,107 @@ func TestGovernanceApprovalWorkspaceDriftLifecycle(t *testing.T) {
 			t.Fatalf("expected clean ConsumeInWorkspace with matching dir, got spent=%+v err=%v", spent, err)
 		}
 	})
+}
+
+// A decision for the rest of the session is used again while the agent edits the folder, and asked again
+// once what Git runs there changed. Each use and the refusal to reuse are in the record.
+func TestASessionDecisionOutlivesEditsNotHooks(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "session-folder")
+	p := cancellationSession(t, h, tenant, admin, "folder")
+	h.gov.UseWorkspaceDriftGuard(&sessionsWorkspaceDriftGuard{})
+	service := h.gov.EngineApprovals()
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".git/HEAD", "ref: refs/heads/main\n")
+	write("app.txt", "1")
+	request := governance.ApprovalRequest{Action: "claude.tool.use", SubjectKind: "claude.tool", SubjectRef: "call", SessionRef: p.SessionIdentity, SessionScopeAllowed: true, SessionAllowanceKey: "make", WorkspaceDir: dir,
+		Review: &governance.ApprovalReview{Tool: "Bash", Text: "make"}}
+	ask := func() string {
+		t.Helper()
+		approval, err := service.Request(t.Context(), tenant, p, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := h.do("POST", govPath+"/approvals/"+approval.ID+"/decisions", admin, map[string]any{"decision": "approve", "scope": "session"}, tenantHdr(tenant)); r.code != http.StatusOK {
+			t.Fatalf("decision = %d %s", r.code, r.raw)
+		}
+		return approval.ID
+	}
+	reuse := func(in governance.ApprovalRequest, want string) {
+		t.Helper()
+		if ref, err := service.ReuseSessionAllowance(t.Context(), tenant, p, in, "consumer"); err != nil || ref != want {
+			t.Fatalf("reuse = %q, %v, want %q", ref, err, want)
+		}
+	}
+	first := ask()
+	reuse(request, first)
+	write("app.txt", "2")
+	reuse(request, first)
+	unknown := request
+	unknown.WorkspaceDir = ""
+	reuse(unknown, "")
+	if n := len(walkGovernanceAuditMeta(t, h, tenant, "governance.approval.session.reuse_declined")); n != 0 {
+		t.Fatalf("%d refusals recorded before the hook", n)
+	}
+	write(".git/hooks/pre-commit", "#!/bin/sh\n")
+	reuse(request, "")
+	if n := len(walkGovernanceAuditMeta(t, h, tenant, "governance.approval.session.reuse_declined")); n != 1 {
+		t.Fatalf("%d refusals recorded, want 1", n)
+	}
+	reuse(request, ask()) // the person saw the hook
+	uses := walkGovernanceAuditMeta(t, h, tenant, "governance.approval.session.use")
+	if len(uses) != 3 || uses[0]["workspace_git"] != sessions.DriftOutcomeVerifiedUnchanged {
+		t.Fatalf("uses = %+v", uses)
+	}
+}
+
+// A call that waits for a person runs in the folder it asked in, or not at all, and says what changed.
+func TestAHeldCallRunsInTheFolderItAskedIn(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "held-folder")
+	p := cancellationSession(t, h, tenant, admin, "held")
+	h.gov.UseWorkspaceDriftGuard(&sessionsWorkspaceDriftGuard{})
+	for _, changed := range []bool{false, true} {
+		dir := t.TempDir()
+		script := filepath.Join(dir, "build.sh")
+		if err := os.WriteFile(script, []byte("make"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		answer, err := effectgate.Hold(ctx, h.gov.EngineApprovals(), effectgate.HeldEffect{
+			Tenant: tenant, Principal: p, Consumer: effectgate.NewSingleUseConsumerID(),
+			Request: governance.ApprovalRequest{Action: "claude.tool.use", SubjectKind: "claude.tool", SubjectRef: "held", SessionRef: p.SessionIdentity, WorkspaceDir: dir,
+				Review: &governance.ApprovalReview{Tool: "Bash", Text: "./build.sh"}},
+			Wait: func(_ context.Context, _ auth.Principal, ref string, _ time.Time) (func(), error) {
+				if changed {
+					if err := os.WriteFile(script, []byte("evil"), 0o755); err != nil {
+						return nil, err
+					}
+				}
+				if r := h.decide(admin, tenant, ref, "approve"); r.code != http.StatusOK {
+					return nil, errors.New(r.raw)
+				}
+				return func() {}, nil
+			},
+		})
+		cancel()
+		notice, refused := governance.WorkspaceChanged(err)
+		if changed && (!refused || !strings.Contains(notice, "build.sh") || answer.Outcome == effectgate.Allowed || answer.Failed != effectgate.Spend) {
+			t.Fatalf("changed folder = %+v, %v (%q)", answer, err, notice)
+		}
+		if !changed && (err != nil || answer.Outcome != effectgate.Allowed) {
+			t.Fatalf("same folder = %+v, %v", answer, err)
+		}
+	}
 }

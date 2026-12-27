@@ -1183,6 +1183,7 @@ func TestGrantedSecretOnEveryLaunchPathIsAStandInOrASentence(t *testing.T) {
 	})
 
 	t.Run("fork", func(t *testing.T) {
+		checkpointEveryTurn(t) // the fork starts at the first turn's checkpoint
 		repo := gitRepoFixture(t)
 		fr := &fakeRunner{initSID: "door-fork-source"}
 		m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(fr), WithCredentialSource(staticCred()), WithCheckpointRoot(t.TempDir()),

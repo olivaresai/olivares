@@ -139,6 +139,12 @@ func governanceNHIActionSchema() map[string]any {
 	)))
 }
 
+func governanceNHIQuarantineLiftSchema() map[string]any {
+	return governanceNullable(governanceClosedObject(oas.Obj(
+		"reason", governanceOptionalString("Optional. Why the quarantine is lifted, kept in the identity's event trail; at most 512 bytes after trimming."),
+	)))
+}
+
 func governanceKillSwitchEngageSchema() map[string]any {
 	return governanceClosedObject(oas.Obj(
 		"scope_kind", oas.Obj("type", "string", "description", "Case-insensitive after trimming: estate or agent."),

@@ -423,3 +423,56 @@ func TestSAPODataMultiEntitySetListAndDeltaAndPathSafety(t *testing.T) {
 		t.Fatal("expected Fetch to reject path traversal entity set in docID")
 	}
 }
+
+// An entity set can have no AuthorizationGroup, and a service no $select. The whole entity then
+// says whether it has a group, and one without leaves its readers to the knowledge base. An
+// answer that says nothing about the entity is an error, and nobody reads it.
+func TestSAPODataEntityWithoutAuthorizationGroup(t *testing.T) {
+	const plain, grouped = `{"Name":"Bolt"}`, `{"Name":"Bolt","AuthorizationGroup":"MM_PURCHASER"}`
+	for name, c := range map[string]struct {
+		selected, whole int // the status of the request for the property, and for the entity
+		body, acl       string
+		denied, refused bool
+	}{
+		"no such property":              {400, 200, plain, "", false, false},
+		"the property is not found":     {404, 200, plain, "", false, false},
+		"no $select":                    {501, 200, plain, "", false, false},
+		"no $select, but a group":       {501, 200, grouped, "role:MM_PURCHASER", false, false},
+		"the property is refused":       {403, 200, plain, "", true, true},
+		"too many requests":             {429, 200, plain, "", true, false},
+		"the service fails":             {503, 200, plain, "", true, false},
+		"the entity is refused":         {400, 403, "", "", true, true},
+		"the entity is gone":            {404, 404, "", "", true, true},
+		"the service fails on it later": {400, 500, "", "", true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, cleanup := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				status := c.whole
+				if r.URL.Query().Has("$select") {
+					status = c.selected
+				}
+				if status != http.StatusOK {
+					http.Error(w, "no", status)
+					return
+				}
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer cleanup()
+			res, err := s.FetchACL(context.Background(), "M1")
+			if got := strings.Join(res.ACL, ","); got != c.acl || (err != nil) != c.denied || contentsource.Refused(err) != c.refused {
+				t.Errorf("FetchACL = %q, %v; want %q, an error: %v, about this entity: %v", got, err, c.acl, c.denied, c.refused)
+			}
+			if c.whole != http.StatusOK {
+				return
+			}
+			want := c.acl
+			if c.denied {
+				want = contentsource.NoReader
+			}
+			doc, denied, err := contentsource.FetchWithPermissions(context.Background(), s, "M1")
+			if got := strings.Join(doc.ACL, ","); err != nil || got != want || (denied != nil) != c.denied {
+				t.Errorf("the document has readers %q, denied %v, %v; want %q, denied: %v", got, denied, err, want, c.denied)
+			}
+		})
+	}
+}

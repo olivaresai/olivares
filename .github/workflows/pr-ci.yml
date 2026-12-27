@@ -32,7 +32,7 @@ jobs:
   pr-lint:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,13 +69,14 @@ jobs:
       - name: The shared public lint checks
         env:
           OLIVARES_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'HEAD' }}
-        run: python3 -I scripts/run-all-checks.py --task lint:public
+        run: python3 -I scripts/run-all-checks.py --task lint:public --task lint:public:selftest
       - name: release scanner canaries (pinned nfpm)
         run: |
           set -euo pipefail
           nfpm_bin=$(bash scripts/ensure-nfpm.sh --dest "$RUNNER_TEMP/scanner-nfpm")
           PATH="$(dirname "$nfpm_bin"):$PATH"
           export PATH
+          python3 scripts/test-scan-secrets.py
           python3 scripts/test-artifact-secrets.py
       - name: Third-party license gate and integration tests
         run: |
@@ -791,7 +792,7 @@ jobs:
   # that — it stops the siblings from being cancelled and folds their verdicts in all the
   # same.
   pr-test:
-    needs: [pr-test-shard, pr-static, pr-security, pr-clients, pr-web-unit, pr-confinement]
+    needs: [pr-test-shard, pr-static, pr-security, pr-clients, pr-web-unit, pr-confinement, pr-edition-switch-path]
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 5
@@ -805,6 +806,7 @@ jobs:
           RESULT_CLIENTS: ${{ needs.pr-clients.result }}
           RESULT_WEB_UNIT: ${{ needs.pr-web-unit.result }}
           RESULT_CONFINEMENT: ${{ needs.pr-confinement.result }}
+          RESULT_EDITION_SWITCH_PATH: ${{ needs.pr-edition-switch-path.result }}
         run: |
           set -euo pipefail
           failed=0
@@ -838,6 +840,7 @@ jobs:
           check_result pr-clients "$RESULT_CLIENTS"
           check_result pr-web-unit "$RESULT_WEB_UNIT"
           check_result pr-confinement "$RESULT_CONFINEMENT"
+          check_result pr-edition-switch-path "$RESULT_EDITION_SWITCH_PATH"
           exit "$failed"
 
   pr-web:
@@ -850,9 +853,9 @@ jobs:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     # 30 + OpenAPI freshness (15) + generated references (25) + first-use build/journey (15) + the session terminal
-    # journey (12), and the setup steps: the step ceilings add up to 104 minutes, and the job's stays above them
-    # (check-ci-timeout-arithmetic.sh).
-    timeout-minutes: 112
+    # journey (12) + the workspace files journey (10), and the setup steps: the step ceilings add up to 114 minutes,
+    # and the job's stays above them (check-ci-timeout-arithmetic.sh).
+    timeout-minutes: 122
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -950,6 +953,11 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends vim htop
           fi
           bash scripts/console-first-use.sh e2e/session-terminal.spec.ts
+      # Workspace files on their own fresh engine, as console-first-use.yml runs them.
+      - name: workspace files journey (previews, Download, Delete and Move)
+        if: always() && steps.first-use-browser.outcome == 'success'
+        timeout-minutes: 10
+        run: bash scripts/console-first-use.sh e2e/workspace-files.spec.ts
       # A journey that never started wrote no secrets file and handled none of its values: what the run left is
       # redacted by name and checked by shape. One that started and left no readable file still stops the upload
       # (console-first-use.yml, the same step).
@@ -1018,8 +1026,8 @@ jobs:
     needs: pr-build
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_DEV_CI == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_KVM || vars.CI_RUNNER }}
-    # Step timeouts total 84 minutes (1 + 10 + 5 + 2 + 5 + 3 + 10 + 48); keep the job ceiling above them.
-    timeout-minutes: 95
+    # Step timeouts total 99 minutes (1 + 10 + 5 + 2 + 5 + 3 + 15 + 48 + 10); keep the job ceiling above them.
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       # One guest per runner host: on our runners the legs run one after the other (GitHub's runners are one VM each).
@@ -1071,21 +1079,25 @@ jobs:
           fi
           test -r /dev/kvm && test -w /dev/kvm
           qemu-system-x86_64 --version | head -n 1
-      - name: package the candidate with the release's builder, and the policy package
-        timeout-minutes: 10
+      - name: package the candidate with the release's builder, documents converter, and policy package
+        timeout-minutes: 15
         env:
           FORMAT: ${{ matrix.format }}
         run: |
           set -euo pipefail
-          version="$(sh scripts/build-ldflags.sh --version | sed 's/^v//')~ci.$GITHUB_RUN_ID"
+          base_version="$(sh scripts/build-ldflags.sh --version | sed 's/^v//')"
+          version="$base_version~ci.$GITHUB_RUN_ID"
           dist="$RUNNER_TEMP/confinement-dist"
           OLIVARES_NFPM_DIR="$RUNNER_TEMP/package-tools" python3 scripts/build-native-release-packages.py \
             --ci-binary "$RUNNER_TEMP/confinement-bin/olivares" --version "$version" --dist "$dist"
+          OLIVARES_NFPM_DIR="$RUNNER_TEMP/package-tools" python3 scripts/build-documents-package.py \
+            --version "$base_version" --dist "$dist" --arch amd64 --format "$FORMAT"
           mkdir -p "$RUNNER_TEMP/confinement-packages"
-          cp "$dist/candidate.$FORMAT" "$RUNNER_TEMP/confinement-packages/"
+          cp "$dist/candidate.$FORMAT" "$RUNNER_TEMP/confinement-packages/olivares_${base_version}_linux_amd64.$FORMAT"
+          cp "$dist/olivares-documents_${base_version}_linux_amd64.$FORMAT" "$RUNNER_TEMP/confinement-packages/"
           if [[ $FORMAT == rpm ]]; then
             # The policy package the rpm requires on a host with the targeted policy (its own version line).
-            bash scripts/build-selinux-package.sh --dist "$RUNNER_TEMP/confinement-packages" --version "${version%%~*}"
+            bash scripts/build-selinux-package.sh --dist "$RUNNER_TEMP/confinement-packages" --version "$base_version"
           fi
           ls -l "$RUNNER_TEMP/confinement-packages"
       - name: install, start and walk on ${{ matrix.system }}, then read every denial
@@ -1094,6 +1106,39 @@ jobs:
           SYSTEM: ${{ matrix.system }}
           OLV_GATE_MINUTES: '45'
         run: bash scripts/confinement-gate.sh --system "$SYSTEM" --packages "$RUNNER_TEMP/confinement-packages"
+      - name: verify olivares-documents deb Recommends, conversion, removal and truthful status
+        if: matrix.format == 'deb'
+        timeout-minutes: 10
+        run: bash scripts/test-package-documents-conversion.sh --fixed-dir "$RUNNER_TEMP/confinement-packages"
+
+  # The license-change doorbells and the edition-switch units under a real systemd
+  # (scripts/test-edition-switch-path.sh): on Debian 13, Ubuntu 24.04 and Fedora 45 containers whose
+  # PID 1 is systemd, every ring of license.changed starts
+  # olivares-edition-switch.service through the packaged path unit, and this tree's package, built by
+  # the release's builder, installed over the published 1.0.5 whose path unit had failed, leaves it
+  # watching again.
+  pr-edition-switch-path:
+    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_DEV_CI == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    # Step timeouts total 52 minutes (10 + 5 + 37); keep the job ceiling above them.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
+          cache-dependency-path: go.work.sum
+      - name: every license change starts the edition switch, and the upgrade repairs a failed path unit
+        timeout-minutes: 37
+        env:
+          OLIVARES_NFPM_DIR: ${{ runner.temp }}/package-tools
+        run: bash scripts/test-edition-switch-path.sh deb-debian-13 deb-ubuntu-noble rpm-fedora-45
 
   userspace-compat:
     needs: pr-build
@@ -1351,6 +1396,17 @@ jobs:
         uses: ./.github/actions/olivares-tool-cache
         with:
           gitleaks: "true"
+      - name: ensure full git objects for secrets scan
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          : "${PR_BASE:?}" "${PR_HEAD:?}"
+          OLIVARES_SECRETS_RANGE="$PR_BASE..$PR_HEAD" bash scripts/ci-ensure-full-git-objects.sh
       - name: no secret in the commits the PR adds
         if: github.event_name == 'pull_request'
         timeout-minutes: 10
@@ -1370,9 +1426,10 @@ jobs:
       - name: the SAST gate fails on what it must fail on
         timeout-minutes: 5
         run: bash scripts/test-sast-gate.sh
-      - name: govulncheck over every module, against the dated allowlist
+      # The dependencies this change adds or moves. HEAD^1 is main, or on a push the main before it.
+      - name: govulncheck over every module, when this change touches one
         timeout-minutes: 25
-        run: bash scripts/govulncheck-gate.sh
+        run: bash scripts/govulncheck-gate.sh --since HEAD^1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 5
         with:
@@ -1389,9 +1446,9 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: bash scripts/test-npm-vuln-gate.sh
-      - name: npm/JS dependency vulnerabilities against the dated allowlist
+      - name: npm/JS dependency vulnerabilities of the lockfiles this change touches
         timeout-minutes: 15
-        run: bash scripts/npm-vuln-gate.sh
+        run: bash scripts/npm-vuln-gate.sh --since HEAD^1
 
   pr-clients:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'

@@ -27,7 +27,7 @@ func TestConsoleBackupMasksTheDataTreesOnly(t *testing.T) {
 	}
 	read := false
 	values := func(context.Context) ([][]byte, int, error) { read = true; return nil, 0, nil }
-	sources, _, _, err := consoleDRConfig(bootConfig{DataDir: src}, store.EngineSQLite, nil, nil, nil, values).TreeSources(ctx, snapshot)
+	sources, _, _, err := consoleDRConfig(bootConfig{DataDir: src}, store.EngineSQLite, nil, nil, nil, values).TreeSources(ctx, snapshot, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

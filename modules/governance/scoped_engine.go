@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -99,13 +100,14 @@ type dataView interface {
 	View(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error
 }
 
-// engineAuthorityView is the resolver's data handle: every read of the authorization machinery
-// runs with the engine's authority, whatever context the decision is asked with. A route's own
-// authorization runs before the request boundary is installed and already reads so; a decision
-// a handler asks later (a folder's right, a launch's admission) carries the boundary of a person
-// confined to a department, through which the resolver could see neither the tenant's policy
-// (its inheritance filters) nor the stored workspace of a target outside the department, which
-// Then took for no workspace at all.
+// engineAuthorityView is the data handle of what decides, the deny rules (evaluator) and the
+// resolver: every read of the authorization machinery runs with the engine's authority, whatever
+// context the decision is asked with. A route's own authorization runs before the request boundary
+// is installed and already reads so; a decision a handler asks later (a folder's right, a launch's
+// admission) carries the boundary of a person confined to a department, through which neither the
+// tenant's policy (its deny rules, its inheritance filters) nor the stored workspace of a target
+// outside the department can be read. The confinement would take such a target for one in no
+// workspace.
 type engineAuthorityView struct{ data dataView }
 
 func (v engineAuthorityView) View(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
@@ -177,7 +179,9 @@ func buildPrincipalEntity(req auth.Request, em cedar.EntityMap) cedar.EntityUID 
 	// S256: one Group:: parent per directory group the principal is a gated member
 	// of in this tenant (its direct groups AND every group they nest under). The
 	// principal is `in` each, so a grant on a group — or a group it descends from —
-	// matches. The set is empty for a token/synthetic principal (it carries none).
+	// matches. The set is empty for a token/synthetic principal (it carries none);
+	// the groups that bind a token through its person are asked about beside this
+	// graph, for what they restrict only (authorizeRestricted).
 	for _, gid := range req.Principal.GroupsIn(req.Tenant) {
 		parents = append(parents, cedar.NewEntityUID(cedarTypeGroup, cedar.String(gid)))
 	}
@@ -1145,14 +1149,15 @@ func (e *scopedEngine) scopedWithExplanation(ctx context.Context, req auth.Reque
 			// does not take it for a forbid of what that assignment names.
 			e.logEffect(req, "workspace-confinement-forbid")
 			return auth.ScopedDecision{Effect: auth.EffectForbid, Reason: "workspace confinement: action targets a workspace outside the principal's membership", OutsideConfinement: true}, nil
-		case !known && auth.IsAccessGraphReconPerm(req.Permission):
-			// A tenant-wide access-MATRIX recon READ (access graph, drift, attack-paths, who-can-
-			// access) with no workspace to filter on: a confined principal has no scoped view of
-			// the full cross-workspace matrix, so forbid it here (covering every route that uses
-			// these perms in one place, F2) rather than abstaining to a tenant-wide read.
-			e.logEffect(req, "workspace-confinement-forbid-recon-read")
-			return auth.ScopedDecision{Effect: auth.EffectForbid, Reason: "workspace confinement: a confined principal cannot read the tenant-wide access graph"}, nil
-		case !known && req.Permission.Verb() != auth.VerbRead:
+		case auth.IsOrganizationWideRead(req.Permission):
+			// A READ of the whole organization (the access matrix, the audit record, the security
+			// posture, the API tokens) has no department's part to filter to, so forbid it here
+			// (covering every route that uses these perms in one place) rather than abstaining to a
+			// tenant-wide read. Naming the principal's own workspace does not make one: a question
+			// asked inside the confinement (Request.WithinConfinement) gets the same answer.
+			e.logEffect(req, "workspace-confinement-forbid-organization-read")
+			return auth.ScopedDecision{Effect: auth.EffectForbid, Reason: "workspace confinement: this read covers the whole organization and has no department view"}, nil
+		case !known && req.Permission.Verb() != auth.VerbRead && !auth.ConfinementKeepsOwn(req.Permission):
 			// An INDETERMINATE target for a WRITE/ADMIN action — a collection create (the body
 			// workspace is not on the authz request), a tenant-level config/membership/token
 			// write, a non-workspace-scoped resource, or a missing entity. A confined principal
@@ -1160,7 +1165,9 @@ func (e *scopedEngine) scopedWithExplanation(ctx context.Context, req auth.Reque
 			// targets its own workspace (that would be a cross-workspace or tenant-wide write —
 			// the class of escape the adversarial review found). Deny-closed. A READ is left to
 			// ABSTAIN so the principal still reaches tenant-level reads it is entitled to,
-			// row-filtered to its workspace at the handler (e.g. the members roster).
+			// row-filtered to its workspace at the handler (e.g. the members roster). So is a
+			// write that reaches only the person's own rows (ConfinementKeepsOwn: their own
+			// provider account and key): the authored rules below still decide it.
 			e.logEffect(req, "workspace-confinement-forbid-indeterminate-write")
 			return auth.ScopedDecision{Effect: auth.EffectForbid, Reason: "workspace confinement: a confined principal cannot perform a tenant-level or cross-workspace write"}, nil
 		}
@@ -1179,31 +1186,85 @@ func (e *scopedEngine) scopedWithExplanation(ctx context.Context, req auth.Reque
 // fails) is false, which keeps the refusal's plain sentence. The owner's exemption is the
 // forbid's own `unless`, evaluated here as on the decision.
 func (e *scopedEngine) RoleDenies(ctx context.Context, req auth.Request) bool {
+	return slices.ContainsFunc(e.refusingForbids(ctx, req), func(policy *cedar.Policy) bool {
+		return policyAnnotation(policy, grantIDAnnotation) != ""
+	})
+}
+
+// maxRefusingRuleName bounds the rule's name a refusal carries: a longer one is no name.
+const maxRefusingRuleName = 128
+
+// RefusingRule is the name (its @id) of an authored forbid that matches req, the first that
+// has one (auth.RuleExplainer). It is asked on the refusal path only, as RoleDenies is, and
+// decides nothing.
+func (e *scopedEngine) RefusingRule(ctx context.Context, req auth.Request) string {
+	for _, policy := range e.refusingForbids(ctx, req) {
+		if name := policyAnnotation(policy, "id"); name != "" && len(name) <= maxRefusingRuleName {
+			return name
+		}
+	}
+	return ""
+}
+
+// refusingForbids are the forbids of the live snapshot that match req, in Cedar's order; nil
+// for anything it cannot establish.
+func (e *scopedEngine) refusingForbids(ctx context.Context, req auth.Request) []*cedar.Policy {
 	if e == nil || e.resolver == nil {
-		return false
+		return nil
 	}
 	state, loaded := e.tenantState(req.Tenant)
 	if !loaded || !state.available || state.set == nil {
-		return false
+		return nil
 	}
 	em, resUID, pUID, _, _, err := e.resolver.resolve(ctx, req)
 	if err != nil {
-		return false
+		return nil
 	}
 	creq := cedar.Request{Principal: pUID, Action: actionUID(req), Resource: resUID, Context: scopedContext(req, e.clock())}
-	decision, diag := authorizeCedar(state.set.policies, em, creq)
+	decision, diag := authorizeRestricted(state.set.policies, em, creq, restrictingGroups(req))
 	if decision == cedar.Allow {
-		return false
+		return nil
 	}
+	var out []*cedar.Policy
 	for _, id := range reasonPolicyIDs(diag.Reasons) {
-		if policy := state.set.policies.Get(id); policy != nil && policy.Effect() == cedar.Forbid && policyAnnotation(policy, grantIDAnnotation) != "" {
-			return true
+		if policy := state.set.policies.Get(id); policy != nil && policy.Effect() == cedar.Forbid {
+			out = append(out, policy)
 		}
 	}
-	return false
+	return out
 }
 
+var _ auth.RuleExplainer = (*scopedEngine)(nil)
 var _ auth.RoleDenyExplainer = (*scopedEngine)(nil)
+
+// ConfinementRefuses reports whether the principal's workspace confinement is what refuses
+// req (auth.ConfinementExplainer), by the arms of scopedWithExplanation that forbid it
+// before any authored rule is read. It is asked on the refusal path only, to word the
+// refusal, and reports false for anything it cannot establish.
+//
+// A write to another department's object and a write whose target names nothing are the same
+// answer here, so the sentence never tells one from the other. A read is named only when
+// confinement refuses it whatever it targets (auth.ConfinementRemoves): which other reads it
+// refuses would say that the object exists in another department.
+func (e *scopedEngine) ConfinementRefuses(ctx context.Context, req auth.Request) bool {
+	if e == nil || e.resolver == nil {
+		return false
+	}
+	own, confined := req.Principal.ConfinedWorkspaceIn(req.Tenant)
+	if !confined || req.Permission.Verb() == auth.VerbRead && !auth.ConfinementRemoves(req.Permission) {
+		return false
+	}
+	target, known, err := e.resolver.targetWorkspace(ctx, req)
+	if err != nil {
+		return false
+	}
+	// Read whatever the target is, as the decision does, so the time does not tell either.
+	named, err := e.confinedFolderGrantsNaming(ctx, req)
+	return err == nil && (auth.IsOrganizationWideRead(req.Permission) ||
+		!known && !auth.ConfinementKeepsOwn(req.Permission) || known && target != own && len(named) == 0)
+}
+
+var _ auth.ConfinementExplainer = (*scopedEngine)(nil)
 
 // scopedPolicy is the scoped decision past the confinement check: the tenant's
 // authored grants and forbids, evaluated on the request.
@@ -1229,8 +1290,9 @@ func (e *scopedEngine) scopedPolicy(ctx context.Context, req auth.Request, expla
 	filtered := len(marks) > 0
 	now := e.clock()
 	creq := cedar.Request{Principal: pUID, Action: actionUID(req), Resource: resUID, Context: scopedContext(req, now)}
-	captureScopedCedar(ctx, state, em, creq, scopedGrantAboveFloor(req.Principal, req.Tenant, state.generation) && !e.grantExpiredState(state, loaded, now), marks)
-	decision, diag := authorizeCedar(set.policies, em, creq)
+	restricting := restrictingGroups(req)
+	captureScopedCedar(ctx, state, em, creq, scopedGrantAboveFloor(req.Principal, req.Tenant, state.generation) && !e.grantExpiredState(state, loaded, now), marks, restricting)
+	decision, diag := authorizeRestricted(set.policies, em, creq, restricting)
 	e.logDiagErrors(diag)
 	// F-06: a forbid rule that errored is a restriction Cedar dropped — fail
 	// CLOSED (EffectForbid) rather than let a permit/grant stand. Selective: a permit
@@ -1268,7 +1330,7 @@ func (e *scopedEngine) scopedPolicy(ctx context.Context, req auth.Request, expla
 		}
 		grantIDs := reasonPolicyIDs(diag.Reasons)
 		if filtered {
-			grantIDs = grantPoliciesAtOrBelow(set.policies, em, creq, marks)
+			grantIDs = grantPoliciesAtOrBelow(set.policies, em, creq, marks, restricting)
 			if len(grantIDs) == 0 {
 				// Every permit that matched is a right from above the filtered node.
 				e.logEffect(req, "grant-above-inheritance-filter")
@@ -1325,7 +1387,7 @@ func (e *scopedEngine) scopedWithoutGrants(ctx context.Context, req auth.Request
 		}
 		if len(marks) > 0 {
 			creq := cedar.Request{Principal: pUID, Action: actionUID(req), Resource: resUID, Context: scopedContext(req, e.clock())}
-			captureScopedCedar(ctx, state, em, creq, false, marks)
+			captureScopedCedar(ctx, state, em, creq, false, marks, nil)
 			if explanation != nil {
 				explanation.RemovedBy = filters
 			}
@@ -1392,45 +1454,64 @@ func evalGrantBasic(set *grantSet, req auth.Request, now time.Time) (auth.Effect
 // evalGrantBasicDetailed also reports whether EffectForbid came from the H-03
 // conservative scope probe, so the hooks PEP can emit a distinct diagnostic.
 func evalGrantBasicDetailed(set *grantSet, req auth.Request, now time.Time) (auth.Effect, cedar.Diagnostic, bool) {
+	effect, diag, em, creq := evalGrantUnscoped(set, req, now)
+	// Hierarchy `in` constraints in the head or conditions against
+	// resource/principal can be a silent false in this parent-less BASIC graph.
+	// Probe only forbids whose resolvable head parts target this request; if the
+	// policy matches with the absent scope edge materialized, conservatively enforce
+	// the restriction, whether it targets the principal itself or a group that binds it.
+	restricting := restrictingGroups(req)
+	probed := hasTargetedUnresolvableScopeForbid(set.policies, em, creq) ||
+		len(restricting) > 0 && hasTargetedUnresolvableScopeForbid(set.policies, boundGraph(em, creq.Principal, restricting), creq)
+	if probed && !hasErroredForbid(set.policies, diag) {
+		return auth.EffectForbid, diag, true
+	}
+	return effect, diag, false
+}
+
+// evalGrantUnscoped decides req as Scoped decides a request whose target has no place in
+// the scope tree, such as the administration of the policy itself: nothing is missing from
+// its graph, so there is no edge to probe for. It also returns the graph and the question.
+func evalGrantUnscoped(set *grantSet, req auth.Request, now time.Time) (auth.Effect, cedar.Diagnostic, cedar.EntityMap, cedar.Request) {
 	em := cedar.EntityMap{}
 	pUID := buildPrincipalEntity(req, em) // SAME principal graph as Scoped (role/user parents)
 	resUID := resourceUID(req)
 	em[resUID] = cedar.Entity{UID: resUID, Attributes: cedar.NewRecord(baseResourceAttrs(req))}
 	creq := cedar.Request{Principal: pUID, Action: actionUID(req), Resource: resUID, Context: scopedContext(req, now)}
-	decision, diag := authorizeCedar(set.policies, em, creq)
+	decision, diag := authorizeRestricted(set.policies, em, creq, restrictingGroups(req))
+	switch {
 	// F-06: a forbid rule that ERRORED is a restriction Cedar silently dropped —
 	// map it to EffectForbid so every caller (the hooks-PEP restrict-view Evaluate AND the
 	// authoring dry-run) fails closed consistently. A permit that errors only widens, so
 	// it stays dropped.
-	if hasErroredForbid(set.policies, diag) {
-		return auth.EffectForbid, diag, false
-	}
-	// H-03: hierarchy `in` constraints in the head or conditions against
-	// resource/principal can be a silent false in this parent-less BASIC graph.
-	// Probe only forbids whose resolvable head parts target this request; if the
-	// policy matches with the absent scope edge materialized, conservatively enforce
-	// the restriction.
-	if hasTargetedUnresolvableScopeForbid(set.policies, em, creq) {
-		return auth.EffectForbid, diag, true
-	}
-	switch {
+	case hasErroredForbid(set.policies, diag):
+		return auth.EffectForbid, diag, em, creq
 	case decision == cedar.Allow:
-		return auth.EffectGrant, diag, false
+		return auth.EffectGrant, diag, em, creq
 	case len(diag.Reasons) > 0:
-		return auth.EffectForbid, diag, false
+		return auth.EffectForbid, diag, em, creq
 	default:
-		return auth.EffectAbstain, diag, false
+		return auth.EffectAbstain, diag, em, creq
 	}
 }
 
 // logEffect records a scoped grant or forbid on the audit trail (docs/SECURITY-HARDENING.md): a
 // positive authorization beyond RBAC and an explicit restriction are both
 // security-relevant. Non-sensitive fields only (never a secret/email).
+//
+// A grant is written at DEBUG: every request of a person who works through one is another
+// line, and the writes it allows are in the authorization history. A restriction, and a
+// grant that ended, stay at INFO.
 func (e *scopedEngine) logEffect(req auth.Request, effect string) {
 	if e.log == nil {
 		return
 	}
-	e.log.Info("cedar scoped "+effect,
+	level := slog.LevelInfo
+	switch effect {
+	case "grant", "workspace-confinement-folder-grant":
+		level = slog.LevelDebug
+	}
+	e.log.Log(context.Background(), level, "cedar scoped "+effect,
 		"tenant", redactPDPText(req.EvidenceRedactor, string(req.Tenant)),
 		"principal_kind", redactPDPText(req.EvidenceRedactor, string(req.Principal.Kind)),
 		"cred_id", redactPDPText(req.EvidenceRedactor, string(req.Principal.CredID)),

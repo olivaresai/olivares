@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 [Unit]
-Description=Olivares AI — self-hosted engine for enterprise AI
+Description=Olivares AI: one AI server for several people
 Documentation=https://github.com/olivaresai/olivares
 After=network-online.target
 Wants=network-online.target
@@ -48,6 +48,11 @@ RestartSec=5s
 # Exit 15 (`olivares help exit-codes`): the engine refused a configuration or a store
 # that only an operator can change, so a restart would fail the same way.
 RestartPreventExitStatus=15
+# Console terminals, setup commands, Git and local MCP servers run inside this service. When
+# the kernel ends one of them for lack of memory, only that program ends: systemd's default,
+# stop, would stop the engine, and everyone's sessions with it. If the kernel ends the engine
+# itself, Restart= above starts it again.
+OOMPolicy=continue
 # A stop or restart signals the engine alone. It stops its sessions itself, recording
 # the engine stop its next start resumes them from; systemd then ends what is left.
 KillMode=mixed
@@ -121,6 +126,9 @@ SystemCallFilter=~@privileged @resources
 # (loopback setup), then drops them all before the tool runs. The engine itself
 # keeps no host capability but the one below that binds its console port.
 SystemCallFilter=capset
+# The confinement helper installs seccomp filters with SECCOMP_FILTER_FLAG_TSYNC
+# via seccomp(2) (not in systemd's @system-service on systemd 252).
+SystemCallFilter=seccomp
 # The session helper's read-only bind mounts of a workspace's git hooks and
 # configuration, and the empty filesystem it puts over the runtime directory of this
 # user (where its user manager keeps its bus and private socket), happen inside its own mount namespace,

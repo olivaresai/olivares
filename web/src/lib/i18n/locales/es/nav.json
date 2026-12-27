@@ -321,9 +321,11 @@
       "checking": "Comprobando el motor",
       "ready": "Motor listo",
       "unreachable": "No se puede contactar con el motor",
+      "damaged": "Base de datos dañada",
       "offline": "Sin conexión desde las {{time}}",
       "line": {
         "unreachable": "No se puede contactar con el motor. Lo que ves se cargó antes; las acciones están desactivadas hasta que responda.",
+        "damaged": "La base de datos del servidor está dañada. Un administrador debe detener el servidor, guardar una copia del archivo de la base de datos y restaurar la última copia de seguridad en buen estado.",
         "offline": "Estás sin conexión. Lo que ves se cargó antes; las acciones están desactivadas hasta que vuelvas a conectarte."
       },
       "actionOff": {

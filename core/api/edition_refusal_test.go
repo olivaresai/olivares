@@ -75,26 +75,11 @@ func TestEveryEditionRefusalNamesItsEdition(t *testing.T) {
 	}
 }
 
-// titleIsPlural reports whether a title ends in a plural «s». A singular noun that ends in
-// «is», «ss» or «us» («analysis», «access», «status») takes «is» and is not plural.
-func titleIsPlural(title string) bool {
-	t := strings.ToLower(title)
-	if !strings.HasSuffix(t, "s") {
-		return false
-	}
-	for _, singular := range []string{"is", "ss", "us"} {
-		if strings.HasSuffix(t, singular) {
-			return false
-		}
-	}
-	return true
-}
-
-// TestRefusalSentencesAgree: «<Title> is part of Olivares AI <Edition>.» with a title that takes
-// «is»: a plural title («Skills is part of») is the grammar slip this guards. It also reads every
-// remedy the engine can answer and every refusal sentence of its source: each names its edition
-// in full («Olivares AI Business», never «Olivares Business») and names the edition the
-// placement gives.
+// TestRefusalSentencesAgree: every placed row refuses with the one sentence of license.PartOf,
+// «<Title> is part of Olivares AI <Edition>.», which says «are» for a plural title (its own test
+// holds that grammar). It also reads every remedy the engine can answer and every refusal
+// sentence of its source: each names its edition in full («Olivares AI Business», never
+// «Olivares Business») and names the edition the placement gives.
 func TestRefusalSentencesAgree(t *testing.T) {
 	checked := 0
 	for namespace, spec := range placedModules {
@@ -105,18 +90,16 @@ func TestRefusalSentencesAgree(t *testing.T) {
 			t.Errorf("%s: POST in Community = %v, want an edition refusal", namespace, err)
 			continue
 		}
-		want := spec.Title + " is part of Olivares AI " + editionNames[spec.Edition] + "."
+		want := license.PartOf(spec.Title, editionNames[spec.Edition]) + "."
 		if refusal.Error() != want {
 			t.Errorf("%s: sentence %q, want %q", namespace, refusal.Error(), want)
-		}
-		if titleIsPlural(spec.Title) {
-			t.Errorf("%s: title %q is plural and takes «are», not «is»: write a singular title", namespace, spec.Title)
 		}
 	}
 	for _, row := range placedRoutes {
 		checked++
-		if titleIsPlural(row.title) {
-			t.Errorf("%s: title %q is plural and takes «are», not «is»: write a singular title", row.capability, row.title)
+		refusal := EditionRequiredError{Edition: row.edition, title: row.title}
+		if want := license.PartOf(row.title, editionNames[row.edition]) + "."; refusal.Error() != want {
+			t.Errorf("%s: sentence %q, want %q", row.capability, refusal.Error(), want)
 		}
 	}
 	if checked < 10 {
@@ -296,6 +279,43 @@ func TestStoredDataCanBeRemovedBelowItsEdition(t *testing.T) {
 	}
 }
 
+// TestPublishingAPolicyToWorkstationsNamesBusiness: the policy files of this server are Olivares
+// AI Engineer's; publishing one to an organization's workstations, and the check-in in which a
+// workstation reports it, are Olivares AI Business. Below Business those two writes name it, with
+// no license and with an Engineer one, so nobody buys the edition that does not have them. The
+// answer is the same for the registered pattern and for the path a build without the module is
+// asked with. The module's other writes keep naming Engineer, and its reads stay open.
+func TestPublishingAPolicyToWorkstationsNamesBusiness(t *testing.T) {
+	const base = "/v1/m/claude-policy/"
+	refused := func(edition, path, wantEdition, wantCapability, wantSentence string) {
+		t.Helper()
+		err := EditionRouteRefusal(edition, http.MethodPost, base+path)
+		var placed *EditionRequiredError
+		if !errors.As(err, &placed) || placed.Edition != wantEdition || placed.Capability != wantCapability || placed.Error() != wantSentence {
+			t.Errorf("POST %s%s at %s = %v; want the refusal of %s: %q", base, path, edition, err, wantCapability, wantSentence)
+		}
+	}
+	served := func(edition, method, path string) {
+		t.Helper()
+		if err := EditionRouteRefusal(edition, method, base+path); err != nil {
+			t.Errorf("%s %s%s at %s = %v; want it served", method, base, path, edition, err)
+		}
+	}
+	for _, path := range []string{"{surface}/publish", "{surface}/checkin", "managed-settings/publish", "managed-instructions@legal/publish", "hooks/checkin"} {
+		for _, edition := range []string{license.EditionCommunity, license.EditionEngineer} {
+			refused(edition, path, license.EditionBusiness, "ent:fleet-settings", "Workstation policy management is part of Olivares AI Business.")
+		}
+		served(license.EditionBusiness, http.MethodPost, path)
+	}
+	for _, path := range []string{"{surface}/validate", "{surface}/dry-run", "{surface}/apply", "managed-settings/apply", "publish", "managed-settings/publish/x"} {
+		refused(license.EditionCommunity, path, license.EditionEngineer, "claude-policy", "Policy file management is part of Olivares AI Engineer.")
+		served(license.EditionEngineer, http.MethodPost, path)
+	}
+	for _, path := range []string{"{surface}/versions", "{surface}/artifact", "{surface}/distribution"} {
+		served(license.EditionCommunity, http.MethodGet, path)
+	}
+}
+
 // TestAComputedViewOfAModuleThatReadsBelowClosesBelowItsEdition: the skills module keeps what a
 // person stored (its packs, the selection a target resolves to and the assignments) readable and
 // removable below Olivares AI Engineer, while its two views computed from other data, the native
@@ -464,8 +484,8 @@ func TestWithheldBindingNamespaceNamesTheRequestedShape(t *testing.T) {
 		// This server has no store. A build without the department service
 		// must give the ambiguous answer without looking up even the workspace.
 		{"/v1/m/sourcescope/bindings", `{"source_type":"mcp","scope_tree":"workspace","scope_ref":"same"}`, "business", "Assigning an MCP server to a workspace whose department status is unknown is part of Olivares AI Business.", "P6 + T7/I8"},
-		{"/v1/m/sourcescope/bindings", "{}", "engineer", "Source bindings is part of Olivares AI Engineer.", "P6"},
-		{"/v1/m/sourcescope/bindings-extra", "{}", "engineer", "Source bindings is part of Olivares AI Engineer.", "P6"},
+		{"/v1/m/sourcescope/bindings", "{}", "engineer", "Source bindings are part of Olivares AI Engineer.", "P6"},
+		{"/v1/m/sourcescope/bindings-extra", "{}", "engineer", "Source bindings are part of Olivares AI Engineer.", "P6"},
 	} {
 		r := httptest.NewRequest(http.MethodPost, c.path, strings.NewReader(c.body))
 		r = r.WithContext(withPrincipal(r.Context(), auth.Principal{Kind: auth.KindUser, UserID: model.NewID()}))

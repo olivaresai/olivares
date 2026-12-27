@@ -49,6 +49,14 @@ const (
 	CoreKindWorkspace
 	CoreKindAgentGroup
 	CoreKindAgent
+	// CoreKindUser is a person of the organization: an account (core/model.User) that is
+	// a member of the request's tenant. An account that is not is absent, whether or not it
+	// exists elsewhere, and no fact here says which. A person belongs to no workspace.
+	CoreKindUser
+	// CoreKindUserGroup is a group of people (core/model.UserGroup) of the request's
+	// tenant. One of another tenant is absent, exactly as an unknown one. A group filed in
+	// a department still belongs to the whole organization here: it has no workspace.
+	CoreKindUserGroup
 )
 
 // String renders the kind for errors and evidence.
@@ -62,6 +70,10 @@ func (k CoreKind) String() string {
 		return "core.agent_group"
 	case CoreKindAgent:
 		return "core.agent"
+	case CoreKindUser:
+		return "core.user"
+	case CoreKindUserGroup:
+		return "core.user_group"
 	default:
 		return "core.unknown"
 	}
@@ -70,7 +82,7 @@ func (k CoreKind) String() string {
 // valid reports whether k is a registered kind. CoreKindNone is NOT valid here: it
 // means "no core entity declared", which callers check separately.
 func (k CoreKind) valid() bool {
-	return k == CoreKindSession || k == CoreKindWorkspace || k == CoreKindAgentGroup || k == CoreKindAgent
+	return k == CoreKindSession || k == CoreKindWorkspace || k == CoreKindAgentGroup || k == CoreKindAgent || k == CoreKindUser || k == CoreKindUserGroup
 }
 
 // CoreEntityFacts is EVERYTHING the resolver returns about a core row.

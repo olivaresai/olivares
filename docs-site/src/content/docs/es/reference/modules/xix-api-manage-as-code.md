@@ -60,9 +60,14 @@ deliberadamente pequeño y declarado:
 | resource | `olivares_policy` | una declaración de política de gobernanza |
 | resource | `olivares_agent_identity_binding` | el binding de un agente a una identidad no humana |
 | resource | `olivares_deployment` | una **definición** de despliegue (estado deseado, declarativo) |
+| resource | `olivares_budget` / `olivares_notification_route` | un presupuesto de gasto; una ruta de notificación |
+| resource | `olivares_model_access` / `olivares_model_group` | una regla que permite o deniega modelos; un grupo de modelos con nombre |
+| resource | `olivares_capability_config` | la conexión con un servidor MCP |
+| resource | `olivares_rbac_grant` / `olivares_workspace` | el rol de un usuario, un grupo o una cuenta de servicio; un espacio de trabajo |
 | data source | `olivares_policies` / `olivares_identities` | vistas de solo lectura del roster gobernado |
 | data source | `olivares_access_edges` | el mapa de acceso R/RW y su drift permitted-vs-observed |
 | data source | `olivares_deployment` / `olivares_server_info` | una definición de despliegue; metadatos del motor |
+| data source | `olivares_budgets` / `olivares_inventory` | los presupuestos de gasto; el inventario reconciliado |
 
 Estos son los **únicos** recursos y data sources que sirve el provider. Declarar un
 `olivares_deployment` registra el estado deseado en el servidor — **no** toca la

@@ -92,7 +92,7 @@ func TestCountSessionDecisionReportsOnlyGovernedToolCallDecisions(t *testing.T) 
 					return nil
 				},
 			}
-			d.countSessionDecision(tenant, tc.principal, tc.authErr, claude.HookDecisionInput{Event: tc.event}, tc.out, &humanAnswer{declined: tc.declined})
+			d.countSessionDecision(tenant, tc.principal, tc.authErr, claude.HookDecisionInput{Event: tc.event}, tc.out, &refusal{byPerson: tc.declined})
 			switch {
 			case tc.want == nil && got != nil:
 				t.Fatalf("reported %+v, want nothing", *got)
@@ -107,5 +107,5 @@ func TestCountSessionDecisionReportsOnlyGovernedToolCallDecisions(t *testing.T) 
 func TestCountSessionDecisionSurvivesAFailingBudget(t *testing.T) {
 	d := &Decider{SessionDecision: func(auth.Principal, bool, string, sessions.DenialBudget) error { return context.Canceled }}
 	d.countSessionDecision(model.TenantID("tenant-budget"), auth.Principal{SessionIdentity: "osn_session"}, nil, claude.HookDecisionInput{Event: "PreToolUse"},
-		claude.HookDecisionResult{Permission: claude.DecisionDeny}, &humanAnswer{})
+		claude.HookDecisionResult{Permission: claude.DecisionDeny}, &refusal{})
 }

@@ -35,7 +35,7 @@
     "hint": "Seuls les modèles chargés peuvent être sélectionnés pour ce lancement. Un modèle absent peut se trouver au-delà de cette page."
   },
   "title": "Claude Code",
-  "subtitle": "Créez des sessions Claude Code, attachez-vous-y et gouvernez-les — sans SSH. Chaque lancement est contrôlé ; chaque session est observable.",
+  "subtitle": "Lancez des sessions Claude Code, rejoignez-les et voyez ce qu’elles font. Sans SSH.",
   "untitled": "Session sans titre",
   "refresh": "Actualiser",
   "search": "Rechercher des sessions…",
@@ -109,10 +109,10 @@
     "lastActivity": "Dernière activité"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "Les appels d’outils sont contrôlés en ligne par le PEP gouverné.",
-    "denyClosed": "sans PEP",
-    "denyClosedHint": "Aucun PEP provisionné — chaque appel d’outil est refusé (la session peut réfléchir, pas agir).",
+    "governed": "Vérifiée",
+    "governedHint": "Chaque appel d’outil est vérifié avant de s’exécuter.",
+    "denyClosed": "Aucun outil",
+    "denyClosedHint": "Cette session n’a pas de quoi vérifier ses appels d’outils : ils sont tous refusés.",
     "recording": "ENR",
     "recordingHint": "E/S reliées ancrées comme preuves de registre signées.",
     "critical": "Critique",
@@ -234,7 +234,7 @@
     "governance": "Gouvernance",
     "events": "Cycle de vie",
     "info": "Détails",
-    "minimalData": "Données minimales : aucun secret, jeton, valeur d’env, invite ni transcription n’est stocké — uniquement des références et des indicateurs."
+    "minimalData": "Les secrets, les valeurs d’environnement, les prompts et les transcriptions ne sont pas conservés dans cette fiche."
   },
   "info": {
     "runRef": "Réf. d’exécution",
@@ -254,6 +254,7 @@
     "workspaceDirectoryOwn": "son propre répertoire pour cette session",
     "worktreeBranch": "Branche du worktree",
     "sourceItem": "Démarrée depuis",
+    "startedBySchedule": "Démarrée par la planification",
     "created": "Créée",
     "started": "Démarrée",
     "lastActivity": "Dernière activité",
@@ -303,18 +304,17 @@
     }
   },
   "gov": {
-    "title": "Posture de gouvernance",
-    "subtitle": "Ce qui gouverne cette session en ce moment.",
-    "pep": "PEP en ligne (appels d’outils)",
-    "pepProvisioned": "Gouverné — chaque appel d’outil est contrôlé en ligne",
-    "pepDenyClosed": "Refus par défaut — aucun PEP provisionné, donc chaque appel d’outil est refusé",
-    "pepRemote": "Non relié — les E/S remote-control sont gouvernées par Anthropic",
+    "title": "Ce qui s’applique à cette session",
+    "pep": "Appels d’outils",
+    "pepProvisioned": "Chacun est vérifié avant de s’exécuter",
+    "pepDenyClosed": "Tous refusés : cette session n’a pas de quoi les vérifier",
+    "pepRemote": "Non vérifiés ici : cette session est pilotée depuis claude.ai et les règles d’Anthropic s’appliquent",
     "budget": "Budget",
     "budgetOk": "Dans le budget au lancement",
     "budgetHint": "Le budget par inférence est appliqué au niveau de la passerelle.",
     "killSwitch": "Coupe-circuit",
     "killClear": "Dégagé — aucun arrêt actif",
-    "killUnreadable": "Illisible — traité comme non dégagé (refus par défaut)",
+    "killUnreadable": "Lecture impossible : il est peut-être activé",
     "killEngaged": "ENGAGÉ — cette session est gelée",
     "killScopeEstate": "à l’échelle du parc",
     "killScopeAgent": "agent {{ref}}",
@@ -497,6 +497,9 @@
     "deleteRecursive": "Supprimer le dossier et tout son contenu (récursif)",
     "created": "Créé",
     "saved": "Enregistré",
+    "keptEdit": "Vous avez des modifications de ce fichier qui n’ont pas été enregistrées.",
+    "keptContinue": "Continuer la modification",
+    "keptDiscard": "Abandonner les modifications",
     "stale": "Ce fichier a changé sur le serveur depuis que vous l’avez ouvert. Votre texte est toujours là : copiez-le, ou rechargez la version du serveur.",
     "staleReopen": "Ce fichier ne peut pas être enregistré avant d’être rouvert. Votre texte est toujours là : copiez-le, ou rechargez la version du serveur.",
     "staleGone": "Ce fichier n’est plus sur le serveur. Votre texte est toujours là : copiez-le.",
@@ -540,7 +543,7 @@
   },
   "empty": {
     "title": "Aucune session Claude Code",
-    "description": "Créez une session gouvernée pour exécuter Claude Code depuis la console — sans SSH. Olivares lance le processus et contrôle chaque appel d’outil."
+    "description": "Lancez une session pour exécuter Claude Code depuis la console. Chacun de ses appels d’outils est vérifié avant de s’exécuter."
   },
   "forbidden": {
     "title": "Aucun accès",
@@ -624,7 +627,9 @@
       "homesOptionalManaged": "Avec une clé d’API des Fournisseurs, laissez les deux dossiers vides : ce serveur crée les dossiers propres au profil.",
       "missingProvider": "Choisissez la clé d’API utilisée par ce profil.",
       "missingHomesOrNone": "Indiquez les deux dossiers, ou laissez-les tous deux vides.",
-      "missingHomes": "Indiquez les deux dossiers. Ils doivent déjà exister sur ce serveur."
+      "missingHomes": "Indiquez les deux dossiers. Ils doivent déjà exister sur ce serveur.",
+      "homesMade": "Ce serveur crée les dossiers du profil. Seul un administrateur de l’organisation peut en choisir d’autres.",
+      "missingSource": "Choisissez comment l’outil se connecte."
     },
     "rename": {
       "title": "Renommer le profil",
@@ -1146,7 +1151,10 @@
     "open": "Ouvrir {{name}} en taille réelle",
     "fullSize": "L’image jointe en taille réelle",
     "unavailable": "Image indisponible",
-    "movedOn": "vous avez changé de session avant son enregistrement"
+    "movedOn": "vous avez changé de session avant son enregistrement",
+    "addImagesOnly": "Joindre une image (conversion de documents indisponible)",
+    "documentsUnavailable": "Les pièces jointes de documents (PDF, Office, CSV) sont indisponibles sur cet hôte. Les images restent acceptées ; demandez à un administrateur d'installer olivares-documents ou d'utiliser l'image conteneur ou Olivares AI Server.",
+    "documentsUnavailableConfinement": "Les pièces jointes de documents (PDF, Office, CSV) sont indisponibles sur cet hôte car le noyau ne dispose pas du confinement Landlock. Les images restent acceptées ; demandez à un administrateur d'activer Landlock ou d'utiliser un noyau Linux pris en charge."
   },
   "usage": {
     "fiveHour": "5 heures",

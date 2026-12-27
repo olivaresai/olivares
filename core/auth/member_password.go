@@ -17,12 +17,13 @@ import (
 // Mapped to 409 cannot_reset_own_password.
 var ErrOwnPassword = errors.New("auth: your own password is changed from the Account menu (Change password), not reset")
 
-// PasswordResettable reports whether an administrator of tenant may reset u's password
-// (ResetMemberPassword): the organization created the account and holds its credentials,
-// and the person does not sign in through the organization's single sign-on. The member
-// roster says it, so the console offers the reset only where the engine accepts it.
-func PasswordResettable(u model.User, tenant model.TenantID) bool {
-	return u.SsoSubject == "" && heldBy(u, tenant)
+// PasswordResettable reports whether actor, an administrator of tenant, may reset u's
+// password (ResetMemberPassword): the organization created the account and holds its
+// credentials, the person does not sign in through the organization's single sign-on, and
+// for a person of the directory actor is an owner. The member roster says it, so the
+// console offers the reset only where the engine accepts it.
+func PasswordResettable(actor Principal, u model.User, tenant model.TenantID) bool {
+	return u.SsoSubject == "" && heldBy(u, tenant) && checkDirectoryPerson(actor, tenant, u, actResetPassword) == nil
 }
 
 // ResetMemberPassword is an administrator's reset of a member's forgotten password: the
@@ -35,9 +36,10 @@ func PasswordResettable(u model.User, tenant model.TenantID) bool {
 // a workspace (ErrWorkspaceConfined), an id that is no member of tenant
 // (store.ErrNotFound), the caller's own account (ErrOwnPassword), a member above the
 // caller's role (ErrRoleCeiling), a person who signs in through the organization's
-// single sign-on (ErrSSOAccount) and an account this organization did not create or
-// does not hold the credentials of (ErrAccountHasOwnCredentials). The administrative
-// step-up is the route's, as for onboarding and the removal of a member.
+// single sign-on (ErrSSOAccount), an account this organization did not create or
+// does not hold the credentials of (ErrAccountHasOwnCredentials) and, for a caller who
+// is no owner, a person whose role the directory gives (ErrRoleCeiling). The
+// administrative step-up is the route's, as for onboarding and the removal of a member.
 func (a *Authenticator) ResetMemberPassword(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID, password string) error {
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return ErrUnauthenticated
@@ -56,7 +58,7 @@ func (a *Authenticator) ResetMemberPassword(ctx context.Context, actor Principal
 	if _, err := a.SCIMGetMember(ctx, tenant, id); err != nil {
 		return err
 	}
-	hash, err := HashPassword(password)
+	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return err
 	}
@@ -92,6 +94,9 @@ func (a *Authenticator) ResetMemberPassword(ctx context.Context, actor Principal
 		}
 		if !heldBy(u, tenant) {
 			return ErrAccountHasOwnCredentials
+		}
+		if err := checkDirectoryPerson(actor, tenant, u, actResetPassword); err != nil {
+			return err
 		}
 		return setPasswordTx(ctx, as, actor, u, hash)
 	})

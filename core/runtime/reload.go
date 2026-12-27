@@ -286,6 +286,14 @@ func (p *PreparedSource) Probe(ctx context.Context, cfg sdk.Config) error {
 	return nil
 }
 
+// ProbeContacts reports whether Probe calls the source itself: only a connector that
+// implements sdk.SourceChecker does. For any other, Probe opens the connector, which only
+// takes its configuration, and its success says nothing about the source.
+func (p *PreparedSource) ProbeContacts() bool {
+	_, ok := p.conn.(sdk.SourceChecker)
+	return ok
+}
+
 // AddPreparedSource wires a prepared source into the running engine as a NEW
 // source — the name must be free. On failure the prepared subprocess is
 // reaped. Deny-closed: a failed Open is not wired and does not disturb the engine.

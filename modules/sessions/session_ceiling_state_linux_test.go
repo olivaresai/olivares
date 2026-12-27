@@ -112,7 +112,7 @@ func TestCeilingsCheckIsRecordedForTheConsoleAndDoctor(t *testing.T) {
 	}
 	got := m.CheckCeilings(data)
 	rec := read()
-	if got.State != CeilingsMissing || rec.State != CeilingsMissing || !strings.Contains(rec.Reason, "No data available") || rec.Remedy == "" {
+	if got.State != CeilingsMissing || rec.State != CeilingsMissing || !strings.Contains(rec.Reason, "No data available") || rec.Remedy == "" || rec.Server != engineNode() {
 		t.Fatalf("a host whose user manager refuses the scope: %+v, recorded %+v", got, rec)
 	}
 	if m.Ceilings().State != CeilingsMissing {

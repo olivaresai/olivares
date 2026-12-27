@@ -211,7 +211,7 @@ func TestRequestCredential_Coverage(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/v1/auth/login", nil)
 		req.Header.Set("X-Olivares-Session", "cookie")
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
-		_, _, err := requestCredential(req)
+		_, _, err := new(Server).requestCredential(req)
 		if !errors.Is(err, errForbidden) {
 			t.Fatalf("err = %v, want errForbidden", err)
 		}
@@ -220,7 +220,7 @@ func TestRequestCredential_Coverage(t *testing.T) {
 	t.Run("bearer token is trimmed", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/v1/agents", nil)
 		req.Header.Set("Authorization", "Bearer   tok-abc-123  ")
-		tok, fromCookie, err := requestCredential(req)
+		tok, fromCookie, err := new(Server).requestCredential(req)
 		if err != nil || fromCookie || tok != "tok-abc-123" {
 			t.Fatalf("got (%q, %v, %v), want (tok-abc-123, false, nil)", tok, fromCookie, err)
 		}
@@ -229,7 +229,7 @@ func TestRequestCredential_Coverage(t *testing.T) {
 	t.Run("non-bearer authorization header fails unauthenticated", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/v1/agents", nil)
 		req.Header.Set("Authorization", "Basic dXNlcjpwYXNz")
-		_, _, err := requestCredential(req)
+		_, _, err := new(Server).requestCredential(req)
 		if !errors.Is(err, auth.ErrUnauthenticated) {
 			t.Fatalf("err = %v, want auth.ErrUnauthenticated", err)
 		}
@@ -238,7 +238,7 @@ func TestRequestCredential_Coverage(t *testing.T) {
 	t.Run("browser cookie is read on /v1/ API path", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/v1/agents", nil)
 		req.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "cookie-tok"})
-		tok, fromCookie, err := requestCredential(req)
+		tok, fromCookie, err := new(Server).requestCredential(req)
 		if err != nil || !fromCookie || tok != "cookie-tok" {
 			t.Fatalf("got (%q, %v, %v), want (cookie-tok, true, nil)", tok, fromCookie, err)
 		}
@@ -247,7 +247,7 @@ func TestRequestCredential_Coverage(t *testing.T) {
 	t.Run("browser cookie is ignored on public login path", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/v1/auth/login", nil)
 		req.AddCookie(&http.Cookie{Name: browserSessionCookie, Value: "stale-cookie"})
-		tok, fromCookie, err := requestCredential(req)
+		tok, fromCookie, err := new(Server).requestCredential(req)
 		if err != nil || fromCookie || tok != "" {
 			t.Fatalf("got (%q, %v, %v), want empty anonymous", tok, fromCookie, err)
 		}
@@ -255,7 +255,7 @@ func TestRequestCredential_Coverage(t *testing.T) {
 
 	t.Run("no credential returns anonymous", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-		tok, fromCookie, err := requestCredential(req)
+		tok, fromCookie, err := new(Server).requestCredential(req)
 		if err != nil || fromCookie || tok != "" {
 			t.Fatalf("got (%q, %v, %v), want empty anonymous", tok, fromCookie, err)
 		}

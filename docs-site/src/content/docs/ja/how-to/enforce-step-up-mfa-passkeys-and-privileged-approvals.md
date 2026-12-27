@@ -70,7 +70,8 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 - **ライセンスとサーバー構成**: ライセンス有効化（`POST /v1/console/license/activate`）、SSO 構成（Olivares AI Business）、サーバー証明書、モジュール選択、OS アカウント紐付け。
 - **シークレットとコネクター**: ボールトシークレット操作、およびシークレットを保持するコネクターの接続テスト（`AAL3` ステップアップが必要）。
-- **ユーザーと組織**: 招待（`POST /v1/invites`、`DELETE /v1/invites/{id}`）、ロール変更、メンバーパスワードのリセット（`POST /v1/members/{id}/password`）、停止・再有効化（`POST /v1/members/{id}/suspend`、`reactivate`）、メンバー削除（`DELETE /v1/members/{id}`）、ワークスペース・部門（部門は Olivares AI Business）の作成と親変更（`POST /v1/workspaces`、`PUT /v1/workspaces/{id}/parent`）。
+- **ユーザーと組織**: 招待（`POST /v1/onboard`、`DELETE /v1/invites/{id}`）、ロール変更、メンバーパスワードのリセット（`POST /v1/members/{id}/password`）、停止・再有効化（`POST /v1/members/{id}/suspend`、`reactivate`）、メンバー削除（`DELETE /v1/members/{id}`）、ワークスペース・部門（部門は Olivares AI Business）の作成と親変更（`POST /v1/workspaces`、`PUT /v1/workspaces/{id}/parent`）。
+- **API トークン・グループ・付与**: 管理権限を持つ API トークンの発行とローテーション（`POST /v1/tokens`、`POST /v1/tokens/{id}/rotate`）、自分のセッションとそのようなトークンとの交換（`POST /v1/auth/token-exchange`）。Olivares AI Business では、グループへのロールやメンバーの追加（`PUT /v1/groups/{id}/role`、`PUT /v1/groups/{id}/members/{user_id}`）、管理権限を含む付与の作成、カスタムロールと権限グループの編集、ボールトの共有、SCIM 経由のメンバーの作成・変更・削除、Cedar ポリシーの公開・ロールバック・無効化も対象です。発行済みの API トークンは自身のロールの範囲で動作します。
 - **Human-in-the-loop 承認**: 重要操作と緊急停止の再有効化には、サーバー側で職務分掌（リクエストを開いた本人は決定できない）と期限切れが強制される2人承認が必要です。詳細は [ガバナンスと承認](/ja/how-to/govern-and-approve/) を参照してください。
 
 ### ステップアップ用にセッションを昇格する

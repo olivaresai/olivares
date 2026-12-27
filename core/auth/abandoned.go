@@ -95,6 +95,13 @@ func EndRequest(ctx context.Context) {
 	}
 }
 
+// InRequest reports whether ctx belongs to a request its transport marked, answered or not.
+// It is false for the engine's own work (a queue, a job, a sweep), which no caller asked for.
+func InRequest(ctx context.Context) bool {
+	r, _ := ctx.Value(requestKey{}).(*request)
+	return r != nil
+}
+
 // callerWentAway reports whether ctx ended because its caller went away, and for no reason
 // the server gave.
 func callerWentAway(ctx context.Context) bool {

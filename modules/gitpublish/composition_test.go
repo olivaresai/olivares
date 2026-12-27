@@ -24,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/internal/chosenpw"
 )
 
@@ -194,12 +195,26 @@ func TestProductionIntentAdmissionWithoutRequestDeadline(t *testing.T) {
 
 func newServer(t *testing.T) *server {
 	t.Helper()
+	return newServerUnder(t, nil)
+}
+
+// newServerUnder is newServer with the organization's policies deciding beside the roles, as
+// the composition root binds them; nil keeps the roles alone.
+func newServerUnder(t *testing.T, policies *governance.Module) *server {
+	t.Helper()
 	ctx := context.Background()
 	host := newFakeHost()
 	g := &fakeGit{host: host, treeFor: map[string]string{shaCommit: shaTree, shaBase: shaTree}}
 	custody := &fakeCustody{host: host, cbVer: 1, rbVer: 1, owners: []string{"acme"}, approved: map[string]bool{"cb1": true, "rb1": true}}
 	m := New(Options{ScanSecrets: cleanPublicationScan, Custody: custody, Git: g, Gate: &fakeGate{}})
-	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, m.RegisterSchema)
+	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, func(reg store.ExtensionRegistry) error {
+		if policies != nil {
+			if err := policies.RegisterSchema(reg); err != nil {
+				return err
+			}
+		}
+		return m.RegisterSchema(reg)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +231,10 @@ func newServer(t *testing.T) *server {
 	}
 	authr := auth.NewAuthenticator(st, nil)
 	authz := auth.NewAuthorizer(nil)
+	if policies != nil {
+		policies.UseData(api.NewModuleData(st))
+		authz = auth.NewAuthorizer(policies.RequestEvaluator(), auth.WithScopedGrants(policies.ScopedGrants()))
+	}
 	srv, err := api.New(api.Options{
 		Store: st, Authenticator: authr, Authorizer: authz, PrincipalEvidenceProducer: authr,
 		Signer: signer, SetupToken: tok, Version: "test", Modules: []api.Module{m},

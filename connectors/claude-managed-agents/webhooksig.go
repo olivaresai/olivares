@@ -15,7 +15,18 @@ import (
 // secret shown once at endpoint creation). The bytes after it are base64-encoded.
 const webhookSecretPrefix = "whsec_"
 
-// webhookSigHeader is the request header carrying the HMAC of a signed CMA webhook.
+// The headers every CMA delivery carries (the Standard Webhooks scheme): the event id, the
+// unix second at which this ATTEMPT was signed (a retry is stamped again), and the signature
+// list (platform.claude.com/docs/en/managed-agents/webhooks, read 2026-12-22).
+const (
+	webhookIDHeader        = "webhook-id"
+	webhookTimestampHeader = "webhook-timestamp"
+	webhookSignatureHeader = "webhook-signature"
+)
+
+// webhookSigHeader carries a signature over the body alone. Anthropic does not send it; it is
+// what earlier versions of this receiver verified, so a relay that signs that way keeps
+// working. It is read only when the delivery carries no webhook-signature.
 const webhookSigHeader = "X-Webhook-Signature"
 
 // deriveWebhookKey turns a whsec_-prefixed signing secret into the HMAC key. Per the
@@ -37,17 +48,39 @@ func deriveWebhookKey(secret string) []byte {
 	return []byte(rem)
 }
 
-// computeWebhookMAC is the raw HMAC-SHA256 of body keyed by key. The connector signs the
-// raw request body (the strongest public evidence for the CMA scheme: "generate a signature
-// from the request body"). The exact signed-string framing is beta-gated; if Anthropic
-// finalizes a `{id}.{timestamp}.{body}` construction, only this function changes.
-func computeWebhookMAC(key, body []byte) []byte {
+// signedContent is what a CMA delivery signs: "{webhook-id}.{webhook-timestamp}.{body}".
+func signedContent(id, timestamp string, body []byte) []byte {
+	return append([]byte(id+"."+timestamp+"."), body...)
+}
+
+// verifyStandardWebhook reports whether one of the "v1,<base64>" signatures of a delivery
+// authenticates its id, its timestamp and its body under key. It is FAIL-CLOSED: a missing
+// key, id, timestamp or signature is false, and a signature of another version is not read.
+func verifyStandardWebhook(key []byte, id, timestamp string, body []byte, signatures string) bool {
+	if len(key) == 0 || id == "" || timestamp == "" {
+		return false
+	}
+	want := computeWebhookMAC(key, signedContent(id, timestamp, body))
+	for _, tok := range strings.Fields(signatures) {
+		sig, ok := strings.CutPrefix(tok, "v1,")
+		if !ok {
+			continue
+		}
+		if got, err := base64.StdEncoding.DecodeString(sig); err == nil && hmac.Equal(got, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// computeWebhookMAC is the raw HMAC-SHA256 of content keyed by key.
+func computeWebhookMAC(key, content []byte) []byte {
 	mac := hmac.New(sha256.New, key)
-	mac.Write(body)
+	mac.Write(content)
 	return mac.Sum(nil)
 }
 
-// verifyWebhookSignature reports whether headerVal authenticates body under key. It is
+// verifyWebhookSignature reports whether an X-Webhook-Signature value authenticates body under key. It is
 // FAIL-CLOSED: an empty key or header is false (an unsigned payload is never trusted). The
 // X-Webhook-Signature value may be a space-separated list (key rotation) of tokens, each
 // optionally prefixed with a scheme id (e.g. "v1,<sig>" Standard-Webhooks, or "sha256=<sig>");
@@ -78,9 +111,8 @@ func verifyWebhookSignature(key, body []byte, headerVal string) bool {
 	return false
 }
 
-// signWebhookBody is the test/helper inverse: it produces the base64 "v1,<sig>" header value
-// a conformant transmitter would send for body under the given whsec_ secret. It lets the
-// receiver's HMAC round-trip be proven without a live (beta-gated) endpoint.
+// signWebhookBody is the test/helper inverse of verifyWebhookSignature: it produces the
+// "v1,<base64>" X-Webhook-Signature value of body under the given whsec_ secret.
 func signWebhookBody(secret string, body []byte) string {
 	mac := computeWebhookMAC(deriveWebhookKey(secret), body)
 	return "v1," + base64.StdEncoding.EncodeToString(mac)

@@ -32,6 +32,20 @@ description: >-
 | Docker または Podman コンテナ | 新しいバージョンのイメージを取得し、同じデータボリュームでコンテナを再作成します。Olivares AI Engineer または Olivares AI Business として有効化されたコンテナは、処理を開始する前に新しいバージョンのライセンス版ビルドをデータボリューム（データディレクトリ配下の `ota/`）にダウンロードします。そのビルドが利用できない間は、すでに持っているライセンス版ビルドを実行します。コンテナ内の `olivares upgrade` も新しいリリースを `ota/` にインストールし、イメージのバイナリは起動のたびに、そのリリースがイメージより新しいか同じバージョンの別ビルドである限りそれを起動します。`ota/` を削除すると、コンテナはイメージのバイナリに戻ります。`ota/` の内容が実行されるのは、`ota/` がエンジンのアカウントの所有である場合だけです。エンジンは `ota/` への書き込み権限をグループとその他のユーザーから取り除きます。ボリュームがそれを許さない場合、または `ota/` が別のアカウントの所有である場合は、起動のたびに理由がログに記録されてイメージのバイナリが実行され、`olivares upgrade` はそのディレクトリを拒否します。コンテナ内のコマンドは、別のアカウントではなくエンジンのアカウントで実行してください。[Docker と Compose](/ja/how-to/install-a-license/#docker-と-compose) |
 | Kubernetes / Helm (Olivares AI Business) | イメージを設定し、operator にロールアウトさせます。Pod 内で `olivares upgrade` を実行しないでください。デプロイメントは宣言的であり、次の reconcile が変更を取り消します。 |
 
+### パッケージマネージャが新しいリリースを提示しない場合
+
+リリースが `packages.olivares.ai` にあっても、パッケージマネージャがこのホストにまだ提示しないことがあります。
+
+| システム | 起きること | 実行するコマンド |
+|---|---|---|
+| Debian, Ubuntu | `apt-get upgrade` が `olivares` を `The following packages have been kept back` の下に表示します。このリリースはホストにまだないパッケージを必要としますが、`apt-get upgrade` は新しいパッケージを決してインストールしません | `sudo apt-get update && sudo apt-get install --only-upgrade olivares`。`sudo apt upgrade` と `sudo apt-get upgrade --with-new-pkgs` でも、ホストのほかの更新と一緒にインストールされます |
+| Alpine 3.21, 3.22 | `apk update` が直近の数時間に取得したインデックスのコピーを使い続けるため、`apk upgrade` は何も見つけません | root で: `apk update --force-refresh && apk upgrade olivares` |
+
+**出荷時のままのシステムでは、セキュリティリリースも含め、Olivares AI のリリースが自動でインストールされることはありません。**
+パッケージマネージャで自動更新を有効にする方法は、[自動更新](/ja/how-to/install-from-packages/#自動更新)を参照してください。有効にすると、
+Debian、Ubuntu、AlmaLinux、Rocky Linux、RHEL、Fedora では 06:00 から 07:00 の間、openSUSE Leap では 00:00 から 02:00 の間、
+Alpine では 02:00 から 04:00 の間にリリースがインストールされ、サービスが再起動します。時刻は変更できます。
+
 ## 何より先に計画を確認する
 
 `--check` はチャネルマニフェストをダウンロードして検証し、インストール済みの版と

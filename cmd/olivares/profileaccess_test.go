@@ -144,6 +144,8 @@ func TestAKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly(t *testing.T)
 	key := d.s.do("POST", "/v1/m/sessions/providers", map[string]any{
 		"kind": "anthropic", "display_name": "Finance key", "api_key": "sk-ant-fixture-0123456789", "organization": true,
 	}, http.StatusCreated)["provider_ref"].(string)
+	// Explicitly unshared: an unshared organization key nobody was given is its administrators'.
+	d.s.do("PATCH", "/v1/m/sessions/providers/"+key, map[string]any{"shared": false}, http.StatusOK)
 	onKey := map[string]any{"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": key, "display_name": "On the key"}
 	forEngineering := d.s.do("POST", "/v1/m/sessions/provider-profiles", onKey, http.StatusCreated)["profile_ref"].(string)
 
@@ -209,6 +211,7 @@ func TestBusinessAssignsAnOrganizationKeyToADepartment(t *testing.T) {
 		t.Fatalf("an organization key = %v, want it nobody's own", key)
 	}
 	keyRef := key["provider_ref"].(string)
+	d.s.do("PATCH", "/v1/m/sessions/providers/"+keyRef, map[string]any{"shared": false}, http.StatusOK)
 	profile := d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
 		"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": keyRef, "display_name": "Engineering on the key",
 	}, http.StatusCreated)["profile_ref"].(string)
@@ -259,4 +262,142 @@ func TestBusinessAssignsAnOrganizationKeyToADepartment(t *testing.T) {
 	if listsKey(engineerToken, ownRef) {
 		t.Error("engineering is shown the seller's own key")
 	}
+}
+
+// On the real storedProfileAccess wiring (not a test fake): a shared organization key
+// (shared=true, default on Engineer/Business) with no binding is open to everyone on the
+// server; adding a key-level allow binding (source_type="profile", source_ref="prv_...")
+// restricts it to that group alone even below Business (leftover Business binding); and a
+// forbid binding on prv_... refuses the forbidden user while keeping others open.
+func TestStoredProfileAccessEngineerSharedKeyAndLeftoverKeyBinding(t *testing.T) {
+	holdOrganizationKeys(t)
+	d := newDepartmentEngine(t)
+
+	// Shared organization key + profile: open by default with no binding.
+	key := d.s.do("POST", "/v1/m/sessions/providers", map[string]any{
+		"kind": "anthropic", "display_name": "Shared Org Key", "api_key": "sk-ant-fixture-0000000001", "organization": true,
+	}, http.StatusCreated)
+	keyRef := key["provider_ref"].(string)
+	if key["shared"] != true {
+		t.Fatalf("created org key shared = %v, want true", key["shared"])
+	}
+	prof := d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
+		"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": keyRef, "display_name": "Shared Claude",
+	}, http.StatusCreated)["profile_ref"].(string)
+
+	engineer, seller := d.user("eng-open@example.invalid"), d.user("sales-open@example.invalid")
+	engineering := d.group("eng-open-grp", "", engineer)
+	sales := d.group("sales-open-grp", "", seller)
+	engTok, salesTok := d.login("eng-open@example.invalid"), d.login("sales-open@example.invalid")
+
+	// Before any binding: both engineer and seller can resolve, list, read, and launch.
+	for who, tok := range map[string]string{"engineer": engTok, "sales": salesTok} {
+		if code, _, raw := d.as(tok, "GET", "/v1/m/sessions/provider-profiles/resolve?driver=claude", nil); code != http.StatusOK {
+			t.Errorf("%s resolve on unassigned shared key = %d %s, want 200", who, code, raw)
+		}
+		if !slices.Contains(d.listed(tok), prof) {
+			t.Errorf("%s profile list omits unassigned shared profile %s", who, prof)
+		}
+		if code, raw := d.launch(tok, prof); code != http.StatusCreated {
+			t.Errorf("%s launch on unassigned shared key = %d %s, want 201", who, code, raw)
+		}
+	}
+
+	// Store a leftover prv_... allow binding for engineering only: holds directly from the store
+	// (no live Business license needed), restricting sales while keeping engineering open.
+	d.assign("profile", keyRef, engineering)
+	if code, raw := d.launch(engTok, prof); code != http.StatusCreated {
+		t.Errorf("engineer launch with prv_ allow binding = %d %s, want 201", code, raw)
+	}
+	if code, raw := d.launch(salesTok, prof); code != http.StatusForbidden {
+		t.Errorf("sales launch with prv_ allow binding for engineering = %d %s, want 403", code, raw)
+	}
+	if slices.Contains(d.listed(salesTok), prof) {
+		t.Errorf("sales still lists profile %s after prv_ allow binding for engineering", prof)
+	}
+
+	// Second shared key on the same server stays open to sales (pure per-key isolation).
+	key2 := d.s.do("POST", "/v1/m/sessions/providers", map[string]any{
+		"kind": "anthropic", "display_name": "Second Shared Key", "api_key": "sk-ant-fixture-0000000002", "organization": true,
+	}, http.StatusCreated)["provider_ref"].(string)
+	prof2 := d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
+		"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": key2, "display_name": "Second Claude",
+	}, http.StatusCreated)["profile_ref"].(string)
+	if code, raw := d.launch(salesTok, prof2); code != http.StatusCreated {
+		t.Errorf("sales launch on separate unassigned shared key = %d %s, want 201", code, raw)
+	}
+
+	// Forbid sales on key2: sales is refused, engineer still launches.
+	d.forbid("profile", key2, sales)
+	if code, raw := d.launch(salesTok, prof2); code != http.StatusForbidden {
+		t.Errorf("sales launch on forbidden key2 = %d %s, want 403", code, raw)
+	}
+	if code, raw := d.launch(engTok, prof2); code != http.StatusCreated {
+		t.Errorf("engineer launch on key2 (sales forbidden) = %d %s, want 201", code, raw)
+	}
+}
+
+// On the wiring of the build under test (the stored bindings in Community, the source-scoping
+// resolver in the licensed one): a department has the organization's provider by its profile, as
+// the command line and the API assign it, and another is then given the key, as the console's
+// AI access page assigns it. The first keeps what it had; a forbid on the key takes it away.
+func TestAssigningAKeyToOneDepartmentKeepsTheDepartmentsOfItsProfile(t *testing.T) {
+	holdOrganizationKeys(t)
+	d := newDepartmentEngine(t)
+	key := d.s.do("POST", "/v1/m/sessions/providers", map[string]any{
+		"kind": "anthropic", "display_name": "Organization key", "api_key": "sk-ant-fixture-0123456789", "organization": true,
+	}, http.StatusCreated)["provider_ref"].(string)
+	onKey := func(name string) string {
+		return d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
+			"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": key, "display_name": name,
+		}, http.StatusCreated)["profile_ref"].(string)
+	}
+	forLegal, open := onKey("Legal"), onKey("Everyone of the key")
+	legal := d.group("legal", "", d.user("legal@example.invalid"))
+	support := d.group("support", "", d.user("support@example.invalid"))
+	d.group("sales", "", d.user("sales@example.invalid"))
+	tokens := map[string]string{}
+	for _, who := range []string{"legal", "support", "sales"} {
+		tokens[who] = d.login(who + "@example.invalid")
+	}
+	check := func(step, who, profile string, want bool) {
+		t.Helper()
+		launch, read := http.StatusCreated, http.StatusOK
+		if !want {
+			launch, read = http.StatusForbidden, http.StatusNotFound
+		}
+		if code, raw := d.launch(tokens[who], profile); code != launch {
+			t.Errorf("%s: %s starts a session = %d %s, want %d", step, who, code, raw, launch)
+		}
+		if code, _, raw := d.as(tokens[who], "GET", "/v1/m/sessions/provider-profiles/"+profile, nil); code != read {
+			t.Errorf("%s: %s reads the profile = %d %s, want %d", step, who, code, raw, read)
+		}
+		if got := slices.Contains(d.listed(tokens[who]), profile); got != want {
+			t.Errorf("%s: %s is listed the profile = %v, want %v", step, who, got, want)
+		}
+	}
+	keyRead := func(step, who string, want int) {
+		t.Helper()
+		if code, _, raw := d.as(tokens[who], "GET", "/v1/m/sessions/providers/"+key, nil); code != want {
+			t.Errorf("%s: %s reads the key's record = %d %s, want %d", step, who, code, raw, want)
+		}
+	}
+
+	d.assign("profile", forLegal, legal)
+	check("the profile assigned to legal", "legal", forLegal, true)
+
+	d.assign("profile", key, support)
+	const step = "the key then assigned to support"
+	check(step, "legal", forLegal, true)
+	keyRead(step, "legal", http.StatusOK)
+	check(step, "support", open, true)
+	check(step, "support", forLegal, false) // legal's own profile stays legal's
+	check(step, "legal", open, false)       // legal was given one profile, not the key
+	check(step, "sales", open, false)
+	keyRead(step, "sales", http.StatusNotFound)
+
+	d.forbid("profile", key, legal)
+	check("the key forbidden to legal", "legal", forLegal, false)
+	keyRead("the key forbidden to legal", "legal", http.StatusNotFound)
+	check("the key forbidden to legal", "support", open, true)
 }

@@ -23,10 +23,10 @@ func TestDoctorBackgroundJobsGivesEachApplicableRemedy(t *testing.T) {
 			wants     []string
 			inventory bool
 		}{
-			{"license", []string{api.JobReasonAddonRequiresLicense}, []string{"license install", "enterprise enable"}, false},
+			{"license", []string{api.JobReasonAddonRequiresLicense}, []string{"sudo olivares activate", "license install", "enterprise enable"}, false},
 			{"directory", []string{api.JobReasonDirectoryUnavailable}, []string{"ldap check", "ldap sync"}, false},
 			{"inventory", []string{api.JobReasonNoTenantInventory}, []string{"db init", "deploy/postgres/README.md"}, true},
-			{"combined", []string{api.JobReasonNoTenantInventory, api.JobReasonAddonRequiresLicense, api.JobReasonDirectoryUnavailable, api.JobReasonAddonRequiresLicense}, []string{"db init", "license install", "enterprise enable", "ldap check", "ldap sync"}, true},
+			{"combined", []string{api.JobReasonNoTenantInventory, api.JobReasonAddonRequiresLicense, api.JobReasonDirectoryUnavailable, api.JobReasonAddonRequiresLicense}, []string{"db init", "sudo olivares activate", "license install", "enterprise enable", "ldap check", "ldap sync"}, true},
 		} {
 			t.Run(engine+"/"+tc.name, func(t *testing.T) {
 				var jobs []api.JobNotRunning

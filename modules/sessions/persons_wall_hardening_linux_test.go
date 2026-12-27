@@ -66,10 +66,10 @@ func TestAnEditorDoesNotNameAnotherPersonsOwnNamedHome(t *testing.T) {
 		filepath.Join(luisHome, ".codex", "deeper", ".codex"),
 		filepath.Join(root, "own", ".ivan"),
 	)
-	post := func(token, driver, key, name, userHome, configHome string) resp {
-		return w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", token, map[string]any{
+	post := func(_, driver, key, name, userHome, configHome string) resp {
+		return createNamingHomes(t, w.m, w.tenant, map[string]any{
 			"driver": driver, "display_name": name, "auth_source": AuthSourceManagedInjection,
-			"provider_record_ref": key, "user_home": userHome, "config_home": configHome}, w.hdr)
+			"provider_record_ref": key, "user_home": userHome, "config_home": configHome})
 	}
 	luisOpenAI := w.ownKey(t, w.luis, "openai")
 	luisAnthropic := w.ownKey(t, w.luis, "anthropic")
@@ -122,10 +122,10 @@ func TestAStoredProfileOnAnotherPersonsOwnNamedHomeIsRefusedAndReported(t *testi
 		filepath.Join(luisHome, ".claude", "sub"),
 		filepath.Join(ivanOwn, ".claude"),
 	)
-	post := func(token, driver, key, name, userHome, configHome string) resp {
-		return w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", token, map[string]any{
+	post := func(_, driver, key, name, userHome, configHome string) resp {
+		return createNamingHomes(t, w.m, w.tenant, map[string]any{
 			"driver": driver, "display_name": name, "auth_source": AuthSourceManagedInjection,
-			"provider_record_ref": key, "user_home": userHome, "config_home": configHome}, w.hdr)
+			"provider_record_ref": key, "user_home": userHome, "config_home": configHome})
 	}
 	luisKey := w.ownKey(t, w.luis, "anthropic")
 	luisMade := post(w.luis, "claude", luisKey, "Luis's own", luisHome, filepath.Join(luisHome, ".claude"))
@@ -822,10 +822,10 @@ func TestAnEditorCannotNameRegisteredFoldersOrServerDataAsProfileHome(t *testing
 
 	ivanAnthropic := w.ownKey(t, w.ivan, "anthropic")
 	postOwn := func(name, userHome, configHome string) resp {
-		return w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.ivan, map[string]any{
+		return createNamingHomes(t, w.m, w.tenant, map[string]any{
 			"driver": "claude", "display_name": name, "auth_source": AuthSourceManagedInjection,
 			"provider_record_ref": ivanAnthropic, "user_home": userHome, "config_home": configHome,
-		}, w.hdr)
+		})
 	}
 
 	// 1. Editor Ivan's own-key profile attempts are ALL refused with 422 without leaking foreign paths.
@@ -1083,11 +1083,11 @@ func TestCrossTenantHomeOverlapNeverDisclosesOtherOrganizationsPath(t *testing.T
 	}
 
 	// 2. Org B own-key profile at parent via API.
-	bobResp := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", orgBUser, map[string]any{
+	bobResp := createNamingHomes(t, w.m, orgB, map[string]any{
 		"driver": "claude", "display_name": "Bob own-key at parent",
 		"auth_source": AuthSourceManagedInjection, "provider_record_ref": bobKey,
 		"user_home": parent, "config_home": filepath.Join(parent, ".claude-b"),
-	}, orgBHdr)
+	})
 	if bobResp.code != http.StatusUnprocessableEntity {
 		t.Errorf("Org B own-key at parent = %d %s, want 422", bobResp.code, bobResp.raw)
 	}
@@ -1567,11 +1567,11 @@ func TestProfileFolderOverlapRefusalIsUniformAcrossTenantsAndFolderClasses(t *te
 	}
 	var canonical string
 	for _, tc := range probes {
-		got := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.ivan, map[string]any{
+		got := createNamingHomes(t, w.m, w.tenant, map[string]any{
 			"driver": "claude", "display_name": "Ivan " + tc.name,
 			"auth_source": AuthSourceManagedInjection, "provider_record_ref": ivanKey,
 			"user_home": tc.userHome, "config_home": cleanCfg,
-		}, w.hdr)
+		})
 		if got.code != http.StatusUnprocessableEntity {
 			t.Fatalf("%s: got %d %s, want 422", tc.name, got.code, got.raw)
 		}
@@ -1729,10 +1729,10 @@ func TestWorkspaceReadOnlyFoldersCannotReadPeoplesHomesOrOtherTenantsFolders(t *
 	if err := os.WriteFile(luisOwnSecret, []byte("luis-own-profile-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	luisOwnResp := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.luis, map[string]any{
+	luisOwnResp := createNamingHomes(t, w.m, w.tenant, map[string]any{
 		"driver": "claude", "display_name": "Luis own named", "auth_source": AuthSourceManagedInjection,
 		"provider_record_ref": luisKey, "user_home": luisOwnHome, "config_home": filepath.Join(luisOwnHome, ".claude"),
-	}, w.hdr)
+	})
 	if luisOwnResp.code != http.StatusCreated {
 		t.Fatalf("Luis own profile = %d %s", luisOwnResp.code, luisOwnResp.raw)
 	}
@@ -2239,11 +2239,11 @@ func TestProfileHomeCannotOverlapWorkspaceReadOnlyFoldersAndRefusalIsUniform(t *
 	}
 	var canonical string
 	for _, tc := range probes {
-		got := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.ivan, map[string]any{
+		got := createNamingHomes(t, w.m, w.tenant, map[string]any{
 			"driver": "claude", "display_name": "Ivan " + tc.name,
 			"auth_source": AuthSourceManagedInjection, "provider_record_ref": ivanKey,
 			"user_home": tc.userHome, "config_home": cleanCfg,
-		}, w.hdr)
+		})
 		if got.code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: got %d %s, want 422", tc.name, got.code, got.raw)
 			continue
@@ -2315,10 +2315,10 @@ func TestPathToolsAndUntrustedEnvCannotBypassPersonsCoverOrReadOtherHomes(t *tes
 	if err := os.WriteFile(luisOwnSecret, []byte("pt-luis-own-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	luisOwnResp := w.h.doJSON("POST", "/v1/m/sessions/provider-profiles", w.luis, map[string]any{
+	luisOwnResp := createNamingHomes(t, w.m, w.tenant, map[string]any{
 		"driver": "claude", "display_name": "Luis own path tools", "auth_source": AuthSourceManagedInjection,
 		"provider_record_ref": luisKey, "user_home": luisOwnHome, "config_home": filepath.Join(luisOwnHome, ".claude"),
-	}, w.hdr)
+	})
 	if luisOwnResp.code != http.StatusCreated {
 		t.Fatalf("Luis own profile = %d %s", luisOwnResp.code, luisOwnResp.raw)
 	}

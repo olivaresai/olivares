@@ -16,7 +16,7 @@
 // jsdom does no layout, so this cell does NOT measure pixels: it measures the CONTRACT that makes
 // measurement possible — that the canvas accepts dimension changes and returns the node ALREADY measured. It is the
 // only thing jsdom can really assert, and it is exactly what was broken.
-import { act, render, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
@@ -38,6 +38,22 @@ const capturado: {
 /** Each imperative call to `fitView`, with its options. */
 const ajustes: { padding?: number; minZoom?: number; maxZoom?: number }[] = []
 const centers: { x: number; y: number; zoom?: number }[] = []
+
+/** What React Flow's store says of the canvas: its size, the pan and zoom, one node. */
+const view = {
+  width: 800,
+  height: 560,
+  transform: [0, 0, 1] as [number, number, number],
+  nodeLookup: new Map([
+    [
+      'A1',
+      {
+        internals: { positionAbsolute: { x: 600, y: 480 } },
+        measured: { width: 180, height: 60 },
+      },
+    ],
+  ]),
+}
 
 vi.mock('@xyflow/react', () => ({
   ReactFlow: ({
@@ -78,7 +94,8 @@ vi.mock('@xyflow/react', () => ({
     capturado.onControlZoomOut = onZoomOut
     return null
   },
-  MiniMap: () => null,
+  MiniMap: () => <div data-testid="minimap" />,
+  useStore: <T,>(select: (state: unknown) => T) => select(view),
   useReactFlow: () => ({
     fitView: (o?: { padding?: number; minZoom?: number; maxZoom?: number }) => {
       ajustes.push(o ?? {})
@@ -193,6 +210,21 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
       ),
     )
   })
+  // At 1440 px the small map covered the nodes under its corner with the whole graph in view.
+  it.each([
+    { said: 'the whole graph is in view', transform: [0, 0, 1], drawn: false },
+    { said: 'it is panned past an edge', transform: [30, 0, 1], drawn: true },
+    { said: 'it is panned past the top', transform: [0, -481, 1], drawn: true },
+    { said: 'it is zoomed past an edge', transform: [0, 0, 1.2], drawn: true },
+    { said: 'it is zoomed out', transform: [0, 0, 0.5], drawn: false },
+  ] as const)('$said: small map drawn = $drawn', ({ transform, drawn }) => {
+    const before = view.transform
+    view.transform = [...transform]
+    render(<GraphCanvas nodes={NODES as never} edges={[]} />)
+    expect(screen.queryAllByTestId('minimap')).toHaveLength(drawn ? 1 : 0)
+    view.transform = before
+  })
+
   /**
    * THE CONTROL: the canvas accepts `onNodesChange`. Without it, React Flow v12 has nowhere to return
    * the measurements and the minimap stays empty — which is the defect this cell closes.

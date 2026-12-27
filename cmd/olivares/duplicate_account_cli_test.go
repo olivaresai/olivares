@@ -67,7 +67,7 @@ func TestCLIDuplicateAccountCreationHasPlainRefusal(t *testing.T) {
 			t.Fatal("duplicate account must be a conflict")
 		}
 		message := err.Error() + stderr
-		if err.Error() != "An account with that email already exists in this organization." {
+		if err.Error() != "An account with that email already exists on this server. To add the person to an organization: People › Invite a person, or olivares members grant." {
 			t.Error("duplicate does not show exactly the plain sentence")
 		}
 		for _, internal := range []string{"constraint", "users.tenant_id", "2067", "UNIQUE", "SQLITE", password} {

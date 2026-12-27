@@ -42,6 +42,16 @@
 // marks each affected source unscanned once; it never removes, starves or charges
 // compatibility coverage. A result therefore holds the original channels, plus bounded
 // expansion channels, plus at most one overflow disposition per original source.
+//
+// TEXT IS READ AS THE MODEL READS IT. The model receives adjacent text blocks as one text, so
+// a value split between two of them is in neither. Each run of adjacent text blocks therefore
+// gets one more expansion channel, "joined", which holds the text across its boundaries.
+//
+// WHAT A REQUEST DECLARES. Tool definitions and the schema of a structured answer reach the
+// model too, and a client resends them with every call. Their names, descriptions, defaults
+// and examples are collected in Declared, apart from the conversation in Texts, because a mail
+// or network address in a definition is the tool's and not a person's, so a policy can treat
+// the two differently. MCP servers a request names are not text the model reads.
 
 package claudeapi
 
@@ -72,6 +82,8 @@ const (
 	ChannelThinking        = "thinking"
 	ChannelToolUse         = "tool_use"
 	ChannelServerToolUse   = "server_tool_use"
+	ChannelToolDefinition  = "tool_definition"
+	ChannelOutputSchema    = "output_schema"
 	ChannelUnknown         = "unknown"
 )
 
@@ -89,7 +101,7 @@ const (
 // or a base64 source above it, or a base64 candidate longer than its encoded length, is
 // marked unscanned without being decoded.
 //
-// The four added-work limits apply per request or response, each to its own unit and with
+// The five added-work limits apply per request or response, each to its own unit and with
 // its own fixed opaque reason. They are provisional construction bounds on the work this
 // collector adds, not measured capacity and not a bound on the process heap. Input is
 // charged before a decoder is constructed or advanced, and a token before each Token call;
@@ -101,20 +113,26 @@ const (
 	maxAddedOutput        = 32 << 20 // "decoded/output-limit": bytes of every expansion channel
 	maxAddedInput         = 64 << 20 // "decoded/input-limit": argument tokenizer and added decoder input
 	maxAddedTokens        = 1 << 18  // "arguments/token-limit": JSON tokens read by the argument walk
+	maxDeclaredTokens     = 1 << 18  // "declared/token-limit": JSON tokens of what a request declares
 	maxAddedChannels      = 1 << 16  // "decoded/channel-limit": expansion channels, scannable and opaque
 )
+
+// joinWindow is how much of each side of a block boundary the joined text keeps of a block
+// longer than two windows. The middle of a long block is already classified with the block;
+// only a value that crosses the boundary needs the join, and none is this long.
+const joinWindow = 8 << 10
 
 // ContentChannel is one extracted unit of message/response content. Text is the classifiable
 // plaintext ("" when the channel is opaque); Scannable=false means it contributed to
 // Unscanned (binary/file_id/encrypted/opaque/unknown). Ref is non-sensitive structural
 // context (media_type, url host, file_id, tool name, block type) — never the content bytes.
-// Expansion channels use the fixed refs "arguments/key", "arguments/string" and
-// "encoded"; these refs never contain the decoded key or value. Opaque reasons include
+// Expansion channels use the fixed refs "arguments/key", "arguments/string", "encoded" and
+// "joined"; these refs never contain the decoded key or value. Opaque reasons include
 // "arguments/unparseable", "arguments/max-depth", "arguments/ambiguous-member",
 // "encoded/undecodable-or-oversized", "encoded/max-depth" and "encoded/oversized".
 // Added-work overflow uses "decoded/output-limit", "decoded/input-limit",
-// "arguments/token-limit" or "decoded/channel-limit". These are dispositions of an
-// original source, not additional wire blocks.
+// "arguments/token-limit", "declared/token-limit" or "decoded/channel-limit". These are
+// dispositions of an original source, not additional wire blocks.
 type ContentChannel struct {
 	Kind      string
 	Role      string // "user" | "assistant" | "system" | ""
@@ -124,9 +142,9 @@ type ContentChannel struct {
 }
 
 // CollectedContent is the result of walking a request or response: every channel found,
-// the distinct extractable texts (the classifier input), and whether ANY channel carried
-// content that could not be reduced to plaintext (the unscanned signal the deny-closed DLP
-// policy consumes).
+// the distinct extractable texts (the classifier input), the distinct texts a request
+// declares beside its conversation, and whether ANY channel carried content that could not
+// be reduced to plaintext (the unscanned signal the deny-closed DLP policy consumes).
 //
 // Channels retains original channels and adds bounded argument/encoding expansions.
 // Each original source has at most one copy of an opaque reason and at most one
@@ -135,8 +153,8 @@ type ContentChannel struct {
 // original walk or spend the separate legacy decoding allowance.
 //
 // Per call, added work is bounded by 32 MiB of emitted expansion text, 64 MiB of
-// tokenizer/decoder input, 262,144 JSON tokens and 65,536 added channels (including
-// opaque channels). Argument and encoding depth each have a six-level bound. The
+// tokenizer/decoder input, 262,144 JSON tokens of tool arguments and as many of declared
+// content, and 65,536 added channels (including opaque channels). Argument and encoding depth each have a six-level bound. The
 // unchanged 1 MiB legacy decoding allowance and decoder per-item guards also apply.
 // These are work limits, not a heap or transport-capacity guarantee: a decoder can
 // materialize a string before its output charge. Unscanned reports incomplete coverage;
@@ -144,17 +162,25 @@ type ContentChannel struct {
 type CollectedContent struct {
 	Channels  []ContentChannel
 	Texts     []string
+	Declared  []string
 	Unscanned bool
 }
 
-// CollectRequestContent walks a request's system prefix and message content. System blocks
-// are attributed role "system"; message blocks carry their message role. The work
-// limits and expansion/overflow invariants of CollectedContent apply to the whole call.
+// CollectRequestContent walks a request's system prefix and message content, then its tool
+// definitions and the schema of its structured answer. System blocks are attributed role
+// "system"; message blocks carry their message role; what a request declares has none. The
+// work limits and expansion/overflow invariants of CollectedContent apply to the whole call.
 func CollectRequestContent(req MessageRequest) CollectedContent {
 	c := &contentCollector{}
 	c.blocks("system", req.System, 0, "")
 	for _, m := range req.Messages {
 		c.blocks(m.Role, m.Content, 0, "")
+	}
+	for _, tool := range req.Tools {
+		c.declaration(ChannelToolDefinition, tool)
+	}
+	if req.OutputConfig != nil && req.OutputConfig.Format != nil && len(req.OutputConfig.Format.Schema) > 0 {
+		c.declaration(ChannelOutputSchema, req.OutputConfig.Format.Schema)
 	}
 	return c.result()
 }
@@ -176,6 +202,13 @@ type contentCollector struct {
 	seenText  map[string]bool // classifier texts; true once the compatibility domain has seen one
 	unscanned bool
 
+	// run is the adjacent text blocks read since the last block of another sort.
+	run textRun
+
+	// declared are the distinct texts of what the request declares, and seenDeclared their set.
+	declared     []string
+	seenDeclared map[string]bool
+
 	// compatDecoded is the legacy total of decoded text the compatibility decoding newly
 	// classified, bounded by maxDecodedContentSize. Added work never reads or changes it.
 	compatDecoded int
@@ -183,6 +216,7 @@ type contentCollector struct {
 	// Added work, each unit counted against its own limit. addedExhausted is the fixed
 	// reason of the first limit reached; no added work runs after it.
 	addedInput, addedOutput, addedTokens, addedChannels int
+	declaredTokens                                      int
 	addedExhausted                                      string
 }
 
@@ -195,8 +229,16 @@ type source struct {
 	reasons    []string
 }
 
+// textRun is a run of adjacent text blocks of one kind and role, which the model reads as one
+// text. src is the source of its first block and owns what is joined from the run.
+type textRun struct {
+	src   *source
+	parts []string
+}
+
 func (c *contentCollector) result() CollectedContent {
-	return CollectedContent{Channels: c.channels, Texts: c.texts, Unscanned: c.unscanned}
+	c.endRun()
+	return CollectedContent{Channels: c.channels, Texts: c.texts, Declared: c.declared, Unscanned: c.unscanned}
 }
 
 // scannable records an original channel: extractable text read from the wire. It is
@@ -209,6 +251,130 @@ func (c *contentCollector) scannable(kind, role, text, ref string) *source {
 	c.addText(text, true)
 	c.decode(src, text, 0, true)
 	return src
+}
+
+// textBlock records one text block and joins it to the run of text before it. Consecutive
+// messages of one role are one turn to the model, so a run goes on across them.
+func (c *contentCollector) textBlock(kind, role, text, ref string) {
+	if c.run.src != nil && (c.run.src.kind != kind || c.run.src.role != role) {
+		c.endRun()
+	}
+	src := c.scannable(kind, role, text, ref)
+	if text == "" {
+		return
+	}
+	if c.run.src == nil {
+		c.run.src = src
+	}
+	c.run.parts = append(c.run.parts, text)
+}
+
+// endRun classifies the text across the boundaries of the run that ends here. A run of one
+// block has none.
+func (c *contentCollector) endRun() {
+	run := c.run
+	c.run = textRun{}
+	if len(run.parts) < 2 {
+		return
+	}
+	text := joinParts(run.parts)
+	if !c.expand(run.src, text, "joined") {
+		return
+	}
+	c.addText(text, false)
+	c.decodings(run.src, text, 0, func(v string) { c.addText(v, false) })
+}
+
+// joinParts joins adjacent texts as the model reads them, without a separator. Of a text
+// longer than two windows only the ends that touch another text are kept.
+func joinParts(parts []string) string {
+	var sb strings.Builder
+	for i, part := range parts {
+		if len(part) <= 2*joinWindow {
+			sb.WriteString(part)
+			continue
+		}
+		if i > 0 {
+			sb.WriteString(strings.ToValidUTF8(part[:joinWindow], ""))
+		}
+		sb.WriteByte('\n')
+		if i < len(parts)-1 {
+			sb.WriteString(strings.ToValidUTF8(part[len(part)-joinWindow:], ""))
+		}
+	}
+	return sb.String()
+}
+
+// decodings hands to classify every URL/base64 decoding of a text that is at encoding depth
+// depth and was joined from a run or read from a declaration. A failed decoding marks nothing,
+// unlike in decode: the join of two ordinary texts, a pattern or a date format can look like an
+// encoding without being one, and the blocks of a run are decoded on their own as well.
+func (c *contentCollector) decodings(src *source, text string, depth int, classify func(string)) {
+	variants, _, ok := textVariants(text, func(n int) bool { return c.chargeInput(src, n) })
+	if !ok || len(variants) == 0 {
+		return // on a refusal chargeInput recorded the overflow disposition
+	}
+	if depth >= maxEncodingDepth {
+		c.mark(src, "encoded/max-depth", true)
+		return
+	}
+	for _, v := range variants {
+		if !c.expand(src, v, "encoded") {
+			return
+		}
+		classify(v)
+		c.decodings(src, v, depth+1, classify)
+	}
+}
+
+// declaration reads one value the request declares: a tool definition, or the schema of a
+// structured answer. Every key, string and number in it is classified by itself, at any depth,
+// so a property name never reads as the label of the text beside it. The value has one channel,
+// which holds those texts one per line.
+func (c *contentCollector) declaration(kind string, value any) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		c.opaque(kind, "", kind+"/unparseable")
+		return
+	}
+	src := &source{kind: kind}
+	if !c.chargeInput(src, len(raw)) {
+		return
+	}
+	var texts []string
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	for c.charge(src, &c.declaredTokens, 1, maxDeclaredTokens, "declared/token-limit") {
+		tok, err := dec.Token()
+		if err != nil {
+			break // the end of what json.Marshal wrote
+		}
+		switch tok := tok.(type) {
+		case string:
+			texts = append(texts, tok)
+		case json.Number:
+			texts = append(texts, tok.String())
+		}
+	}
+	c.channels = append(c.channels, ContentChannel{Kind: kind, Text: strings.Join(texts, "\n"), Scannable: true, Ref: kind})
+	for _, text := range texts {
+		if c.addDeclared(text) {
+			c.decodings(src, text, 0, func(v string) { c.addDeclared(v) })
+		}
+	}
+}
+
+// addDeclared adds a declared text to the classifier input and reports whether it is new.
+func (c *contentCollector) addDeclared(text string) bool {
+	if c.seenDeclared[text] || strings.TrimSpace(text) == "" {
+		return false
+	}
+	if c.seenDeclared == nil {
+		c.seenDeclared = map[string]bool{}
+	}
+	c.seenDeclared[text] = true
+	c.declared = append(c.declared, text)
+	return true
 }
 
 // addText adds text to the classifier input once. legacy marks a text the compatibility
@@ -389,9 +555,10 @@ func (c *contentCollector) block(role string, b ContentBlock, depth int, kindCtx
 				kind = ChannelMessageText
 			}
 		}
-		c.scannable(kind, role, b.Text, "")
+		c.textBlock(kind, role, b.Text, "")
 		return
 	}
+	c.endRun()
 
 	// Every other block type is carried opaque in raw (UnmarshalJSON stashes the full
 	// bytes there). A non-text block with no raw (an in-process constructor that set no
@@ -610,8 +777,10 @@ func (c *contentCollector) searchResult(role string, raw json.RawMessage) {
 			Text string `json:"text"`
 		}
 		if json.Unmarshal(blk, &tb) == nil && tb.Type == blockText && tb.Text != "" {
-			c.scannable(ChannelSearchResult, role, tb.Text, "search_result/text")
+			c.textBlock(ChannelSearchResult, role, tb.Text, "search_result/text")
 			found = true
+		} else {
+			c.endRun()
 		}
 	}
 	if !found && len(sr.Content) > 0 {

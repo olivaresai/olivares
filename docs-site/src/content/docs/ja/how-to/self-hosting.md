@@ -1,11 +1,9 @@
 ---
 title: Olivares AI をセルフホストする
 description: >-
-  単一バイナリ、Docker Compose、または Kubernetes で Olivares AI を自分で運用する。
-  デフォルト認証情報なし、ワンタイムのセットアップトークン、TLS をデフォルトで有効化、
-  必須のテレメトリなし、デフォルトでは Olivares AI への外向き通信なし、という
-  セキュアな設定を備える。境界を越えるのは、設定したモデル API への呼び出しや、接続した
-  SIEM／Webhook 出力など、あなたがそのように設定したものだけである。
+  Olivares AI を自分で運用する（単一バイナリ、Docker Compose、Kubernetes）。
+  デフォルト認証情報なし、一度だけ使えるセットアップトークン、TLS 有効、
+  必須のテレメトリなしが初期設定です。
 ---
 
 > デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
@@ -13,16 +11,14 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Olivares AI <!-- release -->`1.0.5`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
+Olivares AI <!-- release -->`1.0.6`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
 
-Olivares AI は **セルフホスト・ファースト** です。製品全体が Web UI を埋め込んだ
-1 つの静的バイナリであるため、最も単純なデプロイは単一ファイルで済みます。マルチノードや
-本番向けには Compose や Kubernetes の経路も用意されています。どの経路も同じセキュアな
-デフォルト設定 — デフォルト認証情報なし、ワンタイムのセットアップトークン、TLS をデフォルトで
-有効化 — を共有します。必須のテレメトリはなく、デフォルトでは Olivares AI への外向き通信
-もありません。あなたの境界を越えるのは、**あなた**がそのように設定したものだけです。具体的には、
-あなたのモデル API への呼び出し、接続した SIEM／Webhook 出力、用意した場合の外部埋め込み
-プロバイダーです。
+Olivares AI は**セルフホストを第一に**設計されています。製品全体が Web UI を含む 1 つの静的
+バイナリなので、最も簡単なデプロイは 1 つのファイルです。複数ノードや本番環境には Compose と
+Kubernetes を使えます。どの方法でも初期設定は同じように安全です。デフォルト認証情報はなく、
+セットアップトークンは一度だけ使え、TLS は有効です。
+
+必須のテレメトリはありません。Olivares AI Community が Olivares AI に接続することはありません。オンラインで購入した Olivares AI Engineer と Olivares AI Business は、ライセンスの有効化と 72 時間のリースの更新のために `licenses.olivares.ai` に接続します。Olivares AI Enterprise の契約には、この接続なしにサーバー自身が検証するライセンスを含めることができます。それ以外にネットワークの外へ出るのは、あなたが設定または実行したものだけです。モデル API への呼び出し、SIEM と Webhook の出力、外部の埋め込みプロバイダー、`olivares upgrade` です。
 
 このガイドはデプロイの **意思決定ページ** です — 選択肢とそのセキュアなデフォルト設定を
 一目で把握できます。各シナリオの手順を追ったインストールについては、getting-started
@@ -45,7 +41,7 @@ Olivares AI は **セルフホスト・ファースト** です。製品全体�
 | **TLS** | デフォルトで有効。`--insecure` (平文) は localhost での開発専用。 |
 | **バインド** | デフォルトで**すべてのインターフェース**（`:8443`、`:8444`）。これはサーバーです。このホストだけに制限するには `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` を渡します。 |
 | **ライセンス** | オープン（AGPL）バイナリでは、ライセンスは **オフライン** で検証され（Ed25519）、証明（attestation）にのみ用いられる。オープン製品をゲートしたり劣化させたりすることは決してなく、この点は変わらない。Olivares AI Business は、Regulated Operations、AI Runtime Security、Compliance Packs、Identity & Scale を 1 つのサブスクリプションに含みます。お客様は各ファミリーを有効または無効にできます。Olivares AI Engineer と Olivares AI Business は同じライセンス付きバイナリを使用します。残りの商用コードは非公開です。 |
-| **テレメトリ送信** | オフ。エンジンは起動時に必須の外向き通信を一切行わない。 |
+| **テレメトリ送信** | オフ。オンラインで購入した Olivares AI Engineer または Olivares AI Business では、サーバーが起動のたびに約 1 分以内に `licenses.olivares.ai` でライセンスを更新する。 |
 
 ## パッケージリポジトリ（推奨）
 
@@ -189,7 +185,7 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-`printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
+`printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前です。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
 マルチテナントの Postgres バックエンドを使う場合は、パスワードを設定して Postgres
 オーバーライドを重ねます:
@@ -206,7 +202,9 @@ docker compose -f deploy/compose/docker-compose.yml \
 ポート 8443 と 8444 をホストのすべてのインターフェースに公開します。ホスト自身に
 限定するには `deploy/compose/.env` に `OLIVARES_BIND=127.0.0.1` を設定してください。
 Compose を使わずにコンテナを 1 つ動かす場合は、[Docker でデプロイする](/how-to/docker-deployment/)
-の堅牢化した `docker run` の手順に従ってください。
+の堅牢化した `docker run` の手順に従ってください。コンテナで動くリバースプロキシが TLS を
+終端する場合は、ポートを公開しない `docker-compose.proxy.yml` を使ってください:
+[プロキシをコンテナで動かす](/ja/how-to/docker-deployment/#プロキシをコンテナで動かす)。
 :::
 
 ## 選択肢 3 — Kubernetes (Helm)

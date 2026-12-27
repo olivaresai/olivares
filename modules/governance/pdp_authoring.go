@@ -428,7 +428,7 @@ type pdpRequestBody struct {
 // PDPExampleRequestJSON is a request body the dry-run and explain routes accept
 // (the `request` member of pdpRequestBody). The CLI help and the docs show exactly
 // this text so the shape has one source; a test posts it to the live handler.
-const PDPExampleRequestJSON = `{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"credential","sensitivity":"secret"}}`
+const PDPExampleRequestJSON = `{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"keys"}}`
 
 type pdpExampleRequest struct {
 	Principal struct {
@@ -589,6 +589,9 @@ type pdpActivePolicy struct {
 	UnionSHA256 string           `json:"union_sha256,omitempty"`
 	// Tests are the administrator's stored policy tests every Cedar publish must keep.
 	Tests []pdpPolicyTest `json:"tests,omitempty"`
+	// Diagnostics warn about the authored Cedar rules, as a check of them does. A name no
+	// request carries is refused in a new rule, and an older policy may still hold one.
+	Diagnostics []pdpDiag `json:"diagnostics,omitempty"`
 	// LiveActivation is applied|deferred|not_applicable|no_policy — the publish
 	// vocabulary plus no_policy, which only a READ can be in (a publish always has
 	// a revision). It is the SAME vocabulary the
@@ -665,9 +668,9 @@ func readPolicyTests(ctx context.Context, sc store.Scope) ([]pdpPolicyTest, stri
 // --- handlers ----------------------------------------------------------------
 
 // handlePdpValidate compiles a source WITHOUT loading it into the live evaluator. For
-// Cedar it reuses NewCedarEvaluator (which fails LOUD on invalid source); for OPA it
-// runs a structural Rego pre-check (authoritative compilation is the OPA sidecar's).
-// It NEVER publishes.
+// Cedar it compiles it as a publish does and checks the names it is written with
+// (checkCedarNames); for OPA it runs a structural Rego pre-check (authoritative
+// compilation is the OPA sidecar's). It NEVER publishes.
 func (m *Module) handlePdpValidate(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in pdpEngineSourceBody
 	if !decodeJSON(w, r, &in) {
@@ -692,6 +695,20 @@ func (m *Module) handlePdpValidate(w http.ResponseWriter, r *http.Request, mc ap
 		in.Source = resolved
 	}
 	diags := compileDiagnostics(engine, in.Source)
+	if engine == surfaceCedar && !hasError(diags) {
+		names := newCedarNames()
+		err := m.findPeople(r.Context(), mc, names, in.Source)
+		if err == nil {
+			err = mc.Data.View(r.Context(), func(sc store.Scope) (err error) {
+				diags, err = checkCedarNames(r.Context(), mc, sc, names, in.Source)
+				return err
+			})
+		}
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+	}
 	// Same predicate the publish gate applies (handlePdpPublish): warnings do not
 	// block, errors do. Anything else makes this route contradict the one it exists
 	// to pre-check.
@@ -704,7 +721,7 @@ func compileDiagnostics(engine, source string) []pdpDiag {
 		return []pdpDiag{{Message: "policy source is empty", Severity: "error"}}
 	}
 	if engine == surfaceCedar {
-		if _, err := NewCedarEvaluator(source, nil); err != nil {
+		if _, err := compileGrantSet(source); err != nil {
 			return []pdpDiag{{Message: err.Error(), Severity: "error"}}
 		}
 		return []pdpDiag{}
@@ -1005,6 +1022,7 @@ func (m *Module) handlePdpActive(w http.ResponseWriter, r *http.Request, mc api.
 	if engine == surfaceCedar && m.grants != nil {
 		liveBefore, liveBeforeLoaded = m.grants.tenantState(mc.Tenant)
 	}
+	names := newCedarNames()
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		if engine != surfaceCedar {
 			num, has, e := activeRevisionNumber(r.Context(), sc, engine)
@@ -1055,6 +1073,9 @@ func (m *Module) handlePdpActive(w http.ResponseWriter, r *http.Request, mc api.
 			out.Adopted = pdpActiveSurface{Present: true, Revision: selection.adopted, SHA256: contentDigest(cedarSnapshot.adopted)}
 		}
 		out.UnionSHA256 = cedarSnapshot.state.unionDigest
+		if e = names.findPlaces(r.Context(), sc, cedarSnapshot.authored); e != nil {
+			return e
+		}
 		out.Tests, _, e = readPolicyTests(r.Context(), sc)
 		return e
 	})
@@ -1090,6 +1111,11 @@ func (m *Module) handlePdpActive(w http.ResponseWriter, r *http.Request, mc api.
 	} else {
 		out.Note = "the selected revision in the authored OPA history. Nothing here is enforced in-process: your own OPA sidecar owns Rego enforcement."
 	}
+	if err := m.findPeople(r.Context(), mc, names, cedarSnapshot.authored); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	out.Diagnostics = cedarNameDiagnostics(cedarSnapshot.authored, cedarSnapshot.authored, names)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -1254,8 +1280,10 @@ func (m *Module) handlePdpTests(w http.ResponseWriter, r *http.Request, mc api.M
 // policy is enforcing — an unavailable sentinel or a newer generation makes that unknown.
 const deferredActivationNote = "committed and selected in the store, but this process did not confirm the exact committed Cedar snapshot as live. The runtime state is recorded as deferred; there is no HTTP endpoint that reloads the PDP on demand." //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 
-// reloadGrants swaps the live grant engine, honoring the test seam.
+// reloadGrants swaps the live grant engine after a policy was published or disabled,
+// honoring the test seam, and says that who reaches a folder may have changed.
 func (m *Module) reloadGrants(ctx context.Context, tenant model.TenantID) error { //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
+	defer m.afterFolderRightsChanged(ctx, tenant)
 	if m.reloadGrantsFn != nil {
 		return m.reloadGrantsFn(ctx, tenant)
 	}

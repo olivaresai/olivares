@@ -164,16 +164,16 @@ type Fallback struct {
 // are modeled; Tools/MCPServers are carried opaque so the same client can later send
 // an mcp_toolset (CLA-09) without re-modeling the Messages API.
 type MessageRequest struct {
-	Model       string         `json:"model"`
-	MaxTokens   int            `json:"max_tokens"`
-	System      []ContentBlock `json:"system,omitempty"`
-	Messages    []Message      `json:"messages"`
-	Tools       []any          `json:"tools,omitempty"`
-	MCPServers  []any          `json:"mcp_servers,omitempty"`
-	ServiceTier string         `json:"service_tier,omitempty"`
-	Temperature *float64       `json:"temperature,omitempty"`
+	Model       string       `json:"model"`
+	MaxTokens   int          `json:"max_tokens"`
+	System      SystemPrompt `json:"system,omitempty"`
+	Messages    []Message    `json:"messages"`
+	Tools       []any        `json:"tools,omitempty"`
+	MCPServers  []any        `json:"mcp_servers,omitempty"`
+	ServiceTier string       `json:"service_tier,omitempty"`
+	Temperature *float64     `json:"temperature,omitempty"`
 	// TopP/TopK are nucleus / top-k sampling. Like Temperature they are WITHHELD on the
-	// models that reject sampling params (Opus 4.7+, Fable 5, Mythos 5 — see
+	// models that reject sampling params (Claude 4.7 and later — see
 	// RejectsSamplingParams): preflight drops all three rather than let the call 400
 	// (ANT2-03; Anthropic's deprecation, not a product bug). On models that still accept
 	// them they pass through unchanged.
@@ -413,7 +413,7 @@ func NormalizeMessageRequest(req MessageRequest, defaultModel string) (MessageRe
 	if req.Model == "" {
 		return MessageRequest{}, fmt.Errorf("claudeapi: no model (set request.Model or InferenceConfig.DefaultModel)")
 	}
-	// ANT2-03: Opus 4.7+/Fable 5/Mythos 5 reject a non-default temperature/top_p/top_k
+	// ANT2-03: Claude 4.7 and later reject a non-default temperature/top_p/top_k
 	// with a 400. Withhold all three rather than fail the call — it is Anthropic's
 	// deprecation, not a product bug.
 	if RejectsSamplingParams(req.Model) {
@@ -422,7 +422,7 @@ func NormalizeMessageRequest(req MessageRequest, defaultModel string) (MessageRe
 		req.TopK = nil
 	}
 	// Normalize the thinking config to the shape the model accepts (the legacy fixed
-	// budget → adaptive on Opus 4.7+/Fable/Mythos; an explicit disabled dropped on the
+	// budget → adaptive on Claude 4.7 and later; an explicit disabled dropped on the
 	// always-on Fable/Mythos), so a conducted run streams rather than 400s.
 	req.Thinking = normalizeThinkingForModel(req.Model, req.Thinking)
 	if err := ValidateForwardable(req); err != nil {

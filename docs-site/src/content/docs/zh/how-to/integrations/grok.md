@@ -142,8 +142,8 @@ created source "grok-demo" (kind "grok", tenant "11111111-1111-4111-8111-1111111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-使用 SQLite 时，请在 offline roster mutation 前停止 engine，或使用在线控制台。使用 PostgreSQL 时，
-command 可以与 engine 并行运行。`--actor` 和 `--reason` 会归属 provenance change。
+无论 SQLite 还是 PostgreSQL，都请在 offline roster mutation 前停止 engine，或使用在线控制台。
+`--actor` 和 `--reason` 会归属 provenance change。
 
 对于非默认路径，请添加明确的配置值：
 
@@ -172,13 +172,13 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "grok-demo" (grok): ANSWERED — the connector opened with this configuration and was closed again
+source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
 process 以 code `0` 退出。该主机有一个活跃的 Grok session，且 `~/.grok/config.toml` 存在；
 `/etc/grok/requirements.toml` 和 `~/.grok/disabled-hooks` 不存在。`sources test` 没有读取它们：
-`Open` 只 resolve 配置，而 `test` 不调用 `Gather` 就立即关闭。因此 `ANSWERED` 不能证明 session、
+`Open` 只 resolve 配置，而 `test` 不调用 `Gather` 就立即关闭。因此 `SETTINGS COMPLETE` 不能证明 session、
 sandbox 或 finding。若要测试文件读取，请重新加载 engine，并检查下一次 poll 发出的 finding。
 
 ### 验证 hook client 的 fail-closed 行为

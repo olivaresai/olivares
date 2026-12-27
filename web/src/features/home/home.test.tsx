@@ -298,7 +298,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
     ).toBeInTheDocument()
   })
 
-  it('with only requests the person raised, nothing offers Approve', async () => {
+  it('with only requests the person raised, nothing waits for them', async () => {
     estate()
     authState.principal = {
       superadmin: true,
@@ -311,11 +311,11 @@ describe('Overview: what needs you, what runs, what ended', () => {
       page(all.items.filter((a) => a.requested_by === 'user:marc')),
     )
     renderIntel(<HomeView />)
-    // A quiet row, not the flag: there is nothing here this person may decide.
-    expect(await screen.findByTestId('now-approvals')).toHaveTextContent(
-      'pnpm db:migrate --env payments-staging',
-    )
-    expect(screen.queryByTestId('now-flagged-request')).toBeNull()
+    // Somebody else decides it, in the approval queue: it asks nothing of them here.
+    expect(
+      await screen.findByText('Nothing waits for you.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('now-approvals')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
   })
 
@@ -503,7 +503,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
 })
 
 describe('Overview (RBAC gating + honest states)', () => {
-  it('gives a role that reads only the approval queue its pending approvals', async () => {
+  it('tells a role that reads the approval queue and decides nothing in it that nothing waits for it', async () => {
     authState.can = (p) => p === 'governance:approval:read'
     vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue({
       items: [
@@ -521,12 +521,11 @@ describe('Overview (RBAC gating + honest states)', () => {
       has_more: false,
     } as never)
     renderIntel(<HomeView />)
-    expect(await screen.findByTestId('now-approvals')).toHaveTextContent(
-      'Deploy promote',
-    )
-    // A role that may not decide reads the request as a quiet row; the decision stays on
-    // the queue, and nothing is flagged for it.
-    expect(screen.queryByTestId('now-flagged-request')).toBeNull()
+    // The request waits for somebody else: it is in the approval queue, not here.
+    expect(
+      await screen.findByText('Nothing waits for you.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('now-approvals')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
     expect(screen.queryByText(/Nothing to show yet/i)).toBeNull()
   })
@@ -1000,13 +999,11 @@ describe('Overview: the folders of a person who is given them', () => {
     renderIntel(<HomeView />)
     const folders = await screen.findByRole('region', { name: 'Your folders' })
     const start = await within(folders).findByRole('button', {
-      name: 'Start in Invoices 2026',
-      description: 'Can work',
+      name: 'Invoices 2026 Can work Start',
     })
     expect(
       within(folders).getByRole('button', {
-        name: 'Start in Document templates',
-        description: 'Read only',
+        name: 'Document templates Read only Start',
       }),
     ).toBeInTheDocument()
     expect(list).toHaveBeenCalledWith(
@@ -1043,7 +1040,7 @@ describe('Overview: the folders of a person who is given them', () => {
       }),
     )
     const last = await within(folders).findByRole('button', {
-      name: 'Start in Folder 201',
+      name: 'Folder 201 Can work Start',
     })
     await userEvent.click(last)
     expect(useNewSessionDialog.getState().draft).toEqual({
@@ -1079,20 +1076,17 @@ describe('Overview: the folders of a person who is given them', () => {
     const folders = await screen.findByRole('region', { name: 'Your folders' })
     expect(
       await within(folders).findByRole('button', {
-        name: 'Start in Contracts',
-        description: 'Can work',
+        name: 'Contracts Can work Start',
       }),
     ).toBeInTheDocument()
     expect(
       within(folders).getByRole('button', {
-        name: 'Start in Invoices 2026',
-        description: 'Can work',
+        name: 'Invoices 2026 Can work Start',
       }),
     ).toBeInTheDocument()
     expect(
       within(folders).getByRole('button', {
-        name: 'Start in Document templates',
-        description: 'Read only',
+        name: 'Document templates Read only Start',
       }),
     ).toBeInTheDocument()
   })
@@ -1136,7 +1130,7 @@ describe('Overview: the folders of a person who is given them', () => {
     )
     expect(
       await within(folders).findByRole('button', {
-        name: 'Start in Invoices 2026',
+        name: 'Invoices 2026 Can work Start',
       }),
     ).toBeInTheDocument()
     expect(list).toHaveBeenCalledTimes(2)
@@ -1240,28 +1234,36 @@ describe('Overview: the folders of a person who is given them', () => {
     const queryClient = createTestQueryClient()
     renderIntel(<HomeView />, { queryClient })
     const folders = await screen.findByRole('region', { name: 'Your folders' })
-    await within(folders).findByRole('button', { name: 'Start in Folder 0' })
+    await within(folders).findByRole('button', {
+      name: 'Folder 0 Can work Start',
+    })
     expect(
-      within(folders).getAllByRole('button', { name: /^Start in / }),
+      within(folders).getAllByRole('button', {
+        name: /^Folder \d+ Can work Start$/,
+      }),
     ).toHaveLength(8)
     expect(
-      within(folders).queryByRole('button', { name: 'Start in Folder 8' }),
+      within(folders).queryByRole('button', {
+        name: 'Folder 8 Can work Start',
+      }),
     ).toBeNull()
     await userEvent.click(
       within(folders).getByRole('button', { name: 'Show all folders (10)' }),
     )
     expect(
-      within(folders).getAllByRole('button', { name: /^Start in / }),
+      within(folders).getAllByRole('button', {
+        name: /^Folder \d+ Can work Start$/,
+      }),
     ).toHaveLength(10)
     // The focus Show all held moves to the first folder it opened.
     expect(
-      within(folders).getByRole('button', { name: 'Start in Folder 8' }),
+      within(folders).getByRole('button', { name: 'Folder 8 Can work Start' }),
     ).toHaveFocus()
     expect(
       within(folders).queryByRole('button', { name: /^Show all/ }),
     ).toBeNull()
     const chosen = within(folders).getByRole('button', {
-      name: 'Start in Folder 0',
+      name: 'Folder 0 Can work Start',
     })
     act(() => chosen.focus())
     await act(async () => {
@@ -1682,7 +1684,7 @@ describe('Overview: the accounts a person makes their own', () => {
             new ApiError(
               403,
               'module_error',
-              'this provider profile or tool is not assigned to you; request access from a department admin or owner',
+              'this provider profile or tool is not assigned to you; ask an administrator for access',
             ),
           )
         : realGet(path, options as never)) as never)
@@ -1691,7 +1693,7 @@ describe('Overview: the accounts a person makes their own', () => {
     const row = within(list).getByRole('listitem')
     expect(
       await within(row).findByText(
-        'Claude Code is not assigned to you, so you cannot sign in to your account for it. Ask a department administrator.',
+        'Claude Code is not assigned to you, so you cannot sign in to your account for it. Ask an administrator.',
       ),
     ).toBeInTheDocument()
     expect(within(row).queryByRole('button')).toBeNull()
@@ -1718,7 +1720,7 @@ describe('Overview: the accounts a person makes their own', () => {
             new ApiError(
               403,
               'module_error',
-              'this provider profile or tool is not assigned to you; request access from a department admin or owner',
+              'this provider profile or tool is not assigned to you; ask an administrator for access',
             ),
           )
         : realGet(path, options as never)) as never)
@@ -1727,7 +1729,7 @@ describe('Overview: the accounts a person makes their own', () => {
     const row = within(list).getByRole('listitem')
     expect(
       await within(row).findByText(
-        'claude is not assigned to you, so you cannot sign in to your account for it. Ask a department administrator.',
+        'claude is not assigned to you, so you cannot sign in to your account for it. Ask an administrator.',
       ),
     ).toBeInTheDocument()
     expect(within(row).queryByRole('button')).toBeNull()
@@ -2116,14 +2118,30 @@ describe('Overview: the accounts a person makes their own', () => {
       new ApiError(
         403,
         'module_error',
+        'this provider profile or tool is not assigned to you; ask an administrator for access',
+      ),
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Claude Code is not assigned to you, so an account of your own cannot be made for it. Ask an administrator.',
+    )
+    expect(screen.queryByText(ROLE)).toBeNull()
+    expect(screen.queryByText(/request access from/)).toBeNull()
+  })
+
+  it('a Create my account refused as not assigned directs to a department administrator on Business and an administrator on Engineer', async () => {
+    vi.spyOn(authApi, 'serverInfo').mockResolvedValue(
+      serverInfoWithLicense('business') as never,
+    )
+    await refuseCreate(
+      new ApiError(
+        403,
+        'module_error',
         'this provider profile or tool is not assigned to you; request access from a department admin or owner',
       ),
     )
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Claude Code is not assigned to you, so an account of your own cannot be made for it. Ask a department administrator.',
     )
-    expect(screen.queryByText(ROLE)).toBeNull()
-    expect(screen.queryByText(/request access from/)).toBeNull()
   })
 
   it('a person signed in without an identity of their own is offered no account of their own', async () => {
@@ -2323,6 +2341,70 @@ describe('Overview: the accounts a person makes their own', () => {
       within(row).queryByRole('link', { name: /Add an API key/ }),
     ).toBeNull()
     expectNoRawI18nKeys(row)
+  })
+
+  // At a restart the server names the profiles that have no name, the ones on a key or on a
+  // local model included, and they come in the person's list of accounts from then on.
+  it('a profile on a key or on a local model does not take the place of an own account of its tool', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({
+          account_ref: 'ppf_key',
+          owner_id: 'u-ana',
+          auth_source: 'managed_injection',
+          provider_record_ref: 'prv_key',
+          provider_name: 'Ana key',
+        }),
+        account({
+          account_ref: 'ppf_ollama',
+          driver: 'opencode',
+          owner_id: 'u-ana',
+          auth_source: 'managed_injection',
+          provider_record_ref: 'prv_ollama',
+          provider_name: 'Ollama',
+        }),
+        account({
+          account_ref: 'ppf_qwen',
+          driver: 'qwen-code',
+          owner_id: 'u-ana',
+          auth_source: 'managed_injection',
+          provider_record_ref: 'prv_qwen',
+          provider_name: 'Qwen key',
+        }),
+        account({
+          account_ref: 'ppf_codex',
+          driver: 'codex',
+          owner_id: 'u-ana',
+        }),
+      ]),
+    )
+    const post = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue({ account_ref: 'ppf_new' })
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your other tools' })
+    for (const driver of ['claude', 'opencode'])
+      expect(
+        within(list).getByRole('button', {
+          name: `Sign in to ${toolName(driver)}`,
+        }),
+      ).toBeInTheDocument()
+    // Codex has its own account, and Qwen Code only ever runs on a key.
+    for (const driver of ['codex', 'qwen-code'])
+      expect(within(list).queryByText(toolName(driver))).toBeNull()
+    await userEvent.click(
+      within(list).getByRole('button', { name: 'Sign in to Claude Code' }),
+    )
+    expect(post.mock.calls[0].slice(0, 2)).toEqual([
+      '/v1/m/sessions/provider-accounts/mine',
+      { driver: 'claude' },
+    ])
+    // The profiles on a key stay in the list, as what they are.
+    expect(
+      screen.getByRole('list', { name: 'Your accounts' }),
+    ).toHaveTextContent('Ana key')
   })
 
   it('a tool that runs on an API key is offered as Add an API key among the other tools, and makes no account', async () => {

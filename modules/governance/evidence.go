@@ -323,6 +323,7 @@ func (e *scopedEngine) ScopedEvidence(
 		scopedEM      cedar.EntityMap
 		scopedReq     cedar.Request
 		marks         []cedar.EntityUID
+		restricting   = restrictingGroups(req)
 	)
 	viewErr := e.resolver.data.View(ctx, req.Tenant, func(sc store.Scope) error {
 		var readErr error
@@ -364,7 +365,7 @@ func (e *scopedEngine) ScopedEvidence(
 					}
 					if len(found) > 0 {
 						creq := cedar.Request{Principal: principal, Action: actionUID(req), Resource: resource, Context: scopedContext(req, observedAt)}
-						captureScopedCedar(ctx, before, em, creq, false, found)
+						captureScopedCedar(ctx, before, em, creq, false, found, nil)
 						marks = found
 						return nil
 					}
@@ -383,9 +384,9 @@ func (e *scopedEngine) ScopedEvidence(
 			Resource:  resource,
 			Context:   scopedContext(req, observedAt),
 		}
-		captureScopedCedar(ctx, before, em, creq, scopedGrantAboveFloor(req.Principal, req.Tenant, before.generation) && !e.grantExpiredState(before, ready, observedAt), found)
+		captureScopedCedar(ctx, before, em, creq, scopedGrantAboveFloor(req.Principal, req.Tenant, before.generation) && !e.grantExpiredState(before, ready, observedAt), found, restricting)
 		scopedEM, scopedReq, marks = em, creq, found
-		cedarDecision, diag = authorizeCedar(before.set.policies, em, creq)
+		cedarDecision, diag = authorizeRestricted(before.set.policies, em, creq, restricting)
 		return nil
 	})
 	after, afterLoaded := e.tenantState(req.Tenant)
@@ -417,7 +418,7 @@ func (e *scopedEngine) ScopedEvidence(
 		scopedGrantAboveFloor(req.Principal, req.Tenant, before.generation) {
 		// Under an inheritance filter only a permit anchored at or below the filtered node
 		// is a grant; the same classification the live decision makes (Scoped).
-		if !e.grantExpiredState(before, ready, observedAt) && grantAtOrBelow(before.set.policies, scopedEM, scopedReq, marks) {
+		if !e.grantExpiredState(before, ready, observedAt) && grantAtOrBelow(before.set.policies, scopedEM, scopedReq, marks, restricting) {
 			effect = auth.EffectGrant
 		}
 	}
@@ -750,16 +751,17 @@ func governanceEvidenceConfinement(
 	switch {
 	case known && target != confinedWorkspace:
 		return auth.CheckEvidence{Verdict: auth.CheckBroken, Code: evidenceCodeScopedGuardBroken}, nil
+	case auth.IsOrganizationWideRead(req.Permission):
+		return auth.CheckEvidence{Verdict: auth.CheckBroken, Code: evidenceCodeScopedGuardBroken}, nil
 	case known:
 		return auth.CheckEvidence{Verdict: auth.CheckClean, Code: evidenceCodeScopedGuardClean}, nil
-	case auth.IsAccessGraphReconPerm(req.Permission):
-		return auth.CheckEvidence{Verdict: auth.CheckBroken, Code: evidenceCodeScopedGuardBroken}, nil
-	case req.Permission.Verb() != auth.VerbRead:
+	case req.Permission.Verb() != auth.VerbRead && !auth.ConfinementKeepsOwn(req.Permission):
 		return auth.CheckEvidence{Verdict: auth.CheckBroken, Code: evidenceCodeScopedGuardBroken}, nil
 	default:
-		// An indeterminate ordinary read has no tenant-wide mutation/recon escape;
-		// legacy abstains here, so its guard is clean rather than invented
-		// unknown authority.
+		// An indeterminate ordinary read has no tenant-wide mutation/recon escape, and a
+		// write that reaches only the person's own rows names no department; the
+		// confinement decision abstains on both, so their guard is clean rather than
+		// invented unknown authority.
 		return auth.CheckEvidence{Verdict: auth.CheckClean, Code: evidenceCodeScopedGuardClean}, nil
 	}
 }

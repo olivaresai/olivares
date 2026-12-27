@@ -42,6 +42,7 @@ import type { RunDTO } from '@/lib/api/sessions/types'
 import { currentControlFence } from '@/features/agentops/work-fence'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import { cn } from '@/lib/utils'
 import { useReviewed } from '@/stores/reviewed'
 import { isLiveRun } from './provenance'
@@ -534,6 +535,7 @@ export function LineCommentForm({
   onPlace: (place: CommentPlace) => void
 }) {
   const { t } = useTranslation('sessions')
+  const kept = useKeptForm(`line-comment:${run.run_ref}:${path}`)
   const { activeTenant, can } = useAuth()
   const [comment, setComment] = useState('')
   const lineId = useId()
@@ -588,6 +590,7 @@ export function LineCommentForm({
     },
     // Cleared only once the session accepted it: a refusal leaves the text to resend.
     onSuccess: () => {
+      kept.forget()
       setComment('')
       toast.success(t('branchChanges.comment.sent'))
     },
@@ -663,6 +666,7 @@ export function LineCommentForm({
           {t('branchChanges.comment.text')}
         </label>
         <Textarea
+          kept={kept.field('comment')}
           id={commentId}
           rows={3}
           value={comment}

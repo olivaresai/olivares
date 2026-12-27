@@ -281,3 +281,22 @@ func (e *spyEvaluator) Evaluate(_ context.Context, r auth.Request) (auth.Decisio
 	e.seen = string(r.Permission)
 	return auth.Decision{Allow: true}, nil
 }
+
+// As Codex's (TestACodexRefusalNamesTheAgentOnlyWhenAPolicyMadeIt).
+func TestAGrokRefusalNamesTheAgentOnlyWhenAPolicyMadeIt(t *testing.T) {
+	for name, tc := range hookPolicyAnswers {
+		t.Run(name, func(t *testing.T) {
+			f := newGrokFixture(t)
+			f.dec.authr = codexAuthenticator{principal: auth.ScopedPrincipal(model.NewID(), "agent token", f.tenant, auth.RoleEditor).WithAgentIdentity("agent-a")}
+			f.dec.eval = hookSecretEvaluator(func(context.Context, auth.Request) (auth.Decision, error) { return tc.answer, tc.err })
+			req := grokRequest()
+			dec, err := f.dec.Decide(t.Context(), req, "bearer")
+			if err != nil || dec.Verdict != session.VerdictDeny {
+				t.Fatalf("decided %+v, err=%v; want a refusal", dec, err)
+			}
+			if finding, ok := session.DenyFinding(req, dec); !ok || finding.AgentRef != tc.agent || finding.SessionRef != "" {
+				t.Fatalf("finding = %+v, %v; want agent %q and no session", finding, ok, tc.agent)
+			}
+		})
+	}
+}

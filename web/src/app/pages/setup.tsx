@@ -23,6 +23,7 @@ import { toast } from '@/components/ui/toaster'
 import { authApi } from '@/lib/api/endpoints'
 import { ApiError } from '@/lib/api/errors'
 import { queryKeys } from '@/lib/api/query'
+import { proxyRefusalText } from '@/lib/api/remedy'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { useAuth } from '@/lib/auth/context'
 import { useTenantStore } from '@/stores/tenant'
@@ -301,22 +302,26 @@ export function SetupPage() {
   }
 
   // The engine's plain refusal of the token (handleSetup); a 403 with its own code, such as
-  // residency_violation, says what it is instead. It is the token field's own error (
-  // V11): the sentence, the command that fixes it, and the technical details folded.
+  // residency_violation, or caused by the reverse proxy in front of the server says what it
+  // is instead. It is the token field's own error: the sentence, the command that fixes it,
+  // and the technical details folded.
+  const proxyRefused = proxyRefusalText(mutation.error, t)
   const tokenRefused =
     mutation.error instanceof ApiError &&
     mutation.error.code === 'forbidden' &&
+    !proxyRefused &&
     !form.formState.errors.token
   const submitError =
     tokenRefused || !mutation.error
       ? null
-      : mutation.error instanceof ApiError
-        ? mutation.error.code === 'weak_password'
-          ? t('setup.weakPassword')
-          : t(`errors:codes.${mutation.error.code}`, {
-              defaultValue: t('errors:generic'),
-            })
-        : t('errors:generic')
+      : (proxyRefused ??
+        (mutation.error instanceof ApiError
+          ? mutation.error.code === 'weak_password'
+            ? t('setup.weakPassword')
+            : t(`errors:codes.${mutation.error.code}`, {
+                defaultValue: t('errors:generic'),
+              })
+          : t('errors:generic')))
 
   const infoPolicy = serverInfo.data as
     { step_up_policy?: string; admin_step_up?: string } | undefined

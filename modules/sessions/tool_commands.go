@@ -327,6 +327,9 @@ func toolResponseFields(data []byte, path ...string) []json.RawMessage {
 	return values
 }
 
+// claudeCatalogTooLong is the error the engine puts in place of an answer over the limit.
+const claudeCatalogTooLong = "Claude Code command catalog exceeds the session output line limit"
+
 // oversizedResponse recognizes the header Claude writes before its catalog.
 // Only an id still in the existing waiter map can recover from the line cap;
 // the replacement follows the ordinary bridge and stale/error catalog paths.
@@ -347,7 +350,7 @@ func (c *toolCommandCache) oversizedResponse(prefix []byte) []byte {
 	}
 	quoted, _ := json.Marshal(id)
 	return []byte(`{"type":"control_response","response":{"request_id":` + string(quoted) +
-		`,"subtype":"error","error":"Claude Code command catalog exceeds the session output line limit"}}`)
+		`,"subtype":"error","error":"` + claudeCatalogTooLong + `"}}`)
 }
 
 // claudeFrameRun reports whether the live run is Claude Code driven by stream-json
@@ -508,13 +511,33 @@ func (m *Module) guardToolAsk(ctx context.Context, lr *liveRun, rec model.Record
 	return m.assertRunAuthority(ctx, lr)
 }
 
-// askClaudeCommands sends Claude Code's `initialize` control request on the live
-// session's stdin and waits for the answer the bridge hands over.
+// askClaudeCommands asks the live session's Claude Code for its commands.
 func (m *Module) askClaudeCommands(ctx context.Context, lr *liveRun) ([]toolCommand, error) {
+	raw, err := m.askClaudeInitialize(ctx, lr, nil, time.Now().Add(toolCommandsWait))
+	if err != nil {
+		return nil, err
+	}
+	items, dropped, err := parseClaudeCommands(raw)
+	if err != nil {
+		return nil, &runErr{http.StatusBadGateway, "Claude Code did not report its commands: " + clipCause(err.Error())}
+	}
+	if dropped > 0 {
+		m.warnf("session tool commands dropped", "run_ref", lr.runRef, "dropped", dropped)
+	}
+	return items, nil
+}
+
+// askClaudeInitialize sends Claude Code's `initialize` control request on the live
+// session's stdin and waits for the answer the bridge hands over. hooks is the
+// registration a launch sends with its first one (claude_tool_hooks.go); a later request
+// without it keeps what was registered.
+func (m *Module) askClaudeInitialize(ctx context.Context, lr *liveRun, hooks map[string]any, deadline time.Time) ([]byte, error) {
 	id := commandsRequestPrefix + model.NewID().String()
-	line, err := json.Marshal(map[string]any{
-		"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "initialize"},
-	})
+	request := map[string]any{"subtype": "initialize"}
+	if hooks != nil {
+		request["hooks"] = hooks
+	}
+	line, err := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +551,6 @@ func (m *Module) askClaudeCommands(ctx context.Context, lr *liveRun) ([]toolComm
 	// One deadline covers the write and the wait. The write is not the caller's to
 	// cancel: a request canceled mid-write leaves a half-written frame and breaks the
 	// session's stdin for good (procrunner.go Send).
-	deadline := time.Now().Add(toolCommandsWait)
 	sendCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	err = lr.proc.Send(sendCtx, line)
 	cancel()
@@ -544,14 +566,7 @@ func (m *Module) askClaudeCommands(ctx context.Context, lr *liveRun) ([]toolComm
 	defer timer.Stop()
 	select {
 	case raw := <-answer:
-		items, dropped, err := parseClaudeCommands(raw)
-		if err != nil {
-			return nil, &runErr{http.StatusBadGateway, "Claude Code did not report its commands: " + clipCause(err.Error())}
-		}
-		if dropped > 0 {
-			m.warnf("session tool commands dropped", "run_ref", lr.runRef, "dropped", dropped)
-		}
-		return items, nil
+		return raw, nil
 	case <-lr.finalizedCh:
 		lr.commands.forget(id)
 		return nil, errToolEnded

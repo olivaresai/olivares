@@ -227,9 +227,8 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-Avec SQLite, effectuez les modifications du roster hors ligne lorsque le moteur est arrêté ; avec
-PostgreSQL, elles peuvent s'exécuter en parallèle. La console est la voie recommandée pour les
-modifications à chaud de SQLite.
+Effectuez les modifications du roster hors ligne lorsque le moteur est arrêté, avec SQLite comme avec
+PostgreSQL. La console est la voie recommandée pour les modifications à chaud.
 
 ### Test de connectivité et ses limites
 
@@ -244,7 +243,7 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "codex-demo" (codex): ANSWERED — the connector opened with this configuration and was closed again
+source "codex-demo" (codex): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
@@ -337,5 +336,5 @@ module dans cet arbre ne le publie sur cet écran.
 
 L'achèvement est cumulatif : la source doit être rechargée, le premier `Gather` doit renvoyer des
 données enterprise, la politique système doit être vérifiée, le hook de confiance doit être
-observé et `PreToolUse` doit avoir fait l'objet d'un veto effectif. `ANSWERED` ne couvre que la
+observé et `PreToolUse` doit avoir fait l'objet d'un veto effectif. `SETTINGS COMPLETE` ne couvre que la
 première partie de `Open`.

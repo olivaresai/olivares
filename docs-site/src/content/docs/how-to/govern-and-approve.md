@@ -54,7 +54,7 @@ surface without an engine release.
 :::note[Viewing the access graph is a privileged action, by design]
 Module III's R/RW access map is the single most sensitive asset in the product: a map
 of what every agent can touch is a recon roadmap to an attacker. So **reading the
-access graph is a privileged action**, granted from the **editor role and up: never
+access graph is a privileged action**, granted from the **admin role and up: never
 the lowest viewer**. It is **tenant-scoped** (a read can only see one tenant's graph),
 and **every read is written to the audit ledger**, who looked at whose access, and
 when. Privilege, tenant scoping, and self-audit are layered deliberately; see the
@@ -76,27 +76,30 @@ The external engine is an Olivares AI Business capability. An Olivares AI Commun
 Both engines sit behind one seam, and the seam has one invariant that governs how you
 must reason about it:
 
-:::tip[The PDP can only take access away, never add it]
-The policy seam composes as **RBAC ∩ native ABAC ∩ external PDP**, intersected. A PDP
-**only restricts; it never widens** what RBAC already allowed. You cannot use a Cedar
-or OPA policy to *grant* access that the role model denies, only to deny access the
-role model would otherwise allow. This is enforced, not a convention.
+:::tip[The external PDP can only take access away, never add it]
+The policy seam composes as **RBAC ∩ native ABAC ∩ external PDP**, intersected. The
+external PDP (`OLIVARES_PDP_ENGINE`) **only restricts; it never widens** what RBAC
+already allowed. You cannot use it to *grant* access that the role model denies, only
+to deny access the role model would otherwise allow. This is enforced, not a
+convention.
+
+A Cedar policy you publish (Olivares AI Business) is decided before roles and can do
+both: a `permit` in it gives its action to everyone it names, whatever their role.
 :::
 
 The two adapters preserve that invariant in different ways, and you author policy
 accordingly:
 
 - **Cedar (embedded, primary, pure-Go).** You write `forbid` rules. A rule that matches
-  is a restriction; an empty rule set means the RBAC decision stands. A `permit` in Cedar
-  can never widen the decision.
+  is a restriction; an empty rule set means the RBAC decision stands. A `permit` in this
+  layer adds nothing.
 - **OPA (over HTTP).** Your Rego must be **permit-by-default** (`default allow := true`,
   with `allow := false` clauses for your denials). A `true` result means no restriction;
   `false`, a missing result, or any transport or non-2xx error **fails closed**: the
   request is denied.
 
-An **invalid PDP configuration disables only the external PDP** and logs the fact:
-native ABAC and RBAC keep governing. A misconfigured policy engine never leaves
-requests ungoverned and never takes the engine down. **Every restriction the
+With an **invalid PDP configuration, the server refuses to start** and logs why:
+it never runs without the policy engine you configured. **Every restriction the
 PDP applies is audited.**
 
 ## What surfaces tells you to act on
@@ -205,7 +208,7 @@ permitted-vs-observed result, which is part of Olivares AI Engineer. The last
 section of the [first-hour tutorial](/tutorials/zero-to-graph/) shows how to
 read it on a server with an Engineer license; the access-map module surface
 is subject to the same deny-by-default RBAC, tenant scoping and per-read auditing as
-everything else, which is why reading it is an editor-and-up action.
+everything else, which is why reading it is an admin-and-up action (its drift, editor and up).
 
 ## Where to go next
 

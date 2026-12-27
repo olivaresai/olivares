@@ -405,7 +405,7 @@ func TestARestoreWritesAndRemovesNothingThroughALinkPutWhereAFolderWas(t *testin
 	if err := os.Symlink(other, sub); err != nil {
 		t.Fatal(err)
 	}
-	err = restoreCheckpoint(ctx, filepath.Dir(f.repo), f.repo, held.root, first, files)
+	err = restoreCheckpoint(ctx, filepath.Dir(f.repo), f.repo, held, first, files)
 	t.Logf("the restore = %v", err)
 	if err == nil {
 		t.Error("the restore said it put the files back, and the folder they were in leads out of the session's folder")

@@ -215,7 +215,7 @@ func personConfig(ctx context.Context, git string, env, cliConfigs []string) (pe
 		cmd.Env = clean
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
-		if err := cmd.Run(); err != nil {
+		if err := runGit(ctx, cmd); err != nil {
 			return "", fmt.Errorf("read your Git configuration: %s", firstLine(strings.TrimSpace(errb.String()), err.Error()))
 		}
 		return out.String(), nil
@@ -273,7 +273,7 @@ func effectiveConfig(ctx context.Context, git string, env, options []string) (pe
 	cmd.Env = env
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	if err := runGit(ctx, cmd); err != nil {
 		return personValues{}, fmt.Errorf("read effective Git configuration: %s", firstLine(strings.TrimSpace(errb.String()), err.Error()))
 	}
 	entries, originEntries := parseConfigListNullShowOrigin(out.String())
@@ -288,7 +288,7 @@ func parseConfigFileWithIncludes(ctx context.Context, git, path string, env []st
 	cmd.Env = stripEnv(env, repoEnv)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	if err := runGit(ctx, cmd); err != nil {
 		return nil, nil, fmt.Errorf("read included Git configuration %s: %s", path, firstLine(strings.TrimSpace(errb.String()), err.Error()))
 	}
 	entries, originEntries := parseConfigListNullShowOrigin(out.String())

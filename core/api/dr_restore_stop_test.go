@@ -31,6 +31,13 @@ import (
 func stopConsoleRestoreAt(t *testing.T, stage string) (dataDir string, live *sql.DB, reached bool) {
 	t.Helper()
 	bundle, _ := buildTestBundle(t)
+	return stopConsoleRestoreOfBundleAt(t, bundle, stage, nil)
+}
+
+// stopConsoleRestoreOfBundleAt is stopConsoleRestoreAt with a bundle of the caller's; before, when it
+// is set, runs at each boundary the restore reaches before stage.
+func stopConsoleRestoreOfBundleAt(t *testing.T, bundle, stage string, before func(at string)) (dataDir string, live *sql.DB, reached bool) {
+	t.Helper()
 	dataDir = t.TempDir()
 	managed, err := sqlstore.Open(context.Background(), store.Config{Engine: store.EngineSQLite, DSN: filepath.Join(dataDir, "olivares.db")}, nil)
 	if err != nil {
@@ -52,9 +59,15 @@ func stopConsoleRestoreAt(t *testing.T, stage string) (dataDir string, live *sql
 		return managed.(interface{ QuiesceForSQLiteRestore(context.Context) error }).QuiesceForSQLiteRestore(ctx)
 	}})
 	svc.restoreBoundary = func(at string) {
+		if consoleRestoreAtBoundary != nil {
+			consoleRestoreAtBoundary(at, dataDir)
+		}
 		if at == stage {
 			reached = true
 			runtime.Goexit() // the process ends here: no later step runs
+		}
+		if before != nil && !reached {
+			before(at)
 		}
 	}
 	s := &Server{st: managed, log: slog.New(slog.NewTextHandler(io.Discard, nil)), drSvc: svc, version: "1.10.1"}

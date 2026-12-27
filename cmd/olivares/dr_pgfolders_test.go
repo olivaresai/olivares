@@ -25,22 +25,26 @@ func pgRestoreScript(encoding, block string) string {
 }
 
 func TestParsePGCopyFoldersReadsTheRegistryOfADump(t *testing.T) {
-	block := "COPY public.sessions_workspace (id, tenant_id, workspace_ref, \"name\", root_path, backup) FROM stdin;\n" +
-		"1\tt1\twsp_a\tWork\t/srv/Reports \\316\\251\\\\2026\\tQ4\t\\N\n" +
+	rows := "1\tt1\twsp_a\tWork\t/srv/Reports \\316\\251\\\\2026\\tQ4\t\\N\n" +
 		"2\tt1\twsp_b\t\\N\t/srv/scratch\tf\n" +
 		"3\tt2\twsp_c\tShared\t/srv/c\\x41\tt\n" +
 		"\\.\n"
-	got, err := parsePGCopyFolders(strings.NewReader(pgRestoreScript("UTF8", block)))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
 	want := []sessions.BackupFolder{
 		{Ref: "wsp_a", RootPath: "/srv/Reports Ω\\2026\tQ4", Backup: true},
 		{Ref: "wsp_b", RootPath: "/srv/scratch", Backup: false},
 		{Ref: "wsp_c", RootPath: "/srv/cA", Backup: true},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("folders = %+v\nwant      %+v", got, want)
+	for _, header := range []string{
+		`COPY public.sessions_workspace (id, tenant_id, workspace_ref, "name", root_path, backup) FROM stdin;`,
+		`COPY "public"."sessions_workspace" ("id", "tenant_id", "workspace_ref", "name", "root_path", "backup") FROM stdin;`, // pg_dump --quote-all-identifiers
+	} {
+		got, err := parsePGCopyFolders(strings.NewReader(pgRestoreScript("UTF8", header+"\n"+rows)))
+		if err != nil {
+			t.Fatalf("parse %s: %v", header, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s\nfolders = %+v\nwant      %+v", header, got, want)
+		}
 	}
 }
 
@@ -74,6 +78,7 @@ func TestParsePGCopyFoldersRefusesWhatItCannotRead(t *testing.T) {
 		{"no path column", pgRestoreScript("UTF8", "COPY public.sessions_workspace (workspace_ref) FROM stdin;\na\n\\.\n"), "root_path"},
 		{"a NULL path", pgRestoreScript("UTF8", "COPY public.sessions_workspace (workspace_ref, root_path) FROM stdin;\na\t\\N\n\\.\n"), "no reference or path"},
 		{"a backup value that is not a boolean", pgRestoreScript("UTF8", "COPY public.sessions_workspace (workspace_ref, root_path, backup) FROM stdin;\na\t/a\tmaybe\n\\.\n"), "not a boolean"},
+		{"rows of something else", pgRestoreScript("UTF8", "COPY other.sessions_workspace (workspace_ref, root_path) FROM stdin;\na\t/a\n\\.\n"), "does not read"},
 		{"the table twice", pgRestoreScript("UTF8", "COPY public.sessions_workspace (workspace_ref, root_path) FROM stdin;\n\\.\nCOPY public.sessions_workspace (workspace_ref, root_path) FROM stdin;\n\\.\n"), "twice"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

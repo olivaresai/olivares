@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -473,5 +474,139 @@ func TestUpgradeInContainerRolledBackKeepsThePreviousRelease(t *testing.T) {
 	}
 	if got := startsApplied(t, f2, dataDir, image); got != applied {
 		t.Fatalf("a recreate would exec %q, want the previous release at %s", got, applied)
+	}
+}
+
+// A container upgrade runs the files it proved, whatever their paths name by then: the applied
+// binary it asks for its version, and the candidate it swaps in.
+func TestTheUpgradeRunsTheFilesItProved(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a release is applied from a data volume on Linux only")
+	}
+	says := func(what string) []byte { return []byte("#!/bin/sh\necho 'olivares " + what + "'\n") }
+	replace := func(path string, with []byte) {
+		t.Helper()
+		if err := os.WriteFile(path+".other", with, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".other", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := execCapableDir(t)
+
+	t.Run("a probe of a held file", func(t *testing.T) {
+		slot := filepath.Join(dir, "slot")
+		if err := os.WriteFile(slot, says("proved"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		held, _, ok := openProvedSlot(slot, hexSHA(string(says("proved"))))
+		if !ok {
+			t.Fatal("the slot was not proved")
+		}
+		defer func() { _ = held.Close() }()
+		replace(slot, says("planted"))
+		if line, err := execProbe(t.Context(), slot, held, ""); err != nil || line != "olivares proved" {
+			t.Fatalf("probe = %q, %v, want the file that was proved", line, err)
+		}
+	})
+
+	t.Run("a candidate replaced before it is opened", func(t *testing.T) {
+		target, tmp := filepath.Join(dir, "target-a"), filepath.Join(dir, "candidate-a")
+		ran := filepath.Join(t.TempDir(), "ran")
+		for path, body := range map[string][]byte{target: says("previous"), tmp: []byte("#!/bin/sh\ntouch '" + ran + "'\necho olivares planted\n")} {
+			if err := os.WriteFile(path, body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := atomicSwapStaged(target, tmp, hexSHA(string(says("candidate"))), ""); err == nil || !strings.Contains(err.Error(), "changed after it was unpacked") {
+			t.Fatalf("swap of a replaced candidate = %v, want the refusal", err)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatal("the planted candidate ran")
+		}
+		if got, _ := os.ReadFile(target); !bytes.Equal(got, says("previous")) {
+			t.Fatalf("the target holds %q, want the previous binary", got)
+		}
+		if _, err := os.Lstat(tmp); err == nil {
+			t.Fatal("the refused candidate was left behind")
+		}
+		fds, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fd := range fds {
+			if name, _ := os.Readlink("/proc/self/fd/" + fd.Name()); strings.HasPrefix(name, tmp) {
+				t.Fatalf("the refused candidate is still open: %s", name)
+			}
+		}
+	})
+
+	t.Run("a candidate somebody still has open for writing", func(t *testing.T) {
+		target, tmp := filepath.Join(dir, "target-c"), filepath.Join(dir, "candidate-c")
+		for path, body := range map[string][]byte{target: says("previous"), tmp: says("candidate")} {
+			if err := os.WriteFile(path, body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		probe, err := os.Open(tmp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leased, _ := leaseSlot(probe)
+		_ = probe.Close()
+		if !leased {
+			t.Skipf("the filesystem of %s has no file leases", dir)
+		}
+		writer, err := os.OpenFile(tmp, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = writer.Close() }()
+		if _, _, err := atomicSwapStaged(target, tmp, hexSHA(string(says("candidate"))), ""); err == nil || !strings.Contains(err.Error(), "still open for writing") {
+			t.Fatalf("swap of a candidate open for writing = %v, want the refusal", err)
+		}
+		if got, _ := os.ReadFile(target); !bytes.Equal(got, says("previous")) {
+			t.Fatalf("the target holds %q, want the previous binary", got)
+		}
+	})
+
+	t.Run("a candidate replaced while it is probed", func(t *testing.T) {
+		target, tmp := filepath.Join(dir, "target-b"), filepath.Join(dir, "candidate-b")
+		planted, ran := filepath.Join(dir, "planted-b"), filepath.Join(t.TempDir(), "ran")
+		// The candidate itself puts another file at its path during its first probe.
+		candidate := []byte("#!/bin/sh\n[ -e '" + planted + "' ] && mv '" + planted + "' '" + tmp + "'\necho olivares candidate\n")
+		for path, body := range map[string][]byte{target: says("previous"), tmp: candidate, planted: []byte("#!/bin/sh\ntouch '" + ran + "'\necho olivares planted\n")} {
+			if err := os.WriteFile(path, body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := atomicSwapStaged(target, tmp, hexSHA(string(candidate)), ""); err == nil || !strings.Contains(err.Error(), "rolled back to the previous binary") {
+			t.Fatalf("swap of a candidate replaced under the probe = %v, want the rollback", err)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatal("the planted file ran")
+		}
+		if got, _ := os.ReadFile(target); !bytes.Equal(got, says("previous")) {
+			t.Fatalf("the target holds %q after the rollback, want the previous binary", got)
+		}
+	})
+}
+
+// A server that runs the applied release starts its upgrades through the image's binary, which
+// proves the release again before it hands over, never from the path in the data volume.
+func TestAServerOnTheAppliedReleaseUpgradesThroughTheImage(t *testing.T) {
+	if !canReexec {
+		t.Skip("no release is applied from a data volume here")
+	}
+	image := filepath.Join(execCapableDir(t), "olivares")
+	if err := os.WriteFile(image, []byte("#!/bin/sh\necho \"image $*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asContainerImage(t, image, "1.7.0")
+	t.Setenv(envHandedOverFrom, image)
+	out, err := runSelfUpgrade(t.Context(), []string{"upgrade", "--check"})
+	if err != nil || strings.TrimSpace(string(out)) != "image upgrade --check" {
+		t.Fatalf("the upgrade ran %q, %v, want the image's binary", out, err)
 	}
 }

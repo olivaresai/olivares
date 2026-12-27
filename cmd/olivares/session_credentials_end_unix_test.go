@@ -81,12 +81,12 @@ func testSessionCredentialsEnd(t *testing.T, backend, end string) []string {
 	// (`auth status --json`) and its model catalog (a --print run with hooks, plugins and MCP
 	// off and no session persistence, modules/sessions/provider_catalog_tools.go). They
 	// answer and exit; only the session hands its credentials back.
-	fixture := "#!" + bash + "\ntrap 'exit 0' TERM\n" +
+	fixture := "#!" + bash + "\ntrap 'exit 0' TERM\n" + claudeStandInConfirm +
 		"if [ \"$1\" = auth ]; then printf '{\"loggedIn\":true}\\n'; exit 0; fi\n" +
 		"case \" $* \" in *' --no-session-persistence '*) printf '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"catalog-read\"}\\n'; exit 0 ;; esac\n" +
 		"printf '%s\\n%s\\n%s\\n' \"$OLIVARES_HOOK_PEP_TOKEN\" \"$OLIVARES_WORK_TOKEN\" \"$OLIVARES_COMMUNICATION_TOKEN\" > '" + handbackPath + "'\n" +
 		"printf '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"credential-end\"}\\n'\n" +
-		"read -r _ < '" + releasePath + "'\nexit 0\n"
+		"IFS= read -r line\nconfirm \"$line\"\nread -r _ < '" + releasePath + "'\nexit 0\n"
 	if err := os.WriteFile(agent, []byte(fixture), 0o700); err != nil {
 		t.Fatal(err)
 	}

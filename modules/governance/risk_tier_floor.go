@@ -6,6 +6,7 @@ package governance
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -54,16 +55,18 @@ const (
 // If the floor is reached it engages the kill-switch (Source tier_floor). It is
 // called BEFORE the guardian rule loop. Everything — resolving the agent to its
 // canonical uuid, recording the durable signal, counting the window and claiming
-// the kill-switch — happens inside ONE transaction (D-02).
-func (m *Module) checkTierFloor(ctx context.Context, tenant model.TenantID, f sdkmodel.FindingReport) {
+// the kill-switch — happens inside ONE transaction (D-02). A transaction that fails is run
+// again (storeReaction): nothing else would record this finding or stop the agent. A second
+// run finds what a concurrent duplicate stored, so it adds no signal and no stop.
+func (m *Module) checkTierFloor(ctx context.Context, tenant model.TenantID, f sdkmodel.FindingReport) error {
 	if f.SubjectKind != "agent" || strings.TrimSpace(f.SubjectRef) == "" {
-		return
+		return nil
 	}
 	if sevRank(string(f.Severity)) < sevRank(string(sdkmodel.SeverityHigh)) {
-		return
+		return nil
 	}
 	if m.data == nil {
-		return
+		return nil
 	}
 
 	agentRef := strings.TrimSpace(f.SubjectRef)
@@ -74,7 +77,8 @@ func (m *Module) checkTierFloor(ctx context.Context, tenant model.TenantID, f sd
 		tier     string
 		emitKind string // set to the created kill-switch id when a NEW stop fired
 	)
-	err := m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	check := func(sc store.Scope) error {
+		tier, emitKind = "", "" // a run that was rolled back stopped nothing
 		// Resolve the finding's subject to the CANONICAL agent within the tenant.
 		// An unresolvable agent means no floor applies (an agent that never reached
 		// the inventory has no risk tier to floor) — the guardian rule loop and the
@@ -122,6 +126,11 @@ func (m *Module) checkTierFloor(ctx context.Context, tenant model.TenantID, f sd
 			Source: ksSourceTierFloor,
 			Actor:  model.ActorSystem, ActorKind: model.ActorSystem,
 		}, now)
+		if isNotFound(eerr) {
+			// A pending approval was removed while the stop canceled it. The next run lists
+			// them again.
+			return fmt.Errorf("%w: %v", store.ErrConflict, eerr)
+		}
 		if eerr != nil {
 			return eerr
 		}
@@ -129,19 +138,17 @@ func (m *Module) checkTierFloor(ctx context.Context, tenant model.TenantID, f sd
 			emitKind = out.Record.String(model.ColID)
 		}
 		return nil
-	})
-	if err != nil {
-		if isConflict(err) {
-			return // a concurrent duplicate won the signal/engage race; converged
-		}
-		m.debugf("governance: tier floor evaluation failed", "err", err, "agent", agentRef)
-		return
+	}
+	if err := m.storeReaction(ctx, func() error { return m.data.Mutate(ctx, tenant, check) }); err != nil {
+		return fmt.Errorf("governance: the %s finding on agent %q in tenant %s is not counted for its automatic stop: %w",
+			f.Severity, agentRef, tenant, err)
 	}
 	if emitKind != "" {
 		m.emitKillSwitchFinding(ctx, tenant, findingKillSwitchEngaged, emitKind,
 			ksScopeAgent, sdkmodel.SeverityCritical,
 			"Tier floor AUTO-STOP — agent '"+agentRef+"' stopped (risk tier "+tier+"); re-enable requires dual-control")
 	}
+	return nil
 }
 
 // recordAndCountTierFloorSignal records one durable tier-floor signal for the
@@ -171,7 +178,7 @@ func (m *Module) recordAndCountTierFloorSignal(ctx context.Context, sc store.Sco
 			colTFSFindingKind: f.Kind,
 			colTFSObservedAt:  now.String(),
 		}); cerr != nil {
-			return 0, cerr // unique-index race → conflict → caller converges
+			return 0, cerr // unique-index race → conflict → the next run finds the row
 		}
 	}
 

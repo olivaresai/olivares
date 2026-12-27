@@ -120,6 +120,8 @@ export function TargetSheet({
                   </KvList>
                   <p className="text-caption text-muted-foreground">
                     {t('target.bindingHint')}
+                    {/* A folder's own remote opens no network to a session. */}
+                    {tg.folder_ref ? null : ` ${t('target.networkHint')}`}
                   </p>
                 </section>
 

@@ -169,6 +169,9 @@ cat >"$CLAUDE_BIN" <<'SH'
 # unbound-variable death: writing under a directory that does not exist fails by name instead.
 env > "${HOME:-/nonexistent-profile-home}/provider-smoke-child.env"
 printf '{"type":"system","subtype":"init","session_id":"provider-smoke"}\n'
+IFS= read -r line # the start's registration (modules/sessions/claude_tool_hooks.go)
+id=${line#*'"request_id":"'}
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "${id%%'"'*}"
 sleep 30
 SH
 chmod 0755 "$CLAUDE_BIN"

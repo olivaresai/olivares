@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -87,6 +88,12 @@ func TestPodReadyzIsLeaderAgnostic(t *testing.T) {
 	// The contract is untouched: /readyz still drains a standby.
 	if r := h.do("GET", "/readyz", "", nil, nil); r.code != http.StatusServiceUnavailable {
 		t.Fatalf("/readyz on a standby = %d, want 503 (leader-only drain preserved)", r.code)
+	}
+
+	// The public status keeps its word for it, and says that nothing is broken.
+	r = h.do("GET", "/status", "", nil, nil)
+	if got := componentStatus(t, r, "store"); got != "degraded" || !strings.Contains(r.raw, "stands by") {
+		t.Errorf("/status on a standby: store = %q in %s, want degraded with the reason", got, r.raw)
 	}
 }
 

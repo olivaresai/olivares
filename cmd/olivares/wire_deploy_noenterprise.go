@@ -13,6 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/runtime"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
@@ -45,7 +46,7 @@ func newDeployWiring(deployWiringConfig, *wifCredentialBroker, *approvalBridge, 
 	return deployWiring{}, nil
 }
 
-func (deployWiring) bindDeploySecrets(*auth.SecretStore) {}
+func (deployWiring) bindDeployStore(*auth.SecretStore, store.Store) {}
 
 func (deployWiring) bindDeployHandler(http.Handler) {}
 

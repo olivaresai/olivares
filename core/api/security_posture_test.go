@@ -167,6 +167,28 @@ func TestSecurityPostureSessionCeilings(t *testing.T) {
 	}
 }
 
+// TestSecurityPostureHostChecks: what the engine found about the read-only mounts of a session and
+// about its private view of processes, with the setting that allows each where the host refused it,
+// and "unknown" where the engine has not checked.
+func TestSecurityPostureHostChecks(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	hdr := tenantHdr(h.createOrg(admin, "acme"))
+	const reason, remedy = "make the mount namespace private: permission denied", "load the profile and start the container with it"
+	for _, c := range []struct{ state, reason, remedy, want string }{{"refused", reason, remedy, "refused"}, {"given", "", "", "given"}, {"", "", "", "unknown"}} {
+		for field, found := range map[string]api.Confinement{
+			"mounts":       {MountsState: c.state, MountsReason: c.reason, MountsRemedy: c.remedy},
+			"process_view": {ProcessViewState: c.state, ProcessViewReason: c.reason, ProcessViewRemedy: c.remedy},
+		} {
+			h.srv.SetConfinement(func() api.Confinement { return found })
+			conf, _ := posture(t, h, admin, hdr)["confinement"].(map[string]any)
+			if got, _ := conf[field].(map[string]any); got["state"] != c.want || got["reason"] != c.reason || got["remedy"] != c.remedy {
+				t.Errorf("confinement.%s after %q = %v, want %s with the engine's reason and remedy", field, c.state, conf[field], c.want)
+			}
+		}
+	}
+}
+
 // TestSecurityPostureWhoMayReadIt: the read asks the ledger's own permission, admin tier;
 // a viewer and an editor are refused, and an administrator of another organization reads
 // that organization's ledger, never this one's.

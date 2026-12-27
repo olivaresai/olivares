@@ -46,6 +46,7 @@ var errorRemedy = map[string]string{
 	"checkpoint_delayed":                     "",
 	"checkpoint_failed":                      "",
 	"checkpoint_files_gone":                  "",
+	"checkpoint_key_unavailable":             "",
 	"checkpoint_not_found":                   "",
 	"edition_required":                       "Add a license in Settings > Edition, or see https://olivares.ai/pricing",
 	"stored_restriction":                     "An administrator reads what is stored with olivares governance restrictions show, then lifts it or installs the edition that enforces it.",
@@ -61,6 +62,7 @@ var errorRemedy = map[string]string{
 	"audit_failed":                           "",
 	"audit_filter_unavailable":               "",
 	"audit_spool_full":                       "",
+	"auth_busy":                              "Wait a moment, then try again.",
 	"authority_expired":                      "",
 	"authority_unavailable":                  "",
 	"bad_request":                            "Correct what the message names, then send the request again.",
@@ -70,6 +72,8 @@ var errorRemedy = map[string]string{
 	"ca_already_limited":                     "",
 	"ca_replace_unavailable":                 "",
 	"caep_requires_business":                 "Available in Olivares AI Business: https://olivares.ai/pricing",
+	"callback_failed":                        "",
+	"callback_not_ready":                     "",
 	"cannot_change_own_role":                 "Ask another administrator to change it.",
 	"cannot_remove_self":                     "Ask another administrator to remove your account.",
 	"cannot_reset_own_password":              "Change your own password from the Account menu (Change password), with the one you have now.",
@@ -115,6 +119,7 @@ var errorRemedy = map[string]string{
 	"group_cycle":                            "Choose a parent group that is not inside this group.",
 	"group_origin_adopted":                   "",
 	"group_origin_read_only":                 "",
+	"head_mismatch":                          "",
 	"head_unreadable":                        "",
 	"host_account_name_invalid":              "Choose another account name: lowercase letters, digits, _ and -, not a system account.",
 	"host_admin_busy":                        "Wait for the request in progress to finish, then reload the page.",
@@ -179,6 +184,7 @@ var errorRemedy = map[string]string{
 	"not_forgotten":                          "",
 	"not_found":                              "",
 	"not_leader":                             "",
+	"not_mergeable":                          "",
 	"not_running":                            "",
 	"not_started":                            "",
 	"not_stopped":                            "",
@@ -230,6 +236,7 @@ var errorRemedy = map[string]string{
 	"retention_period":                       "",
 	"retirement_pending":                     "",
 	"rights_data_stale":                      "",
+	"rights_data_unavailable":                "",
 	"role_ceiling":                           "Ask someone whose role is at least the one you are granting to make this change.",
 	"role_unavailable":                       "Available in Olivares AI Business: https://olivares.ai/pricing",
 	"policy_unavailable":                     "",
@@ -328,6 +335,7 @@ var errorRemedyShared = map[string]string{
 	"role_unavailable":              "available_in_business",
 	"exposure_requires_step_up":     "confirm_step_up",
 	"step_up_required":              "confirm_step_up",
+	"auth_busy":                     "rate_limited",
 }
 
 // errorRemedyCase holds the remedies of a code that tells cases apart: a refusal whose
@@ -336,6 +344,15 @@ var errorRemedyShared = map[string]string{
 var errorRemedyCase = map[string]struct{ Code, Remedy string }{
 	// The person acted on holds a role above the caller's (auth.RoleCeilingPersonAbove).
 	auth.RoleCeilingPersonAbove: {"role_ceiling", "Ask someone whose role is at least that person's to make this change."},
+	// The group acted on gives its people a role above the caller's (auth.RoleCeilingGroupAbove).
+	auth.RoleCeilingGroupAbove: {"role_ceiling", "Ask someone whose role is at least the one this group gives to make this change."},
+	// The organization's directory gives the person their role (auth.RoleCeilingDirectory).
+	auth.RoleCeilingDirectory: {"role_ceiling", "Ask an owner of the organization to make this change."},
+	// The server's start found the key the stored secrets are sealed under lost (auth.SecretStoreKeyLost).
+	auth.SecretStoreKeyLost: {"secret_store_unavailable", "The key the stored secrets are sealed under is lost on the server: its file is empty or missing, as a power cut leaves it. Stored secrets cannot be opened and none can be saved. An administrator runs olivares doctor on the server: it names the file, what is lost and the one command that starts over."},
+	// A reverse proxy brought a request of this server's own console (originRefusal).
+	proxyNotTrusted:     {"forbidden", "Add the reverse proxy's network to OLIVARES_LOGIN_TRUSTED_PROXIES (or --login-trusted-proxies) where this server is started, then restart it. The server's log names the proxy's address."},
+	proxyAddressMissing: {"forbidden", "Have the reverse proxy send the address the browser opened: https in X-Forwarded-Proto, and the host, with its port unless that is 443, in Host or X-Forwarded-Host."},
 }
 
 // remedyCaseOf is the key of err's own remedy case for code, or "" when it has none.

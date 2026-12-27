@@ -16,6 +16,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
@@ -34,11 +35,13 @@ func (m *Module) conversationHistory(ctx context.Context, tenant model.TenantID,
 		return "", nil
 	}
 	args := append([]string{"-c", "features.api_key_model_discovery=false"}, NewCodexDriver().LaunchArgs(DriverLaunch{})...)
-	err = m.readStoredConversation(ctx, tenant, rec, args, 15*time.Second,
-		func(ctx context.Context, proc Process) (err error) {
-			line, err = readCodexConversation(ctx, proc, threadID, maxOutputLine)
-			return err
-		})
+	err = m.readStoredConversation(ctx, tenant, rec, func(home ProviderHomeSnapshot) error {
+		return m.withStoredReader(ctx, tenant, rec, home, func(string) []string { return args }, 15*time.Second,
+			func(ctx context.Context, proc Process) (err error) {
+				line, err = readCodexConversation(ctx, proc, threadID, maxOutputLine)
+				return err
+			})
+	})
 	if err != nil {
 		return "", err
 	}
@@ -51,8 +54,8 @@ func (m *Module) conversationHistory(ctx context.Context, tenant model.TenantID,
 // and the tool's text under its message's id, and each tool call with its outcome.
 // It is read from OpenCode's own export, as a handoff reads it. Text OpenCode adds as
 // context (synthetic or ignored), reasoning and attachments are left out, as a handoff
-// leaves them out.
-func (m *Module) openCodeHistory(ctx context.Context, tenant model.TenantID, rec model.Record) (lines []string, err error) {
+// leaves them out. What window sends itself is left out too.
+func (m *Module) openCodeHistory(ctx context.Context, tenant model.TenantID, rec model.Record, window *openCodeWindow) (lines []string, err error) {
 	sid := rec.String(colClaudeSessionID)
 	if sid == "" {
 		return nil, nil
@@ -60,26 +63,25 @@ func (m *Module) openCodeHistory(ctx context.Context, tenant model.TenantID, rec
 	if !claudeSessionIDPattern.MatchString(sid) {
 		return nil, errHistoryUnreadable
 	}
-	err = m.readStoredConversation(ctx, tenant, rec, []string{"--pure", "export", sid}, openCodeExportTimeout,
-		func(ctx context.Context, proc Process) error {
-			export, err := collectStdout(ctx, proc, openCodeExportMax)
-			if err != nil {
-				return err
-			}
-			lines, err = openCodeFrames(sid, export)
+	err = m.readStoredConversation(ctx, tenant, rec, func(home ProviderHomeSnapshot) error {
+		export, err := m.exportOpenCode(ctx, tenant, rec, home, sid)
+		if err != nil {
 			return err
-		})
+		}
+		lines, err = openCodeFrames(sid, export, window)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 	return lines, nil
 }
 
-// readStoredConversation runs read on the tool of the run's profile, run once and
-// offline to read the conversation it stored (withStoredReader), behind the checks
-// every stored conversation passes, and answers in the words the view shows.
+// readStoredConversation runs read, which reads the conversation the tool of the run's
+// profile stored in home (withStoredReader), behind the checks every stored conversation
+// passes, and answers in the words the view shows.
 func (m *Module) readStoredConversation(ctx context.Context, tenant model.TenantID, rec model.Record,
-	args []string, timeout time.Duration, read func(context.Context, Process) error) error {
+	read func(home ProviderHomeSnapshot) error) error {
 	if m.earlierLaunchValuesMayBeUnheld(ctx, tenant, rec) {
 		// Current vault values cannot redact secrets from earlier generations
 		// after rotation, nor expired Git read tokens from earlier launches, nor
@@ -91,8 +93,14 @@ func (m *Module) readStoredConversation(ctx context.Context, tenant model.Tenant
 	if err != nil {
 		return errors.New("stored conversation is unavailable because its provider home is no longer authorized")
 	}
-	err = m.withStoredReader(ctx, tenant, rec, home, args, timeout, read)
+	err = read(home)
+	gate := gateRefusal(err)
 	switch {
+	case errors.Is(gate, store.ErrNotLeader):
+		return fmt.Errorf("the stored conversation is read on the server that leads, and this one is %w", gate)
+	case gate != nil:
+		// This server has not taken over yet: said, and read again later.
+		return gate
 	case errors.Is(err, errStoredReaderVersion):
 		return errors.New("stored conversation tool version is unavailable; install it or clear its version selection")
 	case errors.Is(err, errStoredReaderStart):
@@ -105,6 +113,8 @@ func (m *Module) readStoredConversation(ctx context.Context, tenant model.Tenant
 	case errors.Is(err, errToolHomeBusy):
 		// A session of the tool is starting in this home: said, and read again later.
 		return err
+	case errors.Is(err, errOpenCodeNotFound):
+		return errHistoryMissing
 	case err != nil:
 		return errHistoryUnreadable
 	}
@@ -398,9 +408,15 @@ func storedReaderEnv(home ProviderHomeSnapshot) []EnvVar {
 // confinement a session of that profile gets, with the network closed. read gets
 // the process; the process is stopped afterwards, and the tool stays admitted until
 // the engine has confirmed that the child was reaped. A read that succeeds on a
-// child that could not be stopped still fails, with errStoredReaderStop.
+// child that could not be stopped still fails, with errStoredReaderStop. args builds the
+// command for the release the program is (launchRelease), "" when its commands do not
+// depend on it. The end of this server's turn waits for the child as for a start's (leaderGate).
 func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, rec model.Record, home ProviderHomeSnapshot,
-	args []string, timeout time.Duration, read func(context.Context, Process) error) (err error) {
+	args func(release string) []string, timeout time.Duration, read func(context.Context, Process) error) (err error) {
+	ctx, left, err := m.rt.leads.enter(ctx, "")
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	m.rt.toolMu.RLock()
@@ -408,16 +424,17 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 	defer func() {
 		if releaseAdmission {
 			m.rt.toolMu.RUnlock()
+			left()
 		}
 	}()
 	program, err := m.resolveRunProgram(ctx, tenant, CreateRunParams{ProviderHome: &home, WorkspaceRef: rec.String(colWorkspaceRef), AgentRef: rec.String(colRunAgentRef)})
 	if err != nil {
 		return errStoredReaderVersion
 	}
-	program, _ = toolProgramIdentity(program)
+	program, identity := toolProgramIdentity(program)
 	env := storedReaderEnv(home)
 	policy := m.sessionConfinement("", &home, PresetNone)
-	spec := LaunchSpec{Program: program, Args: args,
+	spec := LaunchSpec{Program: program, Args: args(m.launchRelease(ctx, home.Driver, program, identity, nil)),
 		Dir: home.UserHome, Env: env,
 		Isolation: IsolationNative, WaitDelay: time.Second,
 		// Its answer lists the images a person attached: see LaunchSpec.StripImageData.
@@ -452,6 +469,7 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 				go func() {
 					_, waitErr := proc.Wait()
 					held.release()
+					left()
 					if childWasReaped(waitErr) {
 						m.rt.toolMu.RUnlock()
 					} else {
@@ -548,7 +566,7 @@ func readCodexConversation(ctx context.Context, proc Process, threadID string, l
 }
 
 // openCodeFrames is the export as the session/update frames of openCodeHistory.
-func openCodeFrames(sid string, export []byte) ([]string, error) {
+func openCodeFrames(sid string, export []byte, window *openCodeWindow) ([]string, error) {
 	var conv openCodeExport
 	// A session with no messages exports an empty list; an answer without one is not
 	// an export of this tool, and an empty conversation must not stand for it.
@@ -556,11 +574,15 @@ func openCodeFrames(sid string, export []byte) ([]string, error) {
 		return nil, errOpenCodeExport
 	}
 	var frames []string
+	sent := window.ids()
 	for _, msg := range conv.Messages {
-		if msg.Info.Role != "user" && msg.Info.Role != "assistant" {
+		if msg.Info.Role != "user" && msg.Info.Role != "assistant" || sent[msg.Info.ID] || window.began(msg) {
 			continue
 		}
 		for _, p := range msg.Parts {
+			if sent[p.CallID] {
+				continue
+			}
 			var update any
 			switch {
 			case p.Type == "text" && p.Text != "" && !p.Synthetic && !p.Ignored:
@@ -586,6 +608,55 @@ func openCodeFrames(sid string, export []byte) ([]string, error) {
 		}
 	}
 	return frames, nil
+}
+
+// openCodeWindow is what an attach sends of a live OpenCode session from its ring: the messages
+// and tool calls that its frames name, and every message made since the first of them was read.
+// The person's own words are in no frame, so only their time says that they belong there.
+type openCodeWindow struct {
+	ring  *outputRing
+	start int64 // the first frame the attach sends
+	since time.Time
+}
+
+func newOpenCodeWindow(ring *outputRing, start int64) *openCodeWindow {
+	w := &openCodeWindow{ring: ring, start: start, since: time.Now()}
+	if frames := ring.readFrom(start).frames; len(frames) > 0 && !frames[0].At.IsZero() {
+		w.since = frames[0].At
+	}
+	return w
+}
+
+// ids are the messages and tool calls that the window's frames name by now; none for a nil window.
+func (w *openCodeWindow) ids() map[string]bool {
+	if w == nil {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, f := range w.ring.readFrom(w.start).frames {
+		var frame struct {
+			Params struct {
+				Update struct {
+					MessageID  string `json:"messageId"`
+					ToolCallID string `json:"toolCallId"`
+				} `json:"update"`
+			} `json:"params"`
+		}
+		if !bytes.Contains(f.Data, []byte(`"sessionUpdate"`)) || json.Unmarshal(f.Data, &frame) != nil {
+			continue
+		}
+		for _, id := range []string{frame.Params.Update.MessageID, frame.Params.Update.ToolCallID} {
+			if id != "" {
+				ids[id] = true
+			}
+		}
+	}
+	return ids
+}
+
+// began reports whether msg was made since the window's first frame.
+func (w *openCodeWindow) began(msg openCodeMessage) bool {
+	return w != nil && msg.Info.Time.Created >= w.since.UnixMilli()
 }
 
 type acpChunkUpdate struct {

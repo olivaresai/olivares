@@ -39,6 +39,8 @@ func TestHasGeoPrefixCoverage(t *testing.T) {
 	}{
 		{"us.anthropic.claude-opus-4-8", true},
 		{"eu.amazon.nova-pro-v1:0", true},
+		{"jp.anthropic.claude-sonnet-5-5", true},
+		{"au.anthropic.claude-sonnet-5-5", true},
 		{"apac.meta.llama3-70b", true},
 		{"global.cohere.command-r", true},
 		{"us-gov.anthropic.claude-3-5", true},

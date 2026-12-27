@@ -5,14 +5,12 @@
 package agenttoolsapi
 
 import (
-	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
-	"net"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -106,8 +104,11 @@ func writeAntigravitySignInSettings(configDir, method, project, location string)
 }
 
 // inspectAntigravityHome checks <configDir>/antigravity-acp/settings.json and
-// acp_token.json via os.OpenRoot without spawning agy_acp_server.par.
-func inspectAntigravityHome(out SignInStatus, configDir string) (SignInStatus, error) {
+// acp_token.json via os.OpenRoot without spawning agy_acp_server.par. Vertex AI has no token
+// file: it is signed in when the account has Google Cloud credentials, and Reason says what is
+// wrong with them otherwise. Google is not asked here (checkAntigravityVertex). namedHome is
+// antigravityNamedHome's answer.
+func inspectAntigravityHome(out SignInStatus, configDir, namedHome string) (SignInStatus, error) {
 	root, err := os.OpenRoot(configDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -117,35 +118,19 @@ func inspectAntigravityHome(out SignInStatus, configDir string) (SignInStatus, e
 	}
 	defer root.Close()
 
-	authType := ""
-	gcpProject := ""
-	gcpLocation := ""
-	if rawSettings, err := readAntigravityFile(root, filepath.Join("antigravity-acp", "settings.json")); err == nil {
-		var cfg struct {
-			Auth struct {
-				Type string `json:"type"`
-			} `json:"auth"`
-			GCP struct {
-				Project  string `json:"project"`
-				Location string `json:"location"`
-			} `json:"gcp"`
-		}
-		if json.Unmarshal(rawSettings, &cfg) != nil {
-			return out, errSignInStatus
-		}
-		authType = strings.TrimSpace(cfg.Auth.Type)
-		gcpProject = strings.TrimSpace(cfg.GCP.Project)
-		gcpLocation = strings.TrimSpace(cfg.GCP.Location)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return out, errSignInStatus
+	settings, err := readAntigravitySettings(root)
+	if err != nil {
+		return out, err
 	}
-
-	if authType == "agent-platform" {
-		if antigravityGCPProjectPattern.MatchString(gcpProject) {
-			if _, locErr := driverfacts.VertexEndpointForLocation(gcpLocation); locErr == nil {
-				out.SignedIn = true
-				out.Method = "Vertex AI (Agent Platform)"
-				return out, nil
+	if settings.authType == antigravityCloudMethod {
+		if settings.cloudProject() {
+			switch _, err := readGoogleCredentials(configDir, namedHome); {
+			case err == nil:
+				out.SignedIn, out.Method = true, antigravityVertexMethod
+			case errors.Is(err, fs.ErrNotExist):
+				out.Reason = antigravityVertexNoFile
+			default:
+				out.Reason = antigravityVertexBad + err.Error() + "."
 			}
 		}
 		return out, nil
@@ -162,13 +147,53 @@ func inspectAntigravityHome(out SignInStatus, configDir string) (SignInStatus, e
 		return out, nil
 	}
 	out.SignedIn = true
-	switch authType {
+	switch settings.authType {
 	case "oauth-business":
 		out.Method = "Gemini Enterprise"
 	default:
 		out.Method = "Google account"
 	}
 	return out, nil
+}
+
+// antigravityCloudMethod is the sign-in method of Antigravity on a cloud project (Vertex AI).
+const antigravityCloudMethod = "agent-platform"
+
+// antigravitySettings is what Antigravity's settings say of its sign-in: the method and, for a
+// cloud project, which one and where. They hold no login.
+type antigravitySettings struct{ authType, project, location string }
+
+// readAntigravitySettings reads antigravity-acp/settings.json; without the file nothing is set.
+func readAntigravitySettings(root *os.Root) (antigravitySettings, error) {
+	raw, err := readAntigravityFile(root, filepath.Join("antigravity-acp", "settings.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return antigravitySettings{}, nil
+	}
+	if err != nil {
+		return antigravitySettings{}, errSignInStatus
+	}
+	var cfg struct {
+		Auth struct {
+			Type string `json:"type"`
+		} `json:"auth"`
+		GCP struct {
+			Project  string `json:"project"`
+			Location string `json:"location"`
+		} `json:"gcp"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return antigravitySettings{}, errSignInStatus
+	}
+	return antigravitySettings{strings.TrimSpace(cfg.Auth.Type), strings.TrimSpace(cfg.GCP.Project), strings.TrimSpace(cfg.GCP.Location)}, nil
+}
+
+// cloudProject reports a sign-in with a cloud project that is one, in a region that is one.
+func (s antigravitySettings) cloudProject() bool {
+	if s.authType != antigravityCloudMethod || !antigravityGCPProjectPattern.MatchString(s.project) {
+		return false
+	}
+	_, err := driverfacts.VertexEndpointForLocation(s.location)
+	return err == nil
 }
 
 func readAntigravityFile(root *os.Root, rel string) ([]byte, error) {
@@ -349,7 +374,7 @@ func (m *Module) antigravitySignInResponse(s *SignIn, line string) bool {
 		failFlow("Antigravity wrote an unreadable credential file. Start the sign-in again.")
 		return true
 	}
-	status, err := inspectAntigravityHome(SignInStatus{}, s.configDir)
+	status, err := inspectAntigravityHome(SignInStatus{}, s.configDir, s.agyNamedHome)
 	if err != nil || !status.SignedIn {
 		failFlow("")
 		return true
@@ -426,74 +451,14 @@ func parseAntigravityCallbackInput(raw string, pinnedPort int, pinnedPath, expec
 	return gotCode, nil
 }
 
-// deliverPinnedLoopbackCallback performs a single SSRF-proof HTTP GET strictly to
-// the pinned loopback listener (<127.0.0.1|[::1]>:<pinnedPort><pinnedPath>),
-// never resolving DNS and refusing redirects and proxies.
-func deliverPinnedLoopbackCallback(ctx context.Context, pinnedHost string, pinnedPort int, pinnedPath, code, state string) error {
-	if pinnedPort < 1024 || pinnedPort > 65535 {
-		return errors.New("invalid callback port")
+// withoutCallbackURL returns the cause inside an error of net/http or net/url. The text of those
+// errors repeats the request URL, and the URL of a callback holds the authorization code and the state.
+func withoutCallbackURL(err error) error {
+	var withURL *url.Error
+	if errors.As(err, &withURL) {
+		return withURL.Err
 	}
-	if pinnedPath == "" {
-		pinnedPath = "/"
-	}
-	portStr := strconv.Itoa(pinnedPort)
-	type dialTarget struct {
-		network, addr, urlHost string
-	}
-	var targets []dialTarget
-	switch pinnedHost {
-	case "::1":
-		targets = []dialTarget{{"tcp6", net.JoinHostPort("::1", portStr), "[::1]:" + portStr}}
-	case "localhost":
-		targets = []dialTarget{
-			{"tcp4", net.JoinHostPort("127.0.0.1", portStr), "localhost:" + portStr},
-			{"tcp6", net.JoinHostPort("::1", portStr), "localhost:" + portStr},
-		}
-	default:
-		targets = []dialTarget{{"tcp4", net.JoinHostPort("127.0.0.1", portStr), "127.0.0.1:" + portStr}}
-	}
-	dialer := &net.Dialer{Timeout: 3 * time.Second}
-	tr := &http.Transport{
-		Proxy:             nil,
-		DisableKeepAlives: true,
-		DialContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
-			var lastErr error
-			for _, t := range targets {
-				c, err := dialer.DialContext(dctx, t.network, t.addr)
-				if err == nil {
-					return c, nil
-				}
-				lastErr = err
-			}
-			return nil, lastErr
-		},
-	}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{
-		Timeout:   5 * time.Second,
-		Transport: tr,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("loopback callback redirect refused")
-		},
-	}
-	vals := url.Values{}
-	vals.Set("code", code)
-	vals.Set("state", state)
-	targetURL := fmt.Sprintf("http://%s%s?%s", targets[0].urlHost, pinnedPath, vals.Encode())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	_ = resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("callback status %d", resp.StatusCode)
-	}
-	return nil
+	return err
 }
 
 func (m *Module) submitAntigravityCode(w http.ResponseWriter, r *http.Request, id model.ID, owner, pasted string) {
@@ -505,7 +470,7 @@ func (m *Module) submitAntigravityCode(w http.ResponseWriter, r *http.Request, i
 		fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
 		return
 	}
-	if s.State != signInNeedCode || s.agyCallbackUsed {
+	if s.State != signInNeedCode || s.agyCallbackUsed || s.agyCallbackInFlight {
 		m.mu.Unlock()
 		fail(w, 409, "not_waiting", "This sign-in is not waiting for a redirect URL.")
 		return
@@ -530,17 +495,40 @@ func (m *Module) submitAntigravityCode(w http.ResponseWriter, r *http.Request, i
 		fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
 		return
 	}
-	if s.State != signInNeedCode || s.agyCallbackUsed {
+	if s.State != signInNeedCode || s.agyCallbackUsed || s.agyCallbackInFlight {
 		m.mu.Unlock()
 		fail(w, 409, "not_waiting", "This sign-in callback has already been submitted.")
 		return
 	}
-	s.agyCallbackUsed = true
+	s.agyCallbackInFlight = true
 	s.State, s.Message = signInChecking, ""
+	childOwner := s.childOwner
 	m.mu.Unlock()
 
-	if err := deliverPinnedLoopbackCallback(r.Context(), pinnedHost, pinnedPort, pinnedPath, authCode, expectedState); err != nil {
-		m.finishSignIn(id, signInFailed, "Antigravity did not accept the sign-in callback on this node. Start the sign-in again.")
+	accepted, err := deliverOwnedLoopbackCallback(r.Context(), childOwner, pinnedHost, pinnedPort, pinnedPath, authCode, expectedState)
+
+	m.mu.Lock()
+	if cur, still := m.signIns[id]; still && cur == s {
+		// The tool is ended as soon as it reports that it signed in, and its answer to the
+		// callback can be lost with it. The callback did its work all the same.
+		accepted = accepted || cur.State == signInDone
+		cur.agyCallbackInFlight = false
+		if accepted {
+			cur.agyCallbackUsed = true
+		} else if cur.State == signInChecking {
+			cur.State = signInNeedCode
+		}
+	}
+	m.mu.Unlock()
+
+	if !accepted {
+		if errors.Is(err, errSignInCallbackListenerMissing) || errors.Is(err, errSignInCallbackListenerMismatch) {
+			fail(w, 409, "callback_not_ready", "The sign-in process is not listening for the callback on this node. Wait a moment and try again, or start the sign-in again.")
+			return
+		}
+		slog.Warn("antigravity sign-in callback delivery failed", "sign_in_id", id.String(), "err", err)
+		fail(w, 502, "callback_failed", "The sign-in process did not accept the callback on this node. Try again, or start the sign-in again.")
+		return
 	}
 	write(w, 202, m.waitForOutcome(r.Context(), id, 20*time.Second))
 }
@@ -556,10 +544,17 @@ var antigravityProbeModels = []ProviderModel{
 	{ID: "gemini-3.8-flash", Name: "Gemini 3.8 Flash"},
 }
 
+func (p *prober) antigravityNamedHome() string {
+	if p.own {
+		return ""
+	}
+	return antigravityNamedHome("antigravity", p.snap.Instance, envValue(p.env, "HOME"))
+}
+
 func (p *prober) antigravity() error {
 	p.sources = append(p.sources, "antigravity-acp/settings.json")
 	p.snap.Version = p.installedVersion("antigravity")
-	st, err := inspectAntigravityHome(SignInStatus{}, p.cfgDir)
+	st, err := inspectAntigravityHome(SignInStatus{}, p.cfgDir, p.antigravityNamedHome())
 	if err != nil {
 		return err
 	}
@@ -570,8 +565,8 @@ func (p *prober) antigravity() error {
 	p.snap.State, p.snap.AuthMethod = stateReady, st.Method
 	p.snap.Models = append(p.snap.Models, antigravityProbeModels...)
 	p.applyQuotaTelemetry("antigravity")
-	if st.Method == "Vertex AI (Agent Platform)" {
-		p.note("Vertex AI project and region configured in settings.json; Google Cloud Application Default Credentials are verified when a session starts.")
+	if st.Method == antigravityVertexMethod {
+		p.note("Vertex AI: this account has Google Cloud credentials. The sign-in asks Google about them; this read does not.")
 	} else {
 		p.note("Antigravity sign-in inspected from local file credentials without unpacking the archive.")
 	}

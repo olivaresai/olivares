@@ -22,6 +22,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -110,7 +111,17 @@ type profileCatalogEntry struct {
 type profileCatalogCache struct {
 	mu      sync.Mutex
 	entries map[string]profileCatalogEntry
-	pending map[string]chan struct{}
+	pending map[string]*catalogFlight
+}
+
+// catalogFlight is one read of a profile's list that is running. Everyone who asks meanwhile
+// waits for done. Set before done closes: failed, the answer of a read the tool or provider
+// failed, and refused, why no tool was asked while this server does not lead or has not taken
+// over yet. They answer the same instead of each asking again in turn.
+type catalogFlight struct {
+	done    chan struct{}
+	failed  *ProfileModelCatalog
+	refused error
 }
 
 func validateCatalogModel(md CatalogModel) error {
@@ -156,6 +167,7 @@ func (m *Module) profileCatalogContext(ctx context.Context, tenant model.TenantI
 			names = append(names,
 				filepath.Join("antigravity-acp", "settings.json"),
 				filepath.Join("antigravity-acp", "acp_token.json"),
+				filepath.FromSlash(driverfacts.AntigravityGoogleCredentialsFile),
 			)
 		}
 		for _, name := range names {
@@ -172,10 +184,11 @@ func (m *Module) profileCatalogContext(ctx context.Context, tenant model.TenantI
 
 // ProfileModelCatalog discovers without inference. Concurrent reads of the same
 // profile coalesce; other profiles remain independent. Failures are explicit and
-// never publish stale models or raw vendor error text. A list past its lifetime
-// still answers at once while the same login stays in place: the tool is asked
-// again behind the answer, so a page does not wait for a cold start, and a failed
-// read behind it drops the list so the next read says so.
+// never publish stale models or raw vendor error text, and answer everyone who
+// waited for that read. A list past its lifetime still answers at once while the
+// same login stays in place: the tool is asked again behind the answer, so a page
+// does not wait for a cold start, and a failed read behind it drops the list so
+// the next read says so.
 func (m *Module) ProfileModelCatalog(ctx context.Context, tenant model.TenantID, ref string, refresh bool) (ProfileModelCatalog, error) {
 	return m.profileModelCatalogWithReach(ctx, tenant, ref, refresh, nil)
 }
@@ -195,7 +208,7 @@ func (m *Module) profileModelCatalogWithReach(ctx context.Context, tenant model.
 				c.mu.Unlock()
 				return result, nil
 			}
-			done := c.start(key)
+			flight := c.start(key)
 			c.mu.Unlock()
 			go func() {
 				// Outside the request's own recovery: a panic here would end the engine.
@@ -204,24 +217,24 @@ func (m *Module) profileModelCatalogWithReach(ctx context.Context, tenant model.
 						m.log.Error("sessions: model catalog refresh panicked", "profile_ref", ref, "panic", p, "stack", string(debug.Stack()))
 					}
 				}()
-				_, _ = m.readProfileCatalog(notAStartsOwnRead(context.WithoutCancel(ctx)), tenant, ref, prof, home, rec, revision, done, reachFor)
+				_, _ = m.readProfileCatalog(notAStartsOwnRead(context.WithoutCancel(ctx)), tenant, ref, prof, home, rec, revision, flight, reachFor)
 			}()
 			return result, nil
 		}
-		if _, forStart := ctx.Value(startReadKey{}).(startRead); forStart {
-			// A start's own read may wait its turn for the home as long as a start may
-			// (startsOwnRead): it reads apart from the flight other readers share, so none of
-			// them waits with it, and it publishes what it reads as any read does.
-			c.init()
-			c.mu.Unlock()
-			return m.readProfileCatalog(ctx, tenant, ref, prof, home, rec, revision, nil, reachFor)
-		}
+		// A start's own read (startsOwnRead) shares the flight too: only Claude Code's starts
+		// make one, and no read of its home waits for a turn, so nobody waits long for another.
 		if pending := c.pending[key]; pending != nil {
 			c.mu.Unlock()
 			select {
 			case <-ctx.Done():
 				return ProfileModelCatalog{}, ctx.Err()
-			case <-pending:
+			case <-pending.done:
+			}
+			if pending.failed != nil {
+				return cloneProfileCatalog(*pending.failed), nil
+			}
+			if pending.refused != nil {
+				return ProfileModelCatalog{}, pending.refused
 			}
 			refresh = false // a concurrent refresh satisfies this request
 			continue
@@ -229,9 +242,9 @@ func (m *Module) profileModelCatalogWithReach(ctx context.Context, tenant model.
 		// A canceled refresh must not satisfy its waiting callers with an older
 		// cached answer. Only this flight's publication can refill the entry.
 		delete(c.entries, key)
-		done := c.start(key)
+		flight := c.start(key)
 		c.mu.Unlock()
-		return m.readProfileCatalog(ctx, tenant, ref, prof, home, rec, revision, done, reachFor)
+		return m.readProfileCatalog(ctx, tenant, ref, prof, home, rec, revision, flight, reachFor)
 	}
 }
 
@@ -239,33 +252,29 @@ func (m *Module) profileModelCatalogWithReach(ctx context.Context, tenant model.
 func (c *profileCatalogCache) init() {
 	if c.entries == nil {
 		c.entries = make(map[string]profileCatalogEntry)
-		c.pending = make(map[string]chan struct{})
+		c.pending = make(map[string]*catalogFlight)
 	}
 }
 
 // start registers the read of key in flight; the caller holds c.mu.
-func (c *profileCatalogCache) start(key string) chan struct{} {
+func (c *profileCatalogCache) start(key string) *catalogFlight {
 	c.init()
-	done := make(chan struct{})
-	c.pending[key] = done
-	return done
+	f := &catalogFlight{done: make(chan struct{})}
+	c.pending[key] = f
+	return f
 }
 
 // readProfileCatalog asks the tool or provider once, then publishes the result and ends
-// the flight that start registered (none when done is nil: a start's own read). A result
-// that is not kept (a failed read, a changed profile, a canceled caller) also removes the
-// entry it was to replace.
-func (m *Module) readProfileCatalog(ctx context.Context, tenant model.TenantID, ref string, prof ProviderProfile, home ProviderHomeSnapshot, rec ProviderRecord, revision string, done chan struct{}, reachFor func(context.Context, ProviderRecord) ProviderReach) (ProfileModelCatalog, error) {
+// the flight that start registered. A result that is not kept (a failed read, a changed
+// profile, a canceled caller) also removes the entry it was to replace.
+func (m *Module) readProfileCatalog(ctx context.Context, tenant model.TenantID, ref string, prof ProviderProfile, home ProviderHomeSnapshot, rec ProviderRecord, revision string, flight *catalogFlight, reachFor func(context.Context, ProviderRecord) ProviderReach) (ProfileModelCatalog, error) {
 	key := tenant.String() + "/" + ref
 	c := &m.profileCatalogs
 	// Release the flight on every exit, including a panic recovered upstream.
 	defer func() {
-		if done == nil {
-			return
-		}
 		c.mu.Lock()
 		delete(c.pending, key)
-		close(done)
+		close(flight.done)
 		c.mu.Unlock()
 	}()
 	var err error
@@ -345,10 +354,12 @@ func (m *Module) readProfileCatalog(ctx context.Context, tenant model.TenantID, 
 		checkErr = ctx.Err()
 	}
 	var ended *startReadEndedErr
-	if errors.As(err, &ended) || IsToolHomeBusy(err) {
+	notAsked := IsToolHomeBusy(err) || gateRefusal(err) != nil
+	if errors.As(err, &ended) || notAsked {
 		// A start's own read that ended without its turn: the start answers as it would
 		// have in the queue. A read refused for a busy home is that refusal (503 with
-		// Retry-After), not a list that failed: the home is free again in a moment.
+		// Retry-After), not a list that failed: the home is free again in a moment. So is one
+		// refused because this server does not lead or has not taken over yet.
 		checkErr = err
 	}
 	c.mu.Lock()
@@ -362,11 +373,19 @@ func (m *Module) readProfileCatalog(ctx context.Context, tenant model.TenantID, 
 			}
 		}
 		c.entries[key] = profileCatalogEntry{revision: revision, expires: m.now().Add(profileModelCatalogTTL), result: cloneProfileCatalog(out)}
-	} else if !errors.Is(err, errToolHomeBusy) {
+	} else if !notAsked {
 		delete(c.entries, key)
 	}
-	// A read refused because a session's start keeps the home busy leaves the last answer
-	// where the cache has one: the next read serves it and asks the tool again.
+	// A read whose tool was not asked leaves the last answer where the cache has one: the next
+	// read serves it and asks the tool again.
+	if checkErr == nil && out.State == "failed" {
+		failed := cloneProfileCatalog(out)
+		flight.failed = &failed
+	}
+	// Whoever asked first may have gone before the wait was over: then the others ask again.
+	if gateRefusal(err) != nil && ctx.Err() == nil {
+		flight.refused = err
+	}
 	c.mu.Unlock()
 	return out, checkErr
 }
@@ -481,19 +500,20 @@ func (m *Module) handleProfileModelCatalog(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	ref := chi.URLParam(r, "ref")
-	if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
+	ctx, err := m.readableProfile(r.Context(), mc, ref)
+	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
-	out, err := m.profileModelCatalogWithReach(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc.Tenant, ref, q.Get("refresh") == "true", func(askCtx context.Context, rec ProviderRecord) ProviderReach {
+	out, err := m.profileModelCatalogWithReach(withHomeReader(ctx, mc.Tenant, mc.Principal.Actor()), mc.Tenant, ref, q.Get("refresh") == "true", func(askCtx context.Context, rec ProviderRecord) ProviderReach {
 		return m.providerReachFor(askCtx, mc, rec)
 	})
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
-	m.markWithheldModels(r.Context(), mc.Tenant, mc.Principal, &out)
-	prof, err := m.GetProfile(r.Context(), mc.Tenant, ref)
+	m.markWithheldModels(ctx, mc.Tenant, mc.Principal, &out)
+	prof, err := m.GetProfile(ctx, mc.Tenant, ref)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return

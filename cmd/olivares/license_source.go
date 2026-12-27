@@ -173,7 +173,7 @@ func formatLicenseReadError(sourceLabel, path, dataDir string, err error) error 
 	ownerDesc, permStr := inspectFileOwner(path)
 	acctSpec := accountSpecForDir(dataDir)
 	return fmt.Errorf("%s (%s, mode %s; this process runs as uid %d): %w. Repair with: sudo chown %s %s && sudo systemctl reset-failed olivares && sudo systemctl restart olivares",
-		prefix, ownerDesc, permStr, os.Geteuid(), err, acctSpec, path)
+		prefix, ownerDesc, permStr, os.Geteuid(), err, acctSpec, shellQuote(path))
 }
 
 // licenseOverridePresent reports whether a license source OUTRANKING the data-dir

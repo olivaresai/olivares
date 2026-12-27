@@ -278,6 +278,61 @@ func TestMembersGrantCarriesTheTenantInBodyAndHeader(t *testing.T) {
 	}
 }
 
+// Changing the membership of a person whose role is above the caller's is refused by the engine:
+// the command says so with the engine's reason and its next step, exits 3, and its help says it.
+func TestMembersGrantSaysTheRoleCeilingRefusal(t *testing.T) {
+	prepareBootstrapCLITest(t)
+	srv := newCountingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"role_ceiling","message":"auth: the engine's reason","remedy":"The engine's next step.","remedy_key":"role_ceiling_person_above"}}`))
+	})
+	_, _, err := execRoot(t, "members", "grant", "--server", srv.URL, "--token", "olvk_su",
+		"--tenant", "t_acme", "--user", "usr-1", "--role", "viewer", "--workspace", "ws-1")
+	if exitcode.From(err) != exitcode.Auth {
+		t.Fatalf("members grant: err=%v (exit %d), want exit %d", err, exitcode.From(err), exitcode.Auth)
+	}
+	for _, want := range []string{"the engine's reason", "The engine's next step."} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("members grant says %q, want it to say %q", err, want)
+		}
+	}
+	help, _, herr := execRoot(t, "members", "grant", "--help")
+	if want := "nor change the membership of a person whose role, their own or a group's, is above it (exit 3)."; herr != nil ||
+		!strings.Contains(strings.Join(strings.Fields(help), " "), want) {
+		t.Errorf("members grant --help does not say %q (err=%v)", want, herr)
+	}
+}
+
+// The engine answers 202 when the account is not a member and its holder must consent.
+// The command says that nothing was written, and who can add back a person the tenant
+// removed: that person can no longer sign in to consent.
+func TestMembersGrantSaysWhoCanAddBackARemovedAccount(t *testing.T) {
+	prepareBootstrapCLITest(t)
+	srv := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != membershipsPath {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "consent_required"})
+	})
+
+	out, _, err := execRoot(t, "members", "grant", "--server", srv.URL, "--token", "olvk_admin",
+		"--tenant", "t_acme", "--user", "usr-1", "--role", "viewer")
+	if err != nil {
+		t.Fatalf("members grant: %v", err)
+	}
+	for _, want := range []string{
+		"not granted: usr-1", "nothing was written",
+		"its holder can no longer sign in, a superadmin can add it back",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the answer does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestAuthBootstrapRedeemsTheSetupTokenWithNoBearerAtAll(t *testing.T) {
 	prepareBootstrapCLITest(t)
 	var body map[string]any

@@ -64,6 +64,47 @@ func TestAccessEdgeUpsertMerge(t *testing.T) {
 	}
 }
 
+// An observation can arrive after a later one was stored. The edge keeps the earliest first
+// sighting and the latest last one, whichever way round the two are written.
+func TestAccessEdgeUpsertKeepsTheWholeWindow(t *testing.T) {
+	testAccessEdgeWindow(t, openInitializedSQLiteTest(t, initializedSQLiteCore), "window")
+}
+
+func TestAccessEdgeUpsertKeepsTheWholeWindowPostgres(t *testing.T) {
+	st, _ := openAccessEvidencePG(t)
+	testAccessEdgeWindow(t, st, "window-"+uniqueSuffix())
+}
+
+func testAccessEdgeWindow(t *testing.T, st store.Store, slug string) {
+	ctx := context.Background()
+	tenant := provisionTenant(t, st, slug)
+	day := func(n int) model.Timestamp {
+		return model.NewTimestamp(time.Date(2026, 12, n, 9, 0, 0, 0, time.UTC))
+	}
+	for _, order := range [][2][2]int{{{1, 4}, {2, 3}}, {{2, 3}, {1, 4}}, {{1, 2}, {3, 4}}, {{3, 4}, {1, 2}}} {
+		edge := model.AccessEdge{
+			OriginKind: "session", OriginID: model.NewID(), ResourceID: model.NewID(),
+			Mode: sdkmodel.ModeRead, SignalSource: sdkmodel.SignalOTEL,
+			Confidence: sdkmodel.ConfidenceAttributed, Observed: true,
+		}
+		var got model.AccessEdge
+		if err := st.Mutate(ctx, tenant, func(sc store.Scope) (err error) {
+			for _, seen := range order {
+				edge.FirstSeen, edge.LastSeen = day(seen[0]), day(seen[1])
+				if got, err = sc.AccessEdges().Upsert(ctx, edge); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("%v: %v", order, err)
+		}
+		if got.FirstSeen != day(1) || got.LastSeen != day(4) || got.OccurrenceCount != 2 {
+			t.Errorf("%v: seen %d times from %s to %s, want 2 from %s to %s", order, got.OccurrenceCount, got.FirstSeen, got.LastSeen, day(1), day(4))
+		}
+	}
+}
+
 func TestAccessEdgeDrift(t *testing.T) {
 	ctx := context.Background()
 	st := openInitializedSQLiteTest(t, initializedSQLiteCore)

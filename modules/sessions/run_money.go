@@ -28,7 +28,7 @@ import (
 // read (permAccountRead: a viewer, an editor, an administrator, an owner).
 // A member holds no provider account and works in a portal that shows no money: without the
 // money permission, no answer of theirs carries a cost
-// field, their own sessions included.
+// field, their own sessions and their own usage (GET /usage, in tokens) included.
 const permSpendRead auth.Permission = "finops:spend:read"
 
 // moneyRoutes mounts the routes that can answer with what sessions cost: the live and
@@ -193,6 +193,7 @@ func writeJSON(w http.ResponseWriter, status int, v any, mediaType ...string) {
 		if err != nil {
 			// A value that cannot be filtered is answered as an internal error, never
 			// with its cost.
+			api.LogRequestFailed(api.RequestContext(w), err)
 			api.WriteJSON(w, http.StatusInternalServerError, errorBody("internal error"))
 			return
 		}

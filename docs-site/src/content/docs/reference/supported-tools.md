@@ -1,61 +1,84 @@
 ---
 title: Supported tools and integration depth
-description: What each tool can do in Olivares AI, its limits, and recipes for parallel work and review before shipping.
+description: What each AI tool can do in Olivares AI, the accounts and keys that it accepts, and two recipes for several tools on one task.
 ---
 
-Choose a tool by the integration you need. Being visible in inventory does not
-mean a tool has a managed conversation. These tables describe the Olivares AI adapters
-across editions (each column below notes where a capability is in Olivares AI Community
-or Olivares AI Engineer); an installed release may predate a listed adapter.
-Start with [Your first hour](/how-to/first-hour/), then
-[operate a provider session](/how-to/operate-provider-sessions/).
+Olivares AI runs twelve AI tools. Each one is its maker's own program, without
+changes. This page compares what you can do with each tool in a session, and
+which accounts and keys it accepts. For a first session, see
+[Your first hour](/how-to/first-hour/).
 
-## Managed conversations
+## What each tool can do
 
-**Yes** means an Olivares AI adapter exists; the tool must still be installed,
-signed in or bound to a provider, and ready on the engine host.
-**Hooks** means Olivares AI tool-call policy hooks inside the tool.
-**Approvals** means the managed driver can pause a tool call for a decision;
-it does not mean every action under every permission preset asks permission.
-**MCP** means delivery of the governed Olivares AI **session MCP server**
-(Community), subject to its grants and, for ACP tools, advertised HTTP MCP
-support; **administrator-managed MCP servers** are in **Engineer**.
-**Skills** (**Engineer**) means delivery of pinned catalog skills into the
-tool's discovery folder for a new conversation. Delivery requires native
-filesystem confinement; container launches cannot receive assigned skills. It
-does not promise execution of a skill.
-**Account usage windows** means your own accounts' 5-hour and weekly limit
-windows are shown in **Community**; the full **Usage page**, quotas, and
-shared-account limits are in **Engineer**.
+With each of these tools you write from the console or the command line, and you
+see what it changes. Each one can ask you before it acts. The
+[permission of the session](/reference/permission-modes/) decides when it asks.
 
-| Tool (`--tool`) | Depth | Managed session | Hooks | Approvals | MCP | Skills | Resume | Conversation handoff | Account usage windows |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code (`claude`) | Native stream + hooks | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes, when reported |
-| Codex (`codex`) | Native app-server | Yes | No | Yes | Yes | Yes | Yes | Yes | Yes, when reported |
-| Grok Build (`grok`) | ACP | Yes | No | Yes | Yes | Yes | Negotiated | No | No |
-| OpenCode (`opencode`) | ACP | Yes | No | Yes | Yes | Yes | Negotiated | Yes | No |
-| Cursor CLI (`cursor`) | ACP | Yes | No | Yes | No | No | Negotiated | No | No |
-| Antigravity (`antigravity`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | Yes | Negotiated | No | No |
-| Mistral Vibe (`mistral-vibe`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | No | No | Negotiated | No | No |
-| Muse Code (`muse-code`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
-| Qwen Code (`qwen-code`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
-| Kimi Code (`kimi-code`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
-| GLM Agent (`glm-agent`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
-| GitHub Copilot (`github-copilot`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
+| Tool (`--tool`) | Olivares AI tools | Skills | Hand over | Account limits |
+| --- | --- | --- | --- | --- |
+| Claude Code (`claude`) | Yes | Yes | Yes | Yes |
+| Antigravity (`antigravity`) | Yes | Yes | No | When reported |
+| OpenCode (`opencode`) | Yes | Yes | Yes | No |
+| Kimi Code (`kimi-code`) | Yes | No | No | No |
+| Codex (`codex`) | Yes | Yes | Yes | Yes |
+| Grok Build (`grok`) | Yes | Yes | No | When reported |
+| Qwen Code (`qwen-code`) | Yes | Yes | No | No |
+| Mistral Vibe (`mistral-vibe`) | Yes | No | No | No |
+| Cursor CLI (`cursor`) | No | No | No | When reported |
+| Muse Code (`muse-code`) | Yes | No | No | No |
+| GLM Agent (`glm-agent`) | Yes | No | No | No |
+| GitHub Copilot (`github-copilot`) | Yes | No | No | No |
 
-Qwen Code, Kimi Code, GLM Agent and GitHub Copilot are npm packages in the ACP Registry: they run on the host's Node.js, in the range each package declares in its package.json (`engines`); a Node.js outside it is refused with that range. Muse Code, Antigravity and Mistral Vibe are programs of their own. Qwen Code, Mistral Vibe, Kimi Code and GLM Agent can run on a provider bound in Olivares AI (**Tools → API keys**): Qwen Code on an OpenAI key, an OpenAI-compatible endpoint or a local model (Ollama); Mistral Vibe on a Mistral or OpenAI-compatible key; Kimi Code on a Kimi Code, Anthropic or OpenAI-compatible key; GLM Agent on a Z.ai, OpenAI-compatible or Anthropic-compatible key. GitHub Copilot signs in through Olivares AI with a device code from github.com. Muse Code runs only on the login its profile's home already holds: signing it in through Olivares AI is not in this build yet. Without a bound provider, a sign-in through Olivares AI or a login in the home, Muse Code, Qwen Code, Mistral Vibe, Kimi Code and GitHub Copilot refuse to open a session and ask for a sign-in. GLM Agent opens a session without one: its key is then the one `glm-acp-agent --setup` stores in that home.
+- **Olivares AI tools.** The session can use the MCP tools of Olivares AI: it can
+  read, start and message your other sessions, watch a pull request and ask you for
+  a secret. It gets no more rights than you have. It waits for your approval before it
+  starts a session in another folder, or reads, interrupts or stops one that it did not
+  start. Cursor CLI does not receive them.
+  MCP servers that an administrator manages for all sessions are in Olivares AI
+  Engineer.
+- **Skills** are in Olivares AI Engineer. The skills that you assign reach the tool
+  when a new conversation starts on the server itself, not in a container.
+- **Hand over.** You can continue a conversation of this tool in a new session of any
+  tool: `olivares session handoff <session> --account <account>`. The new session gets
+  a summary and the transcript. You can read and edit the summary first.
+- **Account limits.** Olivares AI shows how much you have used of the limits of your
+  account, such as the 5-hour and weekly limits of Claude Code and Codex. A limit that
+  the tool does not report is shown as not reported, never as zero.
 
-ACP is the Agent Client Protocol. Resume uses the tool's advertised resume/load
-capability; a tool without the required capability refuses instead of silently
-starting a new conversation. Claude Code and Codex use their native session/thread
-identifiers. A handoff exports the stored conversation as context for a new session;
-it does not transfer the original tool's private reasoning or credentials.
-The source conversation must be available in the authorized tool home.
+You can stop a session and continue it later if the installed version of the tool
+can load a conversation. If it cannot, Olivares AI says so. It never starts an
+empty conversation in its place.
 
-Usage windows are account limits, separate from per-session token and cost
-observations. A missing value is unknown, never zero. Cursor skills delivery is
-unsupported because the CLI's discovery contract and login home cannot be safely
-combined by the current adapter. Cursor also has no governed session MCP delivery.
+Claude Code and Codex connect through their own protocols, and Claude Code also
+asks Olivares AI through its hooks. The other tools use the Agent Client Protocol
+(ACP).
+
+## Accounts and keys
+
+A session runs on your own account of the tool, or on a key or a local model that
+is saved in **Tools > API keys**. Sign in to a tool in **Tools > AI tools**, or with
+`olivares tool login <tool>`.
+
+| Tool | Your own account | A key, or a local model |
+| --- | --- | --- |
+| Claude Code | Claude | Anthropic |
+| Antigravity | Google, Gemini Enterprise or Vertex AI | Gemini API |
+| OpenCode | OpenCode (Zen, Go or the free models) or ChatGPT | Anthropic, OpenAI, xAI, OpenRouter, DeepSeek, Mistral, Moonshot, Z.ai, Ollama or a local server with an OpenAI-compatible API |
+| Kimi Code | Kimi | Kimi Code, Anthropic or OpenAI-compatible |
+| Codex | ChatGPT | OpenAI, OpenAI-compatible or Ollama |
+| Grok Build | xAI | No |
+| Qwen Code | No | OpenAI, OpenAI-compatible or Ollama |
+| Mistral Vibe | No | Mistral or OpenAI-compatible |
+| Cursor CLI | Cursor | No |
+| Muse Code | Meta | No |
+| GLM Agent | No | Z.ai, OpenAI-compatible or Anthropic-compatible |
+| GitHub Copilot | GitHub | No |
+
+- **No** means that Olivares AI has no sign-in for that tool, or gives it no key. A
+  login that the tool already has in its folder on the server also works.
+- GLM Agent can also use the key that `glm-acp-agent --setup` saved.
+- Kimi Code, Qwen Code, GLM Agent and GitHub Copilot run on Node.js. Olivares AI
+  installs it with the tool. On Alpine Linux, the `olivares` package installs it.
 
 ## Confinement depends on the connection
 
@@ -73,15 +96,15 @@ network.
 | Tool | Provider-key session | Tool-account session |
 | --- | --- | --- |
 | Claude Code | Yes, bound endpoint | Yes, the vendor's documented hosts; a Remote Control session, and one whose inference goes through this server's gateway, declare no vendor host |
+| Antigravity | Yes, Google's endpoint with server-held key | No declared hosts; its hosts are not measured |
+| OpenCode | Yes, bound endpoint; inventory evidence only | Yes, recognized model provider's sign-in hosts |
+| Kimi Code | Yes, bound endpoint | No declared hosts; its hosts are not measured |
 | Codex | Yes, bound endpoint | Yes, the vendor's documented hosts |
 | Grok Build | No provider-key binding | No declared hosts; its hosts are not measured |
-| OpenCode | Yes, bound endpoint; inventory evidence only | Yes, recognized model provider's sign-in hosts |
-| Cursor CLI | No provider-key binding | Yes, vendor-declared hosts; no signed-in turn measured behind the proxy yet |
-| Antigravity | Yes, Google's endpoint with server-held key | No declared hosts; its hosts are not measured |
-| Mistral Vibe | Yes, bound endpoint | No declared hosts; its hosts are not measured |
-| Muse Code | No provider-key binding | No declared hosts; its hosts are not measured |
 | Qwen Code | Yes, bound endpoint | No declared hosts; its hosts are not measured |
-| Kimi Code | Yes, bound endpoint | No declared hosts; its hosts are not measured |
+| Mistral Vibe | Yes, bound endpoint | No declared hosts; its hosts are not measured |
+| Cursor CLI | No provider-key binding | Yes, vendor-declared hosts; no signed-in turn measured behind the proxy yet |
+| Muse Code | No provider-key binding | No declared hosts; its hosts are not measured |
 | GLM Agent | Yes, bound endpoint | No declared hosts; its hosts are not measured |
 | GitHub Copilot | No provider-key binding | No declared hosts; its hosts are not measured |
 
@@ -92,121 +115,101 @@ network; publishing to the organization's forge with its credential goes through
 the server-side publication path. A git worktree separates changes but shares
 repository metadata; it is not a security sandbox.
 
-## Model services and lighter integrations
+## Local models and other tools
 
-The remaining tools named in the README do not all supply a managed agent.
-In this table, **No** applies to features that Olivares AI manages, not to features a
-standalone tool may provide itself.
+- **Ollama** runs models on the server and needs no key. Olivares AI installs it,
+  starts it and downloads models: `olivares tool install ollama`,
+  `olivares tool start ollama` and `olivares tool pull <model>`. Codex, OpenCode and
+  Qwen Code can use it.
+- **llama.cpp** and **vLLM** also run models on the server. You install them, and
+  `olivares tool start llama-cpp --model <model>` or
+  `olivares tool start vllm --model <model>` starts them. The model is a path on the
+  server or a Hugging Face repository. OpenCode can use them.
+- **OpenHands** has no session in Olivares AI. A connector reads its configuration for
+  the inventory, which is in Olivares AI Engineer.
+- Other AI tools have no session in Olivares AI.
 
-| Tool | Depth | Managed session | Hooks / approvals | Session MCP | Skills | Resume | Handoff | Usage windows | Session confinement |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Ollama | Installable local model service; use through Codex or OpenCode | No | No | No | No | No | No | No | No |
-| llama.cpp (`llama-cpp`) | Start/stop an installed model server | No | No | No | No | No | No | No | No |
-| vLLM (`vllm`) | Start/stop an installed model server | No | No | No | No | No | No | No | No |
-| OpenHands | Connector / inventory | No | No | No | No | No | No | No | No |
-| Other CLI agents | No generic managed-session adapter | No | No | No | No | No | No | No | No |
+To save a key or a local model, see [Add a provider](/how-to/add-a-provider/).
 
-A local model connection inherits the capabilities of the agent driving it.
-Select the reachable endpoint and tested model under **Tools → API keys**;
-Ollama needs no key. See [Add a provider](/how-to/add-a-provider/).
+## Recipe: race several tools on one task
 
-## Recipe: race three agents on one task
+`olivares session race` gives one task to several tools. Each one works in its own
+Git worktree, and all of them start from the same commit. You compare the results
+and keep one. Each tool uses its own account or key, so three tools cost three runs.
 
-Use this when you want three independent solutions. You pay for three runs.
-On the engine host, sign in with `olivares login`, then check `olivares tool ls`
-and `olivares tool providers`. Install and sign in Claude Code, Codex and
-OpenCode under **AI tools**, or configure their providers. With multiple accounts,
-append `--account <account-name>` to each start. Provider-key launches that need
-a model also need a saved default or `--model <tested-model-id>`.
+1. Write the task in a file, and say how you want the result to be tested:
 
-Use a clean git repository's top folder with at least one commit. Replace
-`/path/to/project` below with its path **on the engine host**. All worktrees must
-start at the same commit; these starts have no prompt, so none edits before the
-three worktrees exist. Approve a folder's setup command first if it has one.
-For Compose, run the commands inside the engine container as described in
-[Operate a provider session](/how-to/operate-provider-sessions/).
+   ```sh
+   cat > task.md <<'EOF'
+   Fix the failing parser case. Reproduce it first, make the smallest fix, run the
+   affected tests, and report the commands and the results. Do not commit or push.
+   EOF
+   ```
 
-```sh
-olivares session start /path/to/project --tool claude --name race-claude --worktree --permission supervised
-olivares session start /path/to/project --tool codex --name race-codex --worktree --permission supervised
-olivares session start /path/to/project --tool opencode --name race-opencode --worktree --permission supervised
-```
+2. Sign in on the server with `olivares login`, and start the race. The folder is the
+   top folder of a Git repository with at least one commit, and each tool is installed
+   and signed in:
 
-Choose unused names. Set one task with an observable acceptance check, then send
-it to each session. `--detach` returns after acceptance so the turns can overlap.
+   ```sh
+   olivares session race /path/to/project --tools claude,antigravity,opencode --prompt task.md
+   ```
 
-```sh
-prompt='Fix the failing parser case. Reproduce it first, make the smallest fix, run the affected tests, and report the commands and results. Do not commit or push.'
-olivares session send race-claude "$prompt" --detach
-olivares session send race-codex "$prompt" --detach
-olivares session send race-opencode "$prompt" --detach
-```
+   The sessions are called `race-claude`, `race-antigravity` and `race-opencode`. To
+   be asked before each change, add `--permission supervised`. With Docker Compose,
+   write `docker compose exec -T olivares` before the command, and
+   `--prompt - < task.md` in place of `--prompt task.md`.
 
-Open **Sessions** and its parallel view to follow the conversations and answer
-approvals. Or use `olivares session follow <name>` in separate terminals.
-When each turn ends, compare `olivares session diff <name>`, test evidence and
-session cost. Pick one solution by correctness and maintainability. Stop the
-others with `olivares session stop <name>`; stopping keeps their work for review.
-Do not discard a losing worktree until you have checked for useful uncommitted
-work. This recipe uses separate starts; it does not require a fan-out command
-or automatically merge the first agent to finish.
+3. Open the link that the command prints. The page **Compare sessions** shows the
+   commits and the cost of each session. Under **Uncommitted changes and Git**, read
+   what is not committed yet, and commit what you want to keep.
 
-## Recipe: review and ship the chosen solution
+4. An administrator can then choose **Keep this one**. Olivares AI stops the sessions,
+   merges that branch into the folder and deletes the other worktrees. If the folder
+   has changed and Git cannot fast-forward it, nothing is merged or deleted.
 
-For example, if `race-codex` wins:
+If one tool does not start, the sessions that started stay, and the command prints
+their link. To choose an account or a model for each tool, start each session with
+`olivares session start <folder> --tool <tool> --worktree` and add `--account` or
+`--model`.
 
-1. Inspect `olivares session diff race-codex`. In the console, open the changed
-   file and send a line comment back to that conversation, or send a concrete
-   request with `olivares session send race-codex "Handle empty input and rerun the parser test."`.
-2. Have a second person review the resulting diff and the actual test output.
-   For an agent review, start a separate read-only session on the winning worktree
-   folder shown in the session detail. Give it the acceptance criteria; do not
-   let it edit the winner's files. Resolve findings in the original session,
-   then repeat the affected checks.
-3. Configure a publication target for the session's workspace, with a repository
-   credential authorized to push and open a PR. The server needs `git`; your
-   Olivares AI user profile needs a name and email for the commit. The tool's model
-   subscription is not a repository credential. Select
-   the target with `--target <target-id>` when several exist.
-4. Stop the winning session with `olivares session stop race-codex` so no turn
-   can edit while the commit is made. Ship commits only this session's changes
-   (built from the judged snapshot, with Git attributes applied) and leaves every
-   other change in the folder uncommitted, listing what was left out and why; a
-   hand fix made in the folder is committed from the Git pane. An edit made
-   outside Olivares (for example in an external editor or your own terminal)
-   while a turn runs, or in the brief moment before the turn-end snapshot
-   finishes reading, counts as that turn's change. Before pushing, Ship shows
-   this ship's commit and any commits already on the branch that this session
-   did not make. Run the ship command. If policy requires
-   publication approval, it exits with code 11; a second person approves in
-   **Approvals**, then you run the same ship command again. Missing repository, branch,
-   credential or target is a refusal to fix, not permission to bypass policy.
+## Recipe: review the result and open a pull request
 
-```sh
-olivares session ship race-codex --title "Fix parser empty input" --body "Reproduces the empty-input failure, fixes it, and passes the parser tests."
-```
+This example continues with `race-claude`.
 
-Use a title and body that match your actual change and evidence. Ship commits,
-pushes and opens a PR; it does not merge it. Open the returned PR, complete the
-repository's review and checks, then merge through its normal process. Only then
-clean up session worktrees. Cleanup refuses to discard uncommitted or unmerged
-work unless you explicitly authorize that loss.
+1. Read the changes in the session, under **Changes**. A comment on a line goes to the
+   session. You can also ask for more from the command line:
 
-## Sources and maintenance
+   ```sh
+   olivares session send race-claude "Handle empty input and run the parser test again."
+   ```
 
-This page owns the integration-depth comparison. README and the docs home link
-here. Recheck the tables whenever driver registration, skill discovery, handoff
-readers, usage probes or network launch policy changes:
+2. For a second opinion, start another tool on the same branch with the permission
+   **Read only**. It sees only what is committed. `olivares session show race-claude`
+   prints the branch:
 
-- `core/driverfacts/facts.go`: tools, installers, bindings and skill directories.
-- `cmd/olivares/sessionruntime.go` and `modules/sessions/driver_*.go`: registered
-  drivers, approvals and resume negotiation.
-- `modules/sessions/child_launch.go` and `session_mcp_launch.go`: hooks, network
-  policy and governed MCP delivery.
-- `modules/sessions/session_skills.go` and `session_handoff.go`: skill delivery
-  and the explicit set of conversation exporters.
-- `cmd/olivares/internal/agenttoolsapi/providers_probe.go`: account usage probes.
-- [CLI reference](/reference/cli/#command-olivares-session-start) and
-  [Session runtime API](/reference/session-runtime-api/): command options,
-  permissions and lifecycle contracts. For publication targets, see
-  [Git publication](/reference/modules/gitpublish/).
+   ```sh
+   olivares session start /path/to/project "Review the last commit: is it correct, and is it tested?" \
+     --tool antigravity --name review-claude --worktree-from <branch> --permission read-only
+   ```
+
+3. Set where the folder publishes. You do this once: open the folder in **Files**,
+   choose **Remote**, and enter the repository and a token that can push to it. For a
+   shared folder, an administrator does this. The account of an AI tool gives no access
+   to a repository.
+
+4. When the session has finished its work, publish it:
+
+   ```sh
+   olivares session ship race-claude --title "Fix parser on empty input" \
+     --body "Reproduces the failure on empty input, fixes it and passes the parser tests."
+   ```
+
+   The command commits what this session changed, with the name and the e-mail of your
+   profile. It lists what it leaves out. Then the push waits for one approval, and the
+   command ends with exit code 11. Approve it in **Rules > Approvals** and run the same
+   command again: it pushes the branch and opens the pull request. It does not merge it.
+   If an [approval policy](/how-to/cookbook/hitl-approvals/) covers the push, an
+   administrator has to approve it.
+
+5. After the merge, `olivares session rm race-claude` deletes the session, its worktree
+   and its branch. To delete a result that you did not keep, add `--discard-worktree`.

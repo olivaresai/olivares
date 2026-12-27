@@ -31,6 +31,9 @@ import (
 // DefaultPollInterval is the wait between end-of-file polls in follow mode.
 const DefaultPollInterval = time.Second
 
+// readChunk is the most one read holds: a large file is read in pieces, never whole.
+const readChunk = 1 << 20
+
 // Options configures a Tail run.
 type Options struct {
 	// Follow keeps reading appended lines after EOF (tail -f). When false, Tail
@@ -105,7 +108,7 @@ func Tail(ctx context.Context, path string, opts Options, fn LineFunc) error {
 			continue
 
 		case size > offset:
-			buf := make([]byte, size-offset)
+			buf := make([]byte, min(size-offset, readChunk))
 			n, rerr := f.ReadAt(buf, offset)
 			if n > 0 {
 				offset += int64(n)

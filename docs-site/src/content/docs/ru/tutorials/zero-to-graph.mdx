@@ -110,21 +110,54 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## Проверьте подписанную запись
 
-Откройте **Реестр аудита** в консоли, чтобы прочитать подписанную запись. Чтобы проверить,
-что она не изменена, проверьте её из командной строки. На новом сервере отчёт может
-сообщить, что подписанной контрольной точки ещё нет. Это не подмена: сервер записывает
-контрольные точки по расписанию.
+Откройте **Реестр аудита** в консоли, чтобы прочитать подписанную запись. Чтобы проверить, что она не изменена, проверьте её из командной строки.
 
-На сервере:
+Сначала сохраните собственный центр сертификации сервера. Командам нужны `curl` и `python3`:
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+Затем прочитайте идентификатор своего тенанта. Введите свой адрес почты и пароль по запросу. Команды работают в bash и zsh:
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
+```
+
+Затем на сервере, от имени пользователя, который его запускает:
 
 ```bash
 ./bin/olivares audit verify --tenant "$TENANT"
 ```
 
-[Быстрый старт](/ru/start/quickstart/#7-проверьте-подписанную-запись) показывает, как
-прочитать `$TENANT` и отчёт. Команда читает каталог данных, который использует
-`./bin/olivares quickstart`. Для сервера, запущенного из пакетного юнита systemd,
-запускайте её от пользователя `olivares` и добавляйте `--data-dir /var/lib/olivares`.
+Обе команды аудита читают каталог данных, который использует `./bin/olivares quickstart`.
+Сервер, запущенный из пакетного юнита systemd, хранит данные в `/var/lib/olivares`, и
+читать их может только пользователь `olivares`: запускайте команды от его имени и
+добавляйте `--data-dir /var/lib/olivares`, например
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+Отчёт в формате JSON. `chain` и `event_sigs` охватывают каждое событие. `status` равен
+`ok`, когда подписанная контрольная точка охватывает цепочку, а `latest_attested_at`
+сообщает, когда эта контрольная точка была подписана. Сервер подписывает её по
+завершении первоначальной настройки, при каждом запуске и по расписанию, поэтому новый
+сервер уже сообщает `ok`. `unattested` означает, что подписанной контрольной точки ещё
+нет. Это не подмена. Записи, сделанные после последней контрольной точки, охватит
+следующая. Чтобы охватить их сейчас, запишите контрольную точку и проверьте снова. С
+`--strict` команда завершается со статусом 0 только тогда, когда статус `ok`:
+
+```bash
+./bin/olivares audit checkpoint --tenant "$TENANT"
+./bin/olivares audit verify --tenant "$TENANT" --strict
+```
 
 ## Olivares AI Engineer: карта доступа
 

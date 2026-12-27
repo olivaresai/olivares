@@ -225,7 +225,7 @@ func (s *modelsStandIn) handleListKeys(w http.ResponseWriter, r *http.Request, m
 			api.WriteJSON(w, http.StatusConflict, api.ModuleErrorBody("version conflict"))
 			return
 		}
-		status, body, _ := api.StoreErrorBody(err)
+		status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)
 		api.WriteJSON(w, status, body)
 		return
 	}

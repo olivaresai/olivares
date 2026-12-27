@@ -41,6 +41,8 @@ func (sourcescopeWiring) resolver() sourcescopeResolverPort { return nil }
 
 func (sourcescopeWiring) bindAuthenticator(*auth.Authenticator) {}
 
+func (sourcescopeWiring) bindApprovers(auth.Approvers, *governance.Module) {}
+
 func (sourcescopeWiring) bindSecrets(*bootState) {}
 
 func (sourcescopeWiring) bindAccessExpiryPump(b *bootState) *accessPump {
@@ -97,11 +99,12 @@ func (inertWorkspaceSnapshotScope) txVersion(context.Context, store.Scope, auth.
 type storedProfileAccess struct{ data api.ModuleData }
 
 type storedBindingDecision struct {
-	allowed  bool
-	bound    bool
-	assigned bool
-	byRole   bool
-	via      *providerReachVia
+	allowed   bool
+	forbidden bool
+	bound     bool
+	assigned  bool
+	byRole    bool
+	via       *providerReachVia
 }
 
 func (a storedProfileAccess) resolve(ctx context.Context, tenant model.TenantID, principal auth.Principal, sourceType, sourceRef string) (storedBindingDecision, error) {
@@ -154,7 +157,10 @@ func (a storedProfileAccess) resolve(ctx context.Context, tenant model.TenantID,
 	}
 	role, _ := principal.RoleIn(tenant)
 	userID := principal.UserID.String()
-	userGroups := principal.GroupsIn(tenant)
+	// The person's directory groups and the ids of the departments they are in, by their
+	// membership or by a group filed in one (core/auth). A forbid also asks the ones that only
+	// bind the person's API token, which is in no group.
+	userGroups, allUserGroups := principal.GroupsIn(tenant), principal.RestrictingGroupsIn(tenant)
 	now := time.Now().UTC()
 
 	active := func(rec model.Record, isForbid bool) bool {
@@ -180,16 +186,20 @@ func (a storedProfileAccess) resolve(ctx context.Context, tenant model.TenantID,
 		}
 		return slices.Index(workspaceAbove, ref)
 	}
-	matches := func(tree, ref string) bool {
+	matches := func(tree, ref, workspaceID string, isForbid bool) bool {
+		groups := userGroups
+		if isForbid {
+			groups = allUserGroups
+		}
 		switch tree {
 		case schemasourcescope.ScopeUser:
 			return userID != "" && ref == userID
 		case schemasourcescope.ScopeUserGroup:
-			return slices.Contains(userGroups, ref)
+			return slices.Contains(groups, ref)
 		case schemasourcescope.ScopeRole:
 			return role != "" && ref == role
 		case schemasourcescope.ScopeWorkspace:
-			return workspaceDepth(ref) >= 0
+			return workspaceDepth(ref) >= 0 || slices.Contains(groups, workspaceID)
 		default:
 			return false
 		}
@@ -232,7 +242,7 @@ func (a storedProfileAccess) resolve(ctx context.Context, tenant model.TenantID,
 		}
 		tree := rec.String(schemasourcescope.ColScopeTree)
 		ref := rec.String(schemasourcescope.ColScopeRef)
-		if !matches(tree, ref) {
+		if !matches(tree, ref, rec.String(schemasourcescope.ColWorkspaceID), isForbid) {
 			continue
 		}
 		if isForbid {
@@ -247,7 +257,7 @@ func (a storedProfileAccess) resolve(ctx context.Context, tenant model.TenantID,
 		}
 	}
 	if forbidHit {
-		return storedBindingDecision{allowed: false, bound: true, assigned: assigned}, nil
+		return storedBindingDecision{forbidden: true, bound: true, assigned: assigned}, nil
 	}
 	if !confined {
 		return storedBindingDecision{allowed: true, bound: true, assigned: assigned}, nil
@@ -295,6 +305,11 @@ func (a storedProfileAccess) Assigned(ctx context.Context, tenant model.TenantID
 		return false, err
 	}
 	return d.allowed && d.via != nil, nil
+}
+
+func (a storedProfileAccess) Forbidden(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef string) (bool, error) {
+	d, err := a.resolve(ctx, tenant, principal, schemasourcescope.SourceProfile, profileRef)
+	return d.forbidden && err == nil, err
 }
 
 func (a storedProfileAccess) AssignedSeat(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef string) (bool, error) {

@@ -17,6 +17,7 @@ How-to guides are goal-oriented recipes for specific operational, integration, a
 - [Install air-gapped](/how-to/air-gap-install/)
 - [Harden a deployment](/how-to/security-hardening/)
 - [Back up and restore](/how-to/backup-and-restore/)
+- [High availability](/how-to/high-availability/)
 - [Upgrade and roll back](/how-to/upgrade-and-rollback/)
 - [Monitor with Prometheus](/how-to/monitor-with-prometheus/)
 - [Troubleshooting](/how-to/troubleshooting/)

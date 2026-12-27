@@ -1,107 +1,81 @@
 ---
 title: "Receta: el kill switch del estate (y cómo ensayarlo)"
 description: >-
-  Una sola llamada detiene toda actuación gobernada del estate, o un agente.
-  Rápido de activar por diseño; reactivarlo exige dos humanos, y el incidente
-  deja un evidence pack. Ensáyalo antes de necesitarlo.
+  Detén todos los agentes, o uno solo, con un clic. Para volver a arrancar necesitas a otros dos
+  administradores y una revisión. Practícalo antes de necesitarlo.
 sidebar:
   order: 5
 ---
 
-**Objetivo:** cuando un agente se descontrola a velocidad de máquina,
-detenerlo, o detenerlo todo, *ahora*, con una sola llamada autenticada, y
-levantar la parada más tarde bajo control dual con todo el incidente en el
-registro.
+Un administrador puede detener todos los agentes de IA del servidor, solo y sin una aprobación. Para
+volver a arrancar, otros dos administradores deben aprobarlo y después una persona revisa lo que ha
+pasado. Todas las ediciones incluyen el kill switch.
 
-La asimetría es el diseño: **activarlo es rápido** (tier de admin, sin gate de
-aprobación: una parada de emergencia nunca debe esperar en una cola),
-**reactivarlo es lento** (dos humanos distintos, y el incidente deja un
-paquete de evidencia para la revisión posterior). No hay deliberadamente ningún break-glass en torno a la parada:
-detenido *es* el estado seguro.
+<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="La página Kill switch: los botones para detener un agente o todos los agentes, qué hace una parada y las sesiones en curso." />
+<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="La página Kill switch: los botones para detener un agente o todos los agentes, qué hace una parada y las sesiones en curso." />
 
-## Activar
+:::caution[Necesitas tres cuentas de administrador]
+Quien pide volver a arrancar no puede aprobarlo, y no hay otra forma de hacerlo. Con menos cuentas,
+detén la sesión en su lugar (`olivares session stop <nombre>`) o crea antes las cuentas. También
+puedes crearlas después de una parada:
 
-```bash
-# Stop the whole estate:
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{"scope_kind":"estate","reason":"runaway agent incident"}'
+```sh
+olivares users create --email '<correo>' --password-file '<archivo>' --member-of '<id-de-la-organización>' --role admin
+```
+:::
 
-# Or stop one agent (by UUID or external id):
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"scope_kind":"agent","scope_ref":"agent:billing-reconciler","reason":"…"}'
+## Qué hace una parada
+
+- Las sesiones abiertas terminan. Sus carpetas quedan como están.
+- El servidor rechaza todas las acciones de los agentes: llamadas a herramientas, llamadas MCP,
+  programaciones, voz, llamadas a modelos, despliegues y entrega de eventos.
+- Se cancelan las solicitudes de aprobación de las sesiones y de las acciones de los agentes. Una
+  solicitud que hizo una persona fuera de una sesión se mantiene.
+- El registro firmado guarda quién detuvo los agentes, cuándo y por qué.
+
+La consola sigue funcionando. Una parada abarca todos los agentes o un solo agente. Olivares AI Business
+también puede detener las sesiones de una persona, un grupo, un proveedor o un nodo.
+
+## Detener
+
+1. Mientras una sesión trabaja, la barra inferior de la consola muestra **Detener todo**. La página
+   **Seguridad > Kill switch** siempre tiene **Parar todos los agentes** y **Detener un agente…**.
+2. Escribe el motivo si tienes tiempo y confirma.
+
+Un script puede detener los agentes con un token que tenga el rol `admin`. En este ejemplo,
+`olivares-ca.crt` es [la autoridad de certificación de tu servidor](/es/how-to/install-on-your-network/#3-confía-en-la-autoridad-del-servidor-desde-la-segunda-máquina)
+y el archivo `admin.header` contiene la línea `Authorization: Bearer <token>`:
+
+```sh
+curl --cacert olivares-ca.crt -H @admin.header -H 'Content-Type: application/json' \
+  -d '{"scope_kind":"estate","reason":"Un agente borra archivos"}' \
+  https://<nombre>:8443/v1/m/governance/killswitch
 ```
 
-Lo que se detiene, de inmediato y fail-closed: las superficies de **actuación**
-gobernada: `claude.tool.use`, `mcp.tool.call`, `deploy.apply`,
-`deploy.retire`, `orchestration.schedule.fire`, `voice.session.open`. Las
-aprobaciones de actuación pendientes dentro del alcance se **cancelan en la
-misma transacción**, de modo que nada aprobado-pero-aún-no-ejecutado se cuela
-después de la parada.
+Para un solo agente, envía `"scope_kind":"agent"` y el ID del agente en `"scope_ref"`. La API exige un
+motivo. Responde `409` si la misma parada ya está activa. Para ver qué está detenido, ejecuta
+`olivares governance killswitch state`.
 
-Lo que deliberadamente *no* se detiene: la observación, y el propio governance
-(hallazgos, ciclo de vida de identidad, compliance): sigues pudiendo ver y
-gobernar mientras está detenido. Reactivar una activación sobre un alcance ya
-detenido devuelve `409` (es idempotente sobre el alcance, no una pila).
+## Volver a arrancar
 
-```bash
-# Live posture — is anything stopped right now?
-curl -ks "$BASE/v1/m/governance/killswitch/state" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT"
-```
+1. En **Seguridad > Kill switch**, busca la parada en **Historial**, selecciona **Reactivar** y después
+   **Solicitar reactivación**.
+2. Otros dos administradores aprueban la solicitud en **Reglas > Aprobaciones**.
+3. Selecciona **Comprobar estado**. Los agentes pueden volver a trabajar. Una sesión que terminó sigue
+   terminada hasta que alguien la reanude.
+4. Una persona que no haya detenido, pedido ni completado esto selecciona **Revisar** y escribe lo que
+   pasó. Puede hacerlo uno de los dos que aprobaron. Hasta entonces puedes volver a detener, pero no
+   volver a arrancar.
 
-Las reglas de guardián pueden activar la misma parada automáticamente (acciones
-`stop_agent` / `stop_estate`) cuando se dispara una regla de contención: la
-vía automática y la vía humana son el mismo gate, y una parada automática emite
-un hallazgo CRITICAL.
+**Descargar paquete de evidencias** guarda el incidente en un archivo: la parada, las solicitudes
+canceladas, las dos aprobaciones y lo que anotó el registro.
 
-## Reactivar (control dual)
+## Practícalo
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/reenable" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"reason":"root cause fixed: …"}'
-```
+Hazlo en un día tranquilo, por ejemplo una vez por trimestre:
 
-Esto **abre una aprobación**, nunca levanta la parada directamente. La acción
-está preclasificada como CRITICAL: **dos aprobadores humanos distintos**,
-autenticación fuerte (AAL3) por decisión, y el suelo de dos humanos es
-estructural, impuesto en la transacción aunque una política de aprobación
-intente degradar el tier. El solicitante no puede ser uno de los que deciden;
-una petición rechazada o caducada abre un quórum nuevo.
-
-Tras la reactivación, una **post-revisión** por otro humano más (distinto del
-que activó, del solicitante *y* de los que reactivaron) cierra el incidente;
-hasta que queda registrada, el mismo alcance no puede volver a ser
-detenido-y-reactivado sin revisión:
-
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/review" … 
-curl -ks "$BASE/v1/m/governance/killswitch/$STOP_ID/evidence"   # the evidence pack
-```
-
-El endpoint de evidencia devuelve el pack del incidente (la parada, las
-aprobaciones canceladas, las decisiones y el rastro) listo para el auditor.
-
-## La consola
-
-**Kill switch** en la sección Management es la versión de un clic del mismo
-gate, con el estado en vivo y el flujo de reactivación:
-
-<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="La vista de consola del Kill switch: estado del estate e historial por parada." />
-<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="La vista de consola del Kill switch: estado del estate e historial por parada." />
-
-## Ensáyalo
-
-Un kill switch que nunca has accionado es una hipótesis. Trimestralmente, en
-una ventana de mantenimiento:
-
-1. Activa una parada **de alcance agente** sobre un agente de bajo riesgo;
-   verifica que sus llamadas a herramientas se deniegan y que el hallazgo se
-   dispara.
-2. Recorre la reactivación: dos aprobadores, post-revisión, evidence pack
-   extraído y archivado.
-3. Cronometra el bucle de principio a fin: ese número es tu latencia real de
-   contención, y el ensayo deja un rastro de ledger completo que lo demuestra.
+1. Detén un agente que no haga nada importante. Comprueba que su siguiente llamada a una herramienta se
+   rechaza.
+2. Vuelve a arrancarlo con otros dos administradores y escribe la revisión.
+3. Guarda el paquete de evidencias. Después ejecuta `olivares audit verify` para comprobar que el
+   registro está intacto.

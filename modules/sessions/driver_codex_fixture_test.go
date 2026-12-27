@@ -88,6 +88,10 @@ type codexFixture struct {
 	// turn/start, so a test can observe a run whose input the provider has received
 	// but not yet named a turn for.
 	HoldSecondTurnPath string `json:"hold_second_turn_path"`
+	// SelfTurnPath makes the peer begin turns no client asked for, as codex-cli does while
+	// a thread's goal goes on: one turn/started, for turn-self-<n>, once the test creates
+	// the file <SelfTurnPath>-<n>.
+	SelfTurnPath string `json:"self_turn_path"`
 	// CompleteTurn emits turn/completed right after answering turn/start.
 	CompleteTurn bool `json:"complete_turn"`
 	// ApprovalOnTurn asks for that approval method after answering turn/start.
@@ -534,6 +538,9 @@ func (p *codexFixturePeer) handle(frame map[string]json.RawMessage) {
 		p.reply(id, map[string]any{"thread": thread})
 	case codexMethodTurnStart:
 		p.turn++
+		if p.cfg.SelfTurnPath != "" && p.turn == 1 {
+			go p.beginSelfTurns(p.thread)
+		}
 		turnID := fmt.Sprintf("turn-%d", p.turn)
 		effort := ""
 		if raw, ok := params["effort"]; ok {
@@ -615,6 +622,15 @@ func (p *codexFixturePeer) handle(frame map[string]json.RawMessage) {
 		p.reply(id, map[string]any{"status": "unsubscribed"})
 	default:
 		p.replyError(id, -32601, "the fixture peer does not implement "+method)
+	}
+}
+
+// beginSelfTurns begins turn-self-1, turn-self-2, ... as the test asks for each.
+func (p *codexFixturePeer) beginSelfTurns(thread string) {
+	for n := 1; waitForFile(fmt.Sprintf("%s-%d", p.cfg.SelfTurnPath, n)); n++ {
+		p.send(map[string]any{"method": codexNotifyTurnStarted, "params": map[string]any{
+			"threadId": thread, "turn": map[string]any{"id": fmt.Sprintf("turn-self-%d", n), "status": "inProgress", "items": []any{}},
+		}})
 	}
 }
 

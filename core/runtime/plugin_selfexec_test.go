@@ -11,6 +11,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -37,6 +39,7 @@ import (
 const (
 	streamOutputBinary = "olv-stream-out" // comm is cut to 15 characters
 	streamSourceBinary = "olv-stream-src"
+	httpOutputBinary   = "olv-http-out"
 )
 
 // streamOutput is an output plugin whose Notify succeeds. With fail=1 it returns an
@@ -65,6 +68,35 @@ func (o *streamOutput) Notify(context.Context, sdk.Notification) error {
 }
 
 func (*streamOutput) Close(context.Context) error { return nil }
+
+// httpOutput is an output plugin that posts to its url setting with Go's default client, as a
+// connector does that configures no transport of its own.
+type httpOutput struct{ url string }
+
+func (*httpOutput) Descriptor() sdk.Descriptor {
+	return sdk.Descriptor{Name: "olivares.test-http-output", Type: sdk.TypeOutput, APIVersion: sdk.APIVersion}
+}
+
+func (o *httpOutput) Open(_ context.Context, cfg sdk.Config) error {
+	o.url = cfg.Settings["url"]
+	return nil
+}
+
+func (o *httpOutput) Notify(ctx context.Context, _ sdk.Notification) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+func (*httpOutput) Close(context.Context) error { return nil }
 
 // streamSource is a streaming source plugin: each Gather emits one edge whose resource
 // is the plugin's pid, then blocks until canceled, so a test can tell a restarted
@@ -287,6 +319,43 @@ func processPerSource(t *testing.T, got <-chan event.Event, names []string) map[
 		}
 	}
 	return seen
+}
+
+// TestPluginKeepsTheServersAirgapFence: a plugin is another process, so the server's own fence
+// does not reach it. In air-gap mode it is started with the server's list and keeps to it.
+func TestPluginKeepsTheServersAirgapFence(t *testing.T) {
+	deliverBehindTheFence(t, selfExecPlugin(t, httpOutputBinary), func(url string) map[string]string {
+		return map[string]string{"url": url}
+	})
+}
+
+// deliverBehindTheFence starts the output plugin bin in air-gap mode, with the settings that point
+// it at an address, and delivers to this machine, to an address outside the list and to a listed
+// one.
+func deliverBehindTheFence(t *testing.T, bin string, settings func(url string) map[string]string) {
+	t.Helper()
+	const refused = "blocked by air-gap mode"
+	delivered := make(chan struct{}, 1)
+	here := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { delivered <- struct{}{} }))
+	t.Cleanup(here.Close)
+	t.Setenv("OLIVARES_AIRGAP", "1")
+	t.Setenv("OLIVARES_AIRGAP_ALLOW_CIDRS", "198.51.100.0/24") // a network that does not exist: a delivery there is tried and fails
+	rt := runtime.New(runtime.Options{Logger: quiet()})
+	startRuntime(t, rt)
+	notify := func(url string) error {
+		conn, _ := openOutput(t, rt, bin, "", settings(url))
+		return conn.Notify(context.Background(), sdk.Notification{Type: "finding.reported"})
+	}
+
+	if err := notify(here.URL); err != nil || len(delivered) != 1 {
+		t.Errorf("a receiver on this machine = %v after %d requests, want one delivery", err, len(delivered))
+	}
+	if err := notify("http://192.0.2.1:9"); err == nil || !strings.Contains(err.Error(), refused) {
+		t.Errorf("an address outside the list = %v, want %q", err, refused)
+	}
+	if err := notify("http://198.51.100.1:9"); err == nil || strings.Contains(err.Error(), refused) {
+		t.Errorf("a listed address = %v, want the connection tried", err)
+	}
 }
 
 // TestKilledSourcePluginIsRestartedByTheDefaultSuite: a plugin source whose process

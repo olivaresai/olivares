@@ -20,6 +20,16 @@ KMS からの生の 32 バイト鍵（`--kek-key-file`）—— の下で暗号�
 
 サーバーのライセンスも、それを検証する信頼ドキュメントとともにバンドル内に封印されて移動します。作成したサーバーにリストアすると、ライセンスは戻り、そのまま機能します。そのサーバーが現在保持しているライセンスは保持されます。サーバーはマシン ID（`/etc/machine-id`）で識別されます。同じマシン ID のまま複製した仮想マシンは同じサーバーとみなされ、ライセンスが戻ります。そのため複製にリストアする前に、独自の ID を与えてください（`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`）。ライセンスは一度に 1 台のサーバーでのみ有効で、移動するのはライセンスサービスです。そのため別のサーバーにリストアしたバンドルが持ち込むのは信頼ドキュメントだけです。リストアは開始前と最終行で、サーバーが有効なライセンスなしで戻ることを伝え、そこで有効化するコマンド（`sudo olivares activate --transfer`、ライセンスファイルの場合は `sudo olivares license install <file>`）を示します。1.0.0<!-- release-fixed --> と 1.0.1<!-- release-fixed --> で作成されたバンドルにはライセンスが含まれず、有償エディションではリストアがその旨を伝えます。デプロイメントが `OLIVARES_LICENSE_PATH` または `OLIVARES_LICENSE` で与えるライセンスはデプロイメントのものとして残り、バックアップは含めないものの一つとしてそれを挙げます。
 
+## バックアップに含まれるものと含まれないもの
+
+データディレクトリのすべてのエントリには規則があり、バンドルは含めるか、明示した理由で除外するかのいずれかを行います。
+
+- **含まれるもの:** メインストア（SQLite は `VACUUM INTO`、PostgreSQL は `pg_dump`）と、データディレクトリ内で宣言されたすべてのモジュールストア（Olivares AI Engineer / Business の `session-cockpit` を含む。SQLite では `VACUUM INTO` でスナップショット取得、PostgreSQL ではデータベースダンプが行を保持し `session-cockpit` がノード鍵と証明書を保持）。署名鍵・シーラー鍵、ローカル通信キーリング、`execution-environment-id`、データディレクトリ内の TLS ファイル、ACME 更新ファイル（`acme.json`、`acme-account.key`、`acme-credential-namespace`）、SFTP ホスト鍵（`sftp-host-key`）、オフライン有効化監査ジャーナル（`enterprise-activation.audit.jsonl`、`enterprise-activation.audit.draining.jsonl`）、強制ダウングレード監査ログ（`upgrade-audit.log`）、ライセンス保管情報。データツリー（`profile-homes`、`tool-logins`、`tools`、`tools.jobs`、`session-skill-homes`、`accounts`、`gitpublish`、`skills`、`enterprise-activation.d`、`session-checkpoints`、`outside-stores`、`session-cockpit`）および `backup: false` 以外の登録済みフォルダー。
+- **規則により除外されるもの（`not_included` に記載）:** メッセージ添付ファイル（`session-attachments`）、未コミットの変更を含むセッション Git ワークツリー（`session-worktrees`）、ターミナル出力履歴（`terminal-history`）、ライセンス紐付けディレクトリ `connect/`（同一ホストでは識別ファイルがライセンス保管経由で運ばれ、ホスト固有ロックは残ります。別ホストでは再有効化で紐付けてください）、登録済みフォルダーを指定しないセッションの作業フォルダー（`session-workspaces` および Engineer / Business の `local-node-workspaces` — 残したい作業は登録済みフォルダーで行うか、バックアップと別にコピーしてください）、一時・実行時・ロック・ログ（`olivares.log`）・ホストメトリクスファイル、ダウンロード済みモデル（`ollama`、`model-servers`）、`backups/` と `dr-recovery.key`、消去トゥームストーン（`erasure-tombstones.jsonl`、`erasure-tombstone.key` — ホスト外には出ません）、マウントポイントのシステム項目（`lost+found`、クォータファイル、`.snapshots`、`.snapshot`、`.zfs`）。
+- **シンボリックリンク:** 登録後にパスまたは親ディレクトリがシンボリックリンクになった登録済みフォルダーは拒否され `not_included` に記載されます（実パスで再登録するかバインドマウントを使用してください）。データディレクトリ直下のサブツリー（`profile-homes`、`session-cockpit` など）がシンボリックリンクの場合、バックアップ時にリンク先をたどり、復元時には実ディレクトリとして書き戻します（ツリー内のシンボリックリンクはリンクのまま保持）。通常の鍵・状態ファイル（`*.key`、TLS、ACME、`sftp-host-key`、`upgrade-audit.log`）は `O_NOFOLLOW` で開くため、シンボリックリンクのファイルはコピーされず `not_included` に記載されます。
+- **未知のファイルまたはフォルダー（CLI 終了コード `7`、API `failed`）:** 最上位のすべてのファイルとフォルダーを個別に判定します（ワイルドカードで無言スキップすることはありません）。サーバーのどのバージョンも宣言していない項目がある場合、CLI と API のいずれもそれを除いたバンドルを書き出して保持し、各パスを `not_included`（種別 `unknown`）に記録します。`olivares dr backup`、`dr verify`、`dr drill --from` は終了コード `7` で終了し、コンソールおよびスケジュール実行・検証は `failure_reason: "unknown_content"` と除外パス付きで `failed` になります。管理者自身のファイルは外へ移すか、最上位の名前をカンマ区切りで `OLIVARES_DR_LEAVE_OUT` に指定すると除外として記録され `0` で終了します。サーバーが管理する名前はこの変数では除外されません。登録済みフォルダーとそれ以外の項目の両方を含むフォルダーも同じ方法で判定され、理由にはそれ以外の項目の名前が示されます。
+- **1.0.0<!-- release-fixed --> から 1.0.5<!-- release-fixed --> のバンドル:** そのままリストアできます。これらのバンドルには `edition` が記録されないため、Engineer / Business で `session-cockpit` が含まれない場合は SQLite・PostgreSQL（ノード鍵と証明書）の双方について書き込み前に警告します。新しいバンドルは `edition` を記録するため、Community のバンドルを Business に復元しても誤警告は出ません。1.0.0<!-- release-fixed --> から 1.0.5<!-- release-fixed --> のバンドルには `acme.json`、`acme-account.key`、`acme-credential-namespace`、`sftp-host-key`、`upgrade-audit.log`、`session-cockpit` が含まれないため、1.0.5<!-- release-fixed --> ではバックアップごとにコピーを保管し、`dr restore` 後・初回起動前に `/var/lib/olivares/` へ戻してください（ファイルはモード `0600`、所有者 `olivares:olivares`、SELinux 環境では `restorecon` を実行）。`dr restore`、`dr verify`、およびコンソールからの復元のメモは、これらのファイルを 1 つの警告で示します。ただし `session-cockpit` については、Olivares AI Engineer と Olivares AI Business で別の警告が出ます。独自の ACME ファイルを持つサーバーへの復元では、バンドルに置き換えるファイルがないため、それらはそのまま残ります。
+
 ## バックアップ
 
 エンジンの稼働中、`olivares dr backup` はエンジン経由でバックアップを監査台帳に記録します。バックアップを実行するアカウントと同じアカウントで CLI に一度サインインするか（`sudo` は `root` として実行されるため、自分の非 root アカウントでのサインインでは足りません）、`--token-file <file>`（または `OLIVARES_TOKEN`）を渡します。
@@ -257,7 +267,7 @@ Postgres では、既に estate を持つデータベースへのリストアは
 
 ## コンテナーで
 
-README のとおり `docker run` で起動したサーバーは、データを `olivares-data` ボリュームに
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) のとおり `docker run` で起動したサーバーは、データを `olivares-data` ボリュームに
 保持し、イメージ自身のユーザー（UID 65532）で動作します。同じイメージの使い捨てコンテナーを
 そのボリュームで実行してバックアップとリストアを行い、すべてのファイルがそのユーザーとして
 書き込まれるようにします。パスフレーズとバンドルは、そのユーザーが所有するホストの
@@ -287,7 +297,7 @@ docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro 
 `/srv/olivares-backups/olivares-dr.drbundle` をサーバーの外へコピーし、
 `/srv/olivares-dr/passphrase` はそれとは別に保管します。
 
-2 台目のマシンにリストアするには、そこで README のとおりサーバーを起動します（自身の
+2 台目のマシンにリストアするには、そこで [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) のとおりサーバーを起動します（自身の
 `olivares-data` ボリューム上の、新しい空のサーバー）。バンドルとパスフレーズをそこへ
 コピーし、そのサーバーのユーザーが読める場所に置きます:
 

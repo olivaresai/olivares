@@ -25,6 +25,7 @@ const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
   useRouterState: () => '',
+  useRouter: () => undefined,
 }))
 vi.mock('./api', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
@@ -205,6 +206,8 @@ describe('the quick New session launch authority', () => {
     qc.clear()
   })
 
+  // The engine's sentence of Olivares AI Business (ErrProfileNotAssigned), the only edition
+  // that has access requests.
   it('offers access request on a refused quick launch', async () => {
     startWithRetry()
     vi.spyOn(agentOpsApi, 'createRun').mockRejectedValue(
@@ -230,6 +233,22 @@ describe('the quick New session launch authority', () => {
       sourceRef: 'claude',
       workspaceRef: '',
     })
+  })
+
+  it('offers no access request where the engine sends the person to an administrator', async () => {
+    startWithRetry()
+    vi.spyOn(agentOpsApi, 'createRun').mockRejectedValue(
+      new ApiError(
+        403,
+        'module_error',
+        'this provider profile or tool is not assigned to you; ask an administrator for access',
+      ),
+    )
+    await submit()
+    expect(
+      await screen.findByText(/ask an administrator for access/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Request access' })).toBeNull()
   })
 
   it.each(['credential', 'tenant', 'principal'])(

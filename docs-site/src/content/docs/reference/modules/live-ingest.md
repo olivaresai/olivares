@@ -1,90 +1,35 @@
 ---
-title: "Live-ingest: the in-process observe producer"
+title: "Live ingest"
 description: >-
-  One of the 33 modules: the "live-tap" producer that publishes the detective
-  events an out-of-process connector cannot emit. Deny-closed and minimal-data: it
-  moves no raw content, and every observe half it owns is empty rather than
-  faked. Partial: it is opt-in and env-gated.
+  The part of the server that passes facts about running sessions to other modules. It never passes the
+  content of a prompt, an answer or a file.
 ---
 
 **Edition:** every edition, from Olivares AI Community up.
 
-Live-ingest (`modules/liveingest`) is one of the 32 wired modules, an **in-process producer**
-rather than a capability slot. It is not part of the historical numbered map I–XXIII.
-It exists for one architectural reason: an out-of-process
-`SourceConnector` can stream only the sealed observation sum (edge / cost / finding) over
-its gRPC contract,
-which has no event RPC and no text field, so it **cannot publish a detective event**.
-Only an in-process module holds the bus publish capability, so live-ingest is the
-"live-tap" half that emits those events for the modules that already consume them.
+Live ingest passes facts about running sessions to other modules. It has no page and no API of its own,
+and sessions do not need it. An administrator turns it on or off in **Settings > Modules**.
 
-## What it is
+| What it passes on | Who uses it | When |
+|---|---|---|
+| The names of what a session uses: a file path, a web address without its query, the name of a program, an MCP tool | The guardrails of Olivares AI Engineer, which look for secrets and personal data in those names | Only when you turn it on |
+| The cost of the model calls that the server makes itself | The cost figures in the console | Always |
 
-The server's Claude telemetry connector runs out-of-process as an embedded
-plugin; its `Gather` stream carries only the frozen `Observation` `oneof`. That wire
-contract is deliberately frozen (breaking-change-checked; see the
-[API stability policy](/reference/api-stability/)) and carries no excerpt or
-text surface. Live-ingest is the in-process producer that supplies the two events the
-connector structurally cannot: `guardrail.observed` for module IX (Olivares AI Engineer)
-and `voice.telemetry.observed` for module XVI. It owns no entities and no REST surface;
-it is a publisher onto the event bus (Olivares AI Engineer).
+It passes names and numbers only. The content of prompts, answers, files and commands stays where it is.
 
-## What it produces: `guardrail.observed`
+## Check the names for secrets
 
-This is the missing producer for the security detector chain that already consumes
-`guardrail.observed` (Olivares AI Engineer). It is **deny-closed and opt-in**:
+With Olivares AI Engineer installed from a package, set the variable on the server and restart it:
 
-- **Default (inspection off).** The module subscribes to nothing, publishes nothing,
-  and logs its empty half visibly: never a silent no-op.
-- **With the operator opt-in on.** It subscribes to `edge.observed` and, for an edge
-  whose resource is a resolved tool reference, derives a **bounded, already-redacted**
-  `tool_args` excerpt and publishes it as an `ObservedText` carrying only non-sensitive
-  reference fields. The excerpt is the resource *identifier* the connector already
-  redacted at source (a sanitized path, a host+path with no query or credentials, a
-  Bash program name with its arguments dropped, an MCP tool reference). Live-ingest
-  bounds it and the security chain clamps it again, triple defense. The argument's
-  **content is discarded at the connector and never reaches the bus.**
+```bash
+echo 'OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS=1' | sudo tee -a /etc/olivares/olivares.env
+sudo systemctl restart olivares
+```
 
-The detector chain then emits a finding per detection automatically, over real traffic.
-
-## What it produces: `voice.telemetry.observed`
-
-A wired in-process producer for allow-listed voice/realtime turn metadata only, never
-audio and never transcript text. The payload is a typed value that by construction
-cannot carry audio, transcript or PII, and the consumer rejects any sample with a key
-outside the allow-list or a missing session/agent reference. With no voice realtime
-backend in this build, **nothing calls it**: the observe half is dormant and
-fabricates no telemetry until a backend feeds it.
-
-:::caution[Limits]
-- **Deny-closed by default.** `guardrail.observed` publishes nothing unless the operator
-  explicitly opts in; the empty half is logged, not hidden.
-- **Detection coverage is narrow, and stated as such.** Because only already-redacted
-  argument *references* are available in-process, the realistic detections on this
-  surface are PII or a secret embedded in a reference, and anomalous/sensitive-resource
-  patterns. **Prompt-injection and jailbreak are out of reach**: they need the argument
-  *content*, which the connector discards. The `input` / `output` / `tool_result`
-  surfaces require an in-process content source that this build does not have under the
-  out-of-process transport and frozen wire.
-- **Voice telemetry is dormant.** No realtime backend exists in this build, so that half
-  produces nothing rather than inventing samples.
-- **It never moves raw content and never widens the connector's capture.** Minimal-data
-  is a property of the wire itself, not a setting layered on top.
-:::
+The guardrails can then find a secret in a file path. They do not find a secret inside a file, a prompt
+or an answer, because live ingest does not pass that content.
 
 ## Related
 
-- Event bus reference (Olivares AI Engineer): the `guardrail.observed` / `ObservedText`
-  payload (a redacted excerpt on a JSON fallback, not the sealed sum) and `edge.observed`.
-- Module IX: security, guardrails & audit (Olivares AI Engineer): the
-  detector chain that consumes the `guardrail.observed` feed this module publishes.
-- Module XVI: voice & realtime agents (Olivares AI Engineer): the consumer
-  of the (dormant) `voice.telemetry.observed` half.
-- [Module II: live operation & sessions](/reference/modules/ii-sessions/): derives its
-  own `goal` / `agent_ref` / `summary` directly from signals it already consumes, rather
-  than via a live-ingest event.
-- [Modules catalog](/reference/modules/overview/): the 33 modules and the
-  Govern/Observe-vs-Actuate split this in-process producer backs.
-- [Architecture overview](/explanation/architecture/overview/): where in-process
-  modules and out-of-process connectors sit.
-- [Limits](/start/honesty-and-limits/): why empty halves are declared, not faked.
+- [All modules](/reference/modules/overview/)
+- [Environment variables](/reference/configuration/)

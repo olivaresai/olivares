@@ -227,6 +227,11 @@ type cliPdpActive struct {
 	LiveActivation string        `json:"live_activation"`
 	GrantsExpired  bool          `json:"grants_expired"`
 	Note           string        `json:"note,omitempty"`
+	// Diagnostics are what the server warns about in the authored rules.
+	Diagnostics []struct {
+		Line    int    `json:"line,omitempty"`
+		Message string `json:"message"`
+	} `json:"diagnostics,omitempty"`
 }
 
 // pdpActivationApplied is the ONE activation state in which `grants_expired` is a measurement
@@ -299,6 +304,11 @@ func pdpActiveCmd(flags *authClientFlags) *cobra.Command {
 				}
 				if a.Note != "" {
 					if _, err := fmt.Fprintf(out, "note:        %s\n", a.Note); err != nil {
+						return err
+					}
+				}
+				for _, d := range a.Diagnostics {
+					if _, err := fmt.Fprintf(out, "warning:     line %d: %s\n", d.Line, observeCell(d.Message)); err != nil {
 						return err
 					}
 				}

@@ -411,7 +411,7 @@ func antigravityHomeRefusal(home *ProviderHomeSnapshot) error {
 // pattern-bounded by driverfacts.VertexEndpointForLocation to <loc>-aiplatform.googleapis.com
 // (or global aiplatform.googleapis.com) and can never name an arbitrary host.
 func antigravityRegionalHosts(driver string, bound BoundProvider, home *ProviderHomeSnapshot, network *egress.Policy) error {
-	if driver != providerDriverAntigravity || bound.Kind != "" || home == nil || home.ConfigHome == "" || network == nil || network.Open {
+	if driver != providerDriverAntigravity || bound.Kind != "" || home == nil || home.ConfigHome == "" || !network.Closed() {
 		return nil
 	}
 	root, err := os.OpenRoot(home.ConfigHome)

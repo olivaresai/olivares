@@ -151,6 +151,12 @@ const (
 	// item's text. Nullable: a session started any other way has none.
 	colRunSourceURL = "source_url"
 
+	// colRunScheduleRef and colRunScheduleName are the recurring session schedule that
+	// started the session for its owner (schedule_worker.go), its id and its name at that
+	// start. Nullable: a session a person started, or one that predates the columns, has none.
+	colRunScheduleRef  = "started_by_schedule_ref"
+	colRunScheduleName = "started_by_schedule_name"
+
 	// Governance facts: the non-sensitive launch-decision posture persisted
 	// on the run so the portal renders the per-session governance panel without the
 	// secrets that decided it. References and flags only — never a token, env value,
@@ -160,7 +166,7 @@ const (
 	colRunAgentRef          = "agent_ref"           // the agent NHI dimension the kill-switch/budget scope on
 	colPEPProvisioned       = "pep_provisioned"     // the managed PreToolUse PEP env was injected (tool-calls governed in line)
 	colRecordIO             = "record_io"           // the bridged I/O is anchored as governed ledger evidence
-	colApprovalRef          = "approval_ref"        // the HITL approval opened for a CRITICAL launch (empty otherwise)
+	colApprovalRef          = "approval_ref"        // the HITL approval opened for a CRITICAL launch, or for one another session starts outside its folder (empty otherwise)
 	colCritical             = "critical"            // a privileged launch (drove the HITL + mandatory recording floor)
 	colRunResumeApprovalRef = "resume_approval_ref" // the HITL launch approval opened when a resume waited on human approval
 
@@ -404,6 +410,10 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			// The GitHub issue or pull request page the session was started from. Nullable for
 			// the same expand-contract reason: an existing sessions_run gains it on the next boot.
 			{Name: colRunSourceURL, Kind: model.KindText, Nullable: true, Principal: model.None("the public page URL of a GitHub issue or pull request the person named, kept as a link and never an account: runtime.go:3355, runtime_dto.go:225")},
+			// The recurring session schedule that started the session. Nullable for the same
+			// expand-contract reason: an existing sessions_run gains them on the next boot.
+			{Name: colRunScheduleRef, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the sessions_schedule row that started this run, a reference and never an account: runtime_dto.go:678")},
+			{Name: colRunScheduleName, Kind: model.KindText, Nullable: true, Principal: model.None("the owner-chosen name of that schedule at the start, shown only: runtime_dto.go:682")},
 			// the template this run was last launched under. A reference, never the
 			// template's body — the terms are re-resolved from the template row on every
 			// launch and resume, so a tightened template governs the next relaunch rather
@@ -448,7 +458,7 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colClaimHolder, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
 			{Name: colRunLauncherUserID, Kind: model.KindUUID, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassEvidence)},
 			{Name: colClaimFence, Kind: model.KindInt, Nullable: true},
-			{Name: colRunClaimSID, Kind: model.KindText, Nullable: true, Principal: pdeclNoneSID},
+			{Name: colRunClaimSID, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclNoneSID},
 			// Nullable for the same expand-contract reason as the stamp above: an
 			// existing sessions_run gains it on the next boot (reconcileColumns),
 			// and a row that predates it carries no lawful lineage.

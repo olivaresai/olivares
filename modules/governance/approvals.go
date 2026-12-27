@@ -80,10 +80,11 @@ type createApprovalRequest struct {
 	RequiredApprovals int                        `json:"required_approvals,omitempty"`
 	ExpiresInSeconds  int64                      `json:"expires_in_seconds,omitempty"`
 	EscalateInSeconds int64                      `json:"escalate_in_seconds,omitempty"`
-	// LaunchedBy is the audit actor of the person who launched the session that asks.
-	// Internal only, never wire input. Display, the person whose approval policies
-	// govern the request, and the person a policy that requires someone other than
-	// the launcher excludes.
+	// LaunchedBy is the audit actor of the person who launched the session that asks, of
+	// the person behind a request that no session makes (WithRequestPerson), or of whose
+	// change a classified publication carries. Internal only, never wire input. Display,
+	// the person whose approval policies govern the request (policyPerson), and the
+	// person a policy that requires someone other than the launcher excludes.
 	LaunchedBy string `json:"-"`
 	// Origin is "ask" when Ask Olivares opens the request for the person. It is
 	// set from the requesting principal, never decoded from a body.
@@ -127,10 +128,16 @@ type approvalDTO struct {
 	ExpiresAt           string          `json:"expires_at,omitempty"`
 	EscalateAt          string          `json:"escalate_at,omitempty"`
 	Escalated           bool            `json:"escalated"`
-	DecidedAt           string          `json:"decided_at,omitempty"`
+	// EscalatedTo is the name of the group whose people were asked to decide, because
+	// nobody had in time. Absent when no group was asked.
+	EscalatedTo string `json:"escalated_to,omitempty"`
+	DecidedAt   string `json:"decided_at,omitempty"`
 	// GrantExpiresAt is when an approved grant ends, as its approvers chose: from then
 	// the request reads expired and cannot be spent. Absent when no approver chose one.
 	GrantExpiresAt string `json:"grant_expires_at,omitempty"`
+	// ClosedByRestart: the server restarted while the request waited and closed it, so the
+	// call did not run. Its status is canceled.
+	ClosedByRestart bool `json:"closed_by_restart,omitempty"`
 	// CreatedAt is when the request was made: a console draws its wait from then.
 	CreatedAt string `json:"created_at,omitempty"`
 	// Consumed is set once a caller has spent this approval's single use. A caller
@@ -161,8 +168,16 @@ func (m *Module) withSpendableUntil(dto approvalDTO, tenant model.TenantID) appr
 	return dto
 }
 
+// askedGroupName is the name of the group rec was escalated to, or "" when none was asked.
+func askedGroupName(rec model.Record) string {
+	if rec.String(colEscalatedGroup) == "" {
+		return ""
+	}
+	return rec.String(colEscalatedGroupName)
+}
+
 func toApprovalDTO(rec model.Record, now model.Timestamp, tier ActionRiskTier) approvalDTO {
-	required := actionApprovalFloor(rec.String(colAction), rec.Int(colRequiredApproval), tier)
+	required := recordApprovalFloor(rec, tier)
 	status := approvalGrantStatus(rec, now, tier)
 	return approvalDTO{
 		SessionScopeAllowed: rec.Bool(colSessionScopeAllowed),
@@ -175,10 +190,12 @@ func toApprovalDTO(rec model.Record, now model.Timestamp, tier ActionRiskTier) a
 		Review:    storedApprovalReview(rec),
 		ExpiresAt: rec.String(colExpiresAt), EscalateAt: rec.String(colEscalateAt),
 		Escalated: rec.String(colEscalatedAt) != "", DecidedAt: rec.String(colDecidedAt),
-		GrantExpiresAt: rec.String(colGrantExpiresAt),
-		CreatedAt:      rec.String(model.ColCreatedAt),
-		Consumed:       rec.String(colConsumedBy) != "",
-		ChangeClass:    rec.String(colChangeClass), ChangePaths: storedChangePaths(rec),
+		GrantExpiresAt:  rec.String(colGrantExpiresAt),
+		ClosedByRestart: rec.Bool(colClosedByRestart),
+		CreatedAt:       rec.String(model.ColCreatedAt),
+		Consumed:        rec.String(colConsumedBy) != "",
+		EscalatedTo:     askedGroupName(rec),
+		ChangeClass:     rec.String(colChangeClass), ChangePaths: storedChangePaths(rec),
 	}
 }
 
@@ -200,7 +217,7 @@ func storedChangePaths(rec model.Record) []string {
 // an under-floor approved grant as unavailable to all read and consume callers.
 func approvalGrantStatus(rec model.Record, now model.Timestamp, tier ActionRiskTier) string {
 	status := effectiveStatus(rec, now)
-	if status == statusApproved && rec.Int(colApproveCount) < actionApprovalFloor(rec.String(colAction), rec.Int(colRequiredApproval), tier) {
+	if status == statusApproved && rec.Int(colApproveCount) < recordApprovalFloor(rec, tier) {
 		return statusExpired
 	}
 	return status
@@ -278,7 +295,7 @@ func (m *Module) handleCreateApproval(w http.ResponseWriter, r *http.Request, mc
 		actor, actorKind, userID = "session:"+sid, model.ActorAgent, ""
 		in.LaunchedBy = sessionLauncher(mc.Principal)
 	}
-	capacity, err := m.sessionApprovalQuorum(r.Context(), mc.Tenant, maxApprovalCount)
+	bound, err := m.approvalBound(r.Context(), mc.Tenant, in.Action, cmp.Or(in.RequestedByUser.String(), userID), "")
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -296,7 +313,7 @@ func (m *Module) handleCreateApproval(w http.ResponseWriter, r *http.Request, mc
 	var out approvalDTO
 	err = mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
 		var ierr error
-		out, ierr = m.openApprovalRecord(r.Context(), sc, actor, actorKind, userID, in, 0, now, capacity)
+		out, ierr = m.openApprovalRecord(r.Context(), sc, actor, actorKind, userID, in, 0, now, bound)
 		return ierr
 	})
 	if err != nil {
@@ -319,18 +336,19 @@ func (m *Module) handleCreateApproval(w http.ResponseWriter, r *http.Request, mc
 // security.killswitch.* tier (the tier — and with it the AAL3 decision bar —
 // IS operator-tunable per the two-human quorum of a re-enable is not).
 // The caller emits approval.requested AFTER its transaction commits.
-func (m *Module) openApprovalRecord(ctx context.Context, sc store.Scope, actor, actorKind, userID string, in createApprovalRequest, minRequired int64, now model.Timestamp, capacity ...int64) (approvalDTO, error) {
+func (m *Module) openApprovalRecord(ctx context.Context, sc store.Scope, actor, actorKind, userID string, in createApprovalRequest, minRequired int64, now model.Timestamp, bound ...int64) (approvalDTO, error) {
 	if in.SessionScopeAllowed && (in.SessionRef == "" || !sessionToolRequest(in.Action, in.SubjectKind)) {
 		return approvalDTO{}, errors.New("session scope requires a provider permission request bound to a session")
 	}
-	// A matching approval policy selects threshold + windows; session launches
-	// cap that threshold at the deployment's available administrators. It also selects
+	in.LaunchedBy = RecordedLauncher(in.SessionRef, in.ChangeClass, in.LaunchedBy, RequestPerson(ctx))
+	// A matching approval policy selects threshold + windows; bound caps that threshold at
+	// the people there are (boundedByPeople). It also selects
 	// for the action's explicit risk tier.
 	required := int64(in.RequiredApprovals)
 	expiresIn, escalateIn := in.ExpiresInSeconds, in.EscalateInSeconds
 	policyRef := ""
 	spec, matched := approvalSpec{}, false
-	subject := cmp.Or(in.RequestedByUser.String(), userID, auth.PersonRefFromActor(in.LaunchedBy).User)
+	subject := policyPerson(cmp.Or(in.RequestedByUser.String(), userID), in.SessionRef, in.ChangeClass, in.LaunchedBy)
 	if pid, s, ok, err := m.matchApprovalPolicy(ctx, sc, subject, in.Action, in.SubjectKind, in.ChangeClass); err != nil {
 		return approvalDTO{}, err
 	} else if ok {
@@ -347,8 +365,8 @@ func (m *Module) openApprovalRecord(ctx context.Context, sc store.Scope, actor, 
 	// can open it lower (deny-closed; handleDecide re-derives the same floor).
 	tier := resolveRiskTier(spec, matched, in.Action)
 	required = actionApprovalFloor(in.Action, required, tier)
-	if in.Action == "sessions.run.launch" && len(capacity) > 0 && required > capacity[0] {
-		required = capacity[0]
+	if len(bound) > 0 && required > bound[0] && boundedByPeople(in.Action, cmp.Or(in.RequestedByUser.String(), userID), in.Origin, policyRef) {
+		required = bound[0]
 	}
 	if required < minRequired {
 		required = minRequired
@@ -550,8 +568,10 @@ func (m *Module) handleListApprovals(w http.ResponseWriter, r *http.Request, mc 
 	}
 	now := m.clock.Now()
 	reader := m.newApprovalReader(r.Context(), mc)
-	// A caller without governance:approval:read lists only its own sessions' tool requests.
-	if reader.ownOnly {
+	// A caller without governance:approval:read lists only its own sessions' tool requests, and
+	// among the pending ones those its group was asked to decide: no filter of the store holds
+	// both, so there every pending request is read and reads alone keeps the caller's.
+	if reader.ownOnly && (status != statusPending || !reader.asked.any()) {
 		q.Filters = append(q.Filters, eq(colLaunchedBy, "user:"+reader.caller.User),
 			model.Filter{Column: colAction, Op: model.OpIn, Value: launcherActions})
 	}
@@ -566,19 +586,19 @@ func (m *Module) handleListApprovals(w http.ResponseWriter, r *http.Request, mc 
 		if err != nil {
 			return err
 		}
-		recs, page, err := listEffectiveApprovals(r.Context(), repo, q, status, now, m.approvalPolicyLookup(r.Context(), sc, pols))
+		lookup := m.approvalPolicyLookup(r.Context(), sc, pols)
+		recs, page, err := listEffectiveApprovals(r.Context(), repo, q, status, now, lookup, func(rec model.Record, pols []model.Policy) (bool, error) {
+			return reader.reads(r.Context(), sc, rec, pols)
+		})
 		if err != nil {
 			return err
 		}
 		for _, rec := range recs {
-			if reader.ownOnly && !launcherRequest(rec, reader.caller.User) {
-				continue
-			}
-			pols, err := m.approvalPolicyLookup(r.Context(), sc, pols)(rec)
+			pols, err := lookup(rec)
 			if err != nil {
 				return err
 			}
-			item, err := reader.view(r.Context(), sc, rec, now, m.withSpendableUntil(toApprovalDTO(rec, now, liveRiskTier(pols, rec)), mc.Tenant))
+			item, err := reader.view(r.Context(), sc, rec, now, pols, m.withSpendableUntil(toApprovalDTO(rec, now, liveRiskTier(pols, rec)), mc.Tenant))
 			if err != nil {
 				return err
 			}
@@ -621,15 +641,17 @@ func (m *Module) handleGetApproval(w http.ResponseWriter, r *http.Request, mc ap
 		if err != nil {
 			return err
 		}
-		if reader.ownOnly && !launcherRequest(rec, reader.caller.User) {
-			return store.ErrNotFound // another person's request reads as a missing one
-		}
 		pols, err := m.approvalPolicies(r.Context(), sc, approvalPolicySubject(rec))
 		if err != nil {
 			return err
 		}
+		if ok, err := reader.reads(r.Context(), sc, rec, pols); err != nil {
+			return err
+		} else if !ok {
+			return store.ErrNotFound // another person's request reads as a missing one
+		}
 		found = true
-		out, err = reader.view(r.Context(), sc, rec, now, m.withSpendableUntil(toApprovalDTO(rec, now, liveRiskTier(pols, rec)), mc.Tenant))
+		out, err = reader.view(r.Context(), sc, rec, now, pols, m.withSpendableUntil(toApprovalDTO(rec, now, liveRiskTier(pols, rec)), mc.Tenant))
 		return err
 	})
 	if err != nil {
@@ -697,7 +719,26 @@ func (m *Module) handleListDecisions(w http.ResponseWriter, r *http.Request, mc 
 		writeJSON(w, http.StatusBadRequest, errorBody("invalid id"))
 		return
 	}
-	items, err := listApprovalDecisions(r.Context(), mc.Data, id)
+	// The trail of a request the caller may not read is empty, as that of one that does not exist.
+	reader := m.requestApprovalCaller(r.Context(), mc)
+	items, err := listApprovalDecisions(r.Context(), mc.Data, id, func(sc store.Scope) (bool, error) {
+		repo, err := sc.Ext(approvalKind)
+		if err != nil {
+			return false, err
+		}
+		rec, err := repo.Get(r.Context(), id)
+		if isNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		pols, err := m.approvalPolicies(r.Context(), sc, approvalPolicySubject(rec))
+		if err != nil {
+			return false, err
+		}
+		return reader.reads(r.Context(), sc, rec, pols)
+	})
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -706,10 +747,16 @@ func (m *Module) handleListDecisions(w http.ResponseWriter, r *http.Request, mc 
 }
 
 // listApprovalDecisions reads one approval's decision trail inside the tenant
-// the data handle is pinned to. REST and the in-process service share it.
-func listApprovalDecisions(ctx context.Context, data approvalData, id model.ID) ([]decisionDTO, error) {
+// the data handle is pinned to. REST and the in-process service share it; reads says,
+// in the same transaction, whether the caller may read the request, and is nil for the engine.
+func listApprovalDecisions(ctx context.Context, data approvalData, id model.ID, reads func(store.Scope) (bool, error)) ([]decisionDTO, error) {
 	items := []decisionDTO{}
 	err := data.View(ctx, func(sc store.Scope) error {
+		if reads != nil {
+			if ok, err := reads(sc); err != nil || !ok {
+				return err
+			}
+		}
 		repo, err := sc.Ext(decisionKind)
 		if err != nil {
 			return err
@@ -769,6 +816,19 @@ func (e approvalDecisionError) Unwrap() error { return e.Cause }
 
 func (e approvalDecisionError) HTTPStatusCode() int { return e.Status }
 
+// writeApprovalRefusal answers a refused decision. What the server could not read just now, the
+// step-up policy or the data behind the caller's rights, is worth trying again: Retry-After says when.
+func writeApprovalRefusal(w http.ResponseWriter, refusal approvalDecisionError) {
+	if refusal.Code == "policy_unavailable" || refusal.Code == "rights_data_unavailable" {
+		w.Header().Set("Retry-After", "5")
+	}
+	if refusal.Code != "" {
+		writeJSON(w, refusal.Status, errorBodyCode(refusal.Code, refusal.Message))
+	} else {
+		writeJSON(w, refusal.Status, errorBody(refusal.Message))
+	}
+}
+
 // handleDecide lets authorized reviewers approve or reject a pending request.
 func (m *Module) handleDecide(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	id := model.ID(chi.URLParam(r, "id"))
@@ -800,14 +860,7 @@ func (m *Module) handleDecide(w http.ResponseWriter, r *http.Request, mc api.Mod
 	if err != nil {
 		var refusal approvalDecisionError
 		if errors.As(err, &refusal) {
-			if refusal.Code == "policy_unavailable" {
-				w.Header().Set("Retry-After", "5")
-			}
-			if refusal.Code != "" {
-				writeJSON(w, refusal.Status, errorBodyCode(refusal.Code, refusal.Message))
-			} else {
-				writeJSON(w, refusal.Status, errorBody(refusal.Message))
-			}
+			writeApprovalRefusal(w, refusal)
 		} else {
 			writeStoreError(w, err)
 		}
@@ -819,7 +872,8 @@ func (m *Module) handleDecide(w http.ResponseWriter, r *http.Request, mc api.Mod
 // approver reports that the caller holds governance:approval:admin; without it only the person
 // who launched the session that asks decides (launcherOwnDecision, checked on the stored request).
 // launcherOnly keeps the caller to the tool requests of the sessions they launched, whatever
-// they may read: any other request answers as a missing one.
+// they may read, and to those their group was asked to decide: any other request answers as a
+// missing one.
 func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.ModuleContext, id model.ID, in ApprovalDecisionRequest, approver, launcherOnly bool) (Approval, error) {
 	secretValue := in.SecretValue
 	// Immediately clear SecretValue from the request struct so no downstream path can
@@ -879,8 +933,10 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 	// requests: any other answers as a missing one, before anything about it is said.
 	// The probe is not the caller's act, and is not retained.
 	ownOnly := launcherOnly || !approver && !mc.Admits(auth.WithAuthorizationRecording(ctx, nil), permApprovalRead, auth.ResourceFor(permApprovalRead))
+	caller := m.approvalCaller(mc.Principal, approver)
+	caller.asked = m.askedGroups(ctx, mc)
 
-	capacity, err := m.sessionApprovalQuorum(ctx, mc.Tenant, maxApprovalCount)
+	bound, err := m.decisionBound(ctx, data, mc.Tenant, id)
 	if err != nil {
 		return Approval{}, err
 	}
@@ -914,8 +970,23 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 			if err != nil {
 				return err // ErrNotFound -> 404
 			}
-			if ownOnly && !launcherRequest(rec, deciderUser) {
+			if ownOnly && !launcherRequest(rec, deciderUser) && !caller.asked.in(rec) {
 				return store.ErrNotFound
+			}
+			pols, err := m.approvalPolicies(ctx, sc, approvalPolicySubject(rec))
+			if err != nil {
+				return err
+			}
+			// What another person's session asks is a missing request to whoever may neither
+			// read nor decide it, before anything about it is said.
+			if ok, err := caller.acts(ctx, sc, rec, pols, approver); err != nil {
+				return err
+			} else if !ok {
+				return store.ErrNotFound
+			}
+			others, err := caller.reach.othersDecide(ctx, sc, rec, pols)
+			if err != nil {
+				return err
 			}
 			// A decision sent again after its answer was lost (the transport failed once the
 			// engine had recorded it) answers as the first did while the request still waits
@@ -929,10 +1000,6 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 					return err
 				}
 				if dup && prev.String(colDecision) == decision {
-					pols, err := m.approvalPolicies(ctx, sc, approvalPolicySubject(rec))
-					if err != nil {
-						return err
-					}
 					out, replayed = toApprovalDTO(rec, now, liveRiskTier(pols, rec)), true
 					return nil
 				}
@@ -975,6 +1042,9 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 			}
 			if eff := effectiveStatus(rec, now); eff != statusPending {
 				clientErr, clientCode = "approval is "+eff+"; no decision can be recorded", http.StatusConflict
+				if rec.Bool(colClosedByRestart) {
+					clientErr = closedByRestartRefusal
+				}
 				return nil
 			}
 			if refusal := askDeciderRefusal(rec, signedInPerson(mc.Principal)); refusal != "" {
@@ -999,15 +1069,24 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 			// than re-deciding from the verdict — is the whole rule. The verdict is read
 			// only to phrase the message.
 			deciderRef := auth.PersonRef{User: deciderUser, Actor: mc.Principal.Actor()}
-			pols, err := m.approvalPolicies(ctx, sc, approvalPolicySubject(rec))
-			if err != nil {
-				return err
+			launcherAsks := launcherRequest(rec, deciderUser)
+			asApprover := approver && (others || launcherAsks)
+			// One of the people of the group the request was escalated to decides it as an
+			// approver does. Never the person launched_by names: for the launcher of a
+			// session the rule is launcherOwnDecision.
+			byGroup := false
+			if !asApprover {
+				if byGroup, err = caller.asked.decides(rec, deciderUser); err != nil {
+					return err
+				}
 			}
-			if !approver && !launcherOwnDecision(rec, deciderRef, asThemselves, pols) {
+			if !asApprover && !byGroup && !launcherOwnDecision(rec, deciderRef, asThemselves, pols) {
 				switch {
-				case launcherRequest(rec, deciderUser) && !asThemselves:
+				case launcherAsks && !asThemselves:
 					clientErr = "a token, or a session's or an agent's credential, never answers what a session asks; the person who launched it decides in their own signed-in session"
-				case launcherRequest(rec, deciderUser):
+				case launcherAsks && !others:
+					clientErr = "an approval policy covers this request, and nobody else may read what a session in your own folder asks, so nobody can approve it; start the session in a folder of the organization"
+				case launcherAsks:
 					clientErr = "an approval policy covers this request: someone with approval rights other than the person who launched the session decides it"
 				default:
 					clientErr = "someone with approval rights, or the person who launched the session that asks, decides this request"
@@ -1040,6 +1119,9 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 				requiresOtherThanLauncher(pols, rec.String(colAction), rec.String(colSubjectKind), rec.String(colChangeClass)) {
 				if distinct, _ := auth.TwoDistinctPeople(auth.PersonRefFromActor(launcher), deciderRef, auth.AcceptWhenUndetermined); !distinct {
 					clientErr = "separation of duty: the person who launched this session cannot approve its change"
+					if rec.String(colApprovalSessionRef) == "" && rec.String(colChangeClass) == "" {
+						clientErr = "separation of duty: the person behind this request cannot approve it"
+					}
 					clientCode = http.StatusForbidden
 					return nil
 				}
@@ -1047,10 +1129,15 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 			// a CRITICAL decision is a privileged human act — it demands a
 			// session whose hardware step-up (WebAuthn/PIV) is fresh. Tokens
 			// carry no human assurance (AAL 0) and are equally refused. The
-			// floor lives HERE in the engine, not only in ABAC policy: the
-			// policy evaluator fails open on a load error, the engine does not.
+			// floor lives HERE in the engine, not in ABAC policy: it holds
+			// whatever an organization has written there.
 			if (tier == RiskTierCritical || rec.String(colAction) == "sessions.run.launch") && !auth.StepUpSatisfied(ctx, mc.Principal) {
-				if refusal := auth.StepUpRefusal(ctx, mc.Principal); errors.Is(refusal, auth.ErrStepUpPolicyUnavailable) {
+				refusal := auth.StepUpRefusal(ctx, mc.Principal)
+				if errors.Is(refusal, auth.ErrRightsDataUnavailable) {
+					clientErr, clientErrCode, clientCode = auth.RightsDataUnavailableSentence, "rights_data_unavailable", http.StatusServiceUnavailable
+					return nil
+				}
+				if errors.Is(refusal, auth.ErrStepUpPolicyUnavailable) {
 					clientErr, clientErrCode, clientCode = auth.StepUpPolicyUnavailableSentence, "policy_unavailable", http.StatusServiceUnavailable
 					return nil
 				}
@@ -1137,8 +1224,8 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 			// before a policy made its action critical) can never cross to
 			// approved with a single human (deny-closed).
 			required = actionApprovalFloor(rec.String(colAction), required, tier)
-			if rec.String(colAction) == "sessions.run.launch" && required > capacity {
-				required = capacity
+			if required > bound && boundedByPeople(rec.String(colAction), rec.String(colRequestedByUser), rec.String(colApprovalOrigin), rec.String(colPolicyRef)) {
+				required = bound
 			}
 			newStatus := statusPending
 			switch {
@@ -1179,7 +1266,10 @@ func (m *Module) decideApproval(ctx context.Context, data approvalData, mc api.M
 				return err // ErrConflict -> retry
 			}
 			out = toApprovalDTO(rec, now, tier)
-			meta := map[string]any{"decision": decision, "status": newStatus, "risk_tier": string(tier), "distinct_approvers": approve, "as_launcher": !approver}
+			meta := map[string]any{"decision": decision, "status": newStatus, "risk_tier": string(tier), "distinct_approvers": approve, "as_launcher": !approver && !byGroup}
+			if byGroup {
+				meta["fallback_group"] = rec.String(colEscalatedGroup)
+			}
 			if in.Scope != "" {
 				meta["scope"] = in.Scope
 			}
@@ -1290,6 +1380,7 @@ func (m *Module) cancelApproval(ctx context.Context, data approvalData, mc api.M
 	// Asked before the writer opens: the admission seam may read grants from the same store.
 	// A session never inherits the human admin bypass, so it is not asked.
 	tenantAdmin := mc.Principal.SessionIdentity == "" && mc.Admits(ctx, permApprovalAdmin, auth.ResourceFor(permApprovalAdmin))
+	caller := m.approvalCaller(mc.Principal, tenantAdmin)
 	err := data.Mutate(ctx, func(sc store.Scope) error {
 		repo, err := sc.Ext(approvalKind)
 		if err != nil {
@@ -1299,12 +1390,17 @@ func (m *Module) cancelApproval(ctx context.Context, data approvalData, mc api.M
 		if err != nil {
 			return err
 		}
-		if !canCancel(mc, rec, tenantAdmin) {
-			return approvalDecisionError{Status: http.StatusForbidden, Message: "only the requester or a tenant admin may cancel this request"}
-		}
 		pols, err := m.approvalPolicies(ctx, sc, approvalPolicySubject(rec))
 		if err != nil {
 			return err
+		}
+		if ok, err := caller.acts(ctx, sc, rec, pols, tenantAdmin); err != nil {
+			return err
+		} else if !ok {
+			return store.ErrNotFound
+		}
+		if !canCancel(mc, rec, tenantAdmin) {
+			return approvalDecisionError{Status: http.StatusForbidden, Message: "only the requester or a tenant admin may cancel this request"}
 		}
 		out = toApprovalDTO(rec, now, liveRiskTier(pols, rec))
 		sessionGrant := false
@@ -1410,7 +1506,31 @@ func (m *Module) handleConsumeApproval(w http.ResponseWriter, r *http.Request, m
 		return
 	}
 
-	resp, err := m.consumeApproval(r.Context(), mc.Data, mc, id, in)
+	// The grant of what another person's session asked is a missing one to whoever may neither
+	// read nor decide it, asked in the spend's own transaction. The engine's consumers act for
+	// the session and pass no such question.
+	caller := m.requestApprovalCaller(r.Context(), mc)
+	reached := func(ctx context.Context, sc store.Scope) error {
+		repo, err := sc.Ext(approvalKind)
+		if err != nil {
+			return err
+		}
+		rec, err := repo.Get(ctx, id)
+		if err != nil {
+			return err // ErrNotFound -> 404
+		}
+		pols, err := m.approvalPolicies(ctx, sc, approvalPolicySubject(rec))
+		if err != nil {
+			return err
+		}
+		if ok, err := caller.acts(ctx, sc, rec, pols, caller.canDecide); err != nil {
+			return err
+		} else if !ok {
+			return store.ErrNotFound
+		}
+		return nil
+	}
+	resp, err := m.consumeApprovalAndAct(r.Context(), mc.Data, mc, id, in, reached, nil)
 	if err != nil {
 		var refusal approvalDecisionError
 		if errors.As(err, &refusal) {
@@ -1739,16 +1859,41 @@ func (m *Module) UseGrantReuseWindow(f func(model.TenantID) time.Duration) {
 	m.grantReuseWindow = f
 }
 
-// UseApprovalCapacity bounds session quorums by the deployment's available humans.
-// Other critical actions retain their existing two-person floor.
+// UseApprovalCapacity bounds session quorums by the people who may decide an approval
+// (PermissionApprove). Other critical actions keep their floor (twoPersonActions,
+// UseOtherApprovers).
 func (m *Module) UseApprovalCapacity(f func(context.Context, model.TenantID) (int64, error)) {
 	m.approvalCapacity = f
 }
-func (m *Module) sessionApprovalQuorum(ctx context.Context, tenant model.TenantID, n int64) (int64, error) {
+
+// SoleAdministrator reports whether p is the only person who administers tenant and nobody
+// else there may decide an approval, so nobody else could approve what they ask for. Somebody
+// who is not an administrator and holds governance:approval:admin, by a custom role or a
+// policy, is an approver: with one, the answer is no. It is false in every doubt: where
+// administrators are not counted or approvers cannot be listed, when a policy fails for one of
+// them, and for a session, an agent or a token no person stands behind.
+func (m *Module) SoleAdministrator(ctx context.Context, tenant model.TenantID, p auth.Principal) (bool, error) {
+	if m.approvalCapacity == nil || m.approvalAuthenticator == nil || m.approvalAuthorizer == nil ||
+		p.IsPurposeRestricted() || p.IsSessionCredential() ||
+		!auth.PersonRefOf(p).Stable() || !p.OrganizationAdminIn(tenant) {
+		return false, nil
+	}
+	if n, err := m.approvalCapacity(ctx, tenant); err != nil || n > 1 {
+		return false, err
+	}
+	return m.approvers().NobodyBesides(ctx, tenant, p.UserID)
+}
+
+func (m *Module) sessionApprovalQuorum(ctx context.Context, tenant model.TenantID, n int64, group string) (int64, error) {
 	if m.approvalCapacity == nil {
 		return n, nil
 	}
-	capacity, err := m.approvalCapacity(ctx, tenant)
+	count := m.approvalCapacity
+	if approvers, asked := m.askedApprovers(group); asked {
+		count = approvers.Count
+	}
+	// Who may approve is the organization's answer, also for a person placed in a department.
+	capacity, err := count(api.EngineAuthority(ctx), tenant)
 	if err != nil {
 		return 0, err
 	}
@@ -1759,6 +1904,67 @@ func (m *Module) sessionApprovalQuorum(ctx context.Context, tenant model.TenantI
 		n = capacity
 	}
 	return n, nil
+}
+
+// approvalBound is how many approvals the people of an organization can give a request for
+// action that requesterUser opens: what boundedByPeople caps its threshold at. The person who
+// asks never approves, so an action two people carry out counts the others who may approve, and
+// waits for one approval at least. Every other action has no bound. group is the group the
+// request was escalated to, "" for none: its people approve too, so they are counted.
+func (m *Module) approvalBound(ctx context.Context, tenant model.TenantID, action, requesterUser, group string) (int64, error) {
+	if action == "sessions.run.launch" {
+		return m.sessionApprovalQuorum(ctx, tenant, maxApprovalCount, group)
+	}
+	if _, ok := twoPersonActions[action]; !ok || m.otherApprovers == nil || requesterUser == "" {
+		return maxApprovalCount, nil
+	}
+	besides := m.otherApprovers
+	if approvers, asked := m.askedApprovers(group); asked {
+		besides = approvers.Besides
+	}
+	others, err := besides(api.EngineAuthority(ctx), tenant, model.ID(requesterUser))
+	if err != nil {
+		return 0, err
+	}
+	return max(1, others), nil
+}
+
+// decisionBound is approvalBound for a stored request: the people there are now, so a request
+// opened when more people could approve can still be decided by those who stay.
+// The count reads the accounts, so it comes before the decision's transaction; what the request
+// asks and who asked never change. A request that is not there is answered by that transaction.
+func (m *Module) decisionBound(ctx context.Context, data approvalData, tenant model.TenantID, id model.ID) (int64, error) {
+	var action, requesterUser, group string
+	err := data.View(ctx, func(sc store.Scope) error {
+		repo, err := sc.Ext(approvalKind)
+		if err != nil {
+			return err
+		}
+		rec, err := repo.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		action, requesterUser, group = rec.String(colAction), rec.String(colRequestedByUser), rec.String(colEscalatedGroup)
+		return nil
+	})
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return 0, err
+	}
+	return m.approvalBound(ctx, tenant, action, requesterUser, group)
+}
+
+// RecordedLauncher is who an approval request records in launched_by: who launched the session it
+// comes from, on a session's request or on a change a policy classified, and on any other request
+// person, whom the engine verified behind it (RequestPerson), never one it states. The launcher
+// never blocks an approval: anything but a person's actor is dropped.
+func RecordedLauncher(sessionRef, changeClass, launchedBy, person string) string {
+	if sessionRef == "" && changeClass == "" {
+		return person
+	}
+	if len(launchedBy) > maxMatchLen || (!strings.HasPrefix(launchedBy, "user:") && !strings.HasPrefix(launchedBy, "token:")) {
+		return ""
+	}
+	return launchedBy
 }
 
 func normalizeApprovalRequest(in *createApprovalRequest) error {
@@ -1777,12 +1983,7 @@ func normalizeApprovalRequest(in *createApprovalRequest) error {
 	if len(in.SessionRef) > maxMatchLen || containsInlineCredential(in.SessionRef) {
 		return errors.New("invalid session_ref")
 	}
-	// The launcher never blocks an approval: anything but a person's actor on a
-	// session request is dropped.
-	if in.SessionRef == "" || len(in.LaunchedBy) > maxMatchLen ||
-		(!strings.HasPrefix(in.LaunchedBy, "user:") && !strings.HasPrefix(in.LaunchedBy, "token:")) {
-		in.LaunchedBy = ""
-	}
+	in.LaunchedBy = RecordedLauncher(in.SessionRef, in.ChangeClass, in.LaunchedBy, "") // openApprovalRecord adds the person
 	if len(in.SubjectRef) > maxNoteLen {
 		return errors.New("subject_ref too long")
 	}
@@ -1819,11 +2020,21 @@ func normalizeApprovalRequest(in *createApprovalRequest) error {
 	return nil
 }
 
-// approvalPolicySubject is the person whose policies govern a stored request: the person who
-// asked, or for a request a session proposed itself, the person who launched that session
-// (openApprovalRecord selects the same way). Separation of duty keeps reading requested_by_user.
+// policyPerson is the person whose policies govern a request: the person who asked, or for a
+// request a session or the engine proposed, the person launched_by names. A classified change
+// outside a session is the exception: there launched_by says whose change it is, not who asks.
+// When no person asked for one, an automation did, and every policy of the organization governs
+// it. Separation of duty keeps reading requested_by_user.
+func policyPerson(requestedByUser, sessionRef, changeClass, launchedBy string) string {
+	if requestedByUser != "" || (sessionRef == "" && changeClass != "") {
+		return requestedByUser
+	}
+	return auth.PersonRefFromActor(launchedBy).User
+}
+
+// approvalPolicySubject is policyPerson of a stored request.
 func approvalPolicySubject(rec model.Record) string {
-	return cmp.Or(rec.String(colRequestedByUser), auth.PersonRefFromActor(rec.String(colLaunchedBy)).User)
+	return policyPerson(rec.String(colRequestedByUser), rec.String(colApprovalSessionRef), rec.String(colChangeClass), rec.String(colLaunchedBy))
 }
 
 // sessionLauncher is the audit actor of the person a session principal acts for: the session

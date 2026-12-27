@@ -25,6 +25,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { killswitchApi, killswitchKeys } from './api'
 import './i18n'
 import type { KillSwitchDTO } from './types'
@@ -56,6 +57,7 @@ function ReviewForm({
   onClose: () => void
 }) {
   const { t } = useTranslation(['killswitch', 'common'])
+  const kept = useKeptForm(`stop-review:${stop.id}`)
   const { activeTenant } = useAuth()
   const [note, setNote] = useState('')
 
@@ -94,7 +96,10 @@ function ReviewForm({
     },
     invalidateKeys: (_data, { tenant }) => [killswitchKeys.all(tenant)],
     successMessage: t('review.done'),
-    onDone: onClose,
+    onDone: () => {
+      kept.forget()
+      onClose()
+    },
   })
 
   const valid = note.trim().length > 0
@@ -113,6 +118,7 @@ function ReviewForm({
         required
       >
         <Textarea
+          kept={kept.field('note')}
           id="ks-review-note"
           value={note}
           onChange={(e) => setNote(e.target.value)}

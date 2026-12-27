@@ -83,6 +83,89 @@ func TestLeaderElectionPostgres(t *testing.T) {
 	}
 }
 
+// TestPGElectorTellsItsWatchersWhoLeads proves on PostgreSQL what the watchers of a node are told when
+// its lock session is cut. The answer whether another node led is read from the epoch row, on the pool
+// while that node holds the lock and on the held session once this one has it again: a pool of one
+// connection would never answer there. All its nodes have one host name and one process number, as
+// servers in containers can.
+func TestPGElectorTellsItsWatchersWhoLeads(t *testing.T) {
+	dsn := isolatedPG(t).App
+	ctx := t.Context()
+	node := func() *pgElector {
+		t.Helper()
+		e, err := newPGElector(store.Config{Engine: store.EnginePostgres, DSN: dsn}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.poll = time.Hour // the test takes each step itself
+		if err := e.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = e.Resign(context.Background()) })
+		return e
+	}
+	until := func(e *pgElector, what string, done func() bool) {
+		t.Helper()
+		if !eventuallyTrue(10*time.Second, func() bool { e.tick(ctx); return done() }) {
+			t.Fatal(what)
+		}
+	}
+	a := node()
+	w, _ := watch(a)
+	b := node()
+	cut := func() {
+		t.Helper()
+		be := a.backend.(*pgLockBackend)
+		be.mu.Lock()
+		pid := be.kill.pid
+		be.mu.Unlock()
+		if _, err := b.backend.(*pgLockBackend).db.ExecContext(ctx, "SELECT pg_terminate_backend($1)", pid); err != nil {
+			t.Fatal(err)
+		}
+		until(a, "the node kept leading without its lock session", func() bool { return !a.IsLeader() })
+	}
+
+	cut()
+	until(a, "the node did not lead again", a.IsLeader)
+	w.want(t, "when nobody else led", store.LeadershipLost, store.LeadershipHere)
+
+	*w = watched{}
+	cut()
+	until(b, "the standby did not take over", b.IsLeader)
+	until(a, "the node was not told of the other", func() bool { return len(w.told) > 1 })
+	w.want(t, "while the other node leads", store.LeadershipLost, store.LeadershipElsewhere)
+	if err := b.Resign(ctx); err != nil {
+		t.Fatal(err)
+	}
+	until(a, "the node did not lead again", a.IsLeader)
+
+	b = node()
+	*w = watched{}
+	cut()
+	until(b, "the standby did not take over", b.IsLeader)
+	if err := b.Resign(ctx); err != nil {
+		t.Fatal(err)
+	}
+	until(a, "the node did not lead again", a.IsLeader)
+	w.want(t, "after the other node led and stopped",
+		store.LeadershipLost, store.LeadershipElsewhere, store.LeadershipHere)
+
+	// The database fails over to a copy without this node's acquisition, and the other node's gets
+	// the same number.
+	b = node()
+	*w = watched{}
+	if _, err := b.backend.(*pgLockBackend).db.ExecContext(ctx, "UPDATE "+leaderEpochTable+" SET epoch = epoch - 1, holder = 'the leader before'"); err != nil {
+		t.Fatal(err)
+	}
+	cut()
+	until(b, "the standby did not take over", b.IsLeader)
+	if a.Epoch() != b.Epoch() {
+		t.Fatalf("the two nodes led in epochs %d and %d, want the same number", a.Epoch(), b.Epoch())
+	}
+	until(a, "the node was not told of the other", func() bool { return len(w.told) > 1 })
+	w.want(t, "while the other node leads with the same number", store.LeadershipLost, store.LeadershipElsewhere)
+}
+
 // TestPGLockBackendCloseOfAnIdleSessionIsClean pins a clean close of a backend whose pool holds an idle
 // session. close() seals the lock dialer, which closes every socket the backend still holds, and then
 // closes the pool: before the fix the pool closed those sockets a second time and close() returned

@@ -118,6 +118,17 @@ func (in HookDecisionInput) RewriteBase() map[string]any {
 	return out
 }
 
+// ObservedResource is the resource this call is recorded against (observedResource): the
+// decision's own resource, except that a shell command is named by its program alone and a
+// skill by its name.
+func (in HookDecisionInput) ObservedResource() (kind, ref, mode string) {
+	if in.ResourceKind != resShell && in.Tool != skillTool || in.rawInput == nil {
+		return in.ResourceKind, in.ResourceRef, in.Mode
+	}
+	k, r, m := observedResource(in.Tool, in.rawInput)
+	return k, r, string(m)
+}
+
 // HookDecisionResult is the governed verdict for a tool-call. Its zero value is a DENY
 // (empty Permission renders deny-closed), so a decider that returns a zero value on a
 // path it forgot still fails closed.
@@ -206,6 +217,12 @@ func (p *HookPEP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Cannot identify the tool-call: deny-closed (we will not guess a tool we cannot
 		// see). Default the event to PreToolUse so the agent reads a permission deny.
 		p.writeDeny(w, hookPreToolUse, "malformed hook payload (no session/tool to attribute)")
+		return
+	}
+
+	if r.Header.Get(hdrHookRefused) != "" {
+		// The client refused the call itself (reportHookRefusal): there is nothing to decide.
+		p.writeDeny(w, ev.event, "path could not be resolved")
 		return
 	}
 

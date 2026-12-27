@@ -152,7 +152,7 @@ Pour un fichier configuré, corrigez le chemin, les droits de lecture ou le JSON
 
 ## Où cela s'exécute
 
-Le data plane — les collecteurs qui exécutent ces sources — **s'exécute toujours sur l'infrastructure du client**, que le serveur soit un binaire auto-hébergé unique, un déploiement distribué, ou air-gapped. La source observe localement et le moteur ingère. Il n'y a pas de télémétrie obligatoire et, par défaut, aucun appel sortant vers l'éditeur. Ne franchit votre périmètre que ce que **vous** configurez à cette fin : les appels à vos API de modèles, les sorties SIEM/webhook que vous raccordez et, si vous en provisionnez un, un fournisseur externe d'embeddings. Voir [Auto-hébergement](/fr/how-to/self-hosting/) et [Installation air-gap](/fr/how-to/air-gap-install/) pour les topologies de déploiement.
+Les collecteurs qui exécutent ces sources **tournent toujours sur votre propre infrastructure**, que le serveur soit un binaire unique, un déploiement distribué ou air-gapped. Il n'y a pas de télémétrie obligatoire. Olivares AI Community n'appelle jamais Olivares AI. Olivares AI Engineer et Olivares AI Business achetés en ligne renouvellent leur licence auprès de `licenses.olivares.ai`, et un contrat Olivares AI Enterprise peut inclure une licence qui ne demande aucun appel. [Ce qui quitte votre réseau](/fr/explanation/security/security-model/#auto-hébergé--le-client-décide-de-ce-qui-franchit-son-périmètre) donne tous les cas. Voir [Auto-hébergement](/fr/how-to/self-hosting/) et [Installation air-gap](/fr/how-to/air-gap-install/) pour les topologies de déploiement.
 
 ## Connexe
 

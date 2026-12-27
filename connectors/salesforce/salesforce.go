@@ -42,10 +42,10 @@ func (s *Source) Descriptor() sdk.Descriptor {
 		Surfaces:    []string{"knowledge.document"},
 		ConfigFields: []sdk.ConfigField{
 			{Key: "base_url", Type: sdk.FieldString, Description: "Salesforce instance URL (e.g. https://myorg.my.salesforce.com)"},
-			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the JWT private key (e.g. vault:secret/data/salesforce#key); never an inline secret"},
-			{Key: "client_id", Type: sdk.FieldString, Description: "OAuth connected app consumer key"},
-			{Key: "username", Type: sdk.FieldString, Description: "Salesforce user for JWT subject"},
-			{Key: "login_url", Type: sdk.FieldString, Description: "OAuth token endpoint (default https://login.salesforce.com)"},
+			{Key: "credential_ref", Type: sdk.FieldString, Secret: true, Description: "secret-store reference for the private key (PEM, no passphrase) whose certificate the connected app holds (e.g. vault:secret/data/salesforce#key), or for an access token; never an inline secret"},
+			{Key: "client_id", Type: sdk.FieldString, Description: "consumer key of the connected app; needed with a private key"},
+			{Key: "username", Type: sdk.FieldString, Description: "Salesforce user the source reads as; needed with a private key"},
+			{Key: "login_url", Type: sdk.FieldString, Description: "address that signs in (default https://login.salesforce.com; a sandbox: https://test.salesforce.com)"},
 			{Key: "sobject_types", Type: sdk.FieldString, Description: "comma-separated SObject types to sync (default: Account,Case,Knowledge__kav,ContentDocument)"},
 			{Key: "mode", Type: sdk.FieldString, Description: "\"export\" (default) or \"live\" (Salesforce REST API)"},
 			{Key: "export_path", Type: sdk.FieldString, Description: "path to Salesforce REST JSON export file(s)"},
@@ -125,6 +125,9 @@ type sfRecord struct {
 	} `json:"attributes"`
 	ID             string `json:"Id"`
 	Name           string `json:"Name"`
+	Title          string `json:"Title"`
+	Subject        string `json:"Subject"`
+	CaseNumber     string `json:"CaseNumber"`
 	Description    string `json:"Description"`
 	SystemModstamp string `json:"SystemModstamp"`
 	SharingModel   string `json:"SharingModel"`
@@ -167,7 +170,7 @@ func toDocument(r sfRecord) contentsource.Document {
 	return contentsource.Document{
 		Source:      contentsource.SourceSalesforce,
 		DocID:       content.Truncate(r.ID, content.MaxRefLen),
-		Title:       content.Truncate(r.Name, content.MaxTitleLen),
+		Title:       content.Truncate(recordTitle(r), content.MaxTitleLen),
 		Body:        content.Truncate(r.Description, content.MaxBodyBytes),
 		ContentType: "text/plain",
 		ACL:         content.CleanACL(acl),
@@ -177,13 +180,26 @@ func toDocument(r sfRecord) contentsource.Document {
 	}
 }
 
-// parseTime parses an RFC3339 timestamp, returning the zero time on failure.
-// Salesforce uses millisecond-precision timestamps (e.g. "2026-05-15T14:22:00.000Z")
-// which are valid RFC3339.
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339, strings.TrimSpace(s))
-	if err != nil {
-		return time.Time{}
+// recordTitle is the record's own name. Most types have a Name; an article and a
+// ContentDocument have a Title, and a Case has a Subject and a number. That is how the
+// types are documented; it was not checked against a Salesforce organization.
+func recordTitle(r sfRecord) string {
+	for _, title := range []string{r.Name, r.Title, r.Subject, r.CaseNumber} {
+		if strings.TrimSpace(title) != "" {
+			return title
+		}
 	}
-	return t.UTC()
+	return ""
+}
+
+// parseTime parses a Salesforce timestamp, returning the zero time on failure. The
+// zone is written "Z" or, as the REST API does, "+0000", which is not RFC3339.
+func parseTime(s string) time.Time {
+	s = strings.TrimSpace(s)
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05Z0700"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
 }

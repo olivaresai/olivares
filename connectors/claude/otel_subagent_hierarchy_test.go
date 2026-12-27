@@ -200,7 +200,7 @@ func TestS148LabelsCollectedAtReceiver(t *testing.T) {
 
 func TestS148ToolDecisionDenialCarriesSanitizedRef(t *testing.T) {
 	// Denied Bash with tool_parameters (2.1.157): the finding names the PROGRAM
-	// (shellProgram strips arguments, which may carry secrets), and its hash
+	// (observedResource strips arguments, which may carry secrets), and its hash
 	// differs from a detail-less denial of the same tool.
 	withDetail := claudeEvent{name: evtToolDecision, sessionID: "s", at: testTime,
 		toolName: "Bash", decision: "reject", decisionSource: "hook",

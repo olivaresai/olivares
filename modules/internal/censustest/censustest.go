@@ -63,11 +63,21 @@ func TestFuncs(t *testing.T) map[string]bool {
 // the key: a method name is the unit a person classifies.
 func CallSites(t *testing.T, calls ...string) map[string]bool {
 	t.Helper()
+	sites := map[string]bool{}
+	for site := range CallCounts(t, calls...) {
+		sites[site] = true
+	}
+	return sites
+}
+
+// CallCounts returns the keys of CallSites, each with the number of calls it stands for.
+func CallCounts(t *testing.T, calls ...string) map[string]int {
+	t.Helper()
 	want := map[string]bool{}
 	for _, c := range calls {
 		want[c] = true
 	}
-	sites := map[string]bool{}
+	counts := map[string]int{}
 	for _, file := range parseDir(t, false) {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -87,13 +97,13 @@ func CallSites(t *testing.T, calls ...string) map[string]bool {
 					name = f.Name
 				}
 				if want[name] {
-					sites[fn.Name.Name+" "+name] = true
+					counts[fn.Name.Name+" "+name]++
 				}
 				return true
 			})
 		}
 	}
-	return sites
+	return counts
 }
 
 // Diff returns the sorted keys of a that are not in b.

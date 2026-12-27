@@ -57,6 +57,11 @@ const (
 	// EgressLocal: the endpoint may be configured, but only as plain http at a loopback or
 	// private-network address (a model server on this network, LocalHTTPEndpoint).
 	EgressLocal = "local-endpoint-only"
+
+	// AntigravityGoogleCredentialsFile is where an account keeps the Google Cloud Application
+	// Default Credentials of Antigravity's Vertex AI method, under its GEMINI_HOME: the sign-in
+	// checks that file and the session is pointed at it.
+	AntigravityGoogleCredentialsFile = "antigravity-acp/application_default_credentials.json"
 )
 
 // LocalHost is the one host rule for a plain-http endpoint: localhost, a loopback
@@ -916,6 +921,24 @@ func Lookup(key string) (Facts, bool) {
 		}
 	}
 	return Facts{}, false
+}
+
+// ProviderNames lists the names the spend of one provider is recorded under, name among
+// them, sorted: a session carries its tool's key (claude) and a call to the same company's
+// API the company's name (anthropic). A name that is no tool's and no tool's company's
+// stands alone.
+func ProviderNames(name string) []string {
+	for _, row := range rows {
+		names := []string{row.Key, row.Vendor}
+		if row.Vendor == "gemini" {
+			names = append(names, "google") // Google Cloud's name for the same models
+		}
+		if row.Vendor != "" && slices.Contains(names, name) {
+			slices.Sort(names)
+			return slices.Compact(names)
+		}
+	}
+	return []string{name}
 }
 
 // All returns the declaration order, with no writable aliases to the table.

@@ -14,7 +14,7 @@ Claude Code 状態、そして再構成可能なタイムラインである。�
 永続的なエステートを具現化するのに対し、モジュール II は同じ観測ストリーム上で、セッション
 ごとの**ライブ運用オーバーレイ**を保持し、そのストリームが誠実に運ぶものだけを表示する。
 
-Olivares AI <!-- release -->1.0.5<!-- /release --> は公式プロバイダー CLI も
+Olivares AI <!-- release -->1.0.6<!-- /release --> は公式プロバイダー CLI も
 [プロバイダープロファイル](/how-to/operate-provider-sessions/) の下で所有する子として
 **起動**します。その管理経路は同じモジュールです。オーバーレイを置き換えず、同じ
 プロバイダーセッション id を告げる 2 つのホームをマージしません。
@@ -63,9 +63,18 @@ admin の `configuration` 読み取りにだけ現れます。起動は `provide
 
 SELinux ポリシー（`olivares-selinux`、enforcing）の下では、管理者が指定する `user_home` に型が必要です。
 root で一度設定します。組織が共有するプロファイルの HOME は、データディレクトリの下のフォルダーのラベルを受け取ります:
-`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`。
+
+```bash
+sudo stat -c %C /srv/named-oc | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc
+```
+
 個人のプロファイルの HOME はアカウント home の型を受け取ります:
-`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`。
+
+```bash
+sudo stat -c %C /srv/named-own | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own
+```
+
+コマンドがラベルを表示した場合、そのフォルダーは別のサービスまたはシステムのもので、何も変更されません。別のフォルダーを使用してください。そのラベルを変更すると、元のサービスがフォルダーを使えなくなります。
 `mkdir` で作ったフォルダーはパスの型のままで、SELinux はそのプロファイルのすべてのセッションを拒否します。
 `/var/lib/olivares` の下では、組織が共有するプロファイルに手順は不要です。`olivares doctor` はそのような HOME を
 そのコマンドとともに示します（チェック `selinux-named-homes`）。
@@ -237,6 +246,7 @@ Compose プロファイルは必要な mount namespace と `mount` システム�
 セッションフォルダーはエンジンホスト上のパスなので、ネットワーク共有はホストがマウントした後にフォルダーになります。`olivares netfolder add` は systemd 自身のマウントユニットでそれを行い、マウントポイントをフォルダーとして登録します。マウントの管理は systemd のものであり、ユニットは読んで編集できるプレーンなファイルです。ネットワークフォルダー管理（`olivares netfolder`）には **Olivares AI Engineer** が必要です（Olivares AI Community では終了コード `9` を返します）。エンジンホスト上で root として実行します:
 
 ```sh
+sudo olivares login
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
 sudo olivares netfolder add data fileserver:/export --mode write_no_delete
 olivares netfolder ls
@@ -274,7 +284,7 @@ TimeoutIdleSec=0
 WantedBy=remote-fs.target
 ```
 
-NFS の場合は、`Type=nfs4`、`What=fileserver:/export` と `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2` を書き、資格情報ファイルは作りません。アプライアンスのポリシーで SELinux を enforce しているホストでは、オプションに `context=system_u:object_r:olivares_workspace_t:s0` を追加します。これは、エンジンとそのセッションツールがフォルダーに既に使っているラベルです。フォルダーを削除するには、2 つのユニットに対して `systemctl disable --now` を実行し、それらと資格情報ファイルを削除して、フォルダーの登録を解除します。
+NFS の場合は、`Type=nfs4`、`What=fileserver:/export` と `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2` を書き、資格情報ファイルは作りません。アプライアンスのポリシーで SELinux を enforce しているホストでは、オプションに `context=system_u:object_r:olivares_workspace_t:s0` を追加します。これは、エンジンとそのセッションツールがフォルダーに既に使っているラベルです。フォルダーを削除するには、`sudo olivares netfolder rm <name>` を実行します。フォルダーの登録を解除して全員の一覧から消し、アンマウントして、2 つのユニットと資格情報ファイルを削除します。セッションがフォルダーで作業している間は、`--force` を付けない限り拒否します。
 
 - **共有にアクセスできる全員が 1 つのアカウントとして動作します。** ファイルは、マウントが提示するアカウントとして読み書きされます。SMB では `uid=` と `gid=`、NFS ではエクスポートのユーザーマッピングです。共有は人を区別しません。誰にフォルダーを渡すかは Olivares AI が決めます。
 - **個人専用のフォルダーは、その本人として読み取ります。** `--owner <ユーザー ID>` は、個人フォルダーと同じように、SMB フォルダーを 1 人専用として登録します。内容は本人だけのもので、管理者は管理のためにフォルダー自体は引き続き見つけられます。`--user` と、その本人自身の SMB ログインのパスワードを指定すると、ファイルサーバーがその人の権限を適用します。同じ共有をマウントした 2 人は、それぞれ自分のアカウントで開けるものだけを見ます。フォルダーは 1 人につき 1 つ、それぞれ別の名前で追加します。NFS は人を区別できないため、所有者を受け付けません。管理者は本人のパスワードを 1 回入力し、共有アカウントのパスワードと同じく root だけが読めるクレデンシャルファイルに保存されます。本人のセッションがそれを保持することはありません。本人が誰にもパスワードを渡さなくて済むセッション単位の Kerberos チケットは、まだ作られていません。Samba AD ドメインの 2 つのアカウントで 1 つの共有を確認しました。各人のフォルダーには、自分のディレクトリと共通ディレクトリが表示され、自分のファイルを読め、もう一方のファイルはファイルサーバーが拒否しました。

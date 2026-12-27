@@ -35,7 +35,7 @@ func TestMergeUnconditionalGrantsDropsGrantSourcedReconReadsWhenConfined(t *test
 	// confined principal is forbidden these whatever the action targets (F2), so a
 	// grant must not put them back.
 	recon := Permission("accessgraph:read")
-	if !IsAccessGraphReconPerm(recon) {
+	if !IsOrganizationWideRead(recon) {
 		t.Fatalf("precondition: %q must be a recon read or this test asserts nothing", recon)
 	}
 	role := []Permission{"agent:read"}
@@ -57,20 +57,20 @@ func TestMergeUnconditionalGrantsDropsGrantSourcedReconReadsWhenConfined(t *test
 	}
 }
 
-func TestMergeUnconditionalGrantsDropsTheOwnProviderAccountWhenConfined(t *testing.T) {
-	// The own provider account arrives by role (a member) or by grant; a confined person is
-	// refused it on every route either way, so neither source puts it in the set.
-	own := Permission("sessions:own-account:write")
-	open := MergeUnconditionalGrants([]Permission{own}, []Permission{own, "sessions:run:write"}, false)
-	if !containsPerm(open, own) {
-		t.Fatalf("unconfined: %q must survive, or the confined assertion below is vacuous: %v", own, open)
+func TestMergeUnconditionalGrantsDropsTheProfileSetUpWhenConfined(t *testing.T) {
+	// The profile set-up arrives by role (an editor) or by grant; a confined person is refused
+	// it on every route either way, so neither source puts it in the set.
+	setUp := Permission("sessions:profile:write")
+	open := MergeUnconditionalGrants([]Permission{setUp}, []Permission{setUp, "sessions:own-account:write"}, false)
+	if !containsPerm(open, setUp) {
+		t.Fatalf("unconfined: %q must survive, or the confined assertion below is vacuous: %v", setUp, open)
 	}
-	confined := MergeUnconditionalGrants([]Permission{own}, []Permission{own, "sessions:run:write"}, true)
-	if containsPerm(confined, own) {
-		t.Errorf("confined: merged set carries %q", own)
+	confined := MergeUnconditionalGrants([]Permission{setUp}, []Permission{setUp, "sessions:own-account:write"}, true)
+	if containsPerm(confined, setUp) {
+		t.Errorf("confined: merged set carries %q", setUp)
 	}
-	if !containsPerm(confined, "sessions:run:write") {
-		t.Errorf("confined: sessions:run:write was removed too: %v", confined)
+	if !containsPerm(confined, "sessions:own-account:write") {
+		t.Errorf("confined: sessions:own-account:write was removed too: %v", confined)
 	}
 }
 

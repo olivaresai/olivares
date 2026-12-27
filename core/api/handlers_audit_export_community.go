@@ -17,25 +17,33 @@ func (s *Server) handleAuditExport(w http.ResponseWriter, r *http.Request, _ Mod
 }
 
 // handleAuditVerify verifies the chain structurally AND verifies every signed
-// checkpoint's Ed25519 signature against the engine key. It does NOT self-audit
+// checkpoint against the keys this installation signed them with
+// (audit.Signer.CheckpointVerifier). It does NOT self-audit
 // (verification is an observer; auditing it would grow the chain it inspects).
 func (s *Server) handleAuditVerify(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	tenant := mc.Tenant
 	from := queryInt64(r, "from", 1)
 	var structural store.VerifyReport
 	var checks audit.CheckpointReport
+	// The off-box key may have to come from its key service: read it before the store opens.
+	keys, keyErr := s.signer.CheckpointVerifier(r.Context())
 	err := s.st.View(r.Context(), tenant, func(sc store.Scope) error {
 		rep, err := sc.Audit().Verify(r.Context(), from)
 		if err != nil {
 			return err
 		}
 		structural = rep
-		cr, err := audit.VerifyCheckpoints(r.Context(), sc.Audit(), s.signer.PublicKey())
-		if err != nil {
-			return err
+		if keyErr != nil {
+			// A broken chain is said all the same. The verdict on an intact one rests on
+			// its checkpoints, and nothing verified them.
+			if rep.OK {
+				return keyErr
+			}
+			checks.Reason = audit.ReasonCheckpointKeyUnavailable
+			return nil
 		}
-		checks = cr
-		return nil
+		checks, err = audit.VerifyCheckpointsWith(r.Context(), sc.Audit(), keys)
+		return err
 	})
 	if err != nil {
 		s.writeError(w, r, err)

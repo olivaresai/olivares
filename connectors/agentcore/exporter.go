@@ -20,13 +20,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/awssig"
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 const validationModeFailOnAnyFindings = "FAIL_ON_ANY_FINDINGS"
@@ -203,7 +203,7 @@ func NewExporter(cfg ExporterConfig) (*Exporter, error) {
 
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	timeout := cfg.Timeout
 	if timeout <= 0 {

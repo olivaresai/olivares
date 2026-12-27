@@ -496,9 +496,12 @@ func afterStop(err error) error {
 	var re *runErr
 	if errors.As(err, &re) {
 		stopped := &runErr{re.status, re.msg + "; the session was stopped and can be resumed"}
-		if IsToolHomeBusy(err) {
+		switch {
+		case IsToolHomeBusy(err):
 			// Still the busy home's refusal: 503 with Retry-After.
 			return &toolHomeBusyErr{stopped}
+		case errors.As(err, new(*takingOverErr)):
+			return &takingOverErr{stopped}
 		}
 		return stopped
 	}
@@ -594,13 +597,13 @@ func (m *Module) handoffRun(ctx context.Context, mc api.ModuleContext, runRef st
 	// A name the engine derives gets -2, -3 … when it is taken, so handing one
 	// session to two tools needs no name; a name the caller gave is refused below.
 	if strings.TrimSpace(req.Name) == "" {
-		if name, err = m.freeDerivedRunName(ctx, tenant, name); err != nil {
+		if name, err = m.freeDerivedRunName(ctx, tenant, nameOwnerOfCaller(mc.Principal), name); err != nil {
 			return handoffResultDTO{}, err
 		}
 	}
 	// A name a session holds is refused with it, still before the source is
 	// stopped: a refusal after it stops the source for nothing.
-	if err := m.refuseHeldRunName(ctx, tenant, name); err != nil {
+	if err := m.refuseHeldRunName(ctx, tenant, nameOwnerOfCaller(mc.Principal), name); err != nil {
 		return handoffResultDTO{}, err
 	}
 	if live {

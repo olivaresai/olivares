@@ -211,11 +211,14 @@ type UserGroup struct {
 	// stops a chain that dangles or crosses tenants (deny-closed). Empty for a
 	// group created before the column existed (additive, nullable).
 	ParentGroupID ID
-	// WorkspaceID OPTIONALLY places this group in one workspace of TargetTenantID,
-	// so the workspace's contents list it (the organization tree, C4.3). Zero is
-	// the historical tenant-wide group, listed in no workspace. It is organization
-	// only: membership, MappedRole, ParentGroupID and every authorization decision
-	// ignore it. Like the hierarchy it is NEVER settable through any SCIM inbound
+	// WorkspaceID OPTIONALLY files this group in one workspace of TargetTenantID,
+	// so the workspace's contents list it (the organization tree, C4.3) and its
+	// people are in that department: what the department, or one above it, is given
+	// or forbidden reaches the members of this group and of the groups nested below
+	// it (core/auth loadFiledDepartmentSubjects). It changes no membership,
+	// MappedRole or ParentGroupID and confines nobody. Zero is the historical
+	// tenant-wide group, filed in no workspace; the organization's own workspace is
+	// no department. Like the hierarchy it is NEVER settable through any SCIM inbound
 	// path (create/replace/patch all preserve it) — only the operator endpoint
 	// writes it. There is no DB foreign key (the workspace lives in the business
 	// tenant, the group in the system tenant); the operator path validates the

@@ -17,21 +17,26 @@ import (
 // The `olivares admin` command: host-local repairs an administrator cannot make
 // through the console because the console is what they lost. Like
 // `superadmin`, it opens the store the engine uses with the host's own access; there
-// is no API route, token or network. On SQLite run it against a STOPPED engine.
+// is no API route, token or network. Run it against a STOPPED engine: only one process
+// writes the store (requireStoreWriter).
 func newAdminCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "admin",
 		Short:       "Host-local repairs: a way back for a lost passkey or password, or an unreachable console",
 		Long: "Repairs that run on the engine's host with its access to the database, for the cases\n" +
-			"the console cannot reach. On SQLite run them against a stopped engine; on Postgres\n" +
-			"they are safe alongside a running one. Every repair is audited.",
+			"the console cannot reach. Stop the engine first, on every node of it: only one process\n" +
+			"writes the database. On PostgreSQL a repair beside a running engine is refused with\n" +
+			"exit code 5 and changes nothing. On a package install they use the store and the audit\n" +
+			"key of the service; for a server started by hand on PostgreSQL, pass the --dsn,\n" +
+			"--owner-dsn and --admin-dsn it is started with. Every repair is audited.",
 		Example: "  olivares admin recover --email ops@example.com --actor ops-oncall --reason \"lost passkey\" --yes\n" +
 			"  olivares admin password --email ops@example.com --actor ops-oncall --reason \"signs in only through SSO\" --yes\n" +
 			"  olivares admin address --port 0 --actor ops-oncall --reason \"console unreachable\" --yes",
 	}
 	addTextJSONFormatFlag(root)
-	root.AddCommand(adminRecoverCmd(), adminPasswordCmd(), adminPasswordlessCmd(), adminAddressCmd())
+	addCommands(root, adminRecoverCmd(), adminPasswordCmd(), adminPasswordlessCmd(), adminAddressCmd(),
+		withheldCommand("admin policy"))
 	return root
 }
 
@@ -101,7 +106,7 @@ func adminRecoverCmd() *cobra.Command {
 			}, result)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&email, "email", "", "REQUIRED: the email of the person who lost their passkey")
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm removing that person's passkeys and ending their sessions")
@@ -167,7 +172,7 @@ func adminPasswordCmd() *cobra.Command {
 			}, result)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&email, "email", "", "REQUIRED: the email of the person who needs a password")
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm setting that person's password and ending their sessions")
@@ -237,6 +242,6 @@ func adminPasswordlessCmd() *cobra.Command {
 			}, rows)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engine, &dsn)
 	return cmd
 }

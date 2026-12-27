@@ -24,7 +24,7 @@ import (
 )
 
 // hookPEPRequestUsage names the request members once for both request flags.
-const hookPEPRequestUsage = "example-request JSON: principal{kind,id}, permission, resource{kind,id,sensitivity}, optional tenant"
+const hookPEPRequestUsage = "example-request JSON: principal{kind,id}, permission, resource{kind,id,extra}, optional tenant"
 
 const hookPEPPDPPath = "/v1/m/governance/pdp/"
 

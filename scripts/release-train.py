@@ -829,9 +829,11 @@ def docs(repository, version, commit):
 
 
 def linux_amd64_packages(version):
-    """The native packages of linux amd64 a release carries, under their published names, and the SELinux policy
-    package the rpm requires on a host with the targeted policy."""
+    """The native packages of linux amd64 a release carries, under their published names, the offline document
+    converter packages recommended by deb/rpm installs, and the SELinux policy package the rpm requires on a host
+    with the targeted policy."""
     return [*(f"olivares_{version}_linux_amd64.{ext}" for ext in ("deb", "rpm", "apk")),
+            *(f"olivares-documents_{version}_linux_amd64.{ext}" for ext in ("deb", "rpm")),
             f"olivares-selinux_{version}_linux_noarch.rpm"]
 
 

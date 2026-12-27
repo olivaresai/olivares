@@ -267,7 +267,7 @@ func TestALaunchGoesOnWhenTheStartCheckCannotLook(t *testing.T) {
 				t.Fatalf("the record doctor reads: %v", err)
 			}
 			got, err := ReadToolHomeCheck(raw)
-			if err != nil || got.State != ToolHomeCheckCannotLook || !strings.Contains(got.Reason, c.reason) || !strings.Contains(got.Remedy, c.remedy) {
+			if err != nil || got.State != ToolHomeCheckCannotLook || !strings.Contains(got.Reason, c.reason) || !strings.Contains(got.Remedy, c.remedy) || got.Server != engineNode() {
 				t.Fatalf("record = %+v (%v), want %s naming %q and %q", got, err, ToolHomeCheckCannotLook, c.reason, c.remedy)
 			}
 		})

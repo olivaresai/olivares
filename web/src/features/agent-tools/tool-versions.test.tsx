@@ -67,6 +67,61 @@ it('saves a workspace pin and removes an exact release after confirmation', asyn
   )
 })
 
+it('selects a version for the whole organization and names it where a workspace has none', async () => {
+  useTenantStore.setState({ activeTenant: 'tenant-a' })
+  vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue({
+    items: [
+      { workspace_ref: 'folder-a', name: 'Research' },
+      { workspace_ref: 'folder-b', name: 'Support' },
+    ],
+    has_more: false,
+  } as Awaited<ReturnType<typeof agentOpsApi.listWorkspaces>>)
+  vi.spyOn(agentToolsApi, 'pins').mockResolvedValue({
+    pins: [
+      { driver: 'codex', workspace_ref: 'folder-a', version: '0.1' },
+      { driver: 'codex', organization: true, version: '0.2' },
+      { driver: 'claude', organization: true, version: '9.9' },
+    ],
+  })
+  const pin = vi.spyOn(agentToolsApi, 'pin').mockResolvedValue({ ok: true })
+  const user = userEvent.setup()
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={qc}>
+      <ToolVersions
+        driver="codex"
+        name="Codex"
+        installs={[
+          { version: '0.1', state: 'installed' },
+          { version: '0.2', state: 'installed' },
+        ]}
+      />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('option', { name: 'Research' })
+  const target = screen.getByLabelText('Workspace')
+  const version = screen.getByLabelText('Session version')
+  await user.selectOptions(target, 'Research')
+  expect(version).toHaveValue('0.1')
+  await user.selectOptions(target, 'Support')
+  expect(version).toHaveValue('')
+  expect(version).toHaveDisplayValue('The organization’s version (0.2)')
+  await user.selectOptions(target, 'The whole organization')
+  expect(version).toHaveValue('0.2')
+  await user.selectOptions(version, '')
+  expect(version).toHaveDisplayValue('Newest installed version')
+  await user.selectOptions(version, '0.1')
+  await user.click(screen.getByRole('button', { name: 'Save version' }))
+  await user.click(screen.getByRole('button', { name: 'Confirm version' }))
+  await waitFor(() =>
+    expect(pin).toHaveBeenCalledWith(
+      'tenant-a',
+      { driver: 'codex', organization: true, version: '0.1' },
+      expect.any(Object),
+    ),
+  )
+})
+
 it('shows the stored pin and the named in-use refusal', async () => {
   useTenantStore.setState({ activeTenant: 'tenant-a' })
   vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue({

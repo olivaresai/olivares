@@ -286,6 +286,27 @@ func TestAgentProfileCreateRefusesABoundProviderWithoutManagedInjection(t *testi
 	}
 }
 
+// Without homes the server makes the profile's own; the command only asks how the tool signs in.
+func TestAgentProfileCreateLeavesTheHomesToTheServer(t *testing.T) {
+	p := newProviderProbeServer(t, http.StatusCreated, `{"profile_ref":"ppf_fixture","driver":"claude","state":"active"}`)
+	at := []string{"--server", p.URL, "--token", "t", "--tenant", "tenant-a"}
+	_, _, err := execRootStdin(t, "", append([]string{"agent", "profile", "create", "--driver", "claude"}, at...)...)
+	if err == nil || !strings.Contains(err.Error(), "--auth-source") || p.calls.Load() != 0 {
+		t.Fatalf("no homes and no sign-in: err=%v after %d calls, want a refusal that names --auth-source", err, p.calls.Load())
+	}
+	_, errb, err := execRootStdin(t, "", append([]string{"agent", "profile", "create", "--driver", "claude", "--auth-source", "provider_account_home"}, at...)...)
+	if err != nil {
+		t.Fatalf("create without homes: %v %s", err, errb)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(p.lastBody()), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["config_home"] != "" || body["user_home"] != "" || body["auth_source"] != "provider_account_home" {
+		t.Fatalf("body=%v", body)
+	}
+}
+
 // `agent profile ls` on an empty plane names the next action, and never a path.
 func TestAgentProfileListEmptyState(t *testing.T) {
 	p := newProviderProbeServer(t, http.StatusOK, `{"items":[]}`)

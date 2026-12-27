@@ -13,8 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/gitpublish"
+	"github.com/olivaresai/olivares/modules/governance"
 )
 
 type p50ShipPolicy struct {
@@ -23,9 +25,9 @@ type p50ShipPolicy struct {
 	calls  int
 }
 
-func (p *p50ShipPolicy) ReviewPolicy(context.Context, model.TenantID, string, string) (string, error) {
+func (p *p50ShipPolicy) ReviewPublication(context.Context, model.TenantID, governance.Publication) (governance.PublicationReview, error) {
 	p.calls++
-	return p.policy, p.err
+	return governance.PublicationReview{Policy: p.policy}, p.err
 }
 
 type p50ShipBridge struct {
@@ -39,7 +41,7 @@ type p50ShipBridge struct {
 	consumeCalls int
 }
 
-func (b *p50ShipBridge) GateUnspentForSession(context.Context, model.TenantID, string, string, string, string, string, string, string) (string, string, string, error) {
+func (b *p50ShipBridge) GateUnspentForChange(context.Context, model.TenantID, string, string, string, string, string, string, approvalcore.Change) (string, string, string, error) {
 	b.gateCalls++
 	return b.ref, b.status, "", b.gateErr
 }

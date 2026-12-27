@@ -42,7 +42,6 @@ var (
 		return exec.Command("systemctl", "is-enabled", "--quiet", "olivares-edition-switch.path").Run() == nil
 	}
 	licenseActivationInstallKind = installKind
-	touchEditionSwitchRequest    = activation.TouchEditionSwitchRequest
 	touchLicenseChangedNotify    = notifyLicenseChanged
 	runBinaryOTAUpgrade          = func(ctx context.Context, dataDir string) ([]byte, error) {
 		// A container or a pod takes the licensed build of its image's version into the data volume.
@@ -116,7 +115,7 @@ func (s *licenseService) populateStage2ActivationStatus(out *api.LicenseStatus) 
 				out.RenewalDiagnostic = diag
 			}
 		}
-		if (clockOff(st.LastError) || st.LastError == "persist_failed") && out.RenewalDiagnostic == "" {
+		if saysWhatToDo(st.LastError) && out.RenewalDiagnostic == "" {
 			out.RenewalDiagnostic = st.LastErrorDetail
 		}
 		if held := activation.HeldSentence(st, time.Now().UTC()); held != "" && out.RenewalDiagnostic == "" {
@@ -125,7 +124,11 @@ func (s *licenseService) populateStage2ActivationStatus(out *api.LicenseStatus) 
 		out.KeyActivation = ka
 	}
 
-	if sw := readEditionSwitchStatus(s.dataDir); sw != nil {
+	// Once the activation stopped, a switch that failed (to end the package channel) is still the person's to see. One
+	// that finished before says «Licensed package active», and one the console asked for on Olivares AI Server says
+	// «Switching …» until another status is written: neither is true any more, so neither is told.
+	stopped := out.KeyActivation != nil && out.KeyActivation.State == "stopped"
+	if sw := readEditionSwitchStatus(s.dataDir); sw != nil && (!stopped || sw.Phase == activation.SwitchPhaseFailed) {
 		dto := &api.EditionSwitchStatusDTO{
 			Phase:     sw.Phase,
 			Edition:   sw.Edition,
@@ -304,7 +307,7 @@ func keyActivationReport(dataDir string) map[string]any {
 			detail = st.LastError
 		}
 		out["message"] = "The last license renewal did not complete (" + detail + "). This server keeps its license and retries; it is not a refusal."
-		if clockOff(st.LastError) || st.LastError == "persist_failed" {
+		if saysWhatToDo(st.LastError) {
 			out["message"] = detail
 		}
 	case lockDiag != "":
@@ -334,11 +337,12 @@ var activationSleep = func(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// storeActivation stores the license service's 200 answer to an activation of this server
-// (activation.Accept): the refresh token the service rotated to first, then the license as this
+// storeActivation stores the license service's 200 answer to an activation of this server, known to it
+// as fp (activation.Accept): the refresh token the service rotated to first, then the license as this
 // server's clock allows. It takes no context: once the answer is read, nothing interrupts its storing.
-func storeActivation(dir string, act activation.Activation, keys []ed25519.PublicKey, kind string, now time.Time) (activation.Accepted, error) {
+func storeActivation(dir string, act activation.Activation, fp string, keys []ed25519.PublicKey, kind string, now time.Time) (activation.Accepted, error) {
 	return activation.Accept(dir, keys, activation.Answer{
+		Server:            activation.ServerID(fp),
 		InstanceID:        act.InstanceID,
 		RefreshToken:      act.RefreshToken,
 		License:           act.License,
@@ -454,6 +458,13 @@ func readChannelCredential(dir string) string {
 // license service's (see activation.Refresher).
 func clockOff(code string) bool { return code == "clock_behind" || code == "clock_ahead" }
 
+// saysWhatToDo reports whether what the last renewal met is the person's to fix, so that its detail is
+// the whole message: a clock off from the license service's, a file of the activation this server cannot
+// read or write, a license activated on another server that has not renewed it.
+func saysWhatToDo(code string) bool {
+	return clockOff(code) || code == "persist_failed" || code == activation.OtherServer
+}
+
 // ActivateLicenseKey implements POST /v1/console/license/activate.
 // Never stores the raw OAI-... activation key on disk.
 func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, transfer bool) (out api.LicenseKeyActivationResult, retErr error) {
@@ -477,11 +488,15 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 	kind := licenseActivationInstallKind()
 	// Fail fast on a data volume the licensed build cannot run from, before contacting the license
 	// service, so such a container/pod never claims a remote slot or burns a transfer quota.
-	if s.edition == "community" && (kind == installContainer || kind == installKubernetes) {
+	if s.edition == "community" && (kind == installContainer || kind == installKubernetes || kind == installBinary) {
 		if err := probeVolumeExec(s.dataDir); err != nil {
+			msg := fmt.Sprintf("%v. Nothing was changed on this server.", licensedBuildVolumeRefusal(err))
+			if kind == installBinary {
+				msg = fmt.Sprintf("%v. Nothing was sent and nothing was changed.", err)
+			}
 			return api.LicenseKeyActivationResult{
 				Result:    "unreachable",
-				Message:   fmt.Sprintf("%v. Nothing was changed on this server.", licensedBuildVolumeRefusal(err)),
+				Message:   msg,
 				ErrorCode: otaVolumeCode(err, errOTAVolumeUnchecked.Error()),
 			}, nil
 		}
@@ -535,7 +550,7 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 	defer release()
 	// Compute the fallback fingerprint under the request lock so two concurrent first activations
 	// on a container without /etc/machine-id never write two different fingerprints.
-	fp, err := activation.Fingerprint(func() (string, error) { return instanceFingerprintFile(s.dataDir) })
+	fp, err := activationIdentity(s.dataDir, transfer)
 	if err != nil {
 		return api.LicenseKeyActivationResult{}, err
 	}
@@ -607,7 +622,7 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 		case errors.Is(err, activation.ErrUnreachable):
 			return api.LicenseKeyActivationResult{
 				Result:  "unreachable",
-				Message: fmt.Sprintf("Could not reach the license service at %s. %s", base, unchanged("Nothing was changed on this server."+lostAnswer(s.dataDir, err, confirmed, again))),
+				Message: fmt.Sprintf("Could not reach the license service at %s. %s", base, unchanged("Nothing was changed on this server."+lostAnswer(s.dataDir, err, confirmed, again)+lostFirstAnswer(s.dataDir, err, again, licensePortalURL(base)))),
 			}, nil
 		default:
 			return api.LicenseKeyActivationResult{
@@ -622,25 +637,18 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 	// the browser or a proxy cuts loses nothing: the engine installs a held license at its start.
 	activateStep(ctx, "answered")
 	keys := stage2VerificationKeys(s.dataDir)
-	// A Community image refuses before anything is written when its volume cannot run the licensed
-	// build or the license service does not offer the one of this image's version.
-	if s.edition == "community" && (kind == installContainer || kind == installKubernetes) {
-		preflightEd := strings.ToLower(strings.TrimSpace(act.Edition))
-		if err := containerSwitchPreflight(ctx, s.dataDir, preflightEd, act.PackageCredential.Password); err != nil {
-			release()
-			return api.LicenseKeyActivationResult{
-				Result:    "unreachable",
-				Message:   fmt.Sprintf("%v. Nothing was changed on this server.", err),
-				ErrorCode: otaVolumeCode(err, "licensed_build_unavailable"),
-			}, nil
-		}
-	}
-	acc, writeErr := storeActivation(s.dataDir, act, keys, kind, time.Now().UTC())
+	acc, writeErr := storeActivation(s.dataDir, act, fp, keys, kind, time.Now().UTC())
 	activateStep(ctx, "stored")
 	// Then one renewal with the token this server holds now, stored or not, under the same lock.
 	// An answer not stored leaves the token the service may have rotated away. Reconcile runs
 	// after release so we never take reconcileMu or enterprise lease locks under request lock.
 	confirmed := confirmToken(ctx, s.dataDir, base, writeErr != nil, nil, s.log)
+	// An activation this server could not keep is given back, as `olivares activate` does.
+	const againHere = "the activation with the same key here or `sudo olivares activate` on the server"
+	var given string
+	if writeErr != nil || acc.Outcome == activation.AcceptUntrusted {
+		given = releaseUnkept(ctx, client, s.dataDir, key, act.InstanceID, fp, againHere, licensePortalURL(base))
+	}
 	release()
 	if confirmed.Outcome == activation.RefreshOutcomeRefused {
 		s.Reconcile(ctx)
@@ -659,6 +667,14 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 		if s.log != nil {
 			s.log.Error("license: the license service activated this server, but storing its answer failed; activate again", "err", writeErr)
 		}
+		if given != "" {
+			return api.LicenseKeyActivationResult{
+				Result:     "unreachable",
+				ErrorCode:  "activation_not_stored",
+				InstanceID: act.InstanceID,
+				Message:    "The license service activated this server, but this server could not store its answer (see the engine's journal). " + given,
+			}, nil
+		}
 		return api.LicenseKeyActivationResult{
 			Result:     "unreachable",
 			ErrorCode:  "activation_not_stored",
@@ -676,7 +692,7 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 	now := time.Now().UTC()
 	switch acc.Outcome {
 	case activation.AcceptUntrusted:
-		msg := "The license returned by the license service failed signature verification against this build's key. Nothing was changed."
+		msg := "The license returned by the license service failed signature verification against this build's key, so this server did not store it. " + given
 		if holdsActivation(s.dataDir, act.InstanceID) {
 			msg = "The license returned by the license service failed signature verification against this build's key. This server keeps the license it has; its activation with the license service is stored and renews it."
 		}
@@ -738,7 +754,7 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 	case installPackage, installWSL:
 		if detectActivationPackageManager() != "" && isEditionSwitchPathEnabled() {
 			// Ensure public/ exists as the unprivileged engine (never from root),
-			// write initial status BEFORE ringing the single edition-switch.request doorbell.
+			// write initial status BEFORE ringing license.changed, which olivares-edition-switch.path watches.
 			_ = os.Mkdir(filepath.Join(s.dataDir, activation.PublicSubdir), 0o755)
 			_ = activation.WriteEditionSwitchStatus(s.dataDir, activation.EditionSwitchStatus{
 				Phase:     activation.SwitchPhaseChecking,
@@ -746,7 +762,7 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 				UpdatedAt: now,
 				Message:   "Starting package switch to " + editionTitle(entitledEd) + "...",
 			})
-			if err := touchEditionSwitchRequest(s.dataDir, now); err == nil {
+			if err := touchLicenseChangedNotify(s.dataDir); err == nil {
 				statusAfter, _ = s.LicenseStatus(ctx)
 				return api.LicenseKeyActivationResult{
 					Result:                 "activated",
@@ -823,6 +839,24 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 				Command:                cmdHint,
 				License:                &statusAfter,
 			}, nil
+		}
+		// A container or a pod whose image has no licensed build to take now keeps the activation and
+		// says so, with the words of `olivares activate`; the server looks for the build by itself.
+		if kind != installBinary && s.edition == "community" {
+			if err := licensedBuildOffered(ctx, s.dataDir, entitledEd); err != nil {
+				writeLicensedBuildStatus(s.dataDir, activation.SwitchPhaseChecking, entitledEd,
+					licensedBuildPendingMessage(entitledEd, version, appliedLicensedVersion(s.dataDir), err), "licensed_build_pending")
+				wakeLicensedBuildWatch()
+				statusAfter, _ = s.LicenseStatus(ctx)
+				return api.LicenseKeyActivationResult{
+					Result:     "activated",
+					Message:    licensedBuildKeptMessage(err),
+					Edition:    entitledEd,
+					InstanceID: act.InstanceID,
+					ErrorCode:  "licensed_build_unavailable",
+					License:    &statusAfter,
+				}, nil
+			}
 		}
 		if s.restart != nil {
 			_ = os.Mkdir(filepath.Join(s.dataDir, activation.PublicSubdir), 0o755)

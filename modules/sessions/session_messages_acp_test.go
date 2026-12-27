@@ -50,6 +50,7 @@ func TestAgentSummaryMessagesAndSearchWorkForLiveACPOpenCodeChild(t *testing.T) 
 	m, tenant := x.f.h.m, x.f.tenant
 
 	// Turn Luis's second session into a live OpenCode ACP child.
+	x.started(t, x.luisPeer)
 	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colRunProfileDriver: providerDriverOpenCode})
 	lr, ok := m.rt.getLive(tenant, x.luisPeer)
 	if !ok || lr == nil || lr.ring == nil {
@@ -108,6 +109,7 @@ func TestAgentMessagesReportsPartialWhenLiveACPRingEvictedEarlierFrames(t *testi
 	luis, _ := x.people(t)
 	m, tenant := x.f.h.m, x.f.tenant
 
+	x.started(t, x.luisPeer)
 	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colRunProfileDriver: providerDriverOpenCode})
 	lr, ok := m.rt.getLive(tenant, x.luisPeer)
 	if !ok || lr == nil {

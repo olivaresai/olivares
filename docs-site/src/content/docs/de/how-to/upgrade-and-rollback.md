@@ -33,6 +33,21 @@ Es gibt fünf Wege, das Binary vorwärtszubringen; alle führen zum selben Ziel.
 | Ein Docker- oder Podman-Container | Ziehen Sie das Image der neuen Version und erstellen Sie den Container auf demselben Datenvolume neu. Ein für Olivares AI Engineer oder Olivares AI Business aktivierter Container lädt den lizenzierten Build der neuen Version in sein Datenvolume (`ota/` im Datenverzeichnis), bevor er Anfragen bedient; solange dieser Build nicht verfügbar ist, führt er den lizenzierten Build aus, den er bereits hat. `olivares upgrade` im Container installiert ebenfalls ein neueres Release in `ota/`, und jeder Start des Image-Binary startet es, solange es neuer ist als das Image oder dieselbe Version anders gebaut ist. Wenn Sie `ota/` entfernen, läuft der Container wieder mit dem Binary seines Images. Was in `ota/` liegt, läuft nur, wenn `ota/` dem Konto der Engine gehört. Die Engine entzieht der Gruppe von `ota/` und anderen den Schreibzugriff darauf; wo das Volume das nicht zulässt oder `ota/` einem anderen Konto gehört, protokolliert jeder Start den Grund und führt das Binary des Images aus, und `olivares upgrade` lehnt das Verzeichnis ab. Führen Sie Befehle im Container mit dem Konto der Engine aus, nicht mit einem anderen. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose) |
 | Kubernetes / Helm (Olivares AI Business) | Setzen Sie das Image und lassen Sie den Operator den Rollout durchführen. Führen Sie `olivares upgrade` nicht in einem Pod aus: Die Bereitstellung ist deklarativ, und der nächste Reconcile würde die Änderung rückgängig machen. |
 
+### Wenn der Paketmanager kein neues Release anbietet
+
+Ein Release kann in `packages.olivares.ai` liegen, bevor Ihr Paketmanager es diesem Host anbietet.
+
+| System | Was geschieht | Was Sie ausführen |
+|---|---|---|
+| Debian, Ubuntu | `apt-get upgrade` führt `olivares` unter `The following packages have been kept back` auf. Das Release braucht ein Paket, das dieser Host noch nicht hat, und `apt-get upgrade` installiert nie ein neues | `sudo apt-get update && sudo apt-get install --only-upgrade olivares`. `sudo apt upgrade` und `sudo apt-get upgrade --with-new-pkgs` nehmen es ebenfalls, zusammen mit den übrigen Updates des Hosts |
+| Alpine 3.21, 3.22 | `apk update` behält die Kopie des Index, die es in den letzten Stunden geholt hat, daher findet `apk upgrade` nichts | Als root: `apk update --force-refresh && apk upgrade olivares` |
+
+**Im Auslieferungszustand des Systems installiert sich kein Release von Olivares AI von selbst, auch kein
+Sicherheitsrelease.** Wie Sie automatische Updates mit Ihrem Paketmanager einschalten, steht unter
+[Automatische Updates](/de/how-to/install-from-packages/#automatische-updates). Das Release wird dann installiert und der Dienst neu gestartet: unter Debian,
+Ubuntu, AlmaLinux, Rocky Linux, RHEL und Fedora zwischen 06:00 und 07:00 Uhr, unter openSUSE Leap zwischen
+00:00 und 02:00 Uhr und unter Alpine zwischen 02:00 und 04:00 Uhr, sofern Sie keine andere Uhrzeit wählen.
+
 ## Vor allem anderen: den Plan lesen
 
 `--check` lädt das Channel-Manifest herunter, verifiziert es, vergleicht es mit der

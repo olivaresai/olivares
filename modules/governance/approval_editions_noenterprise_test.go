@@ -9,8 +9,11 @@ package governance_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -53,8 +56,35 @@ func TestCommunityApprovalPoliciesIgnoreTheBusinessLicenceGate(t *testing.T) {
 	if r := policy("lower", map[string]any{"risk_tier": "high", "match": map[string]any{"action": "deploy.apply"}}); r.code != http.StatusForbidden {
 		t.Fatalf("a tier-lowering policy = %d %s, want 403", r.code, r.raw)
 	}
+	if r := policy("unanswered", map[string]any{"escalate_in_seconds": 60, "fallback_group": "On call"}); r.code != http.StatusForbidden || !strings.Contains(r.raw, "Olivares AI Business") {
+		t.Fatalf("a policy with a fallback group = %d %s, want 403 that names Olivares AI Business", r.code, r.raw)
+	}
 	if asked != 0 {
 		t.Fatalf("Community asked the Business license gate %d times", asked)
+	}
+}
+
+// A policy a Business server stored escalates here as any other does, and its group decides
+// nothing.
+func TestCommunityEscalatesAStoredFallbackPolicyInTheOrdinaryWay(t *testing.T) {
+	h := newHarnessWith(t, harnessOpts{storeSharesClock: true})
+	h.useApprovalAuthority()
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	_, editor := h.roleUser(admin, tenant, "ed@x.io", "editor")
+	anaID, ana := h.roleUser(admin, tenant, "ana@x.io", "viewer")
+	h.createGroup(auth.Principal{}, tenant, "On call", "on-call", anaID)
+	h.createApprovalPolicy(admin, tenant, "unanswered", map[string]any{"escalate_in_seconds": 60, "fallback_group": "On call", "match": map[string]any{"action": "deploy"}})
+	r := h.createApproval(editor, tenant, map[string]any{"action": "deploy"})
+	if r.code != http.StatusCreated {
+		t.Fatalf("create = %d %s", r.code, r.raw)
+	}
+	h.clk.advance(61 * time.Second)
+	if report, err := h.gov.SweepTenant(t.Context(), tenant); err != nil || report.Escalated != 1 {
+		t.Fatalf("sweep = %+v %v, want one escalation", report, err)
+	}
+	if d := h.decide(ana, tenant, r.body["id"].(string), "approve"); d.code != http.StatusForbidden {
+		t.Fatalf("a person of the group decides = %d %s, want 403", d.code, d.raw)
 	}
 }
 

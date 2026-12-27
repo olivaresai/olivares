@@ -117,6 +117,16 @@ func networkBoundaryErr(err error) error {
 	return boundaryErr{&runErr{http.StatusBadGateway, networkBoundaryErrPrefix + err.Error()}, err}
 }
 
+// boundaryStartErr says what to change where a child inside a network boundary could not be started: a session's or a
+// terminal's. Docker's default seccomp and AppArmor profiles refuse these namespaces; the image ships the ones that allow
+// them. On a host that gives them (egress.HostBoundaryMissing), the start failed for another reason, which err says.
+func boundaryStartErr(err error) error {
+	if missing := hostBoundaryMissing(); missing != "" {
+		return fmt.Errorf("the host or container must allow unprivileged user and network namespaces and Landlock (in Docker, run the container with --security-opt seccomp=olivares-sessions.json and, where AppArmor controls user namespaces, --security-opt apparmor=olivares-sessions, the profiles the image ships in /usr/share/olivares/; this one does not give the engine %s): %w", missing, err)
+	}
+	return fmt.Errorf("%w; %s", err, egress.HostBoundaryPresentRemedy)
+}
+
 // maxOutputLine is the longest output line the pump carries whole. One line is one
 // message of the tool, and a message carries at most what one request to its
 // provider may: a tool_result with a file or a screenshot is sent on as it is. The
@@ -222,12 +232,7 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 	if err != nil {
 		release()
 		if waitReady != nil {
-			// Docker's default seccomp and AppArmor profiles refuse these namespaces; the image ships the ones that allow them.
-			// On a host that gives them (egress.HostBoundaryMissing), the start failed for another reason, which err says.
-			if missing := hostBoundaryMissing(); missing != "" {
-				return nil, networkBoundaryErr(fmt.Errorf("the host or container must allow unprivileged user and network namespaces and Landlock (in Docker, run the container with --security-opt seccomp=olivares-sessions.json and, where AppArmor controls user namespaces, --security-opt apparmor=olivares-sessions, the profiles the image ships in /usr/share/olivares/; this one does not give the engine %s): %w", missing, err))
-			}
-			return nil, networkBoundaryErr(fmt.Errorf("%w; %s", err, egress.HostBoundaryPresentRemedy))
+			return nil, networkBoundaryErr(boundaryStartErr(err))
 		}
 		return nil, err
 	}
@@ -436,6 +441,9 @@ func (pr *procRunner) pump(wg *sync.WaitGroup, p *procProcess, r io.Reader, stre
 				if replacement := c.oversizedCatalogResponse(prefix); replacement != nil {
 					return replacement
 				}
+			}
+			if replacement := oversizedHookCallback(prefix); replacement != nil {
+				return replacement
 			}
 			// The echo of a message with an image (image_echo.go).
 			if replacement := oversizedImageEcho(prefix); replacement != nil {

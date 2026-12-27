@@ -13,6 +13,14 @@ export function isCommunityEdition(edition: string | undefined): boolean {
   return edition === 'community'
 }
 
+/** The server identifies the licensed build by either of these wire values. A Community
+ * build enforces its own placement even when it holds a commercial license. */
+export function commercialBuild<T extends { edition?: string }>(
+  info: T | undefined,
+): info is T {
+  return ['business', 'enterprise'].includes(info?.edition ?? '')
+}
+
 /** Values reported by the server. The enterprise value identifies contractual scope. */
 export type EditionKey = 'community' | 'engineer' | 'business' | 'enterprise'
 

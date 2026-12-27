@@ -6,6 +6,9 @@
 // channel with its notes, and the one action that installs it. The engine runs
 // `olivares upgrade` (signed, verified, atomic) and restarts itself on the new binary, so
 // this screen asks, applies, waits for the engine to come back and reads the result.
+// A release the engine's automatic check found (the one Operations announces) is named
+// here with that check's time, even before this page has checked.
+import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
@@ -15,6 +18,7 @@ import { CodeLine } from '@/components/ui/code-line'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { StatusChip, StatusDot } from '@/components/ui/status-chip'
+import { consoleApi, consoleKeys } from '@/features/console/api'
 import { isOpenCoreSeam } from '@/lib/api/errors'
 import { editionName } from '@/lib/edition'
 import { formatDate, formatDateTime } from '@/lib/format'
@@ -49,13 +53,38 @@ export function UpdatesSettings() {
   // there is no newest release to compare, and the page says so.
   const neverChecked =
     !data?.checked_at && !data?.available && !data?.check_error
-  const status = data?.check_error
-    ? 'unchecked'
-    : data?.update_available
-      ? 'available'
-      : neverChecked
-        ? 'notChecked'
-        : 'current'
+  // The engine's automatic check is a second, separate check (the health summary's
+  // update status). It already found a newer release for the running version, later
+  // than this page's last check: the page names it, with that check's time, instead of
+  // "Not checked yet" or "Up to date". Reading it asks the channel nothing.
+  const summary = useQuery({
+    queryKey: consoleKeys.healthSummary(),
+    queryFn: () => consoleApi.healthSummary(),
+  })
+  const auto = summary.data?.update
+  const found =
+    data &&
+    !data.update_available &&
+    auto?.enabled &&
+    auto.available &&
+    auto.latest_version &&
+    auto.checked_at &&
+    auto.current_version === data.version &&
+    (!data.checked_at ||
+      Date.parse(auto.checked_at) > Date.parse(data.checked_at))
+      ? { version: auto.latest_version, checkedAt: auto.checked_at }
+      : undefined
+  // A newer automatic finding supersedes an earlier manual check (including its error
+  // and release metadata), so stale fields from `data` are hidden while `found` is set.
+  const status = found
+    ? 'available'
+    : data?.check_error
+      ? 'unchecked'
+      : data?.update_available
+        ? 'available'
+        : neverChecked
+          ? 'notChecked'
+          : 'current'
 
   return (
     <section
@@ -99,7 +128,9 @@ export function UpdatesSettings() {
                 <CardTitle className="font-display">
                   {data.update_available && data.available
                     ? t('updates.releaseVersion', { version: data.available })
-                    : t('updates.runningVersion', { version: data.version })}
+                    : found
+                      ? t('updates.releaseVersion', { version: found.version })
+                      : t('updates.runningVersion', { version: data.version })}
                 </CardTitle>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusChip
@@ -115,14 +146,14 @@ export function UpdatesSettings() {
                   >
                     {t(`updates.status.${status}`)}
                   </StatusChip>
-                  {data.checked_at ? (
+                  {!found && data.checked_at ? (
                     <span className="text-caption text-text-2">
                       {t('updates.checkedAt', {
                         time: formatDateTime(data.checked_at),
                       })}
                     </span>
                   ) : null}
-                  {data.security ? (
+                  {!found && data.security ? (
                     <Badge variant="warning">{t('updates.security')}</Badge>
                   ) : null}
                 </div>
@@ -142,10 +173,21 @@ export function UpdatesSettings() {
               ) : null}
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
+              {found ? (
+                <p
+                  className="text-body text-text-2"
+                  data-slot="update-found-automatically"
+                >
+                  {t('updates.foundAutomatically', {
+                    version: found.version,
+                    time: formatDateTime(found.checkedAt),
+                  })}
+                </p>
+              ) : null}
               {offered ? (
                 <EditionSwitchView update={update} progress={false} />
               ) : null}
-              {data.check_error && !offered ? (
+              {data.check_error && !offered && !found ? (
                 <p className="text-caption text-text-2">{data.check_error}</p>
               ) : null}
               {data.restart_required ? (
@@ -165,13 +207,13 @@ export function UpdatesSettings() {
                 {data.channel ? (
                   <Fact label={t('updates.channel')} value={data.channel} />
                 ) : null}
-                {data.available ? (
+                {!found && data.available ? (
                   <Fact label={t('updates.newest')} value={data.available} />
                 ) : null}
                 <Fact
                   label={t('updates.published')}
                   value={
-                    data.released_at
+                    !found && data.released_at
                       ? formatDate(data.released_at)
                       : t('updates.notReported')
                   }
@@ -179,7 +221,7 @@ export function UpdatesSettings() {
                 <Fact
                   label={t('updates.signature')}
                   value={
-                    data.manifest_verified === true ? (
+                    !found && data.manifest_verified === true ? (
                       <StatusChip tone="ok">
                         {t('updates.signatureVerified')}
                       </StatusChip>
@@ -191,7 +233,7 @@ export function UpdatesSettings() {
               </ul>
               {/* The pre-upgrade check `olivares upgrade` runs before it installs: shown for a
                   check that ran, never guessed before one. */}
-              {data.checked_at && !data.check_error ? (
+              {data.checked_at && !data.check_error && !found ? (
                 <section
                   aria-labelledby="update-precheck-title"
                   className="flex flex-col gap-1"
@@ -220,7 +262,7 @@ export function UpdatesSettings() {
                   )}
                 </section>
               ) : null}
-              {data.advisories?.length ? (
+              {!found && data.advisories?.length ? (
                 <div className="flex flex-col gap-1">
                   <h3 className="text-caption font-medium text-text">
                     {t('updates.advisories')}
@@ -232,7 +274,7 @@ export function UpdatesSettings() {
                   </ul>
                 </div>
               ) : null}
-              {data.notes ? (
+              {!found && data.notes ? (
                 <div className="flex flex-col gap-1">
                   <h3
                     id="update-notes-title"

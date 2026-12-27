@@ -18,6 +18,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { createQueryClient } from '@/lib/api/query'
+import { PROXY_REFUSED, proxyRefusal } from '@/test/proxy-refusal'
 
 const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
@@ -196,6 +197,23 @@ describe('AcceptInvitePage', () => {
     expect(document.body.textContent).not.toContain('olvi_bad')
     expect(window.location.search).toBe('')
     expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  // Refused before the invitation is read, so it says nothing about the invitation.
+  it('says the reverse proxy, not the invitation, when the server does not trust it', async () => {
+    setUrl('#token=olvi_sel_secret')
+    mockAcceptInvite.mockRejectedValue(proxyRefusal())
+    const user = userEvent.setup()
+    render(<AcceptInvitePage />, { wrapper: Wrapper })
+    await user.type(screen.getByLabelText(/new password/i), 'long-enough-pass')
+    await user.type(
+      screen.getByLabelText(/confirm password/i),
+      'long-enough-pass',
+    )
+    await user.click(screen.getByRole('button', { name: /activate account/i }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(PROXY_REFUSED)
+    expect(alert).not.toHaveTextContent(/invitation/i)
   })
 
   it('surfaces the server weak-password rejection distinctly', async () => {

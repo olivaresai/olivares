@@ -47,6 +47,16 @@ sagt die Wiederherstellung das. Eine Lizenz, die die Bereitstellung über
 `OLIVARES_LICENSE_PATH` oder `OLIVARES_LICENSE` liefert, bleibt die der
 Bereitstellung: Die Sicherung nennt sie unter dem, was sie auslässt.
 
+## Was ein Backup enthält und was es auslässt
+
+Für jeden Eintrag im Datenverzeichnis gilt eine Regel: Das Bundle nimmt ihn entweder mit oder lässt ihn aus einem angegebenen Grund aus.
+
+- **Enthalten:** der Hauptspeicher (`VACUUM INTO` bei SQLite, `pg_dump` bei PostgreSQL) und jeder im Datenverzeichnis deklarierte Modulspeicher — einschließlich `session-cockpit` unter Olivares AI Engineer und Business (unter SQLite per `VACUUM INTO` gesichert; unter PostgreSQL enthält der Datenbank-Dump die Zeilen und `session-cockpit` Schlüssel und Zertifikat des Knotens); Signier- und Sealer-Schlüssel, lokale Kommunikations-Keyrings, `execution-environment-id`, TLS-Dateien im Datenverzeichnis, ACME-Verlängerungsdateien (`acme.json`, `acme-account.key`, `acme-credential-namespace`), der SFTP-Host-Schlüssel (`sftp-host-key`), Offline-Aktivierungs-Audit-Journale (`enterprise-activation.audit.jsonl`, `enterprise-activation.audit.draining.jsonl`), das Downgrade-Audit-Protokoll (`upgrade-audit.log`) und Lizenzverwahrung; die Datenbäume (`profile-homes`, `tool-logins`, `tools`, `tools.jobs`, `session-skill-homes`, `accounts`, `gitpublish`, `skills`, `enterprise-activation.d`, `session-checkpoints`, `outside-stores`, `session-cockpit`); sowie alle registrierten Ordner außer solchen mit `backup: false`.
+- **Regelgemäß ausgelassen (in `not_included` genannt):** Nachrichtenanhänge (`session-attachments`), Sitzungs-Git-Worktrees einschließlich nicht committeter Arbeit (`session-worktrees`), Terminal-Verlauf (`terminal-history`), das Lizenzbindungs-Verzeichnis `connect/` (Identitätsdateien reisen auf demselben Host über die Lizenzverwahrung, hostgebundene Sperren bleiben zurück; auf einem anderen Host erneut aktivieren), Arbeitsordner von Sitzungen ohne registrierten Ordner (`session-workspaces` und unter Engineer/Business `local-node-workspaces` — führen Sie Sitzungen in einem registrierten Ordner aus oder sichern Sie diese Ordner separat mit), temporäre Dateien, Laufzeit-, Sperr-, Protokoll- (`olivares.log`) und Host-Metrikdateien, heruntergeladene Modelle (`ollama`, `model-servers`), `backups/` und `dr-recovery.key`, Lösch-Tombstones (`erasure-tombstones.jsonl`, `erasure-tombstone.key`, verlassen den Host nie) sowie Einhängepunkt-Einträge (`lost+found`, Quota-Dateien, `.snapshots`, `.snapshot`, `.zfs`).
+- **Symbolische Links:** ein registrierter Ordner, dessen Pfad oder Elternverzeichnis seit der Registrierung ein Symlink geworden ist, wird abgelehnt und in `not_included` aufgeführt (am echten Pfad neu registrieren oder Bind-Mount nutzen). Ein per Symlink verknüpftes Unterverzeichnis auf oberster Ebene im Datenverzeichnis (`profile-homes`, `session-cockpit` usw.) wird beim Backup verfolgt und bei der Wiederherstellung als echtes Verzeichnis angelegt (Symlinks innerhalb eines Baums bleiben als Symlinks erhalten). Reguläre Verwahrungs- und Zustandsdateien (`*.key`, TLS, ACME, `sftp-host-key`, `upgrade-audit.log`) werden mit `O_NOFOLLOW` geöffnet: eine verlinkte Datei wird nicht kopiert und in `not_included` genannt.
+- **Unbekannte Dateien oder Ordner (CLI-Exit `7`, API `failed`):** jeder Eintrag auf oberster Ebene wird einzeln entschieden (kein Platzhalter überspringt eine Datei stillschweigend). Enthält das Datenverzeichnis eine Datei oder einen Ordner, die keine Serverversion deklariert, schreiben und behalten CLI und API das Bundle ohne sie und nennen jeden Pfad in `not_included` (Art `unknown`). `olivares dr backup`, `dr verify` und `dr drill --from` enden mit `7`; Konsolen- und geplante Läufe sowie geplante Prüfungen enden als `failed` mit `failure_reason: "unknown_content"` und den ausgelassenen Pfaden. Verschieben Sie eigene Dateien aus dem Datenverzeichnis oder nennen Sie deren Namen auf oberster Ebene kommagetrennt in `OLIVARES_DR_LEAVE_OUT`, damit Sicherungen sie als ausgelassen vermerken und mit `0` enden. Namen, die der Server selbst führt, werden so nie ausgelassen. Ein Ordner, der einen registrierten Ordner und daneben noch etwas enthält, wird genauso entschieden, und sein Grund nennt, was daneben liegt.
+- **Bundles aus 1.0.0<!-- release-fixed --> bis 1.0.5<!-- release-fixed -->:** sie lassen sich weiterhin wiederherstellen. Da sie kein `edition`-Feld enthalten, warnen `dr restore` und `dr verify` unter Engineer oder Business vor dem Schreiben, wenn `session-cockpit` fehlt (sowohl für SQLite als auch für Knotenschlüssel und -zertifikat unter PostgreSQL). Neuere Bundles speichern `edition`, sodass die Wiederherstellung eines Community-Bundles unter Business keine Fehlwarnung auslöst. Bundles aus 1.0.0<!-- release-fixed --> bis 1.0.5<!-- release-fixed --> enthielten `acme.json`, `acme-account.key`, `acme-credential-namespace`, `sftp-host-key`, `upgrade-audit.log` und `session-cockpit` noch nicht; bewahren Sie unter 1.0.5<!-- release-fixed --> Kopien neben jedem Backup auf und stellen Sie sie nach `dr restore` und vor dem ersten Start in `/var/lib/olivares/` wieder her (Dateien mit Modus `0600`, Eigentümer `olivares:olivares`, unter SELinux zusätzlich `restorecon`). `dr restore`, `dr verify` und die Notizen einer Wiederherstellung über die Konsole nennen diese Dateien in einer einzigen Warnung, außer `session-cockpit`, das unter Olivares AI Engineer und Olivares AI Business eine eigene Warnung hat. Eine Wiederherstellung über einen Server mit eigenen ACME-Dateien lässt diese an ihrem Platz, da das Bundle keine enthält, die sie ersetzen.
+
 ## Sichern
 
 Während die Engine läuft, trägt `olivares dr backup` die Sicherung über die
@@ -340,7 +350,7 @@ sobald Sie damit zufrieden sind.
 
 ## In einem Container
 
-Ein Server, der wie im README mit `docker run` gestartet wurde, hält seine Daten
+Ein Server, der wie im [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) mit `docker run` gestartet wurde, hält seine Daten
 im Volume `olivares-data` und läuft als eigener Benutzer des Images, UID 65532.
 Sichern und wiederherstellen Sie ihn mit einmaligen Containern desselben Images
 auf diesem Volume, damit jede Datei als dieser Benutzer geschrieben wird, und
@@ -372,7 +382,7 @@ Kopieren Sie `/srv/olivares-backups/olivares-dr.drbundle` vom Server weg und
 bewahren Sie `/srv/olivares-dr/passphrase` getrennt davon auf.
 
 Zum Wiederherstellen auf einer zweiten Maschine starten Sie dort einen Server wie
-im README (einen neuen, leeren Server auf seinem eigenen Volume `olivares-data`).
+im [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) (einen neuen, leeren Server auf seinem eigenen Volume `olivares-data`).
 Kopieren Sie Bundle und Passphrase dorthin und legen Sie sie dort ab, wo der
 Benutzer dieses Servers sie liest:
 

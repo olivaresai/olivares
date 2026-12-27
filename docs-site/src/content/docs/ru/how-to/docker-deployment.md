@@ -100,7 +100,7 @@ cosign verify "$img" \
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
@@ -138,11 +138,11 @@ docker run -d --restart unless-stopped --name olivares \
 | `--tmpfs /tmp` | записываемый временный tmpfs, требуемый из-за того, что rootfs только для чтения |
 | `--cap-drop ALL` | движку не нужны Linux-capabilities |
 | `--security-opt no-new-privileges` | блокировка повышения привилегий через setuid-бинарники |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | seccomp-профиль сессий, прочитанный из образа первой командой: стандартный профиль Docker плюс пространства имён пользователя, сети, монтирования, PID и IPC, в которых сессия изолирует свой инструмент (там, где AppArmor ограничивает пользовательские пространства имён, как в Debian 13 и Ubuntu 24.04 и новее, `$apparmor` также выбирает AppArmor-профиль сессий, загруженный блоком) |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | seccomp-профиль сессий, прочитанный из образа первой командой: стандартный профиль Docker плюс пространства имён пользователя, сети, монтирования, PID и IPC, в которых сессия изолирует свой инструмент (там, где Docker использует AppArmor, как в Debian и Ubuntu, `$apparmor` также выбирает AppArmor-профиль сессий, загруженный блоком) |
 | `--security-opt systempaths=unconfined` | на сервере с двумя и более людьми сессия монтирует собственный `/proc`, в чём ядро отказывает, пока Docker закрывает записи `/proc` контейнера; без этой опции такая сессия не запускается, и отказ называет опцию. AppArmor-профиль сессий запрещает пути, которые Docker перестаёт закрывать ([что измерено](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)) |
 | `--device /dev/net/tun` | устройство TUN, нужное маршруту сессии в вашу сеть (pasta в образе даёт каждой сессии свою сеть); без него сессия добирается только до HTTP и HTTPS через свой прокси, а Git по SSH или база данных в вашей сети не отвечают |
 | `-v olivares-data:/var/lib/olivares` | сохранение каталога данных (см. [§5](#5-операционные-заметки)) |
-| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` — адрес, который открывают с других машин. Внутри контейнера сервер видит только имя и адреса самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют этой настройке: `hostname -f` даёт полное имя этого хоста, то же, что выводят пакеты. Если к серверу обращаются по другому имени, укажите это имя с портом, который публикует первый `-p`. |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` — адрес, который открывают с других машин. Внутри контейнера сервер видит только имя и адреса самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют этой настройке: `hostname -f` даёт полное имя этого хоста. Если к серверу обращаются по другому имени, укажите это имя с портом, который публикует первый `-p`. |
 | `-p 8443:8443` | публикация HTTPS (REST + веб-интерфейс) **на всех интерфейсах хоста** |
 | `-p 8444:8444` | публикация gRPC (приём и gRPC API) на всех интерфейсах хоста |
 
@@ -187,13 +187,42 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
+Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
 
 Базовый файл по умолчанию задаёт тег этого релиза в `docker.io/olivaresai/olivares` (Docker
 Hub); для проверяемого продакшен-развёртывания задайте `OLIVARES_IMAGE` в
 `deploy/compose/.env` на ссылку, закреплённую по digest (см.
 [§8](#8-закрепление-по-digest-для-продакшена)). Данные сохраняются в томе
 `olivares-data`.
+
+### Выбор токена настройки
+
+Сервер создаёт одноразовый токен и печатает его в своём логе. Вы можете выбрать его сами, например
+на платформе, которая генерирует значения и показывает их в своей форме. Задайте не менее 32
+случайных символов (`openssl rand -hex 32` печатает 64) в одной из этих настроек:
+
+| Настройка | Назначение |
+|---|---|
+| `OLIVARES_SETUP_TOKEN` | Сам токен. В Compose задайте его в `deploy/compose/.env`. Тот, кто администрирует Docker, может прочитать его через `docker inspect`. |
+| `OLIVARES_SETUP_TOKEN_FILE` | Путь внутри контейнера к файлу с токеном, например к секрету Compose или Kubernetes. UID `65532` должен иметь право его читать. |
+
+Тогда сервер не печатает токен: его лог называет настройку. С коротким или угадываемым токеном он не
+запускается, а когда появляется первая учётная запись, больше не читает эту настройку.
+
+### Если терминалы и сессии инструментов не запускаются
+
+Контейнер без профилей сессий отдаёт консоль, но отклоняет терминалы и сессии инструментов. Отказ,
+первые шаги консоли и страница **Люди** называют недостающую опцию.
+
+| Чего не хватает | Что вы видите |
+|---|---|
+| seccomp-профиля сессий | Ни одна сессия не запускается: `operation not permitted`. |
+| AppArmor-профиля сессий там, где Docker использует AppArmor | Сессии одного человека запускаются, а когда на сервере появляется второй человек, не запускается ни одна. С Docker до 29.5 на Debian 13 не запускается ни одна сессия. |
+| `systempaths=unconfined` | Когда на сервере появляется второй человек, не запускается ни одна сессия. |
+
+Создайте контейнер заново с помощью блока выше; том данных сохраняет всё, что хранит сервер.
+Платформа, которая создаёт контейнер из шаблона, не может загрузить AppArmor-профиль: загрузите его
+один раз на хосте командами из блока.
 
 ## 3. Мультиарендный Postgres
 
@@ -270,10 +299,9 @@ olivares dr restore --in <bundle> --data-dir <dir> --passphrase-file /path/to/pr
 
 ## 5. Операционные заметки
 
-**Зондируйте здоровье с хоста, а не из контейнера.** В образе
-намеренно не задан внутриконтейнерный
-`HEALTHCHECK`. Движок выставляет `/livez` и `/readyz` на HTTPS-порту; зондируйте
-их с хоста (или вашего оркестратора):
+**Проверка здоровья.** Проверка здоровья образа выполняет `olivares readyz`, поэтому `docker ps` и
+ваша платформа показывают `healthy`, когда движок готов. Движок также отвечает на `/livez` и `/readyz`
+на HTTPS-порту, для пробы с хоста или из вашего оркестратора:
 
 ```bash
 # liveness — process is up; no dependency checks, so a store outage never restart-loops:
@@ -286,7 +314,8 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 Достижимость `/readyz` — это сигнал доступности; подключите его к внешнему
 мониторингу (см. [Мониторинг с Prometheus](/ru/how-to/monitor-with-prometheus/)).
 
-**Токен настройки появляется только один раз, в логах.** При первой загрузке в
+**Токен настройки появляется только один раз, в логах**, если вы не выбрали его сами
+([§2](#выбор-токена-настройки)). При первой загрузке в
 вывод контейнера печатается одноразовый токен `olst_…`. Захватите его через
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'` (или эквивалент Compose) до
 того, как буфер прокрутится; он расходуется при создании первого
@@ -345,21 +374,62 @@ olivares.example.com {
 для коллекторов; выставляйте его осознанно, с собственным TLS-путём, только если
 вы запускаете распределённую топологию.
 
+### Прокси работает в контейнере
+
+Traefik, nginx или Caddy в собственном контейнере либо прокси платформы, такой как Dokploy, Coolify или
+Easypanel, может подключаться к движку по незашифрованному HTTP в сети Docker, общей для обоих.
+Используйте `docker-compose.proxy.yml` вместо `docker-compose.yml`:
+
+```bash
+OLIVARES_PUBLIC_URL=https://olivares.example.com \
+  docker compose -f deploy/compose/docker-compose.proxy.yml up --wait --wait-timeout 120
+docker network connect olivares_default <proxy container>
+```
+
+Направьте домен на `http://olivares:8443`. На платформе выберите этот файл из репозитория, направьте
+домен на сервис `olivares`, порт 8443, по HTTP и задайте в `OLIVARES_PUBLIC_URL` адрес домена с
+`https://`.
+
+Если консоль открывают с частных адресов, например из сети компании или через VPN, укажите в
+`OLIVARES_LOGIN_TRUSTED_PROXIES` только сеть прокси. По умолчанию этот файл доверяет всем частным
+диапазонам, поэтому браузер из такого диапазона мог бы сам выбрать адрес, на который записываются его
+неудачные попытки входа. Настройте прокси и так, чтобы он заменял `X-Forwarded-For`; в nginx:
+`proxy_set_header X-Forwarded-For $remote_addr;`.
+
+С `docker run` возьмите блок из [§2](#через-docker-run-усиленный) и измените следующее:
+
+- Уберите обе опции `-p`.
+- Добавьте `--network <network>`, сеть прокси.
+- Добавьте `-e OLIVARES_PLAIN_HTTP_BEHIND_PROXY=true`.
+- Задайте в `OLIVARES_PUBLIC_URL` адрес прокси с `https://`. Без него сервер не запускается.
+- Добавьте `-e OLIVARES_LOGIN_TRUSTED_PROXIES=<range>`, диапазон этой сети:
+  `docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` печатает его.
+
+:::caution[Никогда не публикуйте эти порты]
+Здесь пароли и токены проходят через 8443 и 8444 без шифрования. Доступ к ним должен быть только у
+контейнеров в сети прокси.
+:::
+
+Если при входе сообщается, что сервер не доверяет обратному прокси, добавьте адрес прокси в
+`OLIVARES_LOGIN_TRUSTED_PROXIES` и создайте контейнер заново. Лог сервера называет этот адрес.
+
 ## 7. Обновления
 
 Том данных сохраняется при замене контейнеров, поэтому обновление таково:
 сделать бэкап, загрузить новый закреплённый тег, пересоздать контейнер.
 
 ```bash
-# 1. Back up first (see §4).
-# 2. Pull the new release and re-verify it (see §1):
+# docker run: back up first (see §4), then run the whole §2 block again with this line added right
+# before its "docker run -d". The old container is removed only once the new image is verified and
+# its session profiles are ready, and the olivares-data volume is reused. If a step fails, correct
+# what it names and run the whole block again.
+if docker container inspect olivares >/dev/null 2>&1; then docker stop olivares && docker rm olivares; fi &&
+```
+
+```bash
+# Compose: back up first (see §4), pull the new release and re-verify it (see §1):
 docker pull docker.io/olivaresai/olivares:<new-version>
-
-# docker run:
-docker stop olivares && docker rm olivares
-# re-run the §2 command with the new tag — the olivares-data volume is reused.
-
-# Compose: set OLIVARES_IMAGE to the new digest in .env, then:
+# then set OLIVARES_IMAGE to the new digest in .env, and:
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
 

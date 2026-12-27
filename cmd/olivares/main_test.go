@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/runtime/sandboxrt"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -28,6 +29,9 @@ var beforeTests func()
 func TestMain(m *testing.M) {
 	if gitguard.Invoked(os.Args) {
 		os.Exit(gitguard.Main(os.Args))
+	}
+	if len(os.Args) == 2 && os.Args[1] == sandboxrt.ConfinedGuestArg {
+		os.Exit(sandboxrt.RunConfinedGuest())
 	}
 	if len(os.Args) > 1 && os.Args[1] == confine.HelperArg {
 		os.Exit(sessions.RunConfinementHelper(os.Args[2:]))

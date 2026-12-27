@@ -3,8 +3,8 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE ENGINE'S STATE, IN THE STATUS BAR (redesign §3.14,): Engine ready, Checking the
-// engine, Engine not reachable, or Offline since <time>. A dot and a word: the colour
-// never says it alone. The answer is the engine's own server information, which every
+// engine, Engine not reachable, Database damaged, or Offline since <time>. A dot and a word:
+// the colour never says it alone. The answer is the engine's own server information, which every
 // page already reads; the browser's own offline signal wins over it, because a request
 // that cannot leave the machine says nothing about the engine.
 import { useEffect, useState } from 'react'
@@ -13,7 +13,8 @@ import { cn } from '@/lib/utils'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { currentLocale } from '@/lib/i18n'
 
-export type EngineState = 'checking' | 'ready' | 'unreachable' | 'offline'
+export type EngineState =
+  'checking' | 'ready' | 'damaged' | 'unreachable' | 'offline'
 
 /** The browser's offline signal, with the time it went offline. */
 function useOfflineSince(): Date | null {
@@ -38,6 +39,7 @@ function useOfflineSince(): Date | null {
 const DOT: Record<EngineState, string> = {
   checking: 'bg-text-3',
   ready: 'bg-ok',
+  damaged: 'bg-bad',
   unreachable: 'bg-bad',
   offline: 'bg-warn',
 }
@@ -51,7 +53,9 @@ export function useEngineState() {
     : info.isError
       ? 'unreachable'
       : info.data
-        ? 'ready'
+        ? info.data.database_damaged
+          ? 'damaged'
+          : 'ready'
         : 'checking'
   return { state, offlineSince, version: info.data?.version }
 }

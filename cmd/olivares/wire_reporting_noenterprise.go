@@ -32,6 +32,10 @@ func newReportingModule(complianceSet, *governance.Module, mcpc.ToolPinVerifier,
 	return reportingSet{}, nil
 }
 
+// bindReportPeople binds nothing in a Community build: it holds no reporting module to
+// read the organization's people for.
+func bindReportPeople(*bootState) {}
+
 // bindReportScheduleMail binds nothing in a Community build: it holds no reporting
 // module to mail scheduled reports from.
 func bindReportScheduleMail(*bootState) {}

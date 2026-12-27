@@ -128,3 +128,50 @@ func TestPersonRefCapturesBothIdentities(t *testing.T) {
 		t.Fatalf("PersonRef.Actor = %q, want the credential actor", sys.Actor)
 	}
 }
+
+// What a session asked for is decided by the person who started it, in their own signed-in
+// session, and by nothing that acts for them.
+func TestLauncherDecidesOnlySignedInAsThemself(t *testing.T) {
+	alice := newPrincipal(KindUser, "alice", model.NewID(), false, "s", nil, nil).withCredentialRef(1)
+	launcher := PersonRefFromActor("user:alice")
+	if !LauncherDecides("run-1", launcher, alice) {
+		t.Fatal("the person who started the session does not decide what it asked")
+	}
+	if LauncherDecides("", launcher, alice) {
+		t.Error("a person decides alone what they asked for themself")
+	}
+	but := func(change func(*Principal)) Principal {
+		p := alice
+		change(&p)
+		return p
+	}
+	token := ownedToken("alice", model.NewID()).withCredentialRef(1)
+	if _, resolved := token.Ref(); !resolved {
+		t.Fatal("precondition: the token is not a resolved credential")
+	}
+	member := newPrincipal(KindUser, "alice", model.NewID(), false, "s", map[model.TenantID]string{"t1": RoleOwner}, nil).withCredentialRef(1)
+	ask, err := member.ForAsk("t1", "skills:catalog:write")
+	if err != nil || !LauncherDecides("run-1", launcher, member) {
+		t.Fatalf("precondition: Ask Olivares acts for someone who decides: %v", err)
+	}
+	for name, decider := range map[string]Principal{
+		"Ask Olivares for them":         ask,
+		"someone else":                  but(func(p *Principal) { p.UserID = "bob" }),
+		"their API token":               token,
+		"the engine acting for them":    session("alice"),
+		"a workflow run they started":   but(func(p *Principal) { p.credentialRef.binding.id = model.NewID() }),
+		"a delegated handle":            but(func(p *Principal) { p.actAs = "carol" }),
+		"the session that asked":        but(func(p *Principal) { p.SessionRunRef = "run-1" }),
+		"another session of theirs":     but(func(p *Principal) { p.SessionIdentity = "osn_2" }),
+		"an agent of theirs":            but(func(p *Principal) { p.AgentIdentity = "agent-7" }),
+		"a single-purpose credential":   alice.withRestrictedPermissions("t1", "skills:catalog:write"),
+		"a credential without a person": systemToken("sys-1"),
+	} {
+		if LauncherDecides("run-1", launcher, decider) {
+			t.Errorf("%s decides what the session asked", name)
+		}
+	}
+	if LauncherDecides("run-1", PersonRef{}, systemToken("sys-1")) {
+		t.Error("a session nobody started is decided by a credential nobody owns")
+	}
+}

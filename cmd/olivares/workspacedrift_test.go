@@ -19,7 +19,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-func TestBuildModulesLeavesWorkspaceDriftGuardUnwiredIn104(t *testing.T) {
+func TestBuildModulesConnectsTheFolderCheck(t *testing.T) {
 	dir := t.TempDir()
 	priv, _, err := secure.LoadOrCreateSigningKey(filepath.Join(dir, "audit-signing.key"))
 	if err != nil {
@@ -37,8 +37,8 @@ func TestBuildModulesLeavesWorkspaceDriftGuardUnwiredIn104(t *testing.T) {
 	if set.gov == nil {
 		t.Fatalf("buildModules returned nil governance module")
 	}
-	if set.gov.HasWorkspaceDriftGuard() {
-		t.Fatalf("expected buildModules to leave WorkspaceDriftGuard unwired in 1.0.4")
+	if !set.gov.HasWorkspaceDriftGuard() {
+		t.Fatal("no approval compares the session's folder")
 	}
 }
 

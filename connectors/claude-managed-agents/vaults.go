@@ -50,62 +50,15 @@ type VaultCredential struct {
 	} `json:"auth"`
 }
 
-// listPage is the standard Anthropic list-pagination envelope (data + cursor). CMA list
-// endpoints are "paginated, newest first"; after_id walks older pages.
-type vaultPage struct {
-	Data    []Vault `json:"data"`
-	HasMore bool    `json:"has_more"`
-	LastID  string  `json:"last_id"`
-}
-
-type credentialPage struct {
-	Data    []VaultCredential `json:"data"`
-	HasMore bool              `json:"has_more"`
-	LastID  string            `json:"last_id"`
-}
-
 // fetchVaults lists the workspace's (non-archived) vaults, refs + metadata only.
 func (c *client) fetchVaults(ctx context.Context) ([]Vault, error) {
-	var out []Vault
-	after := ""
-	for i := 0; i < c.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		var page vaultPage
-		if err := c.getJSON(ctx, "/v1/vaults", listQuery("after_id", after), &page); err != nil {
-			return out, err
-		}
-		out = append(out, page.Data...)
-		if !page.HasMore || page.LastID == "" {
-			break
-		}
-		after = page.LastID
-	}
-	return out, nil
+	return listAll[Vault](ctx, c, "/v1/vaults")
 }
 
 // fetchCredentials lists a vault's (non-archived) credentials, refs + type + bound server
 // + expiry only.
 func (c *client) fetchCredentials(ctx context.Context, vaultID string) ([]VaultCredential, error) {
-	var out []VaultCredential
-	after := ""
-	path := "/v1/vaults/" + vaultID + "/credentials"
-	for i := 0; i < c.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		var page credentialPage
-		if err := c.getJSON(ctx, path, listQuery("after_id", after), &page); err != nil {
-			return out, err
-		}
-		out = append(out, page.Data...)
-		if !page.HasMore || page.LastID == "" {
-			break
-		}
-		after = page.LastID
-	}
-	return out, nil
+	return listAll[VaultCredential](ctx, c, "/v1/vaults/"+vaultID+"/credentials")
 }
 
 // vaultEdge places a vault under its workspace in the access map (workspace → vault). The

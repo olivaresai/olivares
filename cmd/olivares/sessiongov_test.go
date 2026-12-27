@@ -12,8 +12,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	coreadmission "github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/api"
@@ -143,6 +145,64 @@ func TestSessionLaunchGate_AsksAdmissionForPersonLimitsWithoutFinops(t *testing.
 	holdEdition(t, license.EditionCommunity)
 	if dec, err := g.Authorize(context.Background(), "t1", intent); err != nil || !dec.Allowed {
 		t.Fatalf("Community launch with FinOps off = %+v, %v; want started, no limit in force", dec, err)
+	}
+}
+
+// A turn of an open session gets the budget's answer a launch would get now, asked for the
+// person the session is of and the groups they are in; where nothing is in force nothing is
+// asked, and a person or a ledger that cannot be read follows the gate's posture.
+func TestSessionTurnGate_AsksTheBudgetsForThePersonOfTheSession(t *testing.T) {
+	holdEdition(t, license.EditionEngineer)
+	ctx := context.Background()
+	turn := sessions.TurnIntent{RunRef: "run-1", SessionRef: "osn_1", ProviderRef: "claude", Launcher: model.NewID(), AgentRef: "agent-1", Model: "opus", WorkspaceRef: "ws-1"}
+	budget := &spyProberBudget{hasTargets: true, fakeBudget: fakeBudget{chk: coreadmission.BudgetCheck{Allowed: false, Action: "block"}}}
+	var groupsErr error
+	accountActive := true
+	g := &sessionLaunchGate{fin: budget, active: func(m string) bool { return m != "finops" }, log: slog.Default(),
+		groupsOf: func(_ context.Context, _ model.TenantID, user model.ID) ([]string, bool, error) {
+			if user != turn.Launcher {
+				t.Fatalf("groups asked of %s; want the session's person", user)
+			}
+			return []string{"g2", "g1"}, accountActive, groupsErr
+		}}
+	if dec, err := g.authorizeTurn(ctx, "t1", turn); err != nil || dec.Allowed || dec.DeniedStatus != http.StatusPaymentRequired {
+		t.Fatalf("turn at the limit = %+v, %v; want refused with 402", dec, err)
+	}
+	got := budget.reserveReqs[0]
+	if got.ActorRef != "user:"+turn.Launcher.String() || !slices.Equal(got.Groups, []string{"g1", "g2"}) || got.Dims.AgentRef != "agent-1" ||
+		got.Dims.SessionRef != "osn_1" || got.Dims.ProviderRef != "claude" || got.Dims.ModelRef != "opus" || got.Dims.WorkspaceRef != "ws-1" || got.EstimateMicroUSD != engineGateNoEstimate {
+		t.Fatalf("the turn was asked as %+v; want the session, its person, groups, agent, provider, model and workspace, and no amount held", got)
+	}
+	budget.chk = coreadmission.BudgetCheck{Allowed: false, Action: "throttle"}
+	if dec, _ := g.authorizeTurn(ctx, "t1", turn); dec.Allowed || dec.DeniedStatus != http.StatusTooManyRequests {
+		t.Fatalf("turn under a throttle = %+v; want refused with 429", dec)
+	}
+
+	groupsErr, g.budgetPosture = errors.New("unreadable"), availabilityFailClosed
+	if dec, _ := g.authorizeTurn(ctx, "t1", turn); dec.Allowed || dec.DeniedStatus != http.StatusServiceUnavailable {
+		t.Fatalf("turn of a person who cannot be read, fail-closed = %+v; want refused with 503", dec)
+	}
+	g.budgetPosture = availabilityFailOpen
+	if dec, _ := g.authorizeTurn(ctx, "t1", turn); !dec.Allowed {
+		t.Fatalf("turn of a person who cannot be read, fail-open = %+v; want taken", dec)
+	}
+
+	groupsErr, accountActive, budget.reserveReqs = nil, false, nil
+	for _, posture := range []availabilityPosture{availabilityFailClosed, availabilityFailOpen} {
+		g.budgetPosture = posture
+		if dec, err := g.authorizeTurn(ctx, "t1", turn); err != nil || dec.Allowed || !strings.Contains(dec.Reason, "no longer has an active account") || len(budget.reserveReqs) != 0 {
+			t.Fatalf("turn of a person whose account ended, %s = %+v, %v after %d reserves; want refused for it before any", posture, dec, err, len(budget.reserveReqs))
+		}
+	}
+
+	budget.hasTargets, budget.reserveReqs = false, nil
+	if dec, _ := g.authorizeTurn(ctx, "t1", turn); !dec.Allowed || len(budget.reserveReqs) != 0 {
+		t.Fatalf("turn with no limit anywhere = %+v after %d reserves; want taken without one", dec, len(budget.reserveReqs))
+	}
+	budget.hasTargets = true
+	holdEdition(t, license.EditionCommunity)
+	if dec, _ := g.authorizeTurn(ctx, "t1", turn); !dec.Allowed || len(budget.reserveReqs) != 0 {
+		t.Fatalf("turn in Community = %+v after %d reserves; want taken, no limit in force", dec, len(budget.reserveReqs))
 	}
 }
 
@@ -809,5 +869,33 @@ func TestDescribeLaunchSaysEveryModeInWords(t *testing.T) {
 		if got := describeLaunch(sessions.LaunchIntent{PermissionMode: mode}); strings.Contains(got, "permission mode") {
 			t.Errorf("%s reads %q, want it in words", mode, got)
 		}
+	}
+}
+
+// The approval of a start in another folder shows all of a usual prompt. One too long for it is
+// cut, which the text says before it, and no part of a secret in it shows. Another launch, and
+// one no session asked for, show nothing.
+func TestStartReviewShowsThePromptAndSaysWhenItIsCut(t *testing.T) {
+	asks := func(prompt string) context.Context {
+		return sessions.WithAgentStart(t.Context(), sessions.AgentStartGrant{Ask: sessions.AgentStartAsk{RunRef: "run-1", Tool: "olivares_session_launch", Prompt: prompt}})
+	}
+	elsewhere := sessions.LaunchIntent{StartedOutside: "/srv/reports"}
+	const who = "requested by session: untitled (run-1)\nfolder: /srv/reports\n"
+
+	usual := strings.Repeat("ø\n", startPromptShown/3)
+	if got := startReview(asks(usual), elsewhere); got == nil || got.Tool != "olivares_session_launch" || got.Text != who+"prompt: "+usual {
+		t.Errorf("a prompt of %d bytes is not shown whole", len(usual))
+	}
+	secret := "ghp_" + strings.Repeat("a1B2", 9)
+	long := strings.Repeat("ø", startPromptShown/2-4) + " " + secret + " " + usual
+	got := startReview(asks(long), elsewhere)
+	if got == nil || !strings.HasPrefix(got.Text, who+"prompt (its first part; all of it is in the new session's queue): ø") || len(got.Text) > startPromptShown+1024 || !utf8.ValidString(got.Text) || strings.Contains(got.Text, "ghp_") {
+		t.Errorf("a prompt of %d bytes with a secret where it is cut shows %+v", len(long), got)
+	}
+	if got := startReview(asks("Read it"), sessions.LaunchIntent{}); got != nil {
+		t.Errorf("a start in the session's own folder shows %+v", got)
+	}
+	if got := startReview(t.Context(), elsewhere); got != nil {
+		t.Errorf("a launch no session asked for shows %+v", got)
 	}
 }

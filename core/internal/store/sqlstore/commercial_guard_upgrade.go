@@ -11,8 +11,12 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // This is an admission delta, not a feature implementation or schema. Business
@@ -160,6 +164,28 @@ func runGuardAdmissionUnits(ctx context.Context, mdb dialect.Execer, dia dialect
 	return guardAdmissionRunUnits(ctx, mdb, dia, registered, observerDSN, hardened, session)
 }
 
+// isGuardReceiptsTableMissing reports that the guard receipt ledger relation does not
+// exist yet (a fresh database or a pre-v6 / 1.0.0-era database). Any other read failure
+// (connection drop, failover, busy timeout, permissions) returns false so bootGuardCensus
+// fails closed with ErrGuardReceiptLedgerUnavailable (exit 1) rather than silently
+// falling back to a narrower registry census.
+func isGuardReceiptsTableMissing(err error, dia dialect.Dialect) bool {
+	if err == nil {
+		return false
+	}
+	switch dia.Name() {
+	case store.EnginePostgres:
+		var pgErr *pgconn.PgError
+		return errors.As(err, &pgErr) && pgErr.Code == "42P01"
+	case store.EngineSQLite:
+		msg := err.Error()
+		return strings.Contains(msg, "no such table: "+guardReceiptsTable) ||
+			strings.Contains(msg, "no such table: main."+guardReceiptsTable)
+	default:
+		return false
+	}
+}
+
 // bootGuardCensus builds the guard manifest and edition graph this boot verifies and governs.
 // Normally the census is the registry's own. A directory a Business build wrote records
 // bootstrap receipts bound to Business census digests, which no Community variant carries
@@ -167,8 +193,10 @@ func runGuardAdmissionUnits(ctx context.Context, mdb dialect.Execer, dia dialect
 // a digest only the registry plus the three Business relations produces, Community verifies
 // and keeps guarding that wider census, and the Business admission graph (with its Community
 // predecessor) does the exact verification. The receipt digest only selects the census; an
-// unknown history matches neither census, and any ledger read that fails leaves the registry's
-// own census, whose verification reports the same failure with its own words.
+// unknown history matches neither census. When the ledger relation does not exist yet (a
+// fresh or pre-v6 store), the registry census stays; any other ledger read failure is
+// returned as ErrGuardReceiptLedgerUnavailable so a transient read error never misclassifies
+// a wider-census store as a permanent receipt refusal.
 func bootGuardCensus(ctx context.Context, db guardEditionQuerier, dia dialect.Dialect, registered []string) ([]string, guardManifest, guardEditionGraph, error) {
 	build := func(tables []string) (guardManifest, guardEditionGraph, error) {
 		manifest, err := buildGuardManifest(tables)
@@ -196,14 +224,16 @@ func bootGuardCensus(ctx context.Context, db guardEditionQuerier, dia dialect.Di
 	}
 	receipts, rerr := readGuardBootstrapReceiptHistory(ctx, db, dia)
 	if rerr != nil {
-		// No ledger yet (a fresh database) or an unreadable one is the expected, quiet case; a
-		// ledger whose contents fail their own digest is worth a line. Either way the registry
-		// census stays and its admission refuses with the same error in its own words.
-		level := slog.LevelWarn
-		if errors.Is(rerr, ErrGuardReceiptLedgerUnavailable) {
-			level = slog.LevelDebug
+		if isGuardReceiptsTableMissing(rerr, dia) {
+			slog.Log(ctx, slog.LevelDebug, "sqlstore: guard receipts table absent for the census; using the registry census", "error", rerr)
+			return registered, manifest, graph, nil
 		}
-		slog.Log(ctx, level, "sqlstore: guard receipts not read for the census; using the registry census", "error", rerr)
+		if errors.Is(rerr, ErrGuardReceiptLedgerUnavailable) {
+			return nil, guardManifest{}, guardEditionGraph{}, rerr
+		}
+		// A ledger whose contents fail their own digest: keep the registry census so its
+		// admission refuses with the same error in its own words.
+		slog.Log(ctx, slog.LevelWarn, "sqlstore: guard receipts not read for the census; using the registry census", "error", rerr)
 		return registered, manifest, graph, nil
 	}
 	// Both censuses are compared with every edition their admission compiles, predecessor

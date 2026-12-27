@@ -12,7 +12,7 @@ API de un proveedor o un modelo local.
 
 ## 1. Instala y abre la consola
 
-Sigue la [instalación del README](https://github.com/olivaresai/olivares#install).
+Sigue [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose).
 Selecciona la imagen de la versión de forma explícita, monta la carpeta de tu
 proyecto del host en `/project` e imprime una dirección de consola y un token de
 configuración de un solo uso de sustitución. Usa allí las instrucciones de
@@ -74,7 +74,7 @@ usar su modelo predeterminado nativo.
 2. Elige una herramienta lista. El formulario muestra una carpeta y la rellena
    por ti. Déjala así para una sesión en su propia carpeta, o elige **Cambiar
    carpeta** e introduce `/project` para usar la carpeta del host montada por la
-   instalación del README.
+   instalación del [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose).
 3. Deja **Primer mensaje** vacío y pulsa **Iniciar**. Puedes escribir tu mensaje
    en la conversación una vez abierta. El motor rellena un perfil y las rutas
    de inicio; no necesitas registrarlos para esta primera sesión.

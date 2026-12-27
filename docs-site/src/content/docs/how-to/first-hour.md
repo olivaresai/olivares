@@ -10,7 +10,7 @@ either a tool subscription, a provider API key or a local model.
 
 ## 1. Install and open the console
 
-Follow the [README installation](https://github.com/olivaresai/olivares#install).
+Follow [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose).
 It selects the release image explicitly, mounts your host project at `/project`,
 and prints a console address and a replacement one-time setup token. Use the
 AppArmor instructions there when they apply to your Docker host.
@@ -63,7 +63,7 @@ no saved default. Claude Code can use its native default model.
 1. Open **Sessions** (`/sessions`) and choose **New session**.
 2. Choose a ready tool. The form shows a folder and fills it for you. Leave it
    alone for a session in its own folder, or choose **Folder → Another folder…** and enter
-   `/project` to use the host folder mounted by the README installation.
+   `/project` to use the host folder mounted by [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) installation.
 3. Leave **First message** empty and press **Start**. You can type your message
    in the conversation after it opens. A profile and home paths are filled by
    the engine; you do not need to register them for this first session.

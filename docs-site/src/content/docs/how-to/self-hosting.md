@@ -2,10 +2,8 @@
 title: Self-host Olivares AI
 description: >-
   Run Olivares AI yourself (single binary, Docker Compose, or Kubernetes) with
-  secure defaults: no default credentials, a one-time setup token, TLS on by
-  default, and no mandatory telemetry or outbound calls to Olivares AI by default: what
-  crosses your perimeter is what you configure to cross it, from calls to your model
-  APIs to the SIEM/webhook outputs you wire.
+  secure defaults: no default credentials, a one-time setup token, TLS on, and no
+  mandatory telemetry.
 ---
 
 > Olivares AI Business deployment packages are supplied through the Olivares AI Business channel; their publication is unverified here. Verify the chart package and its publisher using the channel instructions before using the local chart below. The flat manifest example uses an Olivares AI Business-supplied file named `business-install.yaml`. Air-gapped installation requires Olivares AI Enterprise.
@@ -13,15 +11,14 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Olivares AI <!-- release -->`1.0.5`<!-- /release --> release artifacts are signed with cosign / Sigstore and ship with SBOM and SLSA provenance attestations. Verify every downloaded artifact before running it.
+Olivares AI <!-- release -->`1.0.6`<!-- /release --> release artifacts are signed with cosign / Sigstore and ship with SBOM and SLSA provenance attestations. Verify every downloaded artifact before running it.
 
 Olivares AI is **self-host-first**. The whole product is one static binary with the
 web UI embedded, so the simplest deployment is a single file; Compose and Kubernetes
-paths exist for multi-node and production. Every path shares the same secure
-defaults (no default credentials, a one-time setup token, TLS on by default) and no
-mandatory telemetry and no outbound calls to Olivares AI by default: what crosses your perimeter
-is what **you** configure to cross it: calls to your model APIs, the SIEM/webhook outputs
-you wire, an external embedding provider if you provision one.
+paths exist for multi-node and production. Every path has the same secure defaults: no
+default credentials, a one-time setup token and TLS on.
+
+There is no mandatory telemetry. Olivares AI Community never calls Olivares AI. Olivares AI Engineer and Olivares AI Business bought online call `licenses.olivares.ai` to activate the license and to renew its 72-hour lease. An Olivares AI Enterprise contract can include a license that the server verifies on its own, without that call. Everything else that leaves your network is something you set up or run: calls to your model APIs, SIEM and webhook outputs, an external embedding provider, `olivares upgrade`.
 
 This guide is the deployment **decision page**: the options and their secure
 defaults at a glance. For the step-by-step install of each scenario, the
@@ -44,7 +41,7 @@ for disconnected sites, see
 | **TLS** | on by default. `--insecure` (plaintext) is for localhost development only. |
 | **Bind** | **every interface** (`:8443`, `:8444`) by default: this is a server. Pass `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` to restrict it to this host. |
 | **License** | In the open (AGPL) binary: validated **offline** (Ed25519), attestation only: it never gates or degrades the open product, and that does not change. Olivares AI Business includes Regulated Operations, AI Runtime Security, Compliance Packs, and Identity & Scale in one subscription. Customers can enable or disable each family. Olivares AI Engineer and Olivares AI Business use the same licensed binary. The remaining commercial code is private. |
-| **Telemetry-home** | off. The engine makes no mandatory outbound calls at boot. |
+| **Telemetry-home** | off. With Olivares AI Engineer or Olivares AI Business bought online, the server renews its license with `licenses.olivares.ai` within about a minute of each start. |
 
 ## Package repository (recommended)
 
@@ -189,7 +186,7 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`, the one the packages print. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
+The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
 
 For a multi-tenant Postgres backend, set the passwords and layer the Postgres
 override:
@@ -205,7 +202,9 @@ The container's default command binds `0.0.0.0` *inside the container*; the host
 port mapping decides exposure. The Compose stack publishes ports 8443 and 8444 on every
 host interface by default: set `OLIVARES_BIND=127.0.0.1` in `deploy/compose/.env` to keep
 them on the host itself. To run one container without Compose, follow the hardened
-`docker run` recipe in [Deploy with Docker](/how-to/docker-deployment/).
+`docker run` recipe in [Deploy with Docker](/how-to/docker-deployment/). If a reverse proxy
+in a container terminates TLS, use `docker-compose.proxy.yml`, which publishes no port:
+[The proxy runs in a container](/how-to/docker-deployment/#the-proxy-runs-in-a-container).
 :::
 
 ## Option 3: Kubernetes (Helm)

@@ -19,11 +19,48 @@ import subprocess
 import tarfile
 import tempfile
 
-from package_repository_lib import read_checksum_rows, digest_file, regular_file, _parse_rpm_header
+from package_repository_lib import read_checksum_rows, digest_file, regular_file, parse_deb, _parse_rpm_header, INTERNAL_ARCHES
 
 
 def policy_package_name(version: str) -> str:
     return f'olivares-selinux_{version}_linux_noarch.rpm'
+
+
+def documents_package_names(version: str) -> list[str]:
+    return [
+        f'olivares-documents_{version}_linux_{arch}.{fmt}'
+        for arch in ('amd64', 'arm64')
+        for fmt in ('deb', 'rpm')
+    ]
+
+
+def check_documents_package(path: Path, arch: str, fmt: str) -> None:
+    """The offline document converter package: a regular deb or rpm whose header names olivares-documents for arch."""
+    regular_file(path, 'documents package')
+    want_arch = INTERNAL_ARCHES[fmt][arch]
+    if fmt == 'deb':
+        pkg = parse_deb(
+            path,
+            {
+                'source_name': path.name,
+                'source_path': path,
+                'format': 'deb',
+                'asset_arch': arch,
+                'sha256': '',
+                'size': path.stat().st_size,
+            },
+        )
+        if (pkg.name, pkg.arch) != ('olivares-documents', want_arch):
+            raise ValueError(f'{path.name} must be olivares-documents {want_arch}, not {pkg.name} {pkg.arch}')
+        return
+    data = path.read_bytes()
+    try:
+        _, signature_end = _parse_rpm_header(data, 96)
+        tags, _ = _parse_rpm_header(data, (signature_end + 7) & ~7)
+    except Exception as exc:
+        raise ValueError(f'{path.name} is not an rpm: {exc}') from None
+    if (tags.get(1000), tags.get(1022)) != ('olivares-documents', want_arch):
+        raise ValueError(f'{path.name} must be olivares-documents {want_arch}, not {tags.get(1000)} {tags.get(1022)}')
 
 
 def check_policy_package(path: Path) -> None:
@@ -161,6 +198,16 @@ def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapsh
     if not policy.exists():
         raise ValueError(f'{policy.name} is missing: build it with scripts/build-selinux-package.sh --dist {dist} --version {version}')
     check_policy_package(policy)
+    documents_packages: list[Path] = []
+    for arch in ('amd64', 'arm64'):
+        for fmt in ('deb', 'rpm'):
+            doc_pkg = dist / f'olivares-documents_{version}_linux_{arch}.{fmt}'
+            if not doc_pkg.exists():
+                raise ValueError(
+                    f'{doc_pkg.name} is missing: build it with scripts/build-documents-package.py --dist {dist} --version {version}'
+                )
+            check_documents_package(doc_pkg, arch, fmt)
+            documents_packages.append(doc_pkg)
     result = subprocess.run(['bash', str(root / 'scripts/ensure-nfpm.sh'), '--dest',
         os.environ.get('OLIVARES_NFPM_DIR', str(Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'olivares/nfpm'))],
         check=True, text=True, stdout=subprocess.PIPE)
@@ -224,13 +271,15 @@ def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapsh
             raise ValueError('native package inventory must have exactly seven assets')
         additions = {path.name: digest_file(path) for path in outputs}
         additions[policy.name] = digest_file(policy)
+        for doc_pkg in documents_packages:
+            additions[doc_pkg.name] = digest_file(doc_pkg)
         updated = dict(rows, **additions)
         for path in outputs:
             os.replace(path, dist / path.name)
         next_checksums = stage / 'checksums.next'
         next_checksums.write_text(''.join(f'{digest}  {name}\n' for name, digest in sorted(updated.items())))
         os.replace(next_checksums, checksum_file)
-    return [dist / path.name for path in outputs] + [policy]
+    return [dist / path.name for path in outputs] + [policy] + documents_packages
 
 
 def main() -> None:
@@ -258,6 +307,12 @@ def main() -> None:
     if not (dist / policy_package_name(args.version)).exists():
         subprocess.run(['bash', str(root / 'scripts/build-selinux-package.sh'), '--dist', str(dist), '--version', args.version],
                        check=True, stdout=subprocess.DEVNULL)
+    if any(not (dist / name).exists() for name in documents_package_names(args.version)):
+        subprocess.run(
+            ['python3', str(root / 'scripts/build-documents-package.py'), '--dist', str(dist),
+             '--version', args.version, '--source-date-epoch', str(epoch)],
+            check=True, stdout=subprocess.DEVNULL,
+        )
     for path in build(root, dist, args.version, epoch, args.recipe or root / 'packaging/nfpm/packages.json', args.snapshot,
                       args.candidate):
         print(path.name)

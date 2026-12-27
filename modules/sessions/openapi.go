@@ -192,6 +192,9 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 	if responses, ok := sessionsRunsInWorkResponses(method, pattern); ok {
 		return responses, true
 	}
+	if responses, ok := sessionsScheduleResponses(method, pattern); ok {
+		return responses, true
+	}
 	if responses, ok := sessionsRunAttachmentResponses(method, pattern); ok {
 		return responses, true
 	}
@@ -269,6 +272,12 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 		resp["200"] = oas.JSONRespSchema("The session is deleted", oas.SchemaFor[deletedDTO]())
 		resp["423"] = oas.JSONResp("the session's records are under a legal hold (legal_hold); the record is kept")
 		resp["503"] = oas.JSONResp("the legal-hold check is unavailable (legal_hold_unavailable); the record is kept")
+		return resp, true
+	}
+	if method == http.MethodPut && pattern == "/templates/{id}" {
+		// An archive or a copy keeps the template's text, so only a rewrite answers this.
+		resp := api.GenericModuleResponses()
+		resp["423"] = oas.JSONResp("the template is under a legal hold (legal_hold); it is kept as it is")
 		return resp, true
 	}
 	if method == http.MethodPost && pattern == "/provider-accounts/{ref}/sign-out" {
@@ -395,8 +404,12 @@ func sessionsParameters(method, pattern string) []map[string]any {
 	if sessionsFileSearchRoute(method, pattern) {
 		return sessionsFileSearchParameters()
 	}
+	if params := sessionsQueryParameters(method, pattern); params != nil {
+		return params
+	}
 	if sessionsRawFileWrite(method, pattern) {
 		return []map[string]any{
+			oas.Param("path", "query", "The file to write, relative to the folder's root.", true, oas.Obj("type", "string", "minLength", 1)),
 			oas.Param("documents", "query", "Convert supported document uploads to Markdown beside the preserved original. Other file formats are stored unchanged. Omit to retain raw-write behavior.", false, oas.Obj("type", "string", "enum", oas.Enum("markdown"))),
 			oas.Param("If-Match", "header", "Replace only the version a read returned in its ETag (412 when the file changed). Omit to replace whatever is there.", false, oas.Obj("type", "string")),
 			oas.Param("If-None-Match", "header", "The value * creates only: 409 when the name exists. Omit to replace whatever is there.", false, oas.Obj("type", "string", "enum", oas.Enum("*"))),
@@ -442,6 +455,16 @@ func sessionsParameters(method, pattern string) []map[string]any {
 			params = append(params,
 				oas.Param("archived", "query", "true lists archived sessions only and false unarchived ones only, filtered in the store; absent lists both. Any other value is refused with 400.", false, oas.Obj("type", "string", "enum", oas.Enum("true", "false"))),
 				sessionsDepartmentParam("Only the sessions of this department, among those the caller may read; filtered in the store."),
+				oas.Param("state", "query", "Only the sessions in this state.", false, oas.Obj("type", "string")),
+				oas.Param("provider_profile_ref", "query", "Only the sessions on this provider profile.", false, oas.Obj("type", "string")),
+				oas.Param("live_ref", "query", "Only the session that runs this observed session.", false, oas.Obj("type", "string")),
+				oas.Param("claude_session_id", "query", "Only the sessions with no provider profile that recorded this external session id.", false, oas.Obj("type", "string")),
+			)
+		}
+		if pattern == "/workspaces" {
+			params = append(params,
+				oas.Param(colWsRootPath, "query", "Only the folder registered at this absolute path.", false, oas.Obj("type", "string")),
+				oas.Param(colWsState, "query", "Only the folders in this state.", false, oas.Obj("type", "string")),
 			)
 		}
 		if pattern == "/live" {
@@ -567,9 +590,6 @@ func sessionsParameters(method, pattern string) []map[string]any {
 		for _, name := range []string{"work_item_id", "holder_sid", "state", "expires_before"} {
 			params = append(params, sessionsStringParam(name, "query", "Allowlisted WorkLease filter; filters combine with AND.", false))
 		}
-	}
-	if method == http.MethodPost && pattern == "/runs/{ref}/queue/{id}/steer" {
-		params = append(params, oas.Param("interrupt", "query", "When 1 or true on a tool without native mid-turn steer, cleanly interrupt the active turn first and immediately send the queued message.", false, oas.Obj("type", "string", "enum", oas.Enum("1", "true"))))
 	}
 	return params
 }

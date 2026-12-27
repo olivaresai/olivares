@@ -5,6 +5,7 @@ package onepassword
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,6 +26,10 @@ func TestEventsErrorRedactsReflectedToken(t *testing.T) {
 	err := source.postJSON(context.Background(), "/fail", usagesRequest{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "status 401") {
 		t.Fatal("provider rejection lost")
+	}
+	var answered interface{ UpstreamStatus() int }
+	if !errors.As(err, &answered) || answered.UpstreamStatus() != http.StatusUnauthorized {
+		t.Fatal("the error lost the status the provider answered")
 	}
 	if strings.Contains(err.Error(), canary) {
 		t.Fatal("events error retained synthetic token")

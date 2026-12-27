@@ -7,11 +7,16 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
 	"github.com/olivaresai/olivares/core/store"
@@ -115,7 +120,143 @@ var (
 	// the metadata receipts the catalog comparison compares the objects with a spec the binary
 	// rebuilt from itself, which is self-certification with extra steps.
 	ErrGuardBootstrapReceiptsInvalid = errors.New("sqlstore: the guard control plane's bootstrap receipts are not the ones this migration writes")
+	// ErrGuardHistoryChanged reports that the guard history changed concurrently between
+	// two reads before opening a rollout. A restart reads the current state again and can
+	// succeed, so it is deliberately not a permanent boot refusal.
+	ErrGuardHistoryChanged = errors.New("sqlstore: guard history changed between reads")
 )
+
+// guardBootRefusals lists every store-guard boot refusal that restarting the
+// same binary cannot cure. ErrGuardReceiptLedgerUnavailable is deliberately
+// omitted because it wraps transient database read failures that a restart can
+// recover from.
+var guardBootRefusals = []error{
+	ErrGuardControlPlaneBootstrapInconsistent,
+	ErrGuardReceiptConflict,
+	ErrGuardBootstrapFunctionDivergent,
+	ErrGuardManifestDrift,
+	ErrGuardManifestAhead,
+	ErrGuardFormatAhead,
+	ErrGuardUnsupportedPostgresMajor,
+	ErrGuardGateChainBroken,
+	ErrGuardGateBlocked,
+	ErrGuardInventoryUnsupported,
+	ErrGuardGateIllegalTransition,
+	ErrGuardControlPlaneShapeDivergent,
+	ErrGuardBootstrapReceiptsInvalid,
+	ErrGuardManifestNoEdge,
+}
+
+// IsGuardBootRefusal reports whether err wraps a permanent store-guard boot
+// refusal that restarting the same binary cannot cure. Any transient ledger read,
+// connection, lock, resource, or storage failure anywhere in a wrapped or joined
+// error chain takes precedence so failovers, dropped connections, and busy/locked
+// stores stay restartable (exit 1) even when a lineage walk adds a permanent
+// sentinel on top of failed reads.
+func IsGuardBootRefusal(err error) bool {
+	if err == nil || isTransientGuardBootErr(err) {
+		return false
+	}
+	for _, sentinel := range guardBootRefusals {
+		if errors.Is(err, sentinel) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTransientGuardBootErr walks every node and leaf of a wrapped or joined error
+// tree so a transient database, driver, network, or storage error behind an earlier
+// non-transient error (such as an earlier *pgconn.PgError in errors.Join) is never
+// masked. It stays separate from isBackendUnavailable, whose hash is pinned by the
+// migration-immutability gate.
+func isTransientGuardBootErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if isTransientGuardBootLeaf(err) {
+		return true
+	}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, sub := range multi.Unwrap() {
+			if isTransientGuardBootErr(sub) {
+				return true
+			}
+		}
+	}
+	if single, ok := err.(interface{ Unwrap() error }); ok {
+		if isTransientGuardBootErr(single.Unwrap()) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTransientGuardBootLeaf(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch err {
+	case ErrGuardReceiptLedgerUnavailable,
+		context.Canceled,
+		context.DeadlineExceeded,
+		sql.ErrConnDone,
+		driver.ErrBadConn,
+		pgconn.ErrConnClosed,
+		io.ErrUnexpectedEOF,
+		io.EOF:
+		return true
+	}
+	if isBackendUnavailable(err) || isPoolResetErr(err) || isSQLiteBusyErr(err) {
+		return true
+	}
+	if pgErr, ok := err.(*pgconn.PgError); ok && pgErr != nil {
+		if isTransientGuardPGCode(pgErr.Code) {
+			return true
+		}
+	}
+	if _, ok := err.(net.Error); ok {
+		return true
+	}
+	if coded, ok := err.(interface{ Code() int }); ok {
+		switch coded.Code() & 0xff {
+		case 5, 6, 10, 13: // SQLITE_BUSY, SQLITE_LOCKED, SQLITE_IOERR, SQLITE_FULL
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_busy") ||
+		strings.Contains(msg, "sqlite_locked") ||
+		strings.Contains(msg, "sqlite_ioerr") ||
+		strings.Contains(msg, "sqlite_full") ||
+		strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked") ||
+		strings.Contains(msg, "disk i/o error") ||
+		strings.Contains(msg, "database or disk is full")
+}
+
+func isTransientGuardPGCode(code string) bool {
+	switch {
+	case strings.HasPrefix(code, "08"): // connection exception
+		return true
+	case code == "40001", code == "40P01": // serialization_failure, deadlock_detected
+		return true
+	case strings.HasPrefix(code, "53"): // insufficient resources (disk full, OOM, too many conns)
+		return true
+	case code == "55P03": // lock_not_available
+		return true
+	case code == "57014": // query_canceled
+		return true
+	case strings.HasPrefix(code, "57P") && code != "57P04": // session-ending except database dropped
+		return true
+	case code == "25006": // read_only_sql_transaction
+		return true
+	case strings.HasPrefix(code, "58"): // system / I/O error
+		return true
+	default:
+		return false
+	}
+}
 
 // gateEventKind is one of the seven events the gate's projection is folded from.
 type gateEventKind string
@@ -1938,12 +2079,12 @@ func readGuardReceipt(ctx context.Context, q dialect.Querier, dia dialect.Dialec
 	rows, err := q.QueryContext(ctx, dia.Rebind("SELECT "+guardReceiptColumns+" FROM "+guardOnly(dia)+guardReceiptsTable+
 		" WHERE rollout_id = ? AND unit_id = ? AND receipt_kind = ?"), rolloutID, unitID, kind)
 	if err != nil {
-		return guardReceipt{}, fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return guardReceipt{}, fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	defer rows.Close()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return guardReceipt{}, fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+			return guardReceipt{}, fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 		}
 		return guardReceipt{}, sql.ErrNoRows
 	}
@@ -1996,7 +2137,9 @@ func receiptDifference(a, b guardReceipt) string {
 		{"receipt_id", hexDigest(a.ReceiptID), hexDigest(b.ReceiptID)},
 	} {
 		if f.x != f.y {
-			return fmt.Sprintf("%s: stored %q, this attempt %q", f.what, f.x, f.y)
+			return fmt.Sprintf("%s: stored %q, this attempt %q", f.what,
+				truncateGuardDiagnostic(f.x, maxGuardDiagnosticFieldBytes),
+				truncateGuardDiagnostic(f.y, maxGuardDiagnosticFieldBytes))
 		}
 	}
 	return ""
@@ -2007,7 +2150,7 @@ func guardRolloutReceipts(ctx context.Context, q dialect.Querier, dia dialect.Di
 	rows, err := q.QueryContext(ctx, dia.Rebind("SELECT "+guardReceiptColumns+" FROM "+guardOnly(dia)+guardReceiptsTable+
 		" WHERE rollout_id = ? ORDER BY event_ordinal"), rolloutID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGuardReceiptLedgerUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrGuardReceiptLedgerUnavailable, err)
 	}
 	defer rows.Close()
 	out := map[string]guardReceipt{}

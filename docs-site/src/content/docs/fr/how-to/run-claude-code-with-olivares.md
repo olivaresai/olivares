@@ -258,6 +258,12 @@ supprimez `podman-docker` (il possède la commande `docker`) et définissez
 `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`. Redémarrez le moteur ; `olivares doctor` affiche
 le runtime qu'il a trouvé.
 
+**podman rootless avec une installation par paquet.** Le service du paquet a `NoNewPrivileges=true` : podman
+rootless ne peut pas préparer son espace de noms utilisateur depuis ce service. Il répond
+`cannot set user namespace` et la session en conteneur ne démarre pas. Cela a été mesuré sur Debian 13. Gardez
+ce réglage, qui protège le serveur, et démarrez la session sans `--isolation container` : les sessions natives
+ne sont pas concernées. Un Olivares AI Server est livré avec podman déjà configuré.
+
 **Où démarrent les sessions en conteneur.** Le premier processus du conteneur est le programme
 du moteur lui-même : il vérifie que chaque dossier monté dans le conteneur est le dossier que
 le moteur a contrôlé (le même périphérique et le même inode), et ne démarre l'outil qu'ensuite.
@@ -277,7 +283,14 @@ recette ; construisez l'image une fois, depuis le paquet ou depuis une copie du 
 (`docker build` accepte les mêmes arguments). Depuis le paquet :
 
 ```bash
-podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+cd /
+sudo -u olivares podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+**Si vous avez installé podman après Olivares AI,** redémarrez une fois le gestionnaire utilisateur du compte `olivares` avant de construire l'image. Sinon, la construction s'arrête à sa première étape `RUN` et podman avertit avec `couldn't determine address of session bus`. Les sessions s'exécutent sous ce gestionnaire : faites-le quand aucune session n'est en cours. Un redémarrage du serveur a le même effet.
+
+```bash
+sudo systemctl restart "user@$(id -u olivares).service"
 ```
 
 Depuis une copie du code source :
@@ -308,13 +321,15 @@ montés en lecture seule, les managed settings de Claude Code de l'hôte sont mo
 conteneur les lit (`/etc/claude-code`), et un hook qui ne peut pas s'exécuter dans l'image
 (autre architecture, pas de `/bin/sh`) bloque l'appel d'outil au lieu de le laisser passer.
 Les hooks appellent le moteur sur son adresse de loopback. Une session liée à un fournisseur
-dans Fournisseurs, y compris un point de terminaison Ollama local, s'exécute sans réseau
-externe de conteneur. Un proxy côté moteur impose le point de terminaison et l'identifiant
-liés ; des relais de loopback transportent les requêtes de fournisseur et de hook. L'outil ne
-peut pas contourner le proxy par une connexion externe directe ni par un socket Unix de l'hôte.
-Si cette frontière ne peut pas être établie, la session ne démarre pas. Un conteneur non lié
-qui nomme un point de terminaison de loopback du moteur utilise le réseau de l'hôte ; sinon il
-garde le réseau par défaut du runtime.
+dans Fournisseurs, y compris un point de terminaison Ollama local, l'atteint par un proxy côté
+moteur qui garde la clé de l'organisation et ne l'ajoute qu'aux requêtes vers le point de
+terminaison lié ; des relais de loopback transportent les requêtes de fournisseur et de hook.
+S'ils ne peuvent pas être mis en place, la session ne démarre pas. Lié ou non, le conteneur
+garde le réseau propre à son runtime, y compris sur les hôtes SELinux : un programme de la
+session peut se connecter directement, sans ce proxy, au réseau de votre organisation et à
+Internet, mais jamais au loopback de ce serveur. Limitez ses autres destinations, y compris
+les adresses de métadonnées de votre cloud, dans le pare-feu du serveur, et laissez le port 53
+ouvert à une adresse que le serveur utilise aussi comme résolveur DNS.
 
 **Exigences de l'image.** Un outil qui est un seul fichier de programme fonctionne ; un outil
 qui a besoin de son propre répertoire à côté, ou d'un runtime comme Node, a besoin d'une image

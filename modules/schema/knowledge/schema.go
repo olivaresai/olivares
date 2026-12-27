@@ -5,9 +5,20 @@
 package knowledge
 
 import (
+	"embed"
+	"io/fs"
+
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
+
+// Namespace is the module's store and API namespace.
+const Namespace = "knowledge"
+
+// MigrationsFS carries the module's file migrations (per-engine subdirs).
+//
+//go:embed migrations/postgres/*.sql migrations/sqlite/*.sql
+var MigrationsFS embed.FS
 
 // Owned entity kinds and their physical tables. All stay within the 40-char
 // module-table cap: the longest, knowledge_sensitivity_label, is 27 chars.
@@ -53,6 +64,12 @@ const (
 	DPEventTable                   = "knowledge_dp_event"
 	MemoryProposalKind  model.Kind = "knowledge.memory_proposal"
 	MemoryProposalTable            = "knowledge_memory_proposal"
+	// AccessHistoryKind keeps the readers and the classification that a change replaced while a
+	// legal hold covered the row. It is written once and kept by the same hold. It is not
+	// declared AppendOnly: the store pins its append-only tables, so a new one would make it
+	// refuse to open a database that an earlier release created.
+	AccessHistoryKind  model.Kind = "knowledge.access_history"
+	AccessHistoryTable string     = "knowledge_access_history"
 )
 
 // Column names across the knowledge entities.
@@ -69,20 +86,25 @@ const (
 	colDocCount    = "doc_count"
 	colChunkCount  = "chunk_count"
 
-	colKBRef       = "kb_ref"
-	colSourceKind  = "source_kind"
-	colSourceRef   = "source_ref"
-	colSourceMode  = "source_mode"
-	colSourceDocID = "source_doc_id"
-	colTitle       = "title"
-	colContentType = "content_type"
-	colACL         = "acl"
-	colContentHash = "content_hash"
-	colRedactCount = "redaction_count"
-	colSpaceRef    = "space_ref"
-	colDocChunkCnt = "chunk_count"
+	colKBRef          = "kb_ref"
+	colSourceKind     = "source_kind"
+	colSourceRef      = "source_ref"
+	colSourceMode     = "source_mode"
+	colSourceDocID    = "source_doc_id"
+	colSourceModified = "source_modified"
+	colTitle          = "title"
+	colContentType    = "content_type"
+	colACL            = "acl"
+	colContentHash    = "content_hash"
+	colRedactCount    = "redaction_count"
+	colSpaceRef       = "space_ref"
+	colDocChunkCnt    = "chunk_count"
+	// colLastKnownACL has the readers a document had before its source could not say who reads
+	// it, while its acl says that nobody does.
+	colLastKnownACL = "last_known_acl"
 
 	colDocRef     = "doc_ref"
+	colChunkRef   = "chunk_ref"
 	colChunkIndex = "chunk_index"
 	colText       = "text"
 	colEmbedding  = "embedding"
@@ -156,6 +178,7 @@ const (
 	colDocsDeleted    = "docs_deleted"
 	colACLsRefreshed  = "acls_refreshed"
 	colSyncErrors     = "sync_errors"
+	colSyncRetry      = "sync_retry"
 
 	colLabels = "labels"
 
@@ -232,16 +255,16 @@ var (
 	pdeclNoneDigest    = model.None("a hex SHA-256 digest produced by hashHex, only compared or rendered: helpers.go:187-190")
 	pdeclNoneClassif   = model.None("a classification label from a closed ladder; the only comparer fails closed on any other value: vector.go:33-35, vector.go:51-61")
 	pdeclNoneRegion    = model.None("a data-residency region label; readers compare it with a region pin or render it: retrieval.go:348, query.go:193, documents.go:45, lineage.go:49")
-	pdeclNoneEmbedder  = model.None("the wired embedder's model ref, recorded and rendered only: kb.go:238, ingest.go:647, kb.go:72")
-	pdeclNoneKBRef     = model.None("a knowledge base row id, used only as a lookup filter: documents.go:59, retrieval.go:187, discovery.go:223, external_labels.go:28, sync.go:140")
-	pdeclNoneDocRef    = model.None("a knowledge document row id, used only as a lookup key: ingest.go:634, retrieval.go:199, external_labels.go:44")
+	pdeclNoneEmbedder  = model.None("the wired embedder's model ref, recorded and rendered only: kb.go:238, ingest.go:848, kb.go:72")
+	pdeclNoneKBRef     = model.None("a knowledge base row id, used only as a lookup filter: documents.go:59, retrieval.go:187, discovery.go:223, external_labels.go:23, sync.go:205")
+	pdeclNoneDocRef    = model.None("a knowledge document row id, used only as a lookup key: ingest.go:766, retrieval.go:199, external_labels.go:44")
 	pdeclNoneProduct   = model.None("a data product row id, used only as a lookup filter: dataproduct.go:756, dataproduct.go:952")
-	pdeclNoneSource    = model.None("a content source kind label: connectors/contentsource/contentsource.go:17-38, ingest.go:601")
+	pdeclNoneSource    = model.None("a content source kind label: connectors/contentsource/contentsource.go:17-38, ingest.go:816")
 	pdeclNoneBasis     = model.None("a scan basis from a closed set: discovery.go:42-45")
 	pdeclNoneDetector  = model.None("the classifier catalog version, only rendered: ports.go:169-171, discovery.go:572")
 	pdeclNoneSensClass = model.None("a sensitivity class id from the classifier catalog, compared only with DLP rule classes: ports.go:140-151, dlp.go:67-81")
 	pdeclACL           = model.Nested([]string{}, model.ClassEvidence,
-		model.Leaf("[]", model.None("a permission reference, matched only against the reader's resolved group refs: vector.go:63-80, retrieval.go:195, ingest.go:421-424, cmd/olivares/knowledgeguard.go:195-200")))
+		model.Leaf("[]", model.None("a permission reference, matched only against the reader's resolved group refs: vector.go:63-80, retrieval.go:195, ingest.go:492, cmd/olivares/knowledgeguard.go:195-200")))
 	pdeclSensClasses      = model.Nested([]string{}, model.ClassEvidence, model.Leaf("[]", pdeclNoneSensClass))
 	pdeclChunkProvenance  = model.None("a chunk provenance field (row ids and source labels), recorded and rendered only: query.go:304-307, lineage.go:43-44")
 	pdeclNoneMemAgent     = model.None("a caller-declared agent namespace ref, matched only for equality and used as the agent hold subject: memory.go:178, memory.go:306, memory.go:579")
@@ -269,16 +292,16 @@ func Register(reg store.ExtensionRegistry) error {
 			Table: BaseTable,
 			Fields: []model.FieldSpec{
 				{Name: colName, Kind: model.KindText, Indexed: true, Principal: model.None("a knowledge base display name, unique per tenant, only matched and rendered: kb.go:231, kb.go:70")},
-				{Name: colClassif, Kind: model.KindText, Principal: pdeclNoneClassif},
+				{Name: colClassif, Kind: model.KindText, Held: model.HeldCurrent, Principal: pdeclNoneClassif},
 				{Name: colResidency, Kind: model.KindText, Indexed: true, Principal: pdeclNoneRegion},
 				{Name: colEmbedPolicy, Kind: model.KindText, Principal: model.None("an embed policy from a closed set: kb.go:80-96")},
 				{Name: colEmbedModel, Kind: model.KindText, Nullable: true, Principal: pdeclNoneEmbedder},
 				{Name: colDim, Kind: model.KindInt},
-				{Name: colDefaultACL, Kind: model.KindJSON, Nullable: true, Principal: pdeclACL},
+				{Name: colDefaultACL, Kind: model.KindJSON, Nullable: true, Held: model.HeldCurrent, Principal: pdeclACL},
 				{Name: colOwnerRef, Kind: model.KindText, Principal: pdeclActorEvidence},
 				{Name: colStatus, Kind: model.KindText, Indexed: true, Principal: model.None("a knowledge base status from a closed set: kb.go:36-39, kb.go:191")},
-				{Name: colDocCount, Kind: model.KindInt},
-				{Name: colChunkCount, Kind: model.KindInt},
+				{Name: colDocCount, Kind: model.KindInt, Held: model.HeldGrows},
+				{Name: colChunkCount, Kind: model.KindInt, Held: model.HeldGrows},
 			},
 			Indexes: []model.IndexSpec{{
 				Name: "knowledge_base_uniq", Columns: []string{model.ColTenantID, colName}, Unique: true,
@@ -290,23 +313,27 @@ func Register(reg store.ExtensionRegistry) error {
 			Fields: []model.FieldSpec{
 				{Name: colKBRef, Kind: model.KindUUID, Indexed: true, Principal: pdeclNoneKBRef},
 				{Name: colSourceKind, Kind: model.KindText, Indexed: true, Principal: pdeclNoneSource},
-				{Name: colSourceRef, Kind: model.KindText, Nullable: true, Principal: model.None("the legacy source reference, written as the source kind: ingest.go:601")},
+				{Name: colSourceRef, Kind: model.KindText, Nullable: true, Principal: model.None("the legacy source reference, written as the source kind: ingest.go:816")},
 				{Name: colSourceMode, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("a source mode from a closed set: source_mode.go:14-18, source_mode.go:41-55")},
-				{Name: colSourceDocID, Kind: model.KindText, Indexed: true, Principal: model.None("the source system's natural document id, matched only for upsert and rendered: ingest.go:607-608, documents.go:44")},
+				{Name: colSourceDocID, Kind: model.KindText, Indexed: true, Principal: model.None("the source system's natural document id, matched only for upsert and rendered: ingest.go:643, documents.go:44")},
 				{Name: colTitle, Kind: model.KindText, Principal: model.None("a source document title, only rendered: documents.go:44, query.go:301")},
-				{Name: colContentType, Kind: model.KindText, Principal: model.None("a MIME-like content type hint, defaulted and rendered only: ingest.go:756-761, documents.go:45")},
-				{Name: colClassif, Kind: model.KindText, Indexed: true, Principal: pdeclNoneClassif},
+				{Name: colContentType, Kind: model.KindText, Principal: model.None("a MIME-like content type hint, defaulted and rendered only: ingest.go:957-962, documents.go:45")},
+				{Name: colClassif, Kind: model.KindText, Indexed: true, Held: model.HeldCurrent, Principal: pdeclNoneClassif},
 				{Name: colResidency, Kind: model.KindText, Principal: pdeclNoneRegion},
-				{Name: colACL, Kind: model.KindJSON, Nullable: true, Principal: pdeclACL},
+				{Name: colACL, Kind: model.KindJSON, Nullable: true, Held: model.HeldCurrent, Principal: pdeclACL},
 				{Name: colContentHash, Kind: model.KindText, Principal: pdeclNoneDigest},
 				{Name: colRedactCount, Kind: model.KindInt},
 				{Name: colSpaceRef, Kind: model.KindText, Nullable: true, Principal: model.None("the source container reference, provenance only: connectors/contentsource/contentsource.go:100-103, documents.go:47")},
 				{Name: colDocChunkCnt, Kind: model.KindInt},
-				{Name: colStatus, Kind: model.KindText, Indexed: true, Principal: model.None("a document status from a closed set: ingest.go:24-27, ingest.go:596-599")},
+				{Name: colStatus, Kind: model.KindText, Indexed: true, Principal: model.None("a document status from a closed set: ingest.go:27-30, ingest.go:811-814")},
+				{Name: colLastKnownACL, Kind: model.KindJSON, Nullable: true, Held: model.HeldCurrent, Principal: pdeclACL},
+				// Empty for a direct upload, NULL for a document stored before sources were named here.
+				{Name: colSourceName, Kind: model.KindText, Nullable: true, Indexed: true, Held: model.HeldFills, Principal: model.None("the configured name of the source that owns the document, matched only for equality: ingest.go:653, sync.go:756")},
+				{Name: colSourceModified, Kind: model.KindText, Nullable: true, Held: model.HeldCurrent, Principal: model.None("the modification time the source listed, or a mark that the source has another text, compared only for equality: sync.go:757, sync.go:1085")},
 			},
 			Indexes: []model.IndexSpec{{
-				Name:    "knowledge_document_uniq",
-				Columns: []string{model.ColTenantID, colKBRef, colSourceKind, colSourceDocID},
+				Name:    "knowledge_document_source_uniq",
+				Columns: []string{model.ColTenantID, colKBRef, colSourceKind, colSourceName, colSourceDocID},
 				Unique:  true,
 			}},
 		},
@@ -318,14 +345,14 @@ func Register(reg store.ExtensionRegistry) error {
 				{Name: colDocRef, Kind: model.KindUUID, Indexed: true, Principal: pdeclNoneDocRef},
 				{Name: colChunkIndex, Kind: model.KindInt},
 				{Name: colText, Kind: model.KindText, Principal: model.None("redacted document content, only ranked and returned as retrieval text: query.go:286, query.go:300-302")},
-				{Name: colEmbedding, Kind: model.KindBytes, Nullable: true, Principal: model.None("a magic-prefixed float32 vector, only decoded for ranking: vector.go:94-120")},
-				{Name: colEmbedModel, Kind: model.KindText, Nullable: true, Principal: pdeclNoneEmbedder},
-				{Name: colDim, Kind: model.KindInt},
+				{Name: colEmbedding, Kind: model.KindBytes, Nullable: true, Held: model.HeldFills, Principal: model.None("a magic-prefixed float32 vector, only decoded for ranking: vector.go:94-120")},
+				{Name: colEmbedModel, Kind: model.KindText, Nullable: true, Held: model.HeldFills, Principal: pdeclNoneEmbedder},
+				{Name: colDim, Kind: model.KindInt, Held: model.HeldFills},
 				{Name: colTokenCount, Kind: model.KindInt},
 				{Name: colContentHash, Kind: model.KindText, Principal: pdeclNoneDigest},
-				{Name: colClassif, Kind: model.KindText, Indexed: true, Principal: pdeclNoneClassif},
-				{Name: colACL, Kind: model.KindJSON, Nullable: true, Principal: pdeclACL},
-				{Name: colIndexed, Kind: model.KindBool, Indexed: true},
+				{Name: colClassif, Kind: model.KindText, Indexed: true, Held: model.HeldCurrent, Principal: pdeclNoneClassif},
+				{Name: colACL, Kind: model.KindJSON, Nullable: true, Held: model.HeldCurrent, Principal: pdeclACL},
+				{Name: colIndexed, Kind: model.KindBool, Indexed: true, Held: model.HeldFills},
 			},
 			Indexes: []model.IndexSpec{{
 				Name:    "knowledge_chunk_uniq",
@@ -518,7 +545,7 @@ func Register(reg store.ExtensionRegistry) error {
 				{Name: colChunksHeld, Kind: model.KindInt},
 				{Name: colAgentRef, Kind: model.KindText, Nullable: true, Principal: model.None("the retrieving agent's identity ref copied from its lineage row, written only: dlp.go:124, retrieval.go:306-307")},
 				{Name: colLineageRef, Kind: model.KindText, Nullable: true, Principal: model.None("a lineage row id, written only: dlp.go:124, retrieval.go:306-307")},
-				{Name: colReason, Kind: model.KindText, Nullable: true, Principal: model.None("a generated enforcement reason, written only: dlp.go:125, ingest.go:742")},
+				{Name: colReason, Kind: model.KindText, Nullable: true, Principal: model.None("a generated enforcement reason, written only: dlp.go:125, ingest.go:943")},
 				{Name: colOccurredAt, Kind: model.KindTimestamp, Indexed: true},
 			},
 		},
@@ -527,14 +554,15 @@ func Register(reg store.ExtensionRegistry) error {
 			Table: SyncStateTable,
 			Fields: []model.FieldSpec{
 				{Name: colKBRef, Kind: model.KindUUID, Indexed: true, Principal: pdeclNoneKBRef},
-				{Name: colSourceName, Kind: model.KindText, Indexed: true, Principal: model.None("a registered content source name, matched only as a filter: sync.go:111, sync.go:140")},
-				{Name: colSyncToken, Kind: model.KindText, Nullable: true, Principal: model.None("the source's opaque delta cursor, only handed back to the source: sync.go:323")},
+				{Name: colSourceName, Kind: model.KindText, Indexed: true, Principal: model.None("a registered content source name, matched only as a filter: sync.go:205, sync.go:243")},
+				{Name: colSyncToken, Kind: model.KindText, Nullable: true, Principal: model.None("the source's opaque delta cursor, only handed back to the source: sync.go:499")},
 				{Name: colLastSyncAt, Kind: model.KindTimestamp, Nullable: true},
-				{Name: colLastSyncStatus, Kind: model.KindText, Principal: model.None("a sync status from a closed set: sync.go:27-31")},
+				{Name: colLastSyncStatus, Kind: model.KindText, Principal: model.None("a sync status from a closed set: sync.go:33-38")},
 				{Name: colDocsSynced, Kind: model.KindInt},
 				{Name: colDocsDeleted, Kind: model.KindInt},
 				{Name: colACLsRefreshed, Kind: model.KindInt},
-				{Name: colSyncErrors, Kind: model.KindText, Nullable: true, Principal: model.None("generated sync error lines, stored only: sync.go:134-138")},
+				{Name: colSyncErrors, Kind: model.KindText, Nullable: true, Principal: model.None("generated sync error lines, stored only: sync.go:228-232")},
+				{Name: colSyncRetry, Kind: model.KindText, Nullable: true, Principal: model.None("the ids and titles of source documents the last sync could not store, only handed back to the source: sync.go:171-175")},
 			},
 			Indexes: []model.IndexSpec{{
 				Name:    "knowledge_sync_state_uniq",
@@ -642,10 +670,27 @@ func Register(reg store.ExtensionRegistry) error {
 				{Name: colIdempotencyKey, Kind: model.KindText, Nullable: true, Principal: pdeclNoneProposalMeta},
 			},
 		},
+		{
+			Kind:  AccessHistoryKind,
+			Table: AccessHistoryTable,
+			Fields: []model.FieldSpec{
+				{Name: colKBRef, Kind: model.KindUUID, Indexed: true, Principal: pdeclNoneKBRef},
+				{Name: colDocRef, Kind: model.KindUUID, Nullable: true, Indexed: true, Principal: pdeclNoneDocRef},
+				{Name: colChunkRef, Kind: model.KindUUID, Nullable: true, Principal: model.None("a chunk row id, written only: held_access.go:82")},
+				{Name: colACL, Kind: model.KindJSON, Nullable: true, Principal: pdeclACL},
+				{Name: colClassif, Kind: model.KindText, Principal: pdeclNoneClassif},
+				{Name: colContentHash, Kind: model.KindText, Nullable: true, Principal: pdeclNoneDigest},
+				{Name: colOccurredAt, Kind: model.KindTimestamp, Indexed: true},
+			},
+		},
 	} {
 		if err := reg.Register(d); err != nil {
 			return err
 		}
 	}
-	return nil
+	sub, err := fs.Sub(MigrationsFS, "migrations")
+	if err != nil {
+		return err
+	}
+	return reg.Migrations(Namespace, sub)
 }

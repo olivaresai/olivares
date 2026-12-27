@@ -1120,8 +1120,21 @@ function ConnectorForm({
     setTesting(true)
     try {
       const res = await consoleApi.testConnector(buildInput())
-      setPreview(isDocument ? (res.preview ?? []) : null)
-      toast.success(t('console:connectors.tested'))
+      const docs = isDocument ? (res.preview ?? []) : null
+      setPreview(docs)
+      // Only a document source is contacted: its test reads its first documents. Any other
+      // connector is opened with its settings and closed, and contacts nothing. Nor does a
+      // document source with nothing to read, such as one left in export mode with no file: it
+      // lists no documents, as an empty one does, so an empty list never says «Connection OK.».
+      if (docs?.length === 0) {
+        toast.warning(t('console:connectors.previewEmpty'))
+      } else {
+        toast.success(
+          docs
+            ? t('console:connectors.tested')
+            : t('console:connectors.settingsComplete'),
+        )
+      }
     } catch (err) {
       // Handle step-up before displaying a red error. This test performs an AAL3-gated write
       // (core/api/server.go:721 -> handleTestConnector). The catch previously displayed every
@@ -1396,7 +1409,9 @@ function ConnectorForm({
             }
           >
             {testing && <Spinner size="sm" aria-hidden />}
-            {t('console:connectors.test')}
+            {isDocument
+              ? t('console:connectors.test')
+              : t('console:connectors.checkSettings')}
           </Button>
           <Button
             variant="primary"

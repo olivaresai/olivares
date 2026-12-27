@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { queryKeys } from '@/lib/api/query'
+import { PROXY_REFUSED, proxyRefusal } from '@/test/proxy-refusal'
 import type { Whoami } from '@/lib/api/types'
 import { useClientSettings } from '@/features/settings/preferences'
 import { useSessionStore } from '@/stores/session'
@@ -368,6 +369,23 @@ describe('the sign-in page as drawn', () => {
     expect(alert).not.toHaveTextContent('Incorrect email or password.')
   })
 
+  it('says to try again in a moment when the server is busy with other sign-ins', async () => {
+    auth.login.mockRejectedValue(
+      new ApiError(503, 'auth_busy', 'too many at once', undefined, {
+        remedy: 'Wait a moment, then try again.',
+        remedy_key: 'rate_limited',
+      }),
+    )
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await user.type(screen.getByLabelText('Password'), 'right')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Wait a moment, then try again.',
+    )
+  })
+
   it('says an account that must use its organization sign-in, not a wrong password', async () => {
     auth.login.mockRejectedValue(
       new ApiError(403, 'sso_required', 'use single sign-on'),
@@ -381,6 +399,21 @@ describe('the sign-in page as drawn', () => {
     expect(alert).toHaveTextContent(
       "This account signs in through your organization. Use your organization's sign-in.",
     )
+  })
+
+  // The server never read the password: it does not trust the reverse proxy the request came
+  // through. «Incorrect email or password» sent people to reset a password that works.
+  it('says the reverse proxy, not a wrong password, when the server does not trust it', async () => {
+    auth.login.mockRejectedValue(proxyRefusal())
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await user.type(screen.getByLabelText('Password'), 'right')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(PROXY_REFUSED)
+    expect(alert).toHaveTextContent('OLIVARES_LOGIN_TRUSTED_PROXIES')
+    expect(alert).not.toHaveTextContent('Incorrect email or password.')
   })
 })
 
@@ -731,6 +764,7 @@ describe('sign-in with a passkey', () => {
       new ApiError(500, 'internal', ENGINE_WORDS),
       'Olivares hit an unexpected error. Please try again.',
     ],
+    ['an untrusted proxy', proxyRefusal(ENGINE_WORDS), PROXY_REFUSED],
   ])('says the page’s own sentence for %s', async (_, failure, sentence) => {
     engine(async () => {
       throw failure

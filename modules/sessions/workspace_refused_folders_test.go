@@ -51,14 +51,14 @@ func TestTheRefusedFoldersAreNamedAndLoggedWhenTheEngineStarts(t *testing.T) {
 
 	var logs bytes.Buffer
 	n.h.m.log = slog.New(slog.NewTextHandler(&logs, nil))
-	n.h.m.nameRefusedFolders(t.Context())
+	n.h.m.nameRefusedFolders(t.Context(), n.h.m.ApprovalRecoveryTenants)
 	if logs.Len() != 0 {
 		t.Fatal("offline folder inventory wrote a boot finding")
 	}
 	n.h.m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) {
 		return []model.TenantID{n.tenant, n.other}, nil
 	}
-	n.h.m.nameRefusedFolders(t.Context())
+	n.h.m.nameRefusedFolders(t.Context(), n.h.m.ApprovalRecoveryTenants)
 	for _, root := range []string{inRun, shared} {
 		if !strings.Contains(logs.String(), root) {
 			t.Error("boot log omitted the expected refused folder")
@@ -133,7 +133,7 @@ func TestUnmarkedPersonalFolderIsDeniedAndDiagnosedByReference(t *testing.T) {
 	var logs bytes.Buffer
 	m.log = slog.New(slog.NewTextHandler(&logs, nil))
 	m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) { return []model.TenantID{n.tenant}, nil }
-	m.nameRefusedFolders(ctx)
+	m.nameRefusedFolders(ctx, m.ApprovalRecoveryTenants)
 	assertDiagnosis("boot", logs.String())
 	after, err := m.loadWorkspaceRec(ctx, n.tenant, ref)
 	if err != nil || after.Int(model.ColVersion) != row.Int(model.ColVersion) || after.String(colWsPersonalRoot) != "" {

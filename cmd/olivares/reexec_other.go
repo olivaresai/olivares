@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 )
 
 const canReexec = false
@@ -38,6 +39,9 @@ func openMountedSecret(path string) (*os.File, error) {
 	}
 	return os.Open(path)
 }
+
+// reexecBinary is exe itself: no release is applied from a data volume here.
+func reexecBinary(exe string) string { return strings.TrimSuffix(exe, " (deleted)") }
 
 func reexecSelf([]string) error {
 	return errors.New("this platform cannot re-execute a running process; restart the engine with its service manager")

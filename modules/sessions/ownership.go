@@ -179,7 +179,8 @@ func (m *Module) PrepareOwnershipTransfer(ctx context.Context, tenant model.Tena
 	if !found || !source.Exists {
 		return nil, store.ErrNotFound
 	}
-	if err := source.Refusal(); err != nil && err != auth.ErrSubjectRetirementActive {
+	// The work of a person being removed, or erased, stays the organization's to hand over.
+	if err := source.Refusal(); err != nil && err != auth.ErrSubjectRetirementActive && err != auth.ErrSubjectErased {
 		return nil, err
 	}
 	refs, err := auth.FenceSubjects(ctx, m.standingFor(ctx), tenant, []model.ID{to})

@@ -87,7 +87,8 @@
     "cannotOpenPullRequest": "Votre rôle ne peut pas ouvrir de pull request sur ce dépôt.",
     "sendAgain": "Cliquez à nouveau : la même requête est envoyée et rien de ce qui a déjà eu lieu n’est répété.",
     "staleLease": "La branche a changé dans le dépôt en dehors de ce panneau, donc rien n’a été poussé. Vérifiez-la dans Publication Git avant de pousser à nouveau.",
-    "secretDetected": "Le commit contient ce qui ressemble à un identifiant secret, donc {{action}} n’a rien envoyé. Retirez-le du commit, ou utilisez Livrer : une autre personne doit approuver le push avant qu’il parte.",
+    "secretDetected": "Ce qui serait envoyé contient ce qui ressemble à un identifiant secret, donc {{action}} n’a rien envoyé.",
+    "secretShip": "Ou utilisez Livrer : une autre personne doit approuver le push avant qu’il parte.",
     "sourceRefused": "Seule la personne qui a démarré cette session, ou une personne qui administre les sessions, peut publier son travail.",
     "cannotSeeRemote": "Votre rôle ne peut pas voir le dépôt approuvé de ce dossier.",
     "pullOpened": "La pull request #{{number}} a été ouverte.",
@@ -238,7 +239,7 @@
     "duration": "Durée",
     "firstSeen": "Premier événement",
     "lastSeen": "Dernier événement",
-    "minimalData": "Seules les métadonnées sont affichées. Par conception, le moteur ne transporte jamais ici de SQL, de charges utiles ni de secrets (données minimales).",
+    "minimalData": "Seuls qui, quoi et quand sont affichés ici. Les requêtes, leur contenu et les secrets ne le sont pas.",
     "viewAccess": "Carte des accès",
     "viewInventory": "Ressources découvertes"
   },
@@ -380,8 +381,8 @@
       "remote-control": "Contrôle à distance"
     },
     "postureValue": {
-      "enforced": "Appliquée — ses appels d’outils sont contrôlés au moment où ils se produisent",
-      "observed": "Observée — ses appels d’outils sont enregistrés, pas contrôlés"
+      "enforced": "Chaque appel d’outil est vérifié avant de s’exécuter",
+      "observed": "Les appels d’outils sont enregistrés, pas vérifiés"
     },
     "sessionRef": "Référence de session",
     "engine": "Moteur",
@@ -423,6 +424,7 @@
       "open": "Ouvrir"
     },
     "idlePolicyStopped": "Arrêtée pour libérer de la mémoire.",
+    "engineCutApprovalClosed": "Un redémarrage a fermé la demande d’approbation que cette session attendait, et l’appel n’a pas été exécuté. La session la refera si elle en a encore besoin.",
     "engineCutApprovalStopped": "Cette session a été interrompue par un redémarrage et nécessite une approbation avant de pouvoir reprendre.",
     "engineCutStopped": "Cette session a été interrompue par un redémarrage. Reprenez-la pour poursuivre le tour."
   },
@@ -462,6 +464,7 @@
     "markUnread": "Marquer comme non lue",
     "markRead": "Marquer comme lue",
     "unreadMark": "Non lue",
+    "startedBySchedule": "Démarrée par la planification {{name}}",
     "markFailed": "La marque n’a pas pu être modifiée."
   },
   "undo": {
@@ -563,8 +566,8 @@
     "engine": "Moteur de l’agent",
     "posture": "Posture de gouvernance",
     "governance": "Ce que le serveur a enregistré",
-    "pepOn": "Les appels d’outils sont contrôlés en ligne.",
-    "pepOff": "Les appels d’outils ne sont pas contrôlés en ligne.",
+    "pepOn": "Chaque appel d’outil est vérifié avant de s’exécuter.",
+    "pepOff": "Les appels d’outils ne sont pas vérifiés ici.",
     "recordOn": "L’entrée et la sortie sont ancrées comme preuve.",
     "recordOff": "L’entrée et la sortie ne sont pas enregistrées.",
     "approval": "Approbation",
@@ -1134,7 +1137,8 @@
       "activity": "Activité",
       "now": "maintenant",
       "ago": "il y a {{time}}"
-    }
+    },
+    "allFinishedHint": "Elles restent dans cette liste, masquées jusqu’à ce que vous les affichiez."
   },
   "thread": {
     "copyReference": "Copier la référence",
@@ -1387,7 +1391,8 @@
       "reasons": "Ce qu’il peut lancer",
       "accept": "Accepter tel qu’il est",
       "undo": "Retirer mon acceptation"
-    }
+    },
+    "endedLegalHold": "Le terminal a été fermé car une mesure de conservation juridique a été placée sur ce dossier. Ses fichiers ne peuvent pas être modifiés, et un terminal ouvert maintenant peut les lire."
   },
   "strip": {
     "needYou_one": "{{count}} vous attend",

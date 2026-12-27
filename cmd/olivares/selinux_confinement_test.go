@@ -266,6 +266,12 @@ func TestDoctorNamesANamedHomeSELinuxRefuses(t *testing.T) {
 		!strings.Contains(c.Remediation, `sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF '/srv/named-own'`) {
 		t.Fatalf("selinux-named-homes = %+v, want a failure naming the HOME, its type and the command", c)
 	}
+	// The HOME of another service, or a person's own home directory, is named and gets no command.
+	homes = []sessions.NamedHomeLabel{{Profile: "ppf_c", Home: "/home/ana", Type: "user_home_dir_t", Taken: true}}
+	if c := doctorSELinuxNamedHomes(t.Context(), deps, dataDir); c.Status != "fail" || strings.Contains(c.Remediation, "sudo") ||
+		!strings.Contains(c.Remediation, "the SELinux type of /home/ana belongs to another service or to the system") {
+		t.Fatalf("selinux-named-homes of a person's home directory = %+v, want no command", c)
+	}
 	host.files[selinuxEnforcePath] = "0"
 	if c := doctorSELinuxNamedHomes(t.Context(), deps, dataDir); c.Status != "not_applicable" {
 		t.Fatalf("selinux-named-homes where SELinux is permissive = %+v, want not_applicable", c)

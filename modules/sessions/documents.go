@@ -110,13 +110,18 @@ func (m *Module) expandDocumentMentions(ctx context.Context, tenant model.Tenant
 		return text, nil
 	}
 	var ws *resolvedWorkspace
+	held := false
 	if ref := rec.String(colWorkspaceRef); ref != "" {
 		var err error
-		ws, err = m.resolveWorkspace(ctx, tenant, ref)
+		ws, err = m.resolveLaunchWorkspace(ctx, tenant, ref)
 		if err != nil {
+			if isLegalHoldUnavailableErr(err) {
+				return "", err
+			}
 			return text, nil
 		}
 		defer ws.close()
+		held = ws.underHold
 		// Match the same registered-folder identity checks as session Git.
 		if rec.String(colRunWorktreeBranch) == "" && resolvedPath(folder) != ws.rootReal {
 			return text, nil
@@ -128,6 +133,15 @@ func (m *Module) expandDocumentMentions(ctx context.Context, tenant model.Tenant
 				return text, nil
 			}
 		}
+	} else {
+		var err error
+		held, err = m.runFolderHeld(ctx, tenant, rec, rec.String(colRunRef))
+		if err != nil {
+			if isLegalHoldUnavailableErr(err) {
+				return "", err
+			}
+			return text, nil
+		}
 	}
 	for _, match := range matches {
 		name := match[1]
@@ -135,6 +149,13 @@ func (m *Module) expandDocumentMentions(ctx context.Context, tenant model.Tenant
 			name = match[2]
 		}
 		if !m.supportsDocument(name) {
+			continue
+		}
+		if held {
+			note := "\n\nDocument " + name + " was not expanded into a Markdown copy because this folder is under a legal hold."
+			if len(note) <= toolRequestMaxBytes-len(text) {
+				text += note
+			}
 			continue
 		}
 		suffix, err := m.convertDocumentMention(ctx, tenant, rec, ws, folder, name, toolRequestMaxBytes-len(text))

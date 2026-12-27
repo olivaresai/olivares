@@ -185,6 +185,10 @@ type WorkLease struct {
 	Live            bool              `json:"live"`
 	LivenessVerdict AssessmentVerdict `json:"liveness_verdict"`
 	LivenessCode    string            `json:"liveness_code"`
+	// HolderName and HolderPerson are what people call the session that holds it and who started
+	// it. Only a read fills them; HolderSID stays the key.
+	HolderName   string `json:"holder_name,omitempty"`
+	HolderPerson string `json:"holder_person,omitempty"`
 }
 
 type WorkEventEnvelope struct {

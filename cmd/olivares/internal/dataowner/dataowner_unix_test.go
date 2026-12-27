@@ -236,6 +236,9 @@ func TestARootOwnedDirectoryThisAccountMayWriteInIsWrittenAsItIs(t *testing.T) {
 	if err := Refuse(dir, "olivares dr restore …"); err != nil {
 		t.Errorf("Refuse = %v, want nil", err)
 	}
+	if err := RefuseRead(dir, "olivares airgap lease status"); err != nil {
+		t.Errorf("RefuseRead = %v, want nil: this account reads what the pod's group may", err)
+	}
 	// Where this account may not write, the refusal still names the two commands that work.
 	locked := filepath.Join(t.TempDir(), "locked")
 	if err := os.Mkdir(locked, 0o500); err != nil {

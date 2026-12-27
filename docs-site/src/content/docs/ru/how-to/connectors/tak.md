@@ -71,6 +71,8 @@ deny-closed: если включить `posture` и указать `server_url`,
 }
 ```
 
+Удалите комментарии `//` перед сохранением файла: в JSON нет комментариев, и движок не запускается с файлом, который не может прочитать.
+
 ## 2. Ingest: принимайте CoT по UDP и TCP
 
 Включите listener, и коннектор будет принимать CoT: одно сообщение на
@@ -89,7 +91,7 @@ TAK feed или клиентов CoT на адрес listener коннектор
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

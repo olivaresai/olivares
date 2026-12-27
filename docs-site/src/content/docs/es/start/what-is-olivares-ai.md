@@ -1,19 +1,16 @@
 ---
 title: ¿Qué es Olivares AI?
 description: >-
-  Olivares AI integra, gestiona y protege las herramientas de IA que usan tus equipos en
-  infraestructura que ejecutas tú: sesiones, recursos, permisos, políticas, presupuestos y
-  auditoría. Qué incluyen Olivares AI Community, Olivares AI Engineer y Olivares AI Business.
+  Olivares AI es un servidor de IA para varias personas: las herramientas de IA oficiales y
+  modelos locales en una máquina Linux tuya, desde el navegador. Qué incluye cada edición.
 ---
 
-Olivares AI integra, gestiona y protege las herramientas de IA que usan tus equipos, como
-Claude Code, Codex, Antigravity y OpenCode, en infraestructura que ejecutas tú. Conecta sus sesiones
-con recursos e identidades, con permisos, políticas, presupuestos y evidencia de auditoría. El
-binario de Go incluye la consola.
+Olivares AI es un servidor de IA para varias personas: una familia, un equipo pequeño o una
+empresa. Instálalo una vez en una máquina Linux y cada persona trabaja con Claude Code, Antigravity,
+OpenCode, Codex o un modelo local desde el navegador. El servidor y su consola web son un solo programa.
 
-Olivares AI no tiene telemetría obligatoria. Tu configuración selecciona las llamadas a APIs de
-modelos, las salidas SIEM y webhook y cualquier proveedor externo de embeddings. Esto describe la
-arquitectura y la configuración; no es una garantía.
+No envía telemetría. Tú eliges los proveedores de modelos, y si envía registros, webhooks o texto
+para embeddings a otro servicio.
 
 ## Las tres ediciones
 

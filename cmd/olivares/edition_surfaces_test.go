@@ -161,7 +161,7 @@ func TestEverySurfaceNamesOneEdition(t *testing.T) {
 			got := map[string]surfaceReading{}
 
 			// olivares version: «<edition>, license <state>».
-			line := editionSummary()
+			line := editionSummary("")
 			m := versionLine.FindStringSubmatch(line)
 			if m == nil {
 				t.Fatalf("olivares version says %q", line)

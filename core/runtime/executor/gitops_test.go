@@ -20,6 +20,7 @@ import (
 // (so a test can assert no secret ever reaches argv) and returns a configurable exit
 // per subcommand. It NEVER touches a real git binary.
 type gitopsFakeRunner struct {
+	statusExit int
 	addExit    int
 	commitExit int
 	pushExit   int
@@ -41,6 +42,10 @@ func (f *gitopsFakeRunner) run(_ context.Context, _ string, env []string, name s
 		break
 	}
 	switch verb {
+	case "status":
+		return nil, f.statusExit, nil
+	case "diff":
+		return nil, 1, nil // something is staged
 	case "add":
 		return nil, f.addExit, nil
 	case "commit":

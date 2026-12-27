@@ -24,7 +24,7 @@ func checkBackupOutput(out string) error {
 	info, err := os.Stat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("the output directory %s does not exist: create it (sudo install -d -m 0700 %s) or pass --out in a directory that exists", dir, dir)
+		return fmt.Errorf("the output directory %s does not exist: create it (sudo install -d -m 0700 %s) or pass --out in a directory that exists", dir, shellQuote(dir))
 	case errors.Is(err, fs.ErrPermission):
 		return backupPermissionError(dir)
 	case err != nil:

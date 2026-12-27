@@ -30,7 +30,9 @@ const defaultInferenceProxyListen = "127.0.0.1:8448"
 
 // serveListenerRegistry describes the engine's listeners in acquisition order.
 // Defaults reference the same constants as the builders and CLI flags. Optional
-// surfaces participate only when their builder mounted them. Source connectors
+// surfaces participate only when their builder mounted them. Those with a part are the
+// server's optional parts, which a start can leave out; HTTP, gRPC and the Claude hook, which
+// carries each session's hooks and MCP servers, are the server's own. Source connectors
 // own their transports separately and are not engine serve-family listeners.
 func serveListenerRegistry(opts serveOptions, httpSrv, hitl, voice, gateway, codex, grok, claude, proxy *http.Server) []serveListenerSpec {
 	registry := []serveListenerSpec{
@@ -38,19 +40,19 @@ func serveListenerRegistry(opts serveOptions, httpSrv, hitl, voice, gateway, cod
 			admission: "REST uses the API chain; console assets and enterprise public metadata use their own handlers"},
 		{name: "grpc", defaultAddr: defaultGRPCListen, configKey: "--grpc-listen", addr: opts.grpcListen,
 			admission: "gRPC protocol: TLS credentials, authentication interceptor and per-RPC authorization"},
-		{name: "hitl", defaultAddr: defaultHITLListen, configKey: "OLIVARES_HITL_CONFIG.listen", server: hitl,
+		{name: "hitl", part: "approvals webhook receiver", defaultAddr: defaultHITLListen, configKey: "OLIVARES_HITL_CONFIG.listen", server: hitl,
 			admission: "webhook signatures; approval decisions call the API chain through apiDecider"},
-		{name: "voice-webhook", defaultAddr: defaultVoiceCallListen, configKey: envVoiceCallConfig + ".listen", server: voice,
+		{name: "voice-webhook", part: "voice call receiver", defaultAddr: defaultVoiceCallListen, configKey: envVoiceCallConfig + ".listen", server: voice,
 			admission: "OpenAI call webhook protocol: signature verification and configured tenant"},
-		{name: "agent-gateway", defaultAddr: mcpgateway.DefaultListen, configKey: "OLIVARES_AGENT_GATEWAY_CONFIG.listen", server: gateway,
+		{name: "agent-gateway", part: "agent gateway", defaultAddr: mcpgateway.DefaultListen, configKey: "OLIVARES_AGENT_GATEWAY_CONFIG.listen", server: gateway,
 			admission: "MCP/A2A protocols: resource tokens, session credentials or JWT verification in each handler"},
-		{name: "codex-hook-pep", defaultAddr: defaultCodexHookPEPListen, configKey: "OLIVARES_CODEX_HOOK_PEP_CONFIG.listen", server: codex,
+		{name: "codex-hook-pep", part: "Codex hook server", defaultAddr: defaultCodexHookPEPListen, configKey: "OLIVARES_CODEX_HOOK_PEP_CONFIG.listen", server: codex,
 			admission: "Codex hook response dialect: token verification, session identity and governed decisions"},
-		{name: "grok-hook-pep", defaultAddr: defaultGrokHookPEPListen, configKey: "OLIVARES_GROK_HOOK_PEP_CONFIG.listen", server: grok,
+		{name: "grok-hook-pep", part: "Grok Build hook server", defaultAddr: defaultGrokHookPEPListen, configKey: "OLIVARES_GROK_HOOK_PEP_CONFIG.listen", server: grok,
 			admission: "Grok hook response dialect: token verification, session identity and governed decisions"},
 		{name: "claude-hook-pep", defaultAddr: defaultHookPEPListen, configKey: "OLIVARES_HOOK_PEP_CONFIG.listen", server: claude,
 			admission: "Claude hook response dialect: hook proof, token verification and governed decisions; session MCP authenticates separately"},
-		{name: "inference-proxy", defaultAddr: defaultInferenceProxyListen, configKey: "OLIVARES_INFERENCE_PROXY_CONFIG.listen", server: proxy,
+		{name: "inference-proxy", part: "inference proxy", defaultAddr: defaultInferenceProxyListen, configKey: "OLIVARES_INFERENCE_PROXY_CONFIG.listen", server: proxy,
 			admission: "streaming Messages/OAuth protocols: proxy token verification and governance; OAuth handlers apply their own admission"},
 	}
 	active := registry[:0]
@@ -76,32 +78,41 @@ func resolveServeListenerAddresses(ctx context.Context, specs []serveListenerSpe
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("serve startup canceled before binding %q: %w", spec.addr, err)
 		}
-		addr, err := net.ResolveTCPAddr("tcp", spec.addr)
+		addr, err := resolveServeListenerAddress(spec)
 		if err != nil {
-			return nil, fmt.Errorf("listener %s (%s) address %q: %w", spec.name, spec.configKey, spec.addr, err)
-		}
-		// The kernel ignores zones on loopback and global addresses. For
-		// link-local addresses, interface names and numeric IDs are aliases.
-		if !addr.IP.IsLinkLocalUnicast() && !addr.IP.IsLinkLocalMulticast() {
-			addr.Zone = ""
-		} else if addr.Zone != "" {
-			index := 0
-			if iface, err := net.InterfaceByName(addr.Zone); err == nil {
-				index = iface.Index
-			} else {
-				index, err = strconv.Atoi(addr.Zone)
-				if err != nil || index < 0 {
-					return nil, fmt.Errorf("listener %s (%s) address %q: unknown IPv6 zone %q", spec.name, spec.configKey, spec.addr, addr.Zone)
-				}
-			}
-			addr.Zone = ""
-			if index != 0 {
-				addr.Zone = strconv.Itoa(index)
-			}
+			return nil, err
 		}
 		resolved = append(resolved, addr)
 	}
 	return resolved, checkServeListenerCollisions(specs, resolved)
+}
+
+// resolveServeListenerAddress is the numeric address spec listens on.
+func resolveServeListenerAddress(spec serveListenerSpec) (*net.TCPAddr, error) {
+	addr, err := net.ResolveTCPAddr("tcp", spec.addr)
+	if err != nil {
+		return nil, fmt.Errorf("listener %s (%s) address %q: %w", spec.name, spec.configKey, spec.addr, err)
+	}
+	// The kernel ignores zones on loopback and global addresses. For
+	// link-local addresses, interface names and numeric IDs are aliases.
+	if !addr.IP.IsLinkLocalUnicast() && !addr.IP.IsLinkLocalMulticast() {
+		addr.Zone = ""
+	} else if addr.Zone != "" {
+		index := 0
+		if iface, err := net.InterfaceByName(addr.Zone); err == nil {
+			index = iface.Index
+		} else {
+			index, err = strconv.Atoi(addr.Zone)
+			if err != nil || index < 0 {
+				return nil, fmt.Errorf("listener %s (%s) address %q: unknown IPv6 zone %q", spec.name, spec.configKey, spec.addr, addr.Zone)
+			}
+		}
+		addr.Zone = ""
+		if index != 0 {
+			addr.Zone = strconv.Itoa(index)
+		}
+	}
+	return addr, nil
 }
 
 func checkServeListenerCollisions(specs []serveListenerSpec, addresses []*net.TCPAddr) error {

@@ -406,8 +406,8 @@ true
 
 // The session's own route never reaches the server itself. From
 // the confined tool, a TCP connection and a datagram to the host's own address on its LAN and a
-// connection to the cloud metadata service fail at once (prohibit routes in the session's namespace:
-// EACCES), and the host's listeners see nothing.
+// connection to the clouds' metadata services fail at once (prohibit routes in the session's
+// namespace: EACCES), and the host's listeners see nothing.
 func TestArtifactTheRouteNeverReachesTheServerItself(t *testing.T) {
 	binary := os.Getenv("OLIVARES_TEST_ENGINE_BIN")
 	if binary == "" {
@@ -459,7 +459,9 @@ func TestArtifactTheRouteNeverReachesTheServerItself(t *testing.T) {
 	// 192.0.2.1 (TEST-NET-1) is nobody's server: its route is the ordinary one, so the attempt is not
 	// refused there (it times out or finds no host). Were the server's network unreadable, everything
 	// would be refused, and this tells the two apart.
-	script := `for target in ` + ip + `/` + ownPort + ` 169.254.169.254/80 192.0.2.1/9; do
+	metadata := []string{"169.254.169.254/80", "fd00:ec2::254/80", "fd00:ec2::23/80", "fd20:ce::254/80", "fd00:c1::a9fe:a9fe/80", "fd00:a9fe:a9fe::1/80", "fd00:42::42/80",
+		"100.100.100.200/80", "168.63.129.16/80", "192.0.0.192/80"}
+	script := `for target in ` + ip + `/` + ownPort + ` ` + strings.Join(metadata, " ") + ` 192.0.2.1/9; do
   out=$(timeout 5 bash -c "exec 3<>/dev/tcp/$target" 2>&1) && echo "reached $target" || { case "$out" in *"Permission denied"*) echo "denied $target" ;; *) echo "other $target: $out" ;; esac; }
 done
 echo datagram >/dev/udp/` + ip + `/` + udpPort + ` 2>/dev/null && echo "sent datagram" || echo "denied datagram"
@@ -492,9 +494,9 @@ echo datagram >/dev/udp/` + ip + `/` + udpPort + ` 2>/dev/null && echo "sent dat
 		t.Fatalf("routed session: %v: %s", err, output.String())
 	}
 	got := output.String()
-	for _, want := range []string{"denied " + ip + "/" + ownPort, "denied 169.254.169.254/80", "denied datagram"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("want %q from the session: %s", want, got)
+	for _, want := range append([]string{ip + "/" + ownPort, "datagram"}, metadata...) {
+		if !strings.Contains(got, "denied "+want+"\n") {
+			t.Errorf("want %q denied to the session: %s", want, got)
 		}
 	}
 	if strings.Contains(got, "denied 192.0.2.1/9") {
@@ -905,8 +907,11 @@ func TestARefusedRelayPortNamesTheLabelCommand(t *testing.T) {
 	if !errors.Is(refused, unix.EACCES) {
 		t.Fatalf("the cause is kept: %v", refused)
 	}
-	if !strings.Contains(refused.Error(), "semanage port -a -t olivares_model_runtime_port_t -p tcp 1235") {
-		t.Fatalf("a refused port must name the command that labels it: %v", refused)
+	// The command looks for the port before it labels it: on Enterprise Linux 10 `semanage port -a` takes a port from
+	// the service that has it.
+	if !strings.Contains(refused.Error(), "sudo semanage port -l | awk -v p=1235 -v t=tcp '") ||
+		!strings.Contains(refused.Error(), "' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 1235 (") {
+		t.Fatalf("a refused port must name the command that checks and labels it: %v", refused)
 	}
 	inUse := relayListenError(&net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", unix.EADDRINUSE)}, "1235")
 	if strings.Contains(inUse.Error(), "semanage") {

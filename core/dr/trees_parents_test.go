@@ -44,18 +44,11 @@ func parentsRestore(t *testing.T) (string, map[string][2]int) {
 		t.Fatal(err)
 	}
 
-	prevRoot, prevChown, prevFchown := treeRestoreAsRoot, treeLchown, treeFchown
-	t.Cleanup(func() { treeRestoreAsRoot, treeLchown, treeFchown = prevRoot, prevChown, prevFchown })
-	treeRestoreAsRoot = func() bool { return true }
 	given := map[string][2]int{}
-	treeLchown = func(path string, uid, gid int) error {
+	asRoot(t, func(path string, _ *os.File, uid, gid int) error {
 		given[path] = [2]int{uid, gid}
 		return nil
-	}
-	treeFchown = func(f *os.File, uid, gid int) error {
-		given[f.Name()] = [2]int{uid, gid}
-		return nil
-	}
+	})
 	account := &TreeAccount{UID: 4242, GID: 4343}
 	if _, err := RestoreTrees(c, work, []TreeTarget{{Tree: packed.Tree, Dest: folder, Account: account}}); err != nil {
 		t.Fatalf("restore: %v", err)

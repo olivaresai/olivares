@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { renderIntel, screen, userEvent, within } from '@/test/intel'
+import { renderIntel, screen, userEvent, waitFor, within } from '@/test/intel'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { toolName } from '@/lib/api/sessions/engine-tools'
@@ -36,14 +36,88 @@ const account = (over: Partial<OwnedAccount> = {}): OwnedAccount =>
 
 afterEach(() => vi.restoreAllMocks())
 
-describe("A person's accounts, as an administrator sees them (B1 §2.6)", () => {
+/** Sign out in the account's row, then the answer in the dialog that asks first. */
+async function signOut(row: HTMLElement, answer: 'Sign out' | 'Cancel') {
+  await userEvent.click(within(row).getByRole('button', { name: 'Sign out' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveAccessibleName(
+    `Sign out of this ${toolName('claude')} account?`,
+  )
+  expect(dialog).toHaveTextContent(
+    'the login and the conversation records in it are removed',
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: answer }))
+}
+
+describe("A person's accounts, as an administrator sees them", () => {
+  // The engine names nobody (`identity` is empty for every account today): the account's state
+  // comes from what it does say, never «Not signed in» for a login nobody looked for.
+  it.each([
+    ['holds a login', { login_present: true }, 'Signed in.', true],
+    ['holds none', { login_present: false }, 'Not signed in.', false],
+    [
+      'the server cannot look, and it was signed in before',
+      { last_login_at: '2026-12-20T09:30:00Z' },
+      'Last signed in',
+      true,
+    ],
+    [
+      'the server cannot look',
+      {},
+      'This server cannot tell whether it is signed in.',
+      true,
+    ],
+    [
+      'it runs on a provider key',
+      {
+        auth_source: 'managed_injection',
+        provider_record_ref: 'prv_1',
+        provider_name: 'Team key',
+      },
+      'API key · Team key',
+      false,
+    ],
+    [
+      'its key is no longer there',
+      { auth_source: 'managed_injection', provider_record_ref: 'prv_1' },
+      'Claude Code runs on an API key, not a sign-in.',
+      false,
+    ],
+    [
+      'it is turned off',
+      { state: 'disabled', login_present: true },
+      'Turned off by an administrator.',
+      false,
+    ],
+    [
+      'its home is one the operator keeps',
+      { home_mode: 'adopted', login_present: true },
+      'Signed in.',
+      false,
+    ],
+  ] as const)('an account: %s', (_name, over, words, signOut) => {
+    renderIntel(
+      <PersonAccounts accounts={[account({ identity: '', ...over })]} />,
+    )
+    const row = screen.getByRole('listitem')
+    expect(row).toHaveTextContent(words)
+    expect(
+      within(row).queryAllByRole('button', { name: 'Sign out' }),
+    ).toHaveLength(signOut ? 1 : 0)
+  })
+
   it('shows each account by tool with its state, and only a Sign out, in the tenant of the click', async () => {
     const post = vi.spyOn(http, 'post').mockResolvedValue(account())
     renderIntel(
       <PersonAccounts
         accounts={[
           account(),
-          account({ account_ref: 'ppf_ana_2', driver: 'codex', identity: '' }),
+          account({
+            account_ref: 'ppf_ana_2',
+            driver: 'codex',
+            identity: '',
+            login_present: false,
+          }),
         ]}
       />,
     )
@@ -56,14 +130,21 @@ describe("A person's accounts, as an administrator sees them (B1 §2.6)", () => 
     // No Use, Open or Sign in: the state, and a Sign out where there is a login.
     expect(within(notSignedIn).queryByRole('button')).toBeNull()
     expect(within(signedIn).getAllByRole('button')).toHaveLength(1)
-    await userEvent.click(
-      within(signedIn).getByRole('button', { name: 'Sign out' }),
-    )
-    expect(post).toHaveBeenCalledWith(
+    await signOut(signedIn, 'Sign out')
+    expect(post).toHaveBeenCalledExactlyOnceWith(
       '/v1/m/sessions/provider-accounts/ppf_ana/sign-out',
       {},
       { tenant: 't-1' },
     )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('a Sign out that is cancelled sends nothing', async () => {
+    const post = vi.spyOn(http, 'post').mockResolvedValue(account())
+    renderIntel(<PersonAccounts accounts={[account()]} />)
+    await signOut(screen.getByRole('listitem'), 'Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('a session still on the account holds the sign-out, and says so', async () => {
@@ -75,7 +156,7 @@ describe("A person's accounts, as an administrator sees them (B1 §2.6)", () => 
       ),
     )
     renderIntel(<PersonAccounts accounts={[account()]} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await signOut(screen.getByRole('listitem'), 'Sign out')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A session on this account is still running.',
     )

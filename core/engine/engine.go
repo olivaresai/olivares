@@ -34,6 +34,16 @@ var (
 // or module census is one this binary declares no transition from. The store is untouched.
 var ErrGuardManifestNoEdge = sqlstore.ErrGuardManifestNoEdge
 
+// ErrGuardBootstrapReceiptsInvalid is Open's refusal of a store whose guard control-plane
+// bootstrap receipts do not match any compiled history this binary authorizes.
+var ErrGuardBootstrapReceiptsInvalid = sqlstore.ErrGuardBootstrapReceiptsInvalid
+
+// IsGuardBootRefusal reports whether err wraps a permanent store-guard boot
+// refusal that restarting the same binary cannot cure.
+func IsGuardBootRefusal(err error) bool {
+	return sqlstore.IsGuardBootRefusal(err)
+}
+
 // Open constructs a Store for cfg, fanning each module's schema out through
 // register at construction time (the S02 §7 / schema seam: it runs once,
 // before any Scope exists). A nil register builds the core schema only.

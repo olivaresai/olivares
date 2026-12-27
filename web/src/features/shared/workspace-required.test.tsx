@@ -2,20 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// SIX ROUTES TOLD THE READER TO USE A CONTROL THAT WAS NOT ON THE SCREEN.
-//
-// The five communications doors and the protocol bindings make no request until a
-// workspace is chosen — correct, and deliberate. Their empty state said "Choose one in
-// the workspace switcher", and the switcher returns null whenever the tenant holds
-// fewer than two workspaces. The seeded estate holds exactly one, so the instruction
-// named a control the reader could not find.
+// Communications and the protocol bindings work in one workspace. With a single one they said
+// «Choose one in the workspace switcher», a control that is not on the screen below two.
 import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
 
+const auth = vi.hoisted(() => ({
+  confinedWorkspace: null as string | null,
+  mayList: true,
+}))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 'demo', can: () => true }),
+  useAuth: () => ({
+    activeTenant: 'demo',
+    can: () => auth.mayList,
+    confinedWorkspace: auth.confinedWorkspace,
+  }),
 }))
 
 const api = vi.hoisted(() => ({ listWorkspaces: vi.fn() }))
@@ -36,36 +38,52 @@ const state = () =>
 beforeEach(() => {
   vi.clearAllMocks()
   useWorkspaceStore.getState().clear()
+  auth.confinedWorkspace = null
+  auth.mayList = true
 })
 
 describe('WorkspaceRequiredState', () => {
-  it('offers the only workspace by name, and selecting it is the next action', async () => {
+  it('takes the only workspace without asking', async () => {
     api.listWorkspaces.mockResolvedValue({
-      items: [{ id: 'ws-1', name: 'Demo Estate', slug: 'demo' }],
+      items: [
+        { id: 'ws-1', name: 'Demo Estate', slug: 'demo', status: 'active' },
+        { id: 'ws-0', name: 'Old', slug: 'old', status: 'archived' },
+      ],
       has_more: false,
     })
-    const user = userEvent.setup()
     renderIntel(
       <WorkspaceRequiredState
         title="Select a workspace"
-        description="Communications require an explicit workspace."
+        description="Which?"
       />,
     )
-    const boton = await within(state()).findByRole('button', {
-      name: 'Use Demo Estate',
-    })
-    await user.click(boton)
     await waitFor(() =>
       expect(useWorkspaceStore.getState().activeWorkspace).toBe('ws-1'),
     )
     expect(useWorkspaceStore.getState().activeWorkspaceName).toBe('Demo Estate')
+    expect(screen.queryByText('Select a workspace')).toBeNull()
+  })
+
+  it('takes the workspace a member belongs to, and asks for no list', async () => {
+    auth.confinedWorkspace = 'ws-9'
+    auth.mayList = false
+    renderIntel(
+      <WorkspaceRequiredState
+        title="Select a workspace"
+        description="Which?"
+      />,
+    )
+    await waitFor(() =>
+      expect(useWorkspaceStore.getState().activeWorkspace).toBe('ws-9'),
+    )
+    expect(api.listWorkspaces).not.toHaveBeenCalled()
   })
 
   it('offers a picker when the tenant holds several', async () => {
     api.listWorkspaces.mockResolvedValue({
       items: [
-        { id: 'ws-1', name: 'Demo Estate', slug: 'demo' },
-        { id: 'ws-2', name: 'Platform', slug: 'platform' },
+        { id: 'ws-1', name: 'Demo Estate', slug: 'demo', status: 'active' },
+        { id: 'ws-2', name: 'Platform', slug: 'platform', status: 'active' },
       ],
       has_more: false,
     })
@@ -76,10 +94,9 @@ describe('WorkspaceRequiredState', () => {
       />,
     )
     expect(
-      await within(state()).findByRole('combobox', {
-        name: 'Choose a workspace',
-      }),
+      await screen.findByRole('combobox', { name: 'Choose a workspace' }),
     ).toBeInTheDocument()
+    expect(useWorkspaceStore.getState().activeWorkspace).toBeNull()
   })
 
   it('draws no control at all when there is nothing to choose', async () => {
@@ -91,7 +108,7 @@ describe('WorkspaceRequiredState', () => {
         description="Communications require an explicit workspace."
       />,
     )
-    await waitFor(() => expect(api.listWorkspaces).toHaveBeenCalled())
+    await screen.findByText('Select a workspace')
     expect(within(state()).queryByRole('button')).toBeNull()
     expect(within(state()).queryByRole('combobox')).toBeNull()
   })

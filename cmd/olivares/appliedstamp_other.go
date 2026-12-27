@@ -6,7 +6,10 @@
 
 package main
 
-import "os"
+import (
+	"os"
+	"os/exec"
+)
 
 // Where the engine does not run in containers no file is identified and no stamp is ever trusted:
 // every hand-over verifies in full.
@@ -22,3 +25,6 @@ func leaseSlot(*os.File) (leased, free bool) { return false, true }
 func slotLeaseHolds(*os.File) bool { return true }
 
 func openFilePath(f *os.File) string { return f.Name() }
+
+// probeOpenFile leaves cmd on its path: no release is applied from a data volume here.
+func probeOpenFile(*exec.Cmd, *os.File) {}

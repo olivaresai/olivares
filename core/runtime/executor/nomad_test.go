@@ -86,9 +86,11 @@ func (s *nomadFakeServer) handler() http.Handler {
 				"ID":     "bot",
 				"Name":   "bot",
 				"Status": st,
+				"Meta":   map[string]any{ownerMark: "t1"},
 				"TaskGroups": []map[string]any{
 					{"Name": "bot", "Count": gc},
 				},
+				"JobModifyIndex": 7,
 			}
 			nomadWriteJSON(w, http.StatusOK, job)
 		case r.Method == http.MethodPost: // register

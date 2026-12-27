@@ -303,7 +303,7 @@ func TestSourceOpenCloseAndHandleP30(t *testing.T) {
 		t.Fatalf("emitted %d items, want 1", len(sink.items))
 	}
 
-	// Sink error returns 503 (use a fresh jti so replay protection does not reject with 400 first).
+	// Sink error returns 503.
 	tokErr, err := tx.RevokeSession(subjectID{Format: "email", Email: "agent@example.com"}, now, "jti-http-err")
 	if err != nil {
 		t.Fatalf("RevokeSession (err): %v", err)

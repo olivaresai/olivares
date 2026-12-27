@@ -68,6 +68,10 @@ func (a *deptProviderAccess) Limited(_ context.Context, _ model.TenantID, _ auth
 	return len(a.keyDepts[profileRef]) > 0 || len(a.toolDepts[driver]) > 0, nil
 }
 
+func (*deptProviderAccess) Forbidden(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
+	return false, nil
+}
+
 func (a *deptProviderAccess) Assigned(_ context.Context, tenant model.TenantID, p auth.Principal, profileRef string) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -210,8 +214,10 @@ func TestProviderRecordOwnerLineageStoreEdgeCases(t *testing.T) {
 //   - confined member (Olivia), confined developer (Owen), and confined department admin (Priya)
 //     in Finance each get 200 readiness with ONLY Finance's assigned provider (plus Owen's own
 //     key), resolve their prepared profile via GET preview, and launch a run (201) on it, while
-//     remaining refused on write doors (POST /provider-profiles/resolve, POST /providers,
-//     GET/POST /provider-accounts/mine, POST /runs without profile) and direct org reads;
+//     remaining refused on what is the organization's (POST /provider-profiles/resolve, an
+//     organization key, POST /runs without a profile or a key of their own) and direct reads of
+//     the organization's keys; the profile assigned to their department they do read, and a
+//     provider of their own is theirs to add (TestAPersonOfADepartmentAddsTheirOwnProvider);
 //   - person A vs person B (same department and across departments) cannot read, list, or
 //     learn of each other's provider keys, accounts, or profiles;
 //   - unassigned organization providers (even shared: true under Business provider grants) and
@@ -223,6 +229,7 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
 	f.authr.SetMemberRoleGate(func() error { return nil })
 	WithProviderSecretVault(newFakeVault())(f.m)
+	WithProviderProbe(&fakeProbe{result: ProviderProbeResult{Models: []string{"finance-model"}}})(f.m)
 	WithProviderDriver(NewCodexDriver())(f.m)
 	WithRunner(&fakeRunner{})(f.m)
 	WithCredentialSource(staticCred())(f.m)
@@ -263,7 +270,8 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 	}
 
 	// Organization providers: one assigned to Finance (Anthropic), one to Operations (OpenAI),
-	// one to Legal (Anthropic), and one unassigned (even shared=true).
+	// one to Legal (Anthropic), and one unshared unassigned organization key (closed under the
+	// per-key rule, whereas a shared unassigned key stays open to everyone per docs/editions.md).
 	createOrgKey := func(kind, name string, shared bool) ProviderRecord {
 		t.Helper()
 		rec := mustCreateRecord(t, f.m, tenant, CreateProviderRecordInput{
@@ -280,7 +288,7 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 	finKey := createOrgKey(ProviderKindAnthropic, "Finance Models", false)
 	opsKey := createOrgKey(ProviderKindOpenAI, "Operations Models", false)
 	legKey := createOrgKey(ProviderKindAnthropic, "Legal Models", false)
-	unassignedKey := createOrgKey(ProviderKindOpenAI, "Unassigned Org OpenAI", true)
+	unassignedKey := createOrgKey(ProviderKindOpenAI, "Unassigned Org OpenAI", false)
 
 	// Prepared profiles on the org keys (as the product prepares assigned providers).
 	makeKeyProfile := func(driver string, rec ProviderRecord) ProviderProfile {
@@ -316,6 +324,7 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 	// - dana: confined member in Finance AND also a member of Operations (two departments)
 	// - nadia: unconfined member in NO department (no assignments)
 	// - sam: unconfined editor in NO department (adds own Anthropic key)
+	// - alex: unconfined administrator in NO department
 	oliviaTok := f.memberAs(t, admin, tenant, "olivia@corp.test", finance, auth.RoleMember)
 	owenTok := f.memberAs(t, admin, tenant, "owen@corp.test", finance, auth.RoleEditor)
 	priyaTok := f.memberAs(t, admin, tenant, "priya@corp.test", finance, auth.RoleAdmin)
@@ -324,6 +333,7 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 	danaTok := f.memberAs(t, admin, tenant, "dana@corp.test", finance, auth.RoleMember)
 	nadiaTok := f.memberAs(t, admin, tenant, "nadia@corp.test", "", auth.RoleMember)
 	samTok := f.memberAs(t, admin, tenant, "sam@corp.test", "", auth.RoleEditor)
+	alexTok := f.memberAs(t, admin, tenant, "alex@corp.test", "", auth.RoleAdmin)
 
 	userIDOf := func(tok string) model.ID {
 		t.Helper()
@@ -418,9 +428,9 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 
 	// 1. Confined Finance member Olivia, developer Owen, and department admin Priya:
 	// all three get 200 readiness with Finance Models on claude, resolve finProf via GET
-	// preview, start a session on finProf (201), and remain refused on confined write doors
-	// (POST /provider-profiles/resolve, POST /providers own & org, GET/POST /provider-accounts/mine,
-	// POST /runs without profile) and direct reads of the organization profile/key.
+	// preview, start a session on finProf (201), and remain refused on what is the
+	// organization's (POST /provider-profiles/resolve, POST /providers for the organization,
+	// POST /runs without profile) and direct reads of the organization's key.
 	oliviaTools, oliviaRaw := readiness("Finance member Olivia", oliviaTok)
 	assertReadyProvider("Finance member Olivia", oliviaTools, oliviaRaw, "claude", finKey.Ref)
 	assertNotReady("Finance member Olivia", oliviaTools, oliviaRaw, "codex")
@@ -452,11 +462,10 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 			t.Errorf("%s preview claude = %d %s, want 200 with %s", caller.who, prev.code, prev.raw, finProf.Ref)
 		}
 		if !caller.unassignedOK {
-			// Nothing of Codex reaches them: a person placed in a department may sign in no
-			// account of their own, so they are told the one refusal they always were, whatever
-			// other departments hold (never workspace_confined).
-			if r := f.do(http.MethodGet, "/v1/m/sessions/provider-profiles/resolve?driver=codex", caller.tok, hdr); r.code != http.StatusForbidden || errMessageOf(r) != ErrProfileNotAssigned.Error() || strings.Contains(r.raw, "workspace_confined") {
-				t.Errorf("%s preview codex = %d %s, want 403 %q (not workspace_confined)", caller.who, r.code, r.raw, ErrProfileNotAssigned.Error())
+			// Nothing of Codex reaches them: they are told to sign in an account of their own or
+			// ask an administrator, as any member is, whatever other departments hold.
+			if r := f.do(http.MethodGet, "/v1/m/sessions/provider-profiles/resolve?driver=codex", caller.tok, hdr); r.code != http.StatusConflict || errCodeOf(r) != resolveCodeSignInRequired || strings.Contains(r.raw, "workspace_confined") {
+				t.Errorf("%s preview codex = %d %s, want 409 %s", caller.who, r.code, r.raw, resolveCodeSignInRequired)
 			}
 		}
 		if r := f.doJSON(http.MethodPost, "/v1/m/sessions/runs", caller.tok, map[string]any{
@@ -473,11 +482,6 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 			t.Errorf("%s POST /provider-profiles/resolve = %d %s, want 403", caller.who, r.code, r.raw)
 		}
 		if r := f.doJSON(http.MethodPost, "/v1/m/sessions/providers", caller.tok, map[string]any{
-			"kind": "anthropic", "display_name": caller.who + " own", "api_key": testProviderKey,
-		}, hdr); r.code != http.StatusForbidden {
-			t.Errorf("%s POST /providers (own) = %d %s, want 403", caller.who, r.code, r.raw)
-		}
-		if r := f.doJSON(http.MethodPost, "/v1/m/sessions/providers", caller.tok, map[string]any{
 			"kind": "anthropic", "display_name": caller.who + " org", "api_key": testProviderKey, "organization": true,
 		}, hdr); r.code != http.StatusForbidden {
 			t.Errorf("%s POST /providers (org) = %d %s, want 403", caller.who, r.code, r.raw)
@@ -485,22 +489,35 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 		if r := f.do(http.MethodGet, "/v1/m/sessions/providers/"+finKey.Ref, caller.tok, hdr); r.code != caller.providerCode {
 			t.Errorf("%s GET /providers/%s (org key) = %d %s, want %d", caller.who, finKey.Ref, r.code, r.raw, caller.providerCode)
 		}
-		if r := f.do(http.MethodGet, "/v1/m/sessions/provider-profiles/"+finProf.Ref, caller.tok, hdr); r.code != http.StatusNotFound {
-			t.Errorf("%s GET /provider-profiles/%s (org profile) = %d %s, want 404", caller.who, finProf.Ref, r.code, r.raw)
+		// The profile their department was assigned is theirs to read, as the preview names it:
+		// itself, its models, its readiness and its place in the list. Any other stays unknown.
+		for route, want := range map[string]string{"": finProf.Ref, "/models": "finance-model", "/launch-readiness": "", "/host-tools": ""} {
+			if r := f.do(http.MethodGet, "/v1/m/sessions/provider-profiles/"+finProf.Ref+route, caller.tok, hdr); r.code != http.StatusOK || !strings.Contains(r.raw, want) {
+				t.Errorf("%s GET /provider-profiles/<assigned>%s = %d %s, want 200 with %q", caller.who, route, r.code, r.raw, want)
+			}
+			for name, other := range map[string]string{"operations": opsProf.Ref, "legal": legProf.Ref, "unassigned": unassignedProf.Ref} {
+				if r := f.do(http.MethodGet, "/v1/m/sessions/provider-profiles/"+other+route, caller.tok, hdr); r.code != http.StatusNotFound {
+					t.Errorf("%s GET /provider-profiles/<%s>%s = %d %s, want 404", caller.who, name, route, r.code, r.raw)
+				}
+			}
 		}
-		if r := f.do(http.MethodGet, "/v1/m/sessions/provider-accounts/mine", caller.tok, hdr); r.code != http.StatusForbidden {
-			t.Errorf("%s GET /provider-accounts/mine = %d %s, want 403", caller.who, r.code, r.raw)
-		}
-		if r := f.doJSON(http.MethodPost, "/v1/m/sessions/provider-accounts/mine", caller.tok, map[string]any{"driver": "claude"}, hdr); r.code != http.StatusForbidden {
-			t.Errorf("%s POST /provider-accounts/mine = %d %s, want 403", caller.who, r.code, r.raw)
+		if r := f.do(http.MethodGet, "/v1/m/sessions/provider-profiles", caller.tok, hdr); r.code != http.StatusOK || !strings.Contains(r.raw, finProf.Ref) {
+			t.Errorf("%s GET /provider-profiles = %d %s, want 200 with the assigned %s", caller.who, r.code, r.raw, finProf.Ref)
+		} else {
+			assertNeverMentions(caller.who+" GET /provider-profiles", r.raw, opsProf.Ref, legProf.Ref, unassignedProf.Ref, leoAcct)
 		}
 	}
-	// THE OWN PROVIDER ACCOUNT AND THE PROFILE SET-UP ARE NO DOORS OF A PERSON PLACED IN A
-	// DEPARTMENT. whoami leaves both permissions out of their grant (auth.ConfinementRemoves)
-	// because every route that asks them refuses them: each is a collection route, so the scoped
-	// engine cannot see it targets their department. The console reads the set and asks none of
-	// these: it starts on the profile an administrator prepared (the preview, a read).
-	refused := []auth.Permission{permAccountOwn, permProfileWrite}
+	// The refusal names the rule to a person whose role includes the permission: their
+	// placement, which an administrator can find and change.
+	if r := f.doJSON(http.MethodPost, "/v1/m/sessions/provider-profiles/resolve", owenTok, map[string]any{"driver": "claude"}, hdr); !strings.Contains(r.raw, "you are placed in a department") {
+		t.Errorf("Owen POST /provider-profiles/resolve = %d %s, want the placement in a department named", r.code, r.raw)
+	}
+	// THE PROFILE SET-UP AND THE ORGANIZATION'S KEYS ARE NO DOORS OF A PERSON PLACED IN A
+	// DEPARTMENT. whoami leaves these permissions out of their grant (auth.ConfinementRemoves)
+	// because every route and check that asks them refuses them: each acts on what belongs to
+	// the whole organization. The console reads the set and asks none of these: it starts on the
+	// profile an administrator prepared (the preview, a read).
+	refused := []auth.Permission{permProfileWrite, permProviderAdmin}
 	census := sessionRouteCensus{}
 	f.m.APIRoutes(census)
 	doors := map[auth.Permission][]string{}
@@ -509,11 +526,9 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 			doors[r.perm] = append(doors[r.perm], route)
 		}
 	}
-	for perm, least := range map[auth.Permission]int{permAccountOwn: 12, permProfileWrite: 3} {
-		sort.Strings(doors[perm])
-		if len(doors[perm]) < least {
-			t.Fatalf("routes asking %s = %v, want at least %d", perm, doors[perm], least)
-		}
+	sort.Strings(doors[permProfileWrite])
+	if len(doors[permProfileWrite]) < 3 {
+		t.Fatalf("routes asking %s = %v, want at least 3", permProfileWrite, doors[permProfileWrite])
 	}
 	fill := strings.NewReplacer("{ref}", "none-such", "{id}", "signin-none", "{driver}", "claude")
 	for _, caller := range []struct{ who, tok string }{
@@ -535,10 +550,20 @@ func TestConfinedDepartmentReadinessLaunchAndRefusals(t *testing.T) {
 			t.Errorf("%s whoami lacks %s or %s: the launch on a prepared profile must stay", caller.who, permRunWrite, permProfileRead)
 		}
 	}
-	samGranted := whoamiPerms(t, f, samTok, hdr)
-	for _, perm := range refused {
-		if !samGranted[string(perm)] {
-			t.Errorf("Sam (an editor in no department) whoami lacks %s; the removal must touch confined grants only", perm)
+	// In no department, an editor's role sets profiles up and an administrator's also holds the
+	// organization's keys.
+	for _, caller := range []struct {
+		who, tok string
+		holds    []auth.Permission
+	}{
+		{"Sam (an editor in no department)", samTok, []auth.Permission{permProfileWrite}},
+		{"Alex (an administrator in no department)", alexTok, refused},
+	} {
+		granted := whoamiPerms(t, f, caller.tok, hdr)
+		for _, perm := range caller.holds {
+			if !granted[string(perm)] {
+				t.Errorf("%s whoami lacks %s; the removal must touch confined grants only", caller.who, perm)
+			}
 		}
 	}
 	if r := f.do(http.MethodGet, "/v1/m/sessions/providers", oliviaTok, hdr); r.code != http.StatusForbidden {

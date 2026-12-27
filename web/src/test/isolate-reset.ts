@@ -526,9 +526,11 @@ function collectRegistryMockedIds(
  * registrations, and invalidates and detaches every mutable `src/` module, every other
  * first-party module under the project root (e2e-visual/, e2e/, scripts/, …) and any mocked
  * third-party module, while keeping unmocked `node_modules/`, Vite pre-bundled deps, and
- * immutable English foundation i18n modules hot in the worker thread's module cache. Detaching reset nodes from Vite's module maps ensures a late-settling in-flight
- * dynamic import from a finished file cannot write stale unmocked exports back into the
- * next file's module graph.
+ * immutable English foundation i18n modules hot in the worker thread's module cache.
+ *
+ * A file ends with no import in flight: setup.ts awaits `vi.dynamicImportSettled()` before this.
+ * Detaching the reset nodes from Vite's module maps keeps a late import from writing stale
+ * unmocked exports back into them, but not from adding a node for each module it still has to load.
  */
 export function resetFileModules(options?: { preserveSetup?: boolean }): void {
   const preserveSetup = options?.preserveSetup === true

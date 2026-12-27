@@ -98,6 +98,28 @@ describe('Community verification', () => {
     expect(screen.getByText('Chain broken at seq 8')).toBeVisible()
     expect(screen.queryByText('Chain verified')).toBeNull()
   })
+  // The key service that holds the checkpoint key was away: no checkpoint was found bad.
+  it('names no bad checkpoint when nobody could verify them', async () => {
+    vi.mocked(auditApi.verify).mockResolvedValue({
+      ...report,
+      ok: false,
+      chain: {
+        ...report.chain,
+        ok: false,
+        break_at: 8,
+        reason: 'hash-mismatch',
+      },
+      checkpoints: {
+        ...report.checkpoints,
+        status: 'failed',
+        reason: 'checkpoint-key-unavailable',
+      },
+    })
+    renderIntel(<EvidenceControls filters={{}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Verify chain' }))
+    expect(await screen.findByText('Chain broken at seq 8')).toBeVisible()
+    expect(screen.queryByText(/Checkpoint signature failed at seq/)).toBeNull()
+  })
   it('explains why Verify chain is disabled without an active organization and clears the reason once set', () => {
     auth.activeTenant = ''
     const { rerender } = renderIntel(<EvidenceControls filters={{}} />)

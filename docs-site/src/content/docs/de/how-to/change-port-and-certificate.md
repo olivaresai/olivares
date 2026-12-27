@@ -185,6 +185,13 @@ des Servers senden genau die Header, die diese Datei setzt. Auf dem Server:
    Einstellung auf einem gemeinsam genutzten Host nur, wenn Netzisolation
    oder Zugriffsregeln Verbindungen zu diesem Port ausschließlich nginx erlauben.
 
+Meldet die Anmeldung, dass dieser Server dem Reverse Proxy nicht vertraut, nennt das Log des
+Servers die Adresse, von der sich der Proxy verbindet. Fügen Sie sie zu
+`OLIVARES_LOGIN_TRUSTED_PROXIES` hinzu und starten Sie den Server neu.
+
+Ein Proxy in einem Container kann sich auch mit unverschlüsseltem HTTP mit dem Server verbinden:
+siehe [Der Proxy läuft in einem Container](/de/how-to/docker-deployment/#der-proxy-läuft-in-einem-container).
+
 Ändern Sie den Port des Servers nicht, wenn ein Proxy davor steht: Ändern Sie
 den Proxy.
 

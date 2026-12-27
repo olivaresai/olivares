@@ -114,12 +114,29 @@ func TestVersionNamesTheLicensedEditionAsEverySurfaceDoes(t *testing.T) {
 		})
 	}
 
+	t.Run("--data-dir names the server that is meant, and only that one", func(t *testing.T) {
+		thisEdition = editionPorts{name: "enterprise"}
+		t.Setenv("OLIVARES_DATA_DIR", "")
+		served, empty := t.TempDir(), t.TempDir()
+		for dir, product := range map[string]string{served: "self_hosted.engineer", unitLicenseDataDir: "self_hosted.business"} {
+			if err := os.WriteFile(licenseDataDirPath(dir), []byte(versionTestCredential(t, priv, product, year)+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for dir, want := range map[string]string{served: "Engineer, license valid", empty: "Community, license none"} {
+			out, err := runRootForTest(t, "version", "--data-dir", dir)
+			if err != nil || !strings.Contains(out, version+" "+want+" (commit ") {
+				t.Errorf("version --data-dir printed %q (%v); want %q", out, err, want)
+			}
+		}
+	})
+
 	t.Run("a license this shell cannot read names the build, not an edition", func(t *testing.T) {
 		thisEdition = editionPorts{name: "enterprise"}
 		dir := t.TempDir()
 		t.Setenv("OLIVARES_DATA_DIR", dir)
 		t.Setenv("OLIVARES_LICENSE_PATH", dir+"/missing.key")
-		if s := editionSummary(); s != "Olivares AI Engineer or Olivares AI Business (its license is not readable here), license unknown" {
+		if s := editionSummary(""); s != "Olivares AI Engineer or Olivares AI Business (its license is not readable here), license unknown" {
 			t.Fatalf("editionSummary() = %q", s)
 		}
 	})

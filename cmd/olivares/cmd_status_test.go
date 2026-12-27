@@ -115,6 +115,30 @@ func TestStatusCommandNotConfiguredExitsZeroAndNamesIt(t *testing.T) {
 	}
 }
 
+// What the server watches is a row with its open incidents, and it is not the server's own
+// state: a probe that runs `olivares status` stays green while a watched agent is down.
+func TestStatusCommandShowsWhatTheServerWatchesAndExitsZero(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"operational","components":[
+			{"name":"store","status":"operational"},
+			{"name":"agents","status":"outage","open_incidents":2}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	var out bytes.Buffer
+	cmd := newStatusCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"--server", srv.URL})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("status with a watched agent down: want exit 0, got code %d (%v)\n%s", exitcode.From(err), err, out.String())
+	}
+	for _, want := range []string{"running", "agents", "outage", "open incidents: 2"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status output missing %q:\n%s", want, out.String())
+		}
+	}
+}
+
 // Deny-closed: a status word this build does not know (an older CLI against a
 // newer engine) is a FAULT, never a silent success.
 func TestStatusCommandUnknownStatusExitsDegraded(t *testing.T) {

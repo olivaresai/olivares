@@ -320,9 +320,11 @@
       "checking": "Checking the engine",
       "ready": "Engine ready",
       "unreachable": "Engine not reachable",
+      "damaged": "Database damaged",
       "offline": "Offline since {{time}}",
       "line": {
         "unreachable": "Can’t reach the engine. What is on screen was loaded earlier; actions are off until it answers.",
+        "damaged": "The server’s database is damaged. An administrator has to stop the server, keep a copy of the database file and restore the last good backup.",
         "offline": "You’re offline. What is on screen was loaded earlier; actions are off until you’re back."
       },
       "actionOff": {

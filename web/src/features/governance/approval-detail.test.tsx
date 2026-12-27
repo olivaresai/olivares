@@ -378,3 +378,21 @@ describe('ApprovalDetailPanel — until when an approval lasts', () => {
     expect(screen.queryByText('Approved until')).not.toBeInTheDocument()
   })
 })
+
+describe('ApprovalDetailPanel — a request a restart closed', () => {
+  it('says so and offers no decision', async () => {
+    openPanel({ ...toolApproval, status: 'canceled', closed_by_restart: true })
+    expect(await screen.findByText('Closed by a restart')).toBeInTheDocument()
+    expect(
+      screen.getByText(/the server restarted while this request waited/i),
+    ).toHaveTextContent(/did not run.*asks again/i)
+    expect(screen.queryByText('Canceled')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+  })
+
+  it('keeps Canceled for a request that somebody withdrew', async () => {
+    openPanel({ ...toolApproval, status: 'canceled' })
+    expect(await screen.findByText('Canceled')).toBeInTheDocument()
+    expect(screen.queryByText(/restart/i)).toBeNull()
+  })
+})

@@ -125,7 +125,7 @@ printf '%s' "$FORGE_PUSH_TOKEN" | olivares agent workspace remote set <workspace
 | **分支前缀隔离** | 推送只能落在目标的 `push_prefix`（如 `olivares/`）之下，绝不能落在已配置的 `merge_bases` 上。 | `422 ref_not_allowed` |
 | **防强制推送租约** | 要求 `--expected-old` 匹配分支当前 SHA（空值仅允许尚不存在的新分支），阻止盲目改写历史。 | `409 stale_lease` |
 | **CI 工作流路径保护** | 拒绝修改受保护 CI 工作流路径（如 `.github/workflows/` 或 `.gitlab-ci.yml`）的推送或 PR。 | `422 workflow_change_refused` |
-| **提交密钥扫描** | 发布前扫描精确提交中的凭据（`secret.credential`）。 | `403 secret_detected` |
+| **提交密钥扫描** | 在请求任何人批准之前，扫描推送将发送的每个提交（而不仅是最后一个）中的凭据（`secret.credential`）。拒绝信息会指出每个文件和提交。请修改或重写该提交：在之后的提交中移除，它仍会留在历史记录里。远程仓库已有的提交请保持原样，并将分支更新到远程仓库的最新状态。 | `403 secret_detected` |
 | **合并 SHA 锁定与职责分离** | `olivares gitpublish merge` 要求 `--expected-head` 匹配已审查 SHA、AAL3 下的 `gitpublish:merge:admin` 权限，且拒绝合并由调用方自身会话生成的 PR。 | `409 head_mismatch` |
 
 ### 通过受治理意图推送、创建拉取请求并合并

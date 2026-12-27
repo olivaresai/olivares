@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-var ErrIdentityRequiresBusiness = errors.New("directory rosters and lifecycle management require Olivares AI Business Identity & Scale")
+var ErrIdentityRequiresBusiness = errors.New(identityRequiresBusiness)
 
 func (*Module) SyncRoster(context.Context, model.TenantID, identitysource.Graph) (RosterReport, error) {
 	return RosterReport{}, ErrIdentityRequiresBusiness

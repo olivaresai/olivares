@@ -23,8 +23,8 @@ import (
 // gate's answer to the command's route, or the row's edition and title. The test removes the
 // builders, so the development tree asks what the export answers.
 func TestEveryWithheldCommandRefusesNamingItsEdition(t *testing.T) {
-	names := regexp.MustCompile(` is part of Olivares AI (Engineer|Business|Enterprise)\.$`)
-	paidSentence := regexp.MustCompile(` is part of Olivares AI Business: ` + regexp.QuoteMeta(pricingURL) + `$`)
+	names := regexp.MustCompile(` (?:is|are) part of Olivares AI (Engineer|Business|Enterprise)\.$`)
+	paidSentence := regexp.MustCompile(` (?:is|are) part of Olivares AI Business: ` + regexp.QuoteMeta(pricingURL) + `$`)
 	saved := withheldCommandBuilders
 	withheldCommandBuilders = map[string]func() *cobra.Command{}
 	t.Cleanup(func() { withheldCommandBuilders = saved })
@@ -94,8 +94,8 @@ func TestEveryWithheldCommandRefusesNamingItsEdition(t *testing.T) {
 }
 
 // TestAWithheldCommandsHelpNamesTheEditionThatHoldsIt: asking for the help of a command the
-// Community build withholds answers the refusal, and that refusal names the edition that holds
-// the command, never a generic licensed edition.
+// Community build withholds, or using it, answers the refusal, and that refusal names the edition
+// that holds the command, never a generic licensed edition or the edition of its group.
 func TestAWithheldCommandsHelpNamesTheEditionThatHoldsIt(t *testing.T) {
 	saved := withheldCommandBuilders
 	withheldCommandBuilders = map[string]func() *cobra.Command{}
@@ -107,8 +107,17 @@ func TestAWithheldCommandsHelpNamesTheEditionThatHoldsIt(t *testing.T) {
 		"catalog":   "Business",
 		"finops":    "Business",
 		"groups":    "Business",
+		// The policies of workstations are Business inside an Engineer command.
+		"claude-policy":              "Engineer",
+		"claude-policy apply":        "Engineer",
+		"claude-policy publish":      "Business",
+		"claude-policy artifact":     "Business",
+		"claude-policy pull":         "Business",
+		"claude-policy checkin":      "Business",
+		"claude-policy distribution": "Business",
 	} {
-		for _, args := range [][]string{{"help", path}, {path, "--help"}} {
+		words := strings.Fields(path)
+		for _, args := range [][]string{append([]string{"help"}, words...), append(words[:len(words):len(words)], "--help"), append(words[:len(words):len(words)], "x")} {
 			root := newRootCmd()
 			root.SetArgs(args)
 			root.SetOut(io.Discard)

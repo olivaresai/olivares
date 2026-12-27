@@ -46,8 +46,8 @@ func servedLeaf(t *testing.T, certPath, keyPath string) *x509.Certificate {
 	return leaf
 }
 
-// The package prints https://<hostname -f>:8443/setup after install. A fresh install's own
-// certificate carries that name, and its authority permits it, whether /etc/hosts or DNS
+// People open the server by the name `hostname -f` gives, and the package prints it where the
+// machine has no address. A fresh install's own certificate carries that name, and its authority permits it, whether /etc/hosts or DNS
 // qualifies the host name.
 func TestAFreshInstallsCertificateCarriesTheAddressTheInstallPrints(t *testing.T) {
 	cases := map[string]struct {
@@ -299,8 +299,8 @@ func TestAFreshInstallsAuthorityPermitsTheMDNSName(t *testing.T) {
 	}
 }
 
-// The name a passkey can hold on a server that declares no address: the fully qualified name
-// the package prints after install, else the mDNS name of a one-label host, both on the leaf
+// The name a passkey can hold on a server that declares no address: the fully qualified
+// name, else the mDNS name of a one-label host, both on the leaf
 // the server makes for itself; none for localhost.
 func TestMachinePasskeyName(t *testing.T) {
 	for _, tc := range []struct{ host, hosts, want string }{

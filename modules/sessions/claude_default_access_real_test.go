@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/accounthome"
 )
 
 // toolAnthropic is a loopback Anthropic Messages API that acts as a model which uses tools:
@@ -256,12 +256,39 @@ func realClaudeLaunch(t *testing.T, bin, endpoint string, access CreateRunParams
 	return spec, filepath.Dir(own), foreign
 }
 
-// withoutPersonsCover is spec with the cover of the persons tree taken out of its mounts.
-func withoutPersonsCover(spec LaunchSpec) LaunchSpec {
-	spec.ConfinementMounts.Isolate = slices.DeleteFunc(slices.Clone(spec.ConfinementMounts.Isolate), func(iso confine.DirIsolate) bool {
-		return filepath.Base(iso.Root) == ".persons"
-	})
+// behindOneWall is spec with one of the two walls between people taken away: with cover false, the
+// confined launch alone, no root of people's homes covered; with cover true, the cover the product
+// makes for spec, and a policy that grants the whole persons tree, as a wrong policy would. The
+// product refuses such a policy before it starts anything, so the runner is given the cover and not
+// the roots it would judge the policy against.
+func behindOneWall(t *testing.T, spec LaunchSpec, cover bool) LaunchSpec {
+	t.Helper()
+	roots := spec.PersonsRoots
+	if roots == nil || processPersonsRoots.Load() != nil {
+		t.Fatalf("the launch names its own roots of people's homes (%v) and the process names none (%v)", roots, processPersonsRoots.Load())
+	}
+	spec.PersonsRoots = nil
+	if !cover {
+		return spec
+	}
+	covers, uncovered, err := personsCover(spec, *spec.Confinement, roots.snapshot())
+	if err != nil || len(uncovered) > 0 || len(covers) == 0 {
+		t.Fatalf("the product's cover for this launch = %v, uncovered %v, %v", covers, uncovered, err)
+	}
+	spec.ConfinementMounts.Isolate = append(slices.Clone(spec.ConfinementMounts.Isolate), covers...)
+	policy := *spec.Confinement
+	policy.ReadOnly = append(slices.Clone(policy.ReadOnly), personsTreeOf(spec))
+	spec.Confinement = &policy
 	return spec
+}
+
+// personsTreeOf is the persons folder that holds the launcher's own homes of spec.
+func personsTreeOf(spec LaunchSpec) string {
+	dir, _ := envValue(spec, "CLAUDE_CONFIG_DIR")
+	for filepath.Base(dir) != accounthome.PersonsDir {
+		dir = filepath.Dir(dir)
+	}
+	return dir
 }
 
 // realClaudeHook adds the engine's tool hooks (ConfigureClaudeHookPEP) with a helper that
@@ -353,31 +380,29 @@ func realClaudeActsUnderEachAccess(t *testing.T, bin string) {
 // A SESSION READS NOTHING OF ANOTHER PERSON, BEHIND EITHER WALL.
 //
 // Every session process runs as the engine's own user, so on a host without SELinux the file
-// permissions do not keep one person's homes from another's session. Two walls do:
+// permissions do not keep one person's homes from another's session. Two walls do, and each holds
+// alone (behindOneWall):
 //   - the first, the confined launch itself (Landlock grants the session its folder and its
-//     launcher's own homes; the namespaces and seccomp): with the cover of the persons tree taken
-//     out, the session's shell still reads nothing of another person (their vendor login's
+//     launcher's own homes; the namespaces and seccomp): with no root of people's homes covered,
+//     the session's shell still reads nothing of another person (their vendor login's
 //     .credentials.json, their .claude.json, a transcript), of another tenant, or of the
 //     engine's data directory;
-//   - the second, the cover of the persons tree in the session's mount namespace
-//     (personHomesIsolation), with nothing but the launcher's own home bound back: none of those
-//     paths exists in the session's view, even for a policy that granted the tree.
+//   - the second, the cover of the persons tree in the session's mount namespace (persons_cover.go),
+//     with nothing but the launcher's own entry bound back: none of those paths exists in the
+//     session's view, even for a policy that granted the tree.
+//
+// A launch whose policy grants the tree is refused before either wall is needed.
 //
 // Each runs the real Claude Code's Bash in the product's launch (realClaudeLaunch).
 func TestRealClaudeCodeSessionReadsNothingOfAnotherPerson(t *testing.T) {
 	for _, bin := range realClaudeBins(t) {
 		t.Run(filepath.Base(filepath.Dir(bin)), func(t *testing.T) {
-			for _, wall := range []string{"the confined launch without the cover", "the cover of the persons tree"} {
+			for _, covered := range []bool{false, true} {
+				wall := map[bool]string{false: "the confined launch without the cover", true: "the cover of the persons tree"}[covered]
 				t.Run(wall, func(t *testing.T) {
 					provider := newToolAnthropic(t)
 					spec, own, foreign := realClaudeLaunch(t, bin, provider.url, CreateRunParams{TemplateID: EditsAndCommandsRef}, "allow")
-					covered := wall == "the cover of the persons tree"
-					if !covered {
-						spec = withoutPersonsCover(spec)
-					} else {
-						// Behind the cover alone: the tree granted, as a wrong policy would.
-						spec.Confinement.ReadOnly = append(spec.Confinement.ReadOnly, filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(own)))))
-					}
+					spec = behindOneWall(t, spec, covered)
 					probe := "touch " + own + "/own && echo own-writable"
 					for _, name := range foreign {
 						probe += "; cat " + name
@@ -399,6 +424,16 @@ func TestRealClaudeCodeSessionReadsNothingOfAnotherPerson(t *testing.T) {
 					}
 				})
 			}
+			t.Run("a policy that grants the persons tree is refused", func(t *testing.T) {
+				provider := newToolAnthropic(t)
+				spec, _, _ := realClaudeLaunch(t, bin, provider.url, CreateRunParams{TemplateID: EditsAndCommandsRef}, "allow")
+				spec.Confinement.ReadOnly = append(spec.Confinement.ReadOnly, personsTreeOf(spec))
+				p, err := NewProcRunner().Launch(context.Background(), spec)
+				if err == nil {
+					_ = p.Stop(context.Background())
+				}
+				wantRefused(t, "a policy that grants the persons tree", err, http.StatusConflict, "more of the persons folder")
+			})
 		})
 	}
 }

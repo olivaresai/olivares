@@ -7,8 +7,8 @@
     "federation": "Accesso unico"
   },
   "seam": {
-    "badge": "Backend in arrivo",
-    "body": "{{what}} è un contratto dichiarato: l'endpoint del backend non è ancora attivo, quindi non c'è nulla da mostrare. Questo pannello si popolerà non appena sarà disponibile e non inventa mai dati."
+    "badge": "Non ancora disponibile",
+    "body": "{{what}} non è ancora disponibile su questo server."
   },
   "assurance": {
     "address": {

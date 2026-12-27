@@ -109,7 +109,7 @@ Olivares AI は、ひとつのグラウンドトゥルース（Claude Code、Ant
 |---|---|---|
 | 品質、evals、テスト (Olivares AI Engineer) | — | キャリブレーション済みの LLM-judge + ブロッキングな CI 回帰ゲート。オフラインの judge → SKIPPED であり、決して暗黙のパスにはならない。 |
 | エージェント・サンドボックス (Olivares AI Engineer) | on-demand | 本番投入前にエージェントをテストする安全な環境。実際の OS 分離（gVisor/Firecracker）は on-demand。 |
-| レッドチーミングと敵対的テスト (Olivares AI Business) | on-demand | 同意ゲート付きの敵対的バッテリー。サンドボックス・ランタイムがプロビジョニングされるまで DEGRADED —— 決して偽のパスにはならない。 |
+| レッドチーミングと敵対的テスト (Olivares AI Business) | live | 自社のエージェントに対する同意ゲート付きの敵対的バッテリー。何もテストしなかった実行は DEGRADED —— 決して偽のパスにはならない。 |
 
 ### プラットフォームと統合
 
@@ -124,8 +124,7 @@ Olivares AI は、ひとつのグラウンドトゥルース（Claude Code、Ant
 `on-demand`／`on-demand (503)` = バックエンドは構築・配線済みで注入ポイントに接続されている
 が、オペレータが env 設定でプロビジョニングするまでは **deny-closed あるいは縮退状態に
 とどまる**（deploy は Olivares AI Business の機能で、Olivares AI Community では `501`、エグゼキュータが存在するまでは `503` を返す。orchestration／voice の
-dispatch は設定されるまで deny-closed。red-team はサンドボックス・ランタイムがプロビジョ
-ニングされるまで DEGRADED で動作する。モデル実行と意味的エンベディングは資格情報が
+dispatch は設定されるまで deny-closed。モデル実行と意味的エンベディングは資格情報が
 プロビジョニングされるまで `503` を返す）。`PARTIAL` = サーフェスは実在するがゲート／
 オプトインであるか、検証済みのダウンストリームを主張しない（inference-proxy リスナーは
 opt-in かつ loopback デフォルト。live-ingest は env ゲート。posture-export はニュートラルな

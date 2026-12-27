@@ -160,11 +160,11 @@ func (c *client) fetchDreams(ctx context.Context) ([]Dream, error) {
 		}
 		out = append(out, p.Data...)
 		if p.NextPage == "" {
-			break
+			return out, nil
 		}
 		page = p.NextPage
 	}
-	return out, nil
+	return out, errListPageLimit
 }
 
 // dreamsGated classifies a dreams fetch error as the GATED-preview case: a 403 (the

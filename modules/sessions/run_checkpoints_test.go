@@ -33,6 +33,32 @@ func checkpointEveryTurn(t *testing.T) {
 	t.Cleanup(func() { checkpointDeadline = was })
 }
 
+// editCheckpointTurns rewrites a live session's turn index as the engine does, under the
+// index's lock. The engine keeps how a turn left the folder after the queue already shows the
+// turn ended (keepTurnLeft): a test that writes the index without the lock can take the
+// temporary file from under it.
+func editCheckpointTurns(t *testing.T, m *Module, tenant model.TenantID, runRef string, edit func([]checkpointTurn) []checkpointTurn) {
+	t.Helper()
+	dir, err := m.checkpointRunDir(tenant, runRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
+	defer cancel()
+	release, err := m.rt.lockRunContext(ctx, checkpointTurnsKey(tenant, runRef))
+	if err != nil {
+		t.Fatalf("the session's turn index stayed held: %v", err)
+	}
+	defer release()
+	turns, err := readCheckpointTurns(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCheckpointTurns(dir, edit(turns)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A session's turns, over the real routes: each message is a turn, the list says
 // what each turn changed, and a rewind puts the folder back as it was before a turn, or
 // undoes that.
@@ -508,19 +534,13 @@ func testForkStartsAtTheCheckpoint(t *testing.T, sourceInWorktree bool) {
 	if r := create(map[string]any{"from_checkpoint": map[string]any{"run": ref, "turn": 9}}); answeredCode(r.body) != "checkpoint_not_found" {
 		t.Errorf("fork from a turn it never had answers %s, want code checkpoint_not_found", r.raw)
 	}
-	turnsFile := filepath.Join(cpRoot, tenant.String(), ref, checkpointIndexFile)
-	raw, err := os.ReadFile(turnsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var turns []checkpointTurn
-	if err := json.Unmarshal(raw, &turns); err != nil || len(turns) < 2 {
-		t.Fatalf("turns %s: %v", raw, err)
-	}
-	turns[1].Start = strings.Repeat("a", len(turns[1].Start)) // a tree the repository no longer has
-	if err := writeCheckpointTurns(filepath.Dir(turnsFile), turns); err != nil {
-		t.Fatal(err)
-	}
+	editCheckpointTurns(t, m, tenant, ref, func(turns []checkpointTurn) []checkpointTurn {
+		if len(turns) < 2 {
+			t.Fatalf("turns = %v, want 2", turns)
+		}
+		turns[1].Start = strings.Repeat("a", len(turns[1].Start)) // a tree the repository no longer has
+		return turns
+	})
 	if r := create(map[string]any{"from_checkpoint": map[string]any{"run": ref, "turn": 2}}); r.code != http.StatusInternalServerError || answeredCode(r.body) != "checkpoint_files_gone" {
 		t.Errorf("fork from a pruned checkpoint = %d %s, want 500 checkpoint_files_gone", r.code, r.raw)
 	}
@@ -555,6 +575,7 @@ func answeredCode(body map[string]any) any {
 // still answers 200 with every turn, the turn that cannot be read has no files and says
 // so, and the turns before it keep theirs.
 func TestTurnCheckpointsAnswerWhenOneTurnCannotBeRead(t *testing.T) {
+	checkpointEveryTurn(t)
 	cpRoot := t.TempDir()
 	h, fr, admin, tenant := attachHTTPHarness(t, WithCheckpointRoot(cpRoot))
 	fr.initSID = "unreadable-turn-session"
@@ -590,15 +611,13 @@ func TestTurnCheckpointsAnswerWhenOneTurnCannotBeRead(t *testing.T) {
 	write("b.txt", "made by the second message\n")
 
 	// The snapshot the second (open) turn starts from is no longer in the repository.
-	dir := filepath.Join(cpRoot, tenant.String(), ref)
-	turns, err := readCheckpointTurns(dir)
-	if err != nil || len(turns) != 2 {
-		t.Fatalf("turns = %v, %v, want 2", turns, err)
-	}
-	turns[1].Start = strings.Repeat("a", len(turns[1].Start))
-	if err := writeCheckpointTurns(dir, turns); err != nil {
-		t.Fatal(err)
-	}
+	editCheckpointTurns(t, h.m, tenant, ref, func(turns []checkpointTurn) []checkpointTurn {
+		if len(turns) != 2 {
+			t.Fatalf("turns = %v, want 2", turns)
+		}
+		turns[1].Start = strings.Repeat("a", len(turns[1].Start))
+		return turns
+	})
 
 	list := h.do("GET", base+"/checkpoints", admin, tenantHdr(tenant))
 	if list.code != http.StatusOK || list.body["available"] != true {

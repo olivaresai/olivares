@@ -51,7 +51,7 @@ func openCoreSession(ctx context.Context, sc store.Scope, rec model.Record, hold
 	}
 	core, err := sc.Sessions().Create(ctx, model.Session{
 		ExternalID: launch, WorkspaceID: model.ID(rec.String(colRunAuthzWorkspaceID)), AgentID: holder,
-		State: model.SessionRunning, StartedAt: model.NewTimestamp(at),
+		State: model.SessionRunning, StartedAt: model.NewTimestamp(at), Metadata: map[string]any{metaRunRef: rec.String(colRunRef)},
 	})
 	if err != nil {
 		return err

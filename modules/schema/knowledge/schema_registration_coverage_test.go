@@ -65,6 +65,7 @@ func TestRegisterAllKnowledgeSchemasCoverage(t *testing.T) {
 		DataContractKind:   DataContractTable,
 		DPEventKind:        DPEventTable,
 		MemoryProposalKind: MemoryProposalTable,
+		AccessHistoryKind:  AccessHistoryTable,
 	}
 
 	if len(reg.descriptors) != len(wantTables) {

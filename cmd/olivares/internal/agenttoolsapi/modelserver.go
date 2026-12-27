@@ -861,7 +861,8 @@ func (m *Module) forgetModelServer(spec modelServerSpec) error {
 // not stop: after a restart it stayed "stopped" until someone pressed Start, and the sessions
 // bound to it failed meanwhile. The engine starts it as itself, for the tenant and model the
 // person named, with a new key; one system audit row is written first, and with no audit row
-// nothing is started. Whatever keeps it from coming back is said on its row.
+// nothing is started. Whatever keeps it from coming back is said on its row. One that runs already
+// stays as it is.
 func (m *Module) RestartModelServers() {
 	m.mu.Lock()
 	cfg := m.modelServers.cfg
@@ -870,7 +871,13 @@ func (m *Module) RestartModelServers() {
 		return
 	}
 	for _, spec := range modelServerSpecs {
-		m.restartModelServer(spec, cfg)
+		m.mu.Lock()
+		cur := m.modelServers.by[spec.kind]
+		runs := cur != nil && (cur.state == modelServerStarting || cur.state == modelServerRunning)
+		m.mu.Unlock()
+		if !runs {
+			m.restartModelServer(spec, cfg)
+		}
 	}
 }
 
@@ -928,5 +935,28 @@ func (m *Module) restartModelServer(spec modelServerSpec, cfg ModelServerConfig)
 	}
 	if err := m.startModelServer(spec, program, was.Model, args, readDir, actor, tenant, nil); err != nil {
 		failed("it could not start again: " + err.Error())
+	}
+}
+
+// RestartLocalModels starts again the Ollama and the model servers that a person started: with the
+// engine or, where servers lead in turn, on the one whose turn begins.
+func (m *Module) RestartLocalModels() {
+	m.RestartOllama()
+	m.RestartModelServers()
+}
+
+// StopLocalModels ends them on a server whose turn is over: the one that leads runs them now. What
+// people started stays on record in the data directory, which that server reads too.
+func (m *Module) StopLocalModels() {
+	m.ollama.lifecycle.Lock()
+	_, err := m.stopOllama()
+	m.ollama.lifecycle.Unlock()
+	if err != nil {
+		slog.Warn("ollama: another server leads, and the Ollama of this one could not be stopped", "error", boundedText(err.Error()))
+	}
+	m.modelServers.life.Lock()
+	defer m.modelServers.life.Unlock()
+	for _, spec := range modelServerSpecs {
+		m.stopModelServer(spec.kind)
 	}
 }

@@ -55,7 +55,8 @@
     },
     "checked": "Verificada {{time}}",
     "checkFailed": "A verificação falhou",
-    "checking": "Verificando…"
+    "checking": "Verificando…",
+    "checkIncomplete": "Verificada {{time}}, incompleta"
   },
   "schedule": {
     "updated": "Agenda de cópias de segurança atualizada",
@@ -134,6 +135,8 @@
     },
     "progressAria": "{{phase}} {{progress}}%",
     "complete": "{{progress}}% concluído",
+    "unknownContent": "A cópia de segurança foi escrita, mas não contém este conteúdo do diretório de dados, que nenhuma versão do servidor declara. Um restauro a partir desta cópia não o traz de volta:",
+    "unknownContentRemedy": "Se for seu, mova-o para fora do diretório de dados, ou defina `{{variable}}={{value}}` no ficheiro de ambiente do servidor (`{{file}}`) e reinicie o servidor: a cópia seguinte regista-o como excluído. Se foi o servidor que o escreveu, guarde uma cópia dele com esta cópia de segurança e comunique-o.",
     "phases": {
       "preparing": "Preparando",
       "snapshot": "Criando um instantâneo",

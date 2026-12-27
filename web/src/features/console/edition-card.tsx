@@ -186,11 +186,14 @@ export function LicenseFacts({
         )}
         {/* How the next term reaches this server: by itself, or by the next licence
             file before the installed one stops. Nothing when the engine says nothing. */}
-        {!historic && !leaseEnded && license.renewed_by === 'service' && (
-          <Row label={t('console:license.renewal.label')}>
-            {t('console:license.renewal.byService')}
-          </Row>
-        )}
+        {!historic &&
+          !leaseEnded &&
+          license.renewal !== 'refused' &&
+          license.renewed_by === 'service' && (
+            <Row label={t('console:license.renewal.label')}>
+              {t('console:license.renewal.byService')}
+            </Row>
+          )}
         {!historic &&
           !leaseEnded &&
           license.renewed_by === 'file' &&

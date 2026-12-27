@@ -33,10 +33,10 @@ type legacyProfileAdopter interface {
 // also bounded by legacyProfileNamingTimeout.
 //
 // It starts only once isLeader is true: the promotion hook runs before leadership
-// is visible, and a write made before then fails closed and would not be retried
-// until the next promotion. It is best effort by design: the profiles work without
-// a name, and the adoption is idempotent, so what could not be named now is named
-// at the next promotion.
+// is visible and before the boot has ended, and a write made before then fails closed
+// and would not be retried until the next promotion. It is best effort by design: the
+// profiles work without a name, and the adoption is idempotent, so what could not be
+// named now is named at the next promotion.
 func startLegacyProfileAdoption(
 	ctx context.Context,
 	listOrgs sessionOrgLister,

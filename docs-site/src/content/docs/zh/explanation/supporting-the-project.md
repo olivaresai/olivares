@@ -1,37 +1,21 @@
 ---
 title: 支持该项目
 description: >-
-  说明 Olivares AI 如何获得资金，以及目前有哪些支持项目的方式。社区核心采用 AGPL，
-  并且会一直如此；商业产品线为其开发工作提供资金。目前尚未开放捐赠层级。
+  什么在支付 Olivares AI Community 的开发，如何不花钱提供帮助，
+  以及赞助不能换来什么。
 ---
 
-Olivares AI 是**开放内核**，这种划分并非营销手段：Olivares AI Community 采用 AGPL-3.0-only，社区核心则是希望被最广泛使用的部分。请参阅[开放核心与许可](/zh/explanation/open-core-and-licensing/)，
-了解各构建中包含哪些内容。
+Olivares AI Community 是采用 AGPL-3.0 许可证的自由软件，不限人数。付费版本 Olivares AI Engineer 和 Olivares AI Business 的存在，就是为了支付所有版本的开发。
 
-这套安排必须由某种来源支付，因此有必要坦率说明如今是谁在为它提供资金。
+## 不花钱的帮助
 
-## 如今为开发工作提供资金的来源
+- **报告出错的地方。** [提交 issue](https://github.com/olivaresai/olivares/issues)，并附上版本、命令和输出。安全问题请按照[安全政策](https://github.com/olivaresai/olivares/security/policy)私下报告。
+- **纠正文档。** 在你的机器上不成立的页面也是缺陷。
+- **贡献代码。** 步骤见[贡献指南](https://github.com/olivaresai/olivares/blob/main/.github/CONTRIBUTING.md)。
 
-附加商业产品线的**商业订阅**（Olivares AI Engineer 与 Olivares AI Business）。如果你的组织需要这些模块，购买它们就是在为
-其他所有人都可免费运行的 AGPL 核心提供资金，其中也包括从不支付任何费用的人。
+## 用资金帮助
 
-目前没有独立的捐赠计划在运作，此处也没有页面链接到这样的计划。情况改变时，本页会
-说明；在此之前，它不会提供一条实际上无法走通的途径。
+- **订阅。** 如果你的组织需要 Olivares AI Engineer 或 Olivares AI Business 增加的功能，订阅费也会支付免费版本的开发。当前方案见[定价页面](https://olivares.ai/pricing)。
+- **赞助。** 个人或公司可以通过 [GitHub Sponsors](https://github.com/sponsors/olivaresai) 每月支付一笔金额。
 
-## 无需花费的支持方式
-
-这些都是寻常做法，但对于面向自行运行服务器的工程师的项目而言，它们确实
-很有用：
-
-- **运行它，并报告哪里出了问题。** 一份包含版本、命令和输出的缺陷报告，比一颗星更有
-  价值。
-- **更正文档。** 如果某个页面告诉你的内容后来在你的机器上被证实是错误的，那就是文档
-  缺陷；我们希望你把它反馈回来。
-- **在 AGPL 下贡献代码。** 核心是开放的；贡献路径就是此仓库通常采用的方式。
-
-## 赞助不能买到的东西
-
-即使日后开放捐赠计划，它也不能买到优先支持、队列中的位置，或对构建内容的影响力。
-支持承诺属于商业订阅；它们会被写明，也可以据此追责。将这两件事分开正是关键：一个
-悄悄付费就能让人排到 issue 队列前面的项目，会把未付费的大多数变成二等用户，而社区
-核心本应是被最广泛使用的部分。
+赞助不能换来技术支持、优先处理或对开发内容的影响。技术支持属于 Olivares AI Business 和 Olivares AI Enterprise。

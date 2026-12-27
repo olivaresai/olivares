@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -14,9 +15,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
+	"time"
 
-	"golang.org/x/crypto/argon2"
+	"github.com/olivaresai/olivares/core/internal/kdf"
 )
 
 // Credential format: "<prefix>_<selector>_<secret>". The selector is a public,
@@ -113,33 +114,58 @@ var dummySecretHash = sha256.Sum256([]byte("olivares.constant-time.dummy.secret"
 // ErrMalformedHash is returned when an encoded password hash cannot be parsed.
 var ErrMalformedHash = errors.New("auth: malformed password hash")
 
-// HashPassword returns an argon2id PHC-format encoded hash of pw.
+// passwordWait is how long a person's own password check waits for a slot (package kdf). One that
+// gets none in that time is answered ErrAuthBusy, instead of waiting behind however many came
+// before it. It is a variable for this package's tests.
+var passwordWait = 3 * time.Second
+
+// HashPassword returns an argon2id PHC-format encoded hash of pw. It waits as long as it takes
+// for a slot (package kdf).
 func HashPassword(pw string) (string, error) {
+	return hashPassword(context.Background(), pw)
+}
+
+// hashPassword is HashPassword for a request: it waits for its slot until ctx ends.
+func hashPassword(ctx context.Context, pw string) (string, error) {
 	mem, timeCost, threads := currentArgonParams()
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("auth: read entropy: %w", err)
 	}
-	key := argon2.IDKey([]byte(pw), salt, timeCost, mem, threads, argonKeyLen)
+	key, err := kdf.Argon2id(ctx, []byte(pw), salt, timeCost, mem, threads, argonKeyLen)
+	if err != nil {
+		return "", err
+	}
+	return encodeHash(mem, timeCost, threads, salt, key), nil
+}
+
+// encodeHash is the PHC form of an argon2id hash and its parameters.
+func encodeHash(mem, timeCost uint32, threads uint8, salt, key []byte) string {
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, mem, timeCost, threads,
+		kdf.Argon2Version, mem, timeCost, threads,
 		base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(key)), nil
+		base64.RawStdEncoding.EncodeToString(key))
 }
 
 // VerifyPassword reports whether pw matches the encoded argon2id hash, recomputing
-// with the hash's own parameters and comparing in constant time.
+// with the hash's own parameters and comparing in constant time. It waits as long as it takes
+// for a slot (package kdf).
 func VerifyPassword(pw, encoded string) (bool, error) {
+	return verifyPassword(context.Background(), pw, encoded)
+}
+
+// verifyPassword is VerifyPassword waiting for its slot until ctx ends, and then ctx.Err().
+func verifyPassword(ctx context.Context, pw, encoded string) (bool, error) {
 	parts := strings.Split(encoded, "$")
 	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, key
 	if len(parts) != 6 || parts[1] != "argon2id" {
 		return false, ErrMalformedHash
 	}
 	var version int
-	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
+	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != kdf.Argon2Version {
 		return false, ErrMalformedHash
 	}
-	mem, time, threads, err := parseArgonParams(parts[3])
+	mem, timeCost, threads, err := parseArgonParams(parts[3])
 	if err != nil {
 		return false, err
 	}
@@ -151,8 +177,29 @@ func VerifyPassword(pw, encoded string) (bool, error) {
 	if err != nil {
 		return false, ErrMalformedHash
 	}
-	got := argon2.IDKey([]byte(pw), salt, time, mem, threads, uint32(len(want)))
+	got, err := kdf.Argon2id(ctx, []byte(pw), salt, timeCost, mem, threads, uint32(len(want)))
+	if err != nil {
+		return false, err
+	}
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
+}
+
+// checkPassword reports whether pw matches encoded, for a request that can be refused: it waits
+// for a slot no longer than passwordWait. On an error the password was not read, so it is no
+// verdict on it: ErrAuthBusy when no slot came free, ctx.Err() when the request ended first. A
+// hash that cannot be parsed matches no password.
+func checkPassword(ctx context.Context, pw, encoded string) (bool, error) {
+	wait, cancel := context.WithTimeout(ctx, passwordWait)
+	defer cancel()
+	match, err := verifyPassword(wait, pw, encoded)
+	switch {
+	case err == nil, errors.Is(err, ErrMalformedHash):
+		return match, nil
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	default:
+		return false, ErrAuthBusy
+	}
 }
 
 func parseArgonParams(s string) (mem uint32, time uint32, threads uint8, err error) {
@@ -182,39 +229,10 @@ func parseArgonParams(s string) (mem uint32, time uint32, threads uint8, err err
 	return mem, time, threads, nil
 }
 
-// dummyHash is a valid argon2id hash of a fixed string, computed once. Verifying
-// against it on an unknown-user login path makes that path cost the same as a
-// real verify, flattening timing-based user enumeration (docs/SECURITY-HARDENING.md).
-var dummyHash struct {
-	mu  sync.Mutex
-	val string
-}
-
-func resetDummyHash() {
-	dummyHash.mu.Lock()
-	dummyHash.val = ""
-	dummyHash.mu.Unlock()
-}
-
-// DummyVerify runs an argon2id verification against a fixed dummy hash and
-// discards the result. It exists solely to equalize the timing of the
-// unknown-user login path with the known-user path.
-func DummyVerify(pw string) {
-	dummyHash.mu.Lock()
-	val := dummyHash.val
-	dummyHash.mu.Unlock()
-	if val == "" {
-		h, err := HashPassword("olivares-dummy-password-for-constant-time")
-		if err == nil {
-			dummyHash.mu.Lock()
-			if dummyHash.val == "" {
-				dummyHash.val = h
-			}
-			val = dummyHash.val
-			dummyHash.mu.Unlock()
-		}
-	}
-	if val != "" {
-		_, _ = VerifyPassword(pw, val)
-	}
+// dummyHash is an encoded hash, at the live cost, that no password matches. A sign-in with no
+// account to check is checked against it, so it costs the one derivation, in the one slot, that a
+// known account costs: neither its time nor a busy answer tells which accounts exist (docs/SECURITY-HARDENING.md).
+func dummyHash() string {
+	mem, timeCost, threads := currentArgonParams()
+	return encodeHash(mem, timeCost, threads, make([]byte, argonSaltLen), make([]byte, argonKeyLen))
 }

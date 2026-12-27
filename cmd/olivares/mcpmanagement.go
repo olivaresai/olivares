@@ -27,6 +27,7 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/egress"
@@ -225,8 +226,9 @@ func (m *mcpManagement) invalidate(tenant model.TenantID) {
 	m.cacheMu.Lock()
 	defer m.cacheMu.Unlock()
 	m.invalidateSessions(tenant)
-	for key := range m.cache {
+	for key, cached := range m.cache {
 		if strings.HasPrefix(key, tenant.String()+"/") {
+			cached.server.EndQuestions()
 			delete(m.cache, key)
 		}
 	}
@@ -326,7 +328,9 @@ func newManagedMCPClient(in auth.MCPGatewayServerInput, timeout time.Duration) (
 		}
 		ctx = egress.WithPin(ctx, decision.Pin)
 		ctx = egress.WithReservedAuthorization(ctx, decision.ReservedAuthorized)
-		return egress.DialPinned(ctx, dialer, network, address)
+		// The air-gap fence goes inside: in front of this function it would hand over the address
+		// it resolved, and the host is compared by name above.
+		return egress.DialPinned(ctx, airgap.GuardDialer(dialer.DialContext), network, address)
 	}
 	// cli-transport-exempt: ENGINE→upstream MCP server, not a CLI-to-control-plane call.
 	// The tenant's upstream credential uses exact destination and DNS-pinned egress;
@@ -590,7 +594,8 @@ func (m *mcpManagement) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	m.mu.RLock()
-	defer m.mu.RUnlock()
+	release := sync.OnceFunc(m.mu.RUnlock)
+	defer release()
 	snapshot, err := m.store.Get(r.Context(), tenant)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -608,29 +613,53 @@ func (m *mcpManagement) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// Building a server per request would lose its operation/task inventory. Cache
-	// publication has its own lock; API writes remain blocked by the read gate.
+	// publication has its own lock; API writes remain blocked by the read gate until
+	// the answer begins.
 	rs, err := m.cachedServer(tenant, snapshot.Version, *row)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	rs.ServeHTTP(w, r)
+	rs.ServeHTTP(gatedAnswer{ResponseWriter: w, begun: release}, r)
 }
+
+// gatedAnswer gives the read gate back when the answer begins. The dispatch is over then, and an answer
+// with a question to its client can stay open for the minutes that a person takes.
+type gatedAnswer struct {
+	http.ResponseWriter
+	begun func()
+}
+
+func (w gatedAnswer) WriteHeader(status int) {
+	w.begun()
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w gatedAnswer) Write(p []byte) (int, error) {
+	w.begun()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w gatedAnswer) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (m *mcpManagement) cachedServer(tenant model.TenantID, version int64, row auth.MCPGatewayServer) (*mcpc.ResourceServer, error) {
 	// Called under mu.RLock: a separate cache mutex avoids a read-to-write upgrade.
 	m.cacheMu.Lock()
 	defer m.cacheMu.Unlock()
 	key := tenant.String() + "/" + row.ID
-	if cached, ok := m.cache[key]; ok && cached.version == version {
+	cached, ok := m.cache[key]
+	if ok && cached.version == version {
 		return cached.server, nil
 	}
-	if _, ok := m.cache[key]; !ok && len(m.cache) >= 128 {
+	if !ok && len(m.cache) >= 128 {
 		return nil, auth.ErrMCPGatewayUnavailable
 	}
 	rs, err := m.buildServer(tenant, row)
 	if err != nil {
 		return nil, err
+	}
+	if ok {
+		cached.server.EndQuestions()
 	}
 	m.cache[key] = managedMCPServer{version: version, server: rs}
 	return rs, nil

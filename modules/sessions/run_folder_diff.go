@@ -15,7 +15,6 @@ import (
 	"github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
 
 // THE FOLDER SESSION'S DIFF: a session with no worktree of its own works in its Git
@@ -31,12 +30,15 @@ import (
 // posture and audit apply, so nothing is shown that the file browser would not show.
 
 // folderDiff lists what the run's Git folder changed against its HEAD.
-func (m *Module) folderDiff(ctx context.Context, tenant model.TenantID, runRef string) (runWorktreeDiffDTO, error) {
-	g, release, err := m.openFolderGit(ctx, tenant, runRef)
+func (m *Module) folderDiff(ctx context.Context, mc api.ModuleContext, runRef string) (runWorktreeDiffDTO, error) {
+	g, release, err := m.openFolderGit(ctx, mc.Tenant, runRef)
 	if err != nil {
 		return runWorktreeDiffDTO{}, err
 	}
 	defer release()
+	if err := m.listsRunFolder(ctx, mc, g.workspace); err != nil {
+		return runWorktreeDiffDTO{}, err
+	}
 	return folderChanges(ctx, g)
 }
 
@@ -171,7 +173,7 @@ func (m *Module) openFolderGit(ctx context.Context, tenant model.TenantID, runRe
 	if err != nil {
 		return sessionGit{}, nil, err
 	}
-	if _, ok := gitlayout.Read(g.dir); !ok {
+	if _, ok := g.layout(); !ok {
 		release()
 		return sessionGit{}, nil, errFolderNotGit
 	}

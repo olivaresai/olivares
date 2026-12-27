@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
 
 // THE ENGINE'S GIT ON THE REPOSITORY IN A SESSION'S FOLDER. Making, resuming and
@@ -109,9 +108,9 @@ func (h folderGit) policy() confine.Policy {
 	// A folder that is a linked worktree keeps its Git directories outside it. Where they
 	// are is asked of the folder's own .git file, read through the held root: what the
 	// folder's name leads to by now does not say where the held folder's repository is.
-	// The layout is read at the judged path (ReadReal), so its entry must link back to the
+	// The layout was read at the judged path (judgeGit), so its entry must link back to the
 	// held folder itself, not to where the name led while it was read.
-	if layout, ok := gitlayout.ReadReal(f.rootReal); ok && layout.Linked() {
+	if layout, ok := f.gitLayout(f.rootReal); ok && layout.Linked() {
 		pointer, _ := heldLine(f.root, ".git")
 		if dir, found := strings.CutPrefix(pointer, "gitdir: "); found {
 			if !filepath.IsAbs(dir) {

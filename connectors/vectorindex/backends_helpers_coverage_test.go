@@ -98,7 +98,7 @@ func TestMilvusFilterAndEscapeCoverage(t *testing.T) {
 	}
 }
 
-func TestUnquoteIDAndMustJSONCoverage(t *testing.T) {
+func TestUnquoteIDCoverage(t *testing.T) {
 	idTests := []struct {
 		name string
 		raw  json.RawMessage
@@ -116,10 +116,6 @@ func TestUnquoteIDAndMustJSONCoverage(t *testing.T) {
 				t.Errorf("unquoteID(%s) = %q, want %q", string(tc.raw), got, tc.want)
 			}
 		})
-	}
-
-	if got := mustJSON(map[string]any{"k": "v"}); got != `{"k":"v"}` {
-		t.Errorf("mustJSON() = %q, want %q", got, `{"k":"v"}`)
 	}
 }
 

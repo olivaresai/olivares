@@ -269,6 +269,15 @@ func TestGovernanceTablesPlainGolden(t *testing.T) {
 	if got != want {
 		t.Errorf("the approval table's plain form changed.\n got: %q\nwant: %q", got, want)
 	}
+
+	b.Reset()
+	if err := writeApprovalTable(&b, []cliApproval{{ID: "apr_02", Escalated: true}, {ID: "apr_03", Escalated: true, EscalatedTo: "On call"}}); err != nil {
+		t.Fatalf("writeApprovalTable: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	if len(lines) != 3 || !strings.HasSuffix(lines[1], "  yes") || !strings.HasSuffix(lines[2], "  yes, to On call") {
+		t.Errorf("an escalated request must say so, and name the group that was asked: %q", lines)
+	}
 }
 
 // TestGovernanceRichIsPlainPlusColour is the property over the governance family,

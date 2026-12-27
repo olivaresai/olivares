@@ -108,9 +108,9 @@ func newToolCmd() *cobra.Command {
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "tool",
 		Aliases:     []string{"tools"},
-		Short:       "Install and sign in the agent tools sessions run (Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI and others)",
-		Long: "Install an agent tool on the engine's host from its official signed release, sign it in\n" +
-			"with its own login (your Claude, ChatGPT or Google account), and see what is installed.",
+		Short:       "Install the AI tools that sessions run, and sign in to them (Claude Code, Antigravity, OpenCode, Codex and others)",
+		Long: "Install an AI tool on the server from its official signed release, sign in to it\n" +
+			"with your own account (Claude, Google or ChatGPT), and see what is installed.",
 		Example: "  olivares tool install claude\n  olivares tool login claude\n  olivares tool ls",
 	}
 	cmd.AddCommand(newToolListCmd(), newToolProvidersCmd(), newToolInstallCmd(), newToolUpdateCmd(), newToolRemoveCmd(), newToolPinCmd(), newToolLoginCmd(), newToolStartCmd(), newToolStopCmd(), newToolPullCmd())

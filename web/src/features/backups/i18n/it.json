@@ -55,7 +55,8 @@
     },
     "checked": "Verificata {{time}}",
     "checkFailed": "Verifica non riuscita",
-    "checking": "Verifica in corso…"
+    "checking": "Verifica in corso…",
+    "checkIncomplete": "Verificato {{time}}, incompleto"
   },
   "schedule": {
     "updated": "Pianificazione dei backup aggiornata",
@@ -134,6 +135,8 @@
     },
     "progressAria": "{{phase}} {{progress}}%",
     "complete": "{{progress}}% completato",
+    "unknownContent": "Il backup è scritto, ma non contiene questo contenuto della directory dei dati, che nessuna versione del server dichiara. Un ripristino da questo backup non lo riporta indietro:",
+    "unknownContentRemedy": "Se è tuo, spostalo fuori dalla directory dei dati, oppure imposta `{{variable}}={{value}}` nel file di ambiente del server (`{{file}}`) e riavvia il server: il backup successivo lo registra come escluso. Se lo ha scritto il server, conservane una copia con questo backup e segnalalo.",
     "phases": {
       "preparing": "Preparazione",
       "snapshot": "Creazione di un’istantanea",

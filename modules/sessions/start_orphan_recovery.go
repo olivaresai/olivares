@@ -74,8 +74,15 @@ func (m *Module) stopOrphanedTenantRuns(ctx context.Context, tenant model.Tenant
 				continue
 			}
 			if _, err := m.reconcileTerminal(ctx, tenant, runRef, row, model.ActorSystem, model.ActorSystem, detail); err != nil {
-				m.warnf("sessions: cannot stop a run the engine died with; it keeps its row until it is stopped",
-					"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+				var held *heldSettlementError
+				if errors.As(err, &held) {
+					m.warnf("sessions: startup recovery deferred settling a held run after revoking its credentials",
+						"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+					m.deferHeldSettlement(tenant, runRef, detail)
+				} else {
+					m.warnf("sessions: cannot stop a run the engine died with; it keeps its row until it is stopped",
+						"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+				}
 			}
 		}
 		if !page.HasMore || page.Cursor == "" {

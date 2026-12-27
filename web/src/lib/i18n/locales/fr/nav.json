@@ -286,7 +286,7 @@
     "more": "Plus",
     "searchCommands": "Recherche et commandes",
     "search": "Recherche",
-    "searchGo": "Rechercher ou aller à…",
+    "searchGo": "Chercher, aller…",
     "stopAll": "Tout arrêter",
     "workspaceCount": "Espaces de travail : {{count}}",
     "rail": {
@@ -321,9 +321,11 @@
       "checking": "Vérification du moteur",
       "ready": "Moteur prêt",
       "unreachable": "Moteur injoignable",
+      "damaged": "Base de données endommagée",
       "offline": "Hors ligne depuis {{time}}",
       "line": {
         "unreachable": "Le moteur est injoignable. Ce qui s’affiche a été chargé plus tôt ; les actions sont désactivées jusqu’à sa réponse.",
+        "damaged": "La base de données du serveur est endommagée. Un administrateur doit arrêter le serveur, garder une copie du fichier de la base de données et restaurer la dernière sauvegarde saine.",
         "offline": "Vous êtes hors ligne. Ce qui s’affiche a été chargé plus tôt ; les actions sont désactivées jusqu’à votre retour en ligne."
       },
       "actionOff": {

@@ -88,17 +88,24 @@ func servedBusinessTenants(ctx context.Context, st store.Store) ([]model.TenantI
 // ListOrgs keeps its guard: a ceremony that certifies coverage calls it and
 // fails closed.
 func servedWorkTenants(ctx context.Context, st store.Store) ([]model.TenantID, error) {
-	var orgs []model.Org
-	var authoritative bool
-	err := st.System(ctx, func(sys store.SystemScope) error {
+	orgs, authoritative, err := visibleOrgs(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	return servedTenantsFromInventory(ctx, st, orgs, authoritative)
+}
+
+// visibleOrgs are the org rows this store's roles can read, and whether they are all of them.
+func visibleOrgs(ctx context.Context, st store.Store) (orgs []model.Org, authoritative bool, err error) {
+	err = st.System(ctx, func(sys store.SystemScope) error {
 		var err error
 		orgs, authoritative, err = sys.ListOrgsVisible(ctx)
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read the visible orgs: %w", err)
+		return nil, false, fmt.Errorf("read the visible orgs: %w", err)
 	}
-	return servedTenantsFromInventory(ctx, st, orgs, authoritative)
+	return orgs, authoritative, nil
 }
 
 type tenantView interface {
@@ -111,6 +118,26 @@ type tenantInventoryReader interface {
 }
 
 func servedTenantsFromInventory(ctx context.Context, st tenantInventoryReader, orgs []model.Org, authoritative bool) ([]model.TenantID, error) {
+	candidates, err := tenantInventory(ctx, st, orgs, authoritative)
+	if err != nil {
+		return nil, err
+	}
+	var tenants []model.TenantID
+	for _, tenant := range candidates {
+		served, err := servesTenant(ctx, st, tenant)
+		if err != nil {
+			return nil, err
+		}
+		if served {
+			tenants = append(tenants, tenant)
+		}
+	}
+	return tenants, nil
+}
+
+// tenantInventory is every tenant this store is known to hold, served by this node or not: the
+// org rows, and, where the store's roles cannot read them all, the tenants a membership names.
+func tenantInventory(ctx context.Context, st tenantInventoryReader, orgs []model.Org, authoritative bool) ([]model.TenantID, error) {
 	seen := map[model.TenantID]bool{}
 	for _, o := range orgs {
 		seen[o.TenantID] = true
@@ -135,18 +162,7 @@ func servedTenantsFromInventory(ctx context.Context, st tenantInventoryReader, o
 			return nil, fmt.Errorf("read the tenants the auth partition grants access to: %w", err)
 		}
 	}
-	candidates := slices.Sorted(maps.Keys(seen))
-	var tenants []model.TenantID
-	for _, tenant := range candidates {
-		served, err := servesTenant(ctx, st, tenant)
-		if err != nil {
-			return nil, err
-		}
-		if served {
-			tenants = append(tenants, tenant)
-		}
-	}
-	return tenants, nil
+	return slices.Sorted(maps.Keys(seen)), nil
 }
 
 // servesTenant reports whether this node serves ONE business tenant, by that

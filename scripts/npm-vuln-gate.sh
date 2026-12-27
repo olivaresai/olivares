@@ -13,6 +13,15 @@
 # compromised build-time dependency travels inside the artifact whose signature the README
 # advertises — the one surface the supply-chain story claims to cover.
 #
+# THE THREE QUESTIONS. An advisory is published when somebody finds it, not when we change something, so one gate that
+# refused every pull request for every advisory stopped all work on the day one appeared (2026-12-21: a test-only package).
+#   npm-vuln-gate.sh --since REV   a pull request: asks about REV's lockfiles too, and refuses what REV does not have: a
+#                                  vulnerable package version, or one that did not ship there and ships now. A change that
+#                                  touches no lockfile adds no package and passes without asking the registry.
+#   npm-vuln-gate.sh --release     a release: refuses an advisory in a package that ships. In one that only builds or
+#                                  tests it is a warning, except malicious code: what builds the product can alter it.
+#   npm-vuln-gate.sh               the census: every tracked lockfile. It runs every night and opens one issue by itself.
+#
 # WHAT IT IS NOT. `npm audit` has no reachability analysis: unlike govulncheck it cannot say
 # "your code calls it". So severity is the only lever there is, and this gate says so out loud
 # rather than implying a precision it does not have. It blocks on HIGH and CRITICAL and
@@ -51,6 +60,27 @@ unset _olivares_git_env
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
+MODE=census SINCE=
+case "${1:-}" in
+	'') ;;
+	--release) MODE=release ;;
+	--since)
+		MODE=since
+		SINCE="$(git rev-parse --verify --quiet "${2:-}^{commit}")" || {
+			echo "npm-vuln-gate: --since needs a commit of this checkout, not '${2:-}'; the gate certifies nothing." >&2
+			exit 2
+		}
+		;;
+	*)
+		echo "usage: npm-vuln-gate.sh [--since REV | --release]" >&2
+		exit 2
+		;;
+esac
+
+# The workspaces whose packages never reach an artifact, whatever their package.json calls them: the documentation site is
+# published as the pages it renders. A workspace that is not named here ships what it does not list as a dev dependency.
+BUILD_ONLY="${NPM_VULN_BUILD_ONLY:-docs-site}"
+
 ALLOW="${NPM_VULN_ALLOW:-${ROOT}/.github/linters/npm-vuln-allow.yaml}"
 TODAY="${NPM_VULN_TODAY:-$(date -u +%Y-%m-%d)}"
 BLOCKING_SEVERITIES="${NPM_VULN_BLOCK:-high critical}"
@@ -77,15 +107,29 @@ if [ "${#LOCKFILES[@]}" -eq 0 ]; then
 	exit 2
 fi
 
+# pnpm leaves out of its answer what `auditConfig` names, so nobody would see it: an exception is a dated entry of the allowlist.
+hiding=0
+git grep -l auditConfig -- '*package.json' '*pnpm-workspace.yaml' >&2 || hiding=$?
+if [ "${hiding}" -ne 1 ]; then
+	echo "npm-vuln-gate: auditConfig in a file above (git grep rc=${hiding}) hides advisories; the gate certifies nothing." >&2
+	exit 2
+fi
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
+
+# Against the working tree, so a run by hand sees what is not committed yet. A new lockfile is a changed one.
+if [ "${MODE}" = since ] && git diff --quiet "${SINCE}" -- "${LOCKFILES[@]}" .github/linters/npm-vuln-allow.yaml; then
+	echo "npm-vuln-gate: no lockfile differs from ${SINCE}: this change adds no package. The census runs every night."
+	exit 0
+fi
 
 echo "npm-vuln-gate: ${#LOCKFILES[@]} tracked lockfile(s); blocking severities: ${BLOCKING_SEVERITIES}"
 
 # Empty stdout is "could not look", never clean. GitHub-hosted runners have produced
-# that for docs-site (run 33866495506, 11 min then zero bytes). A single empty
-# attempt is not a finding and is not a pass: retry a bounded number of times, then
-# refuse with the attempt count named. Override in batteries; never lower the
+# that for docs-site (11 min, then zero bytes), and a registry that is
+# busy answers with an error document. Neither is a finding or a pass: retry a bounded
+# number of times, then refuse with the attempt count named. Override in batteries; never lower the
 # refusal.
 ATTEMPTS="${NPM_VULN_AUDIT_ATTEMPTS:-3}"
 RETRY_SLEEP_S="${NPM_VULN_AUDIT_RETRY_SLEEP_S:-2}"
@@ -97,47 +141,68 @@ case "${RETRY_SLEEP_S}" in
 	'' | *[!0-9]*) echo "npm-vuln-gate: NPM_VULN_AUDIT_RETRY_SLEEP_S is not a non-negative integer; refusing." >&2; exit 2 ;;
 esac
 
-i=0
-for lock in "${LOCKFILES[@]}"; do
-	dir="$(dirname "${lock}")"
-	case "$(basename "${lock}")" in
-		pnpm-lock.yaml) tool="${PNPM_BIN}" ;;
-		package-lock.json) tool="${NPM_BIN}" ;;
-		*) echo "npm-vuln-gate: unrecognised lockfile ${lock}; refusing." >&2; exit 2 ;;
-	esac
-	i=$((i + 1))
-	out="${tmp}/${i}.json"
-	# `audit` exits NONZERO when it finds advisories, which is not an error — so the exit
-	# status cannot be the health check here. The stream's SHAPE is: valid JSON carrying a
-	# recognised advisory container. Anything else is "could not look".
-	printf '%s\n' "${dir}" >"${out}.dir"
-	printf '%s\n' "${tool}" >"${out}.tool"
+# audit <dir> <tool> <out> [flag...]
+audit() {
+	local dir="$1" tool="$2" out="$3" try=1 audit_rc
+	shift 3
 	: >"${out}.err"
-	try=1
 	while [ "${try}" -le "${ATTEMPTS}" ]; do
 		: >"${out}"
 		audit_rc=0
-		( cd "${dir}" && timeout 300 "${tool}" audit --json ) >"${out}" 2>"${out}.err" || audit_rc=$?
-		if [ -s "${out}" ]; then
-			break
+		( cd "${dir}" && timeout 300 "${tool}" audit --json "$@" ) >"${out}" 2>"${out}.err" || audit_rc=$?
+		if grep -Eq '"(advisories|vulnerabilities|metadata)"' "${out}"; then
+			return 0
 		fi
-		echo "npm-vuln-gate: ${tool} audit in ${dir} produced NO output on attempt ${try}/${ATTEMPTS} (tool rc=${audit_rc})." >&2
+		echo "npm-vuln-gate: ${tool} audit in ${dir} gave no advisory list on attempt ${try}/${ATTEMPTS} (tool rc=${audit_rc})." >&2
 		if [ "${try}" -lt "${ATTEMPTS}" ]; then
-			echo "npm-vuln-gate: retrying after ${RETRY_SLEEP_S}s; empty stdout is not a clean scan." >&2
+			echo "npm-vuln-gate: retrying after ${RETRY_SLEEP_S}s; no list is not a clean scan." >&2
 			sleep "${RETRY_SLEEP_S}"
 		fi
 		try=$((try + 1))
 	done
-	if [ ! -s "${out}" ]; then
-		echo "npm-vuln-gate: ${tool} audit in ${dir} produced NO output after ${ATTEMPTS} attempt(s); the gate certifies nothing." >&2
-		sed 's/^/    /' "${out}.err" >&2 || true
-		exit 2
-	fi
+	[ ! -s "${out}" ] || return 0   # an answer of another shape: the reader below says what it is and refuses it
+	echo "npm-vuln-gate: ${tool} audit in ${dir} produced NO output after ${ATTEMPTS} attempt(s); the gate certifies nothing." >&2
+	sed 's/^/    /' "${out}.err" >&2 || true
+	exit 2
+}
+
+# ask <dir> <workspace> <tool> <out> <flag that leaves dev out>: what is there, and which part of it ships.
+ask() {
+	audit "$1" "$3" "$4.every"
+	case " ${BUILD_ONLY} " in
+		*" $2 "*) echo '{"advisories":{}}' >"$4.ships" ;;
+		*) audit "$1" "$3" "$4.ships" "$5" ;;
+	esac
+}
+
+i=0
+for lock in "${LOCKFILES[@]}"; do
+	dir="$(dirname "${lock}")"
+	case "$(basename "${lock}")" in
+		pnpm-lock.yaml) tool="${PNPM_BIN}" no_dev=--prod ;;
+		package-lock.json) tool="${NPM_BIN}" no_dev=--omit=dev ;;
+		*) echo "npm-vuln-gate: unrecognised lockfile ${lock}; refusing." >&2; exit 2 ;;
+	esac
+	i=$((i + 1))
+	# `audit` exits NONZERO when it finds advisories, which is not an error — so the exit
+	# status cannot be the health check here. The stream's SHAPE is: valid JSON carrying a
+	# recognised advisory container. Anything else is "could not look".
+	printf '%s\n' "${dir}" >"${tmp}/${i}.dir"
+	cp -- "${lock}" "${tmp}/${i}.head.lock"
+	ask "${dir}" "${dir}" "${tool}" "${tmp}/${i}.head" "${no_dev}"
+	[ "${MODE}" = since ] || continue
+	# The base's own answer, from its lockfile and manifest: nothing is installed. A lockfile it does not have adds everything.
+	mapfile -t files < <(git ls-tree --name-only "${SINCE}" -- "${lock}" "${dir}/package.json" "${dir}/pnpm-workspace.yaml" "${dir}/.npmrc")
+	[[ " ${files[*]} " == *" ${lock} "* ]] || continue
+	mkdir "${tmp}/${i}.base"
+	git archive "${SINCE}" -- "${files[@]}" | tar -x -C "${tmp}/${i}.base"
+	cp -- "${tmp}/${i}.base/${lock}" "${tmp}/${i}.base.lock"
+	ask "${tmp}/${i}.base/${dir}" "${dir}" "${tool}" "${tmp}/${i}.base" "${no_dev}"
 done
 
-python3 - "${tmp}" "${ALLOW}" "${TODAY}" "${BLOCKING_SEVERITIES}" <<'PY'
+python3 - "${tmp}" "${ALLOW}" "${TODAY}" "${BLOCKING_SEVERITIES}" "${MODE}" <<'PY'
 import sys, json, glob, os, re
-tmp, allowf, today, blocking = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].split()
+tmp, allowf, today, blocking, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].split(), sys.argv[5]
 
 # The dated allowlist, parsed without a YAML dependency — same controlled format as
 # .govulncheck-allow.yaml so one reader understands both.
@@ -178,58 +243,68 @@ if os.path.exists(allowf):
             reasons[cur] = (reasons.get(cur, '') + ' ' + s).strip()
 
 GHSA = re.compile(r'GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}')
+SEVERITIES = ('info', 'low', 'moderate', 'high', 'critical')
 
-def advisories(doc):
-    """Both shapes, because pnpm and npm disagree and the gate must read either.
+def unreadable(d, why):
+    print(f"npm-vuln-gate: the audit stream for {d} {why}; refusing to call it clean.", file=sys.stderr)
+    sys.exit(2)
+
+def answer(d, name, part):
+    """{GHSA: (severity, malicious code?, {"package version"})} of one stream, from both shapes, because pnpm and npm
+    disagree and the gate must read either.
 
     pnpm emits `advisories: {id: {...}}` (the npm v6 shape); npm 7+ emits
     `vulnerabilities: {name: {via: [...]}}`. A gate that understood only one would silently
     report a whole workspace as clean.
     """
-    found = {}
-    for v in (doc.get('advisories') or {}).values():
-        sev = (v.get('severity') or '?').lower()
-        m = GHSA.search(v.get('github_advisory_id', '') or '') or GHSA.search(json.dumps(v))
-        if m:
-            found[m.group(0)] = sev
-    for v in (doc.get('vulnerabilities') or {}).values():
-        sev = (v.get('severity') or '?').lower()
-        for via in (v.get('via') or []):
-            if isinstance(via, dict):
-                m = GHSA.search(via.get('url', '') or '')
-                if m:
-                    found[m.group(0)] = (via.get('severity') or sev).lower()
-    return found
-
-seen = {}      # ghsa -> severity
-where = {}     # ghsa -> set(workspaces)
-census = {}    # workspace -> {severity: n}
-streams = sorted(glob.glob(os.path.join(tmp, '*.json')))
-if not streams:
-    print("npm-vuln-gate: no audit output at all; refusing to grade nothing.", file=sys.stderr)
-    sys.exit(2)
-
-for f in streams:
-    d = open(f + '.dir').read().strip() if os.path.exists(f + '.dir') else f
-    raw = open(f).read().strip()
     try:
-        doc = json.loads(raw)
+        doc = json.loads(open(f'{name}.{part}').read())
     except json.JSONDecodeError as exc:
-        print(f"npm-vuln-gate: the audit stream for {d} does not parse ({exc}); "
-              f"refusing to call it clean.", file=sys.stderr)
-        sys.exit(2)
+        unreadable(d, f'does not parse ({exc})')
     # SHAPE CHECK. An empty object, or one with neither container, is not a clean workspace —
     # it is a workspace nobody measured. Only a document that carries a recognised container
     # (even an EMPTY one, which is how a genuinely clean tree answers) may be graded.
-    if not isinstance(doc, dict) or not ({'advisories', 'vulnerabilities', 'metadata'} & set(doc)):
-        print(f"npm-vuln-gate: the audit stream for {d} carries no advisory container; "
-              f"it did not run. Refusing to call it clean.", file=sys.stderr)
-        sys.exit(2)
-    got = advisories(doc)
+    if not isinstance(doc, dict) or not {'advisories', 'vulnerabilities'} & set(doc):
+        unreadable(d, 'carries no advisory container; it did not run')
+    found = {}
+    def add(entry, text, sev, packages):
+        m = GHSA.search(text)
+        if not m or sev not in SEVERITIES:
+            unreadable(d, f'has an advisory without a number or a known severity ({json.dumps(entry)[:200]})')
+        _, bad, have = found.get(m.group(0), (sev, False, set()))
+        found[m.group(0)] = (sev, bad or 'CWE-506' in json.dumps(entry.get('cwe')), have | packages)
+    for v in (doc.get('advisories') or {}).values():
+        versions = [f.get('version') for f in v.get('findings') or []] or ['']
+        ghsa = v.get('github_advisory_id') or ''
+        add(v, ghsa if GHSA.search(ghsa) else json.dumps(v), v.get('severity'), {f"{v.get('module_name')} {n}" for n in versions})
+    locked = json.load(open(name + '.lock')).get('packages', {}) if doc.get('vulnerabilities') else {}
+    for package, v in (doc.get('vulnerabilities') or {}).items():
+        packages = {f"{package} {locked.get(n, {}).get('version')}" for n in v.get('nodes') or ['']}
+        for via in v.get('via') or []:
+            if isinstance(via, dict):   # a name instead is another entry of this list
+                add(via, via.get('url') or '', via.get('severity') or v.get('severity'), packages)
+    return found
+
+seen = {}      # ghsa -> severity
+refused = set()  # the ones this question refuses: every one in the census, the added ones, the ones that ship
+where = {}     # ghsa -> set("workspace: package version")
+census = {}    # workspace -> {severity: n}
+for f in sorted(glob.glob(os.path.join(tmp, '*.dir'))):
+    d, name = open(f).read().strip(), f.removesuffix('.dir')
+    every, ships = (answer(d, name + '.head', part) for part in ('every', 'ships'))
+    both = {**ships, **every}   # an advisory published between the two answers is only in the second, and counts
+    if mode == 'census':
+        refused |= set(both)
+    elif mode == 'release':
+        refused |= set(ships) | {ghsa for ghsa, (_, malicious, _) in every.items() if malicious}
+    else:
+        for part, head in (('every', every), ('ships', ships)):
+            base = answer(d, name + '.base', part) if os.path.exists(name + '.base.lock') else {}
+            refused |= {ghsa for ghsa, (_, _, have) in head.items() if have - base.get(ghsa, (0, 0, set()))[2]}
     census[d] = {}
-    for ghsa, sev in got.items():
+    for ghsa, (sev, _, packages) in both.items():
         seen[ghsa] = sev
-        where.setdefault(ghsa, set()).add(d)
+        where.setdefault(ghsa, set()).update(f'{d}: {p}' for p in packages)
         census[d][sev] = census[d].get(sev, 0) + 1
 
 # THE CENSUS IS ALWAYS PRINTED, clean or not. A gate that only speaks when it fails teaches
@@ -260,7 +335,11 @@ blockers = sorted(g for g, s in seen.items() if s in blocking)
 for ghsa in blockers:
     exp = allow.get(ghsa)
     ws = ", ".join(sorted(where[ghsa]))
-    if not exp:
+    if ghsa not in refused:
+        reason = 'this change does not add it' if mode == 'since' else 'it builds or tests the product and does not ship'
+        print(f"::warning::npm-vuln-gate: {seen[ghsa]} advisory {ghsa} ({ws}): {reason}. "
+              f"The nightly census has an issue with the date to fix it by.")
+    elif not exp:
         print(f"npm-vuln-gate: BLOCKING — {seen[ghsa]} advisory {ghsa} is not allowlisted ({ws})")
         fail = True
     elif exp < today:

@@ -1,46 +1,29 @@
 ---
 title: Apoyar el proyecto
 description: >-
-  Cómo se financia Olivares AI y las formas de apoyar el proyecto que existen hoy.
-  El núcleo comunitario es AGPL y seguirá siéndolo; la línea comercial financia el
-  trabajo en él. Aún no hay niveles de donación abiertos.
+  Qué paga el trabajo en Olivares AI Community, cómo ayudar sin dinero y qué no
+  compra un patrocinio.
 ---
 
-Olivares AI es **open core**, y la separación no es un recurso de marketing: Olivares AI Community es AGPL-3.0-only y el núcleo comunitario es la parte
-que se pretende usar más. Consulta [Open core y
-licencias](/es/explanation/open-core-and-licensing/) para saber qué incluye cada
-compilación.
+Olivares AI Community es software libre con licencia AGPL-3.0, sin límite de personas. Las ediciones
+de pago, Olivares AI Engineer y Olivares AI Business, existen para pagar el trabajo de todas.
 
-Ese acuerdo tiene que pagarse de algún modo, así que merece la pena decir claramente
-qué lo financia.
+## Ayudar sin dinero
 
-## Qué financia el trabajo hoy
+- **Avisa de lo que falla.** [Abre una incidencia](https://github.com/olivaresai/olivares/issues) con la
+  versión, el comando y la salida. Un problema de seguridad se comunica en privado, como dice la
+  [política de seguridad](https://github.com/olivaresai/olivares/security/policy).
+- **Corrige la documentación.** Una página que no es cierta en tu máquina también es un defecto.
+- **Contribuye con código.** Los pasos están en la
+  [guía de contribución](https://github.com/olivaresai/olivares/blob/main/.github/CONTRIBUTING.md).
 
-La **suscripción comercial** (Olivares AI Engineer y Olivares AI Business) de la línea comercial aditiva. Si tu organización
-necesita esos módulos, comprarlos es lo que financia el núcleo AGPL que todos los
-demás ejecutan gratis, incluidas las personas que no pagan nunca nada.
+## Ayudar con dinero
 
-No hay ningún programa de donaciones independiente en funcionamiento, y ninguna
-página de aquí enlaza a uno. Cuando eso cambie, esta página lo dirá; hasta entonces no
-ofrece una vía que no se pueda recorrer.
+- **Suscríbete.** Si tu organización necesita lo que añade Olivares AI Engineer u Olivares AI
+  Business, la suscripción paga también la edición gratuita. La
+  [página de precios](https://olivares.ai/pricing) tiene la oferta actual.
+- **Patrocina.** Con [GitHub Sponsors](https://github.com/sponsors/olivaresai), una persona o una
+  empresa paga una cantidad cada mes.
 
-## Formas de apoyarlo sin coste
-
-Son formas corrientes, y resultan realmente útiles para un proyecto dirigido
-a ingenieros que administran sus propios servidores:
-
-- **Úsalo y comunica qué se rompe.** Un informe de defecto con la versión, el comando
-  y la salida vale más que una estrella.
-- **Corrige la documentación.** Si una página te dijo algo que resultó ser falso en
-  tu máquina, es un defecto de la documentación y queremos recibirlo de vuelta.
-- **Aporta código bajo la AGPL.** El núcleo es abierto; la vía de contribución es la
-  habitual del repositorio.
-
-## Lo que el patrocinio no compra
-
-Si más adelante se abre un programa de donaciones, no comprará soporte prioritario,
-un lugar en la cola ni influencia sobre lo que se construye. Los compromisos de
-soporte pertenecen a la suscripción comercial, donde quedan por escrito y se pueden
-exigir. Mantener separadas esas dos cosas es el objetivo: un proyecto donde pagar en
-silencio te hace subir en la cola de incidencias es uno donde la mayoría que no paga
-es de segunda clase, y el núcleo comunitario debe ser la parte que más se usa.
+Un patrocinio no compra soporte, prioridad ni influencia en lo que se construye. El soporte forma
+parte de Olivares AI Business y Olivares AI Enterprise.

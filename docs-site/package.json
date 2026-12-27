@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.0.1",
   "private": true,
-  "description": "Product documentation site for Olivares AI. Every AI tool. One server. Any browser. Claude Code, Codex, Antigravity, OpenCode, Grok Build, Cursor CLI and the agents of the ACP Registry on a Linux server you own. Di\u00e1taxis-organized, searchable (Pagefind). Part of the AGPL-3.0-only product.",
+  "description": "Documentation site of Olivares AI, one AI server for several people. Searchable with Pagefind. Part of the AGPL-3.0-only product.",
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "astro dev",
@@ -25,6 +25,7 @@
     "test:install-license": "node --test scripts/check-install-license-docs.test.mjs && node scripts/check-install-license-docs.mjs",
     "test:session-runtime": "node scripts/check-session-runtime-docs.mjs",
     "test:links": "node scripts/check-links.mjs",
+    "test:cli-anchors": "node --test scripts/check-cli-reference-anchors.test.mjs && node scripts/check-cli-reference-anchors.mjs",
     "test:robots": "node scripts/check-robots.mjs",
     "test:redirects": "node --test scripts/check-redirects.test.mjs && node scripts/check-redirects.mjs",
     "redirects": "node scripts/gen-redirects.mjs",
@@ -37,7 +38,7 @@
     "test:robots:selftest": "node scripts/check-robots.mjs --self-test",
     "test:llms": "node scripts/check-llms.mjs",
     "test:llms:selftest": "node scripts/check-llms.mjs --self-test",
-    "test": "npm run check-network-destinations && npm run test:enforcement-docs && npm run test:compose-postgres-passwords && npm run test:session-runtime && npm run test:install-license && npm run brand:check && npm run spec:openapi && npm run spec:asyncapi && npm run test:core-paths && npm run build && npm run test:redirects && npm run test:drift && npm run test:modules && npm run test:module-editions && npm run test:tables && npm run test:terms && npm run test:withheld-links && npm run test:guide-truth && npm run test:links && npm run test:robots:selftest && npm run test:robots && npm run test:llms:selftest && npm run test:llms && npm run test:font-display && npm run test:structured-data && npm run test:header-link && npm run test:astro7-compat && npm run test:policy:selftest && npm run test:policy",
+    "test": "npm run check-network-destinations && npm run test:enforcement-docs && npm run test:compose-postgres-passwords && npm run test:session-runtime && npm run test:install-license && npm run brand:check && npm run spec:openapi && npm run spec:asyncapi && npm run test:core-paths && npm run test:modules && npm run test:module-editions && npm run test:tables && npm run test:terms && npm run test:withheld-links && npm run test:guide-truth && npm run build && npm run test:redirects && npm run test:drift && npm run test:links && npm run test:cli-anchors && npm run test:robots:selftest && npm run test:robots && npm run test:llms:selftest && npm run test:llms && npm run test:font-display && npm run test:structured-data && npm run test:header-link && npm run test:astro7-compat && npm run test:policy:selftest && npm run test:policy",
     "brand": "node scripts/gen-brand-css.mjs",
     "brand:check": "node scripts/gen-brand-css.mjs --selftest && node scripts/gen-brand-css.mjs --check",
     "check:wrangler": "node ../scripts/check-wrangler-pin.mjs",
@@ -46,13 +47,13 @@
     "check-network-destinations": "node scripts/check-network-destinations.mjs && node --test scripts/check-network-destinations.test.mjs"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "^0.4.1",
+    "@astrojs/markdown-satteri": "^0.4.10",
     "@astrojs/sitemap": "^3.7.4",
     "@astrojs/starlight": "^0.42.0",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
-    "astro": "^7.3.3",
+    "astro": "^7.4.14",
     "starlight-openapi": "^0.26.2",
     "starlight-versions": "^0.10.1",
     "url-template": "^3.1.1"
@@ -63,6 +64,8 @@
     "wrangler": "4.128.0"
   },
   "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
     "nanoid": "^3.3.17",
     "fast-uri": "^3.1.9",
     "js-yaml": "^4.3.2",
@@ -70,13 +73,13 @@
     "svgo": "^4.1.0",
     "brace-expansion": "^1.1.18",
     "form-data": "^4.0.6",
-    "postcss-selector-parser": "^7.1.6",
+    "postcss-selector-parser": "^7.1.8",
     "sharp": "^0.35.5",
     "smol-toml": "^1.9.0",
     "source-map-js": "^1.2.2",
-    "vite": "~8.3.7",
     "miniflare": {
-      "undici": "7.30.1"
+      "undici": "7.30.1",
+      "ws": "^8.23.0"
     }
   }
 }

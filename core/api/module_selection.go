@@ -18,8 +18,8 @@ import (
 // which optional modules the engine runs. The composition root implements it; a
 // change is recorded in the deployment settings and the running engine follows it
 // live. A change it can take only at start restarts the engine when no session
-// runs, so the reply says whether it is restarting; while one runs the change
-// waits for the next start (ErrModulesRestartUnavailable).
+// runs, so the reply says whether it is restarting; while one runs the change is
+// saved for the next start, and the reply says that (RestartRequired).
 type ModuleSelectionService interface {
 	ModuleSelection(ctx context.Context) (ModuleSelectionDTO, error)
 	SelectModules(ctx context.Context, actor auth.Principal, selected []string) (ModuleSelectionDTO, error)
@@ -31,6 +31,11 @@ type ModuleSelectionDTO struct {
 	// Restarting says the engine is restarting itself to apply the change; the
 	// console waits for it and reconnects.
 	Restarting bool `json:"restarting,omitempty"`
+	// RestartRequired answers a change that is saved and applies the next time the
+	// engine starts: it turns on or off a module the engine builds at start, and the
+	// engine did not restart itself, because a session runs or because it cannot.
+	// Nothing was stopped.
+	RestartRequired bool `json:"restart_required,omitempty"`
 	// RunningSessions is how many sessions this engine runs now. A change that needs
 	// a restart is not applied while any run, so the console and the CLI say so
 	// before and after Apply. Always sent: a reply without it is not a reply that
@@ -55,6 +60,10 @@ type ModuleStateDTO struct {
 	// running keeps that data, but nothing acts on it (finops off: budgets are no
 	// longer enforced), so the screen says so before and after it is turned off.
 	HoldsData bool `json:"holds_data,omitempty"`
+	// EngineRowsOnly: every row HoldsData counts is one the engine writes itself while the
+	// module is off (FinOps: the spend a person's limit is held against), so nothing a person
+	// stored waits to be read in it and the rows do not open the module below its edition.
+	EngineRowsOnly bool `json:"-"`
 	// ActivatedBy names the active edition add-ons (activation families) that run
 	// it although it may not be selected: enabling the family enabled it.
 	ActivatedBy []string `json:"activated_by,omitempty"`
@@ -63,9 +72,17 @@ type ModuleStateDTO struct {
 	// change: it turns on or off a module whose wiring the engine builds when it
 	// starts (this one or one it requires), or it turns the inference proxy off while
 	// sessions route their model calls through it. The change is then saved and
-	// applies at the next start (503 modules_restart_unavailable). Always sent: an
-	// omitted false would read as unknown.
+	// applies at the next start (restart_required). Always sent: an omitted false
+	// would read as unknown.
 	AppliesLive bool `json:"applies_live"`
+	// UnavailableCode is a stable machine code explaining why this module cannot run
+	// on this host ("converter_missing" or "confinement_unavailable") so the console
+	// can localize the message. When non-empty, Running is false.
+	UnavailableCode string `json:"unavailable_code,omitempty"`
+	// UnavailableReason explains why this module cannot run on this host (for example,
+	// when the packaged document converter is not installed) for authenticated operators
+	// and CLI output. When non-empty, Running is false.
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
 }
 
 var (
@@ -75,10 +92,11 @@ var (
 	ErrUnknownModule = errors.New("api: unknown module")
 	// ErrModulesNotRecorded: the selection could not be saved. 503.
 	ErrModulesNotRecorded = errors.New("api: module selection not recorded in the deployment settings")
-	// ErrModulesRestartUnavailable: the selection is saved, but the engine could
-	// not apply it now: it needs a restart and a session runs, or the restart
-	// failed. It applies at the next start. 503 modules_restart_unavailable.
-	ErrModulesRestartUnavailable = errors.New("api: the engine cannot restart itself to apply the module selection")
+	// ErrModulesRestartUnavailable: the selection is saved, but a module that follows
+	// a change live failed to, so the running engine is not what was chosen. It applies
+	// at the next start. 503 modules_restart_unavailable. A change that only waits for
+	// the next start is not a failure: it answers 200 with restart_required.
+	ErrModulesRestartUnavailable = errors.New("api: the running engine could not follow the module selection")
 )
 
 func (s *Server) moduleSelectionSvc(w http.ResponseWriter, r *http.Request) (ModuleSelectionService, bool) {
@@ -139,11 +157,12 @@ func (s *Server) handleSelectModules(w http.ResponseWriter, r *http.Request, mc 
 // running edition does not hold (modules.json edition), or nil. A module that is on already
 // stays as it is, and so does one whose tables hold rows and whose placement keeps them readable
 // below its edition (reads_below): turning it on is how what a person stored stays readable,
-// exportable and removable. A module with a read every edition serves (openRoutes: the proof of
-// origin of the running binary, through observability) may be turned on too, for that read.
-// The refusal names the module's title, or the module itself. An
-// engine without an edition gate (Options.EditionRouteGate nil) checks no edition here either,
-// as it checks none on the routes.
+// exportable and removable. Rows the engine writes itself (EngineRowsOnly) are not what a person
+// stored: the spend ledger every session adds to does not open FinOps. A module with a read
+// every edition serves (openRoutes: the proof of origin of the running binary, through
+// observability) may be turned on too, for that read. The refusal names the module's title, or
+// the module itself. An engine without an edition gate (Options.EditionRouteGate nil) checks no
+// edition here either, as it checks none on the routes.
 func (s *Server) moduleAboveEdition(ctx context.Context, svc ModuleSelectionService, selected []string) (*EditionRequiredError, error) {
 	if s.editionRouteGate == nil {
 		return nil, nil
@@ -169,7 +188,7 @@ func (s *Server) moduleAboveEdition(ctx context.Context, svc ModuleSelectionServ
 				current[m.Name] = m
 			}
 		}
-		if was := current[name]; was.Selected || was.Running || was.HoldsData && spec.ReadsBelow || moduleHasOpenRoute(spec.Namespace) {
+		if was := current[name]; was.Selected || was.Running || was.HoldsData && !was.EngineRowsOnly && spec.ReadsBelow || moduleHasOpenRoute(spec.Namespace) {
 			continue
 		}
 		title := spec.Title

@@ -48,6 +48,19 @@ var seededSensitivityLiterals = []string{
 	"supersecretvalue",
 }
 
+// Classes names every class Classify can report, once and sorted.
+func TestClassesNamesWhatClassifyReports(t *testing.T) {
+	var reported []string
+	for _, h := range Classify(seededSensitivityText) {
+		if len(reported) == 0 || reported[len(reported)-1] != h.Class {
+			reported = append(reported, h.Class)
+		}
+	}
+	if got := Classes(); !reflect.DeepEqual(got, reported) {
+		t.Fatalf("Classes() = %v, want the classes of the seeded text %v", got, reported)
+	}
+}
+
 // seededSensitivityWant is the EXACT expected output for the seeded text, already
 // in the (class, rule) sort order Classify guarantees. Notable catalog
 // behaviors it pins:
@@ -55,7 +68,7 @@ var seededSensitivityLiterals = []string{
 //   - credit-card fires only because the seeded number is Luhn-valid;
 //   - the SSN's 9 digits are NOT a credit-card candidate (ccCandidateRe needs 13–19);
 //   - the sk-ant- key fires ONLY anthropic-key: the openai-key shape
-//     (sk-[0-9A-Za-z]{20,}) cannot cross the second '-' in "sk-ant-", so it does not
+//     (openAIKey) cannot cross the second '-' in "sk-ant-", so it does not
 //     double-count it — openai-key Count=1 comes from the plain sk- seed alone.
 var seededSensitivityWant = []Hit{
 	{Class: PIIContact, Rule: "email", Count: 2, Severity: sdkmodel.SeverityMedium},

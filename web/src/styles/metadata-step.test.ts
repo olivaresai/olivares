@@ -221,9 +221,9 @@ export const MAY_USE: Readonly<
     steps: ['metadata'],
     why: 'term labels in the description list',
   },
-  'features/models/models-view.tsx': {
+  'features/models/routing-tab.tsx': {
     steps: ['metadata'],
-    why: 'a term label',
+    why: "a term label on a routing policy's card",
   },
   'features/models/components.tsx': {
     steps: ['metadata'],

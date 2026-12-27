@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -21,11 +22,11 @@ type recordsHoldGate struct {
 	heldRef string
 	err     error
 	kind    string
-	ref     string
+	refs    []string
 }
 
 func (g *recordsHoldGate) Check(_ context.Context, _ model.TenantID, kind, ref string) (bool, error) {
-	g.kind, g.ref = kind, ref
+	g.kind, g.refs = kind, append(g.refs, ref)
 	return g.held && (g.heldRef == "" || g.heldRef == ref), g.err
 }
 
@@ -106,8 +107,8 @@ func TestFolderRecordsRefuseDestruction(t *testing.T) {
 	if _, err := os.Stat(a); err != nil {
 		t.Fatalf("held file was touched: %v", err)
 	}
-	if gate.kind != "workspace" || gate.ref != ref {
-		t.Fatalf("gate asked about %q %q, want workspace %s", gate.kind, gate.ref, ref)
+	if gate.kind != "workspace" || !slices.Contains(gate.refs, ref) {
+		t.Fatalf("gate asked about %q %q, want workspace %s among them", gate.kind, gate.refs, ref)
 	}
 	if r := call("PUT", "/files/raw?path=new.md", nil); r.code != http.StatusOK {
 		t.Fatalf("creating a file under a hold = %d %s, want 200", r.code, r.raw)

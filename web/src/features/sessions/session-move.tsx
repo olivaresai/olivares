@@ -32,6 +32,8 @@ import { ApiError } from '@/lib/api/errors'
 import { busyRetry, busyRetryDelay, isBusyWaiting } from '@/lib/api/query'
 import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { sessionsKeys } from './api'
 import { canMoveSession, isLiveRun } from './provenance'
 import './i18n'
@@ -52,6 +54,7 @@ export function MoveSessionDialog({
   onClose: () => void
 }) {
   const { t } = useTranslation('sessions')
+  const kept = useKeptForm(`handoff-summary:${run.run_ref}`)
   const { activeTenant, can } = useAuth()
   const boundary = useAuthBoundary()
   const qc = useQueryClient()
@@ -112,6 +115,7 @@ export function MoveSessionDialog({
   const summary = edited ?? generated
 
   const done = () => {
+    kept.forget()
     onClose()
     // After the close, so the preview query is already inactive and is not refetched.
     void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
@@ -119,6 +123,7 @@ export function MoveSessionDialog({
   }
   const onErr = (err: unknown) =>
     toast.error(err instanceof ApiError ? err.message : t('move.failed'))
+  const report = useFailedActionReporter('sessions')
 
   const move = useMutation({
     // A session that is still running (one a limit stopped answering) is stopped first:
@@ -175,7 +180,13 @@ export function MoveSessionDialog({
       void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
     },
-    onError: onErr,
+    // A session that is given secrets can ask the person for the administrative step-up:
+    // offer the ceremony, and hand off after it.
+    onError: (err, tenant) => {
+      if (err instanceof ApiError && err.isStepUpRequired)
+        report(err, () => handoff.mutate(tenant))
+      else onErr(err)
+    },
   })
 
   const pending = move.isPending || handoff.isPending
@@ -302,6 +313,7 @@ export function MoveSessionDialog({
         {mode === 'handoff' && (
           <Field label={t('move.summary')} htmlFor={summaryId}>
             <Textarea
+              kept={kept.field('summary')}
               id={summaryId}
               rows={9}
               value={summary}

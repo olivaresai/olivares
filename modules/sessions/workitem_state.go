@@ -96,6 +96,9 @@ type workError struct {
 	// field names the command field that caused the rejection, in the CALLER's
 	// vocabulary (`blocked_code`, not `Code`). Empty when the rejection is not about a field.
 	field string
+	// message is the sentence a person reads for this refusal when the handler knows more
+	// than its code says. Empty takes the sentence of the code (workAnswers).
+	message string
 }
 
 func (e *workError) Error() string {

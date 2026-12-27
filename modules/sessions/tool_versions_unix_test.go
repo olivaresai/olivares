@@ -92,6 +92,41 @@ func TestStoredWorkspaceVersionStartsTheSelectedRealChild(t *testing.T) {
 	t.Logf("started pinned child sha256=%x; removal refused while live and admitted after stop", digest)
 }
 
+// No folder selection reaches a session that has no folder: the organization's does, and the
+// child that starts is the release it names.
+func TestTheOrganizationsVersionStartsTheRealChildOfASessionWithNoFolder(t *testing.T) {
+	kept, latest := writePrintFormPeer(t), writePrintFormPeer(t)
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(journeyRunner(t)), WithCredentialSource(staticCred()), WithStopWaitDelay(2*time.Second), WithProgramResolver(func(string) string { return latest }, func(_ context.Context, driver, version string) (string, error) {
+		if driver != "claude" || version != "0.1" {
+			return "", errors.New("not installed: " + driver + " " + version)
+		}
+		return kept, nil
+	}))
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "no-folder-launch")
+	starts := func(want string) {
+		t.Helper()
+		run := h.doJSON("POST", "/v1/m/sessions/runs", admin, map[string]any{"provider_profile_ref": ensureRuntimeTestProfileRef(t, m, tenant), "isolation": "native", "new_folder": true}, tenantHdr(tenant))
+		if run.code != http.StatusCreated {
+			t.Fatalf("run = %d %s", run.code, run.raw)
+		}
+		ref := run.body["run_ref"].(string)
+		if lr, ok := m.rt.getLive(tenant, ref); !ok || lr.program != want {
+			t.Fatalf("the session started %+v, want %s", lr, want)
+		}
+		if stopped := h.doJSON("POST", "/v1/m/sessions/runs/"+ref+"/stop", admin, nil, tenantHdr(tenant)); stopped.code != http.StatusOK {
+			t.Fatalf("stop = %s", stopped.raw)
+		}
+	}
+	for _, step := range []struct{ version, want string }{{"0.1", kept}, {"", latest}} {
+		if err := m.SetToolVersionPin(t.Context(), tenant, ToolVersionPin{Driver: "claude", Organization: true, Version: step.version}, "admin", model.ActorUser); err != nil {
+			t.Fatal(err)
+		}
+		starts(step.want)
+	}
+}
+
 func TestToolRemovalRejectsRetargetedLiveOverride(t *testing.T) {
 	old, newer := writePrintFormPeer(t), writePrintFormPeer(t)
 	alias := filepath.Join(t.TempDir(), "override")

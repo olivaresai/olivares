@@ -107,6 +107,7 @@
     "denied": "このブラウザーでは通知がブロックされています。",
     "unavailable": "ここではブラウザー通知を利用できません。",
     "needsYou": "このセッションは対応を必要としています。",
+    "asked": "このグループの承認を待っている要求があります。",
     "finished": "ターンが完了しました。",
     "ended": "セッションが終了しました。",
     "failed": "セッションがエラーで停止しました。",
@@ -272,7 +273,13 @@
       "off": "無効",
       "needsRestart": "再起動が必要",
       "willTurnOn": "適用後にオン",
-      "willTurnOff": "適用後に無効"
+      "willTurnOff": "適用後に無効",
+      "unavailable": "利用不可"
+    },
+    "unavailableReasons": {
+      "converter_missing": "このホストにはドキュメント変換ツールがインストールされていません。olivares-documents パッケージをインストールするか、コンテナイメージまたは Olivares AI Server を使用してください。",
+      "confinement_unavailable": "ドキュメント変換には Linux Landlock の隔離機能が必要ですが、このホストのカーネルではサポートされていません。Landlock を有効にするか、サポート対象の Linux カーネルで実行してください。",
+      "unknown": "このモジュールはこのホストで実行できません。詳細はサーバーで olivares doctor を実行してください。"
     },
     "names": {
       "accessmap": "アクセスマップ",
@@ -308,7 +315,9 @@
       "sessions": "セッション",
       "siemforward": "SIEM 転送",
       "sourcescope": "ソースの範囲",
-      "voice": "音声"
+      "voice": "音声",
+      "documents": "ドキュメント",
+      "ocr": "スキャン文書 (OCR)"
     },
     "lines": {
       "accessmap": "誰と何がどのリソースに届くか。",
@@ -344,7 +353,9 @@
       "sessions": "エージェントのセッション、実行、作業。",
       "siemforward": "監査イベントを SIEM に送ります。",
       "sourcescope": "エージェントが読めるソース。",
-      "voice": "音声エージェントと通話。"
+      "voice": "音声エージェントと通話。",
+      "documents": "PDF、Office、CSVなどのドキュメントをローカルでMarkdownに変換します。",
+      "ocr": "ローカルのOCRモデルでスキャン済みPDFページや画像を読み取ります。"
     },
     "noChanges": "適用する変更はありません。まずモジュールをオンまたはオフにしてください。",
     "saving": "モジュールの選択を保存中…",
@@ -535,6 +546,7 @@
     },
     "rollback": "元に戻すには、先に作成したバックアップを以前のバージョンで復元します。Olivares AI アプライアンスでは、このコマンドが最後の更新前のデータとパッケージに戻します:",
     "checkedAt": "確認 {{time}}",
+    "foundAutomatically": "{{time}} の自動確認で {{version}} が見つかりました。「もう一度確認」で新機能と変更点を確認し、インストールできます。",
     "precheck": {
       "title": "この更新の前に",
       "clear": "インストール前に修正が必要な問題は見つかりませんでした。"

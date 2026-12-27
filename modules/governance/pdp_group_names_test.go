@@ -23,6 +23,7 @@ when { resource.kind == "session.launch" && resource.network == "true" };`
 func groupNamesFixture(t *testing.T) (h *harness, tenant model.TenantID, boss string, finance model.ID) {
 	t.Helper()
 	h = newHarness(t)
+	h.asks("sessions:run:write")
 	h.useApprovalAuthority()
 	admin := h.adminLogin()
 	tenant = h.createOrg(admin, "acme")

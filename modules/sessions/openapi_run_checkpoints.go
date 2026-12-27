@@ -23,6 +23,8 @@ func sessionsRunCheckpointsResponses(method, pattern string) (map[string]any, bo
 		resp["200"] = oas.JSONRespSchema("The files that were put back or removed", sessionsRunRewindSchema())
 		resp["409"] = oas.JSONResp("The session is working on a turn (interrupt it or wait for it to end), a checkpoint of the session is still being taken (checkpoint_delayed), or the turn has no checkpoint (checkpoint_failed)")
 		resp["422"] = oas.JSONResp("Too many files differ to rewind here")
+		resp["423"] = oas.JSONResp("a legal hold covers the folder or session (legal_hold)")
+		resp["503"] = oas.JSONResp("legal-hold check unavailable; nothing was changed (legal_hold_unavailable)")
 	default:
 		return nil, false
 	}

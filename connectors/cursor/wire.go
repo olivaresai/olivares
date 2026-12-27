@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -53,7 +54,7 @@ type client struct {
 
 func newClient(base, key string, doer Doer) *client {
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	return &client{base: strings.TrimRight(base, "/"), key: key, doer: doer}
 }

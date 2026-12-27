@@ -10,14 +10,19 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // A folder's records class is a legal hold plus a retention period (retention_days).
@@ -40,6 +45,13 @@ type HoldGate interface {
 	Check(ctx context.Context, tenant model.TenantID, subjectKind, subjectRef string) (held bool, err error)
 }
 
+// ScopedHoldGate is a HoldGate that answers for many subjects of one kind in one read. An
+// act asks about every registered folder of the organization (keptFolders); without it each
+// one is a read of its own.
+type ScopedHoldGate interface {
+	CheckInScope(ctx context.Context, sc store.Scope, subjectKind string, subjectRefs []string) (held []bool, err error)
+}
+
 // WithHoldGate wires the legal-hold gate. Without it no folder is ever held.
 func WithHoldGate(g HoldGate) Option {
 	return func(m *Module) { m.holdGate = g }
@@ -51,7 +63,8 @@ const detachedStoreWriteBound = 30 * time.Second
 
 // holdWindowTestHook is nil outside tests. A destruction a legal hold can stop calls it with
 // its name: at "enter", before it takes the disposition barrier, and at "destroy", once the
-// holds cleared it and before anything is destroyed.
+// holds cleared it and before anything is destroyed. The detachment of a held file's other hard
+// links calls it at "copied", before the copy takes the file's name.
 var holdWindowTestHook atomic.Pointer[func(op, point string)]
 
 func holdWindow(op, point string) {
@@ -60,17 +73,18 @@ func holdWindow(op, point string) {
 	}
 }
 
-// underLegalHolds runs destroy, which asks the legal holds and then destroys, inside the
-// store's disposition barrier for tenant: placing or releasing a hold of tenant waits until
-// destroy returns, and destroy runs only after every hold answered before it committed. So a
-// hold answered active either came first, and destroy's own check refuses, or waited for
-// destroy to finish. Without a hold gate nothing is held and destroy just runs. A store that
-// offers no barrier cannot rule a hold out, and the destruction is refused (fail closed).
+// underLegalHolds runs destroy, which asks the legal holds and the retention periods and then
+// destroys, as an act of the store's disposition barrier for tenant: placing or changing a
+// hold or a retention period waits until destroy returns, and destroy runs only after every
+// change answered before it committed. So a hold answered active either came first, and
+// destroy's own check refuses, or waited for destroy to finish. Acts do not wait for each
+// other. A store that offers no barrier cannot rule a hold out, and with a hold gate the
+// destruction is refused (fail closed).
 func (m *Module) underLegalHolds(ctx context.Context, tenant model.TenantID, op string, destroy func(context.Context) error) error {
-	if m.holdGate == nil {
+	barrier, ok := m.Data.(store.DispositionBarrier)
+	if m.holdGate == nil && (!ok || tenant.IsZero()) {
 		return destroy(ctx)
 	}
-	barrier, ok := m.Data.(store.DispositionBarrier)
 	if !ok {
 		m.warnf("sessions: the store offers no disposition barrier; refusing a destruction a legal hold could stop (fail closed)")
 		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; nothing was changed"}, "legal_hold_unavailable"}
@@ -81,53 +95,455 @@ func (m *Module) underLegalHolds(ctx context.Context, tenant model.TenantID, op 
 	return barrier.WithDispositionBarrier(ctx, tenant, func(store.Scope) error { return nil }, destroy)
 }
 
-// guardRecords refuses an edit that would destroy the bytes at the given absolute
-// paths while the folder is under a legal hold or inside its retention period. A
-// path that does not exist yet has nothing to destroy. The hold gate calls into
-// another module, so the edit has not started when it is asked.
-func (m *Module) guardRecords(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, targets ...string) error {
-	var existing []string
-	for _, abs := range targets {
-		if ws.exists(abs) {
-			existing = append(existing, abs)
-		}
-	}
-	if len(existing) == 0 {
-		return nil
-	}
-	if err := m.guardFolderRecords(ctx, tenant, ws, existing...); err != nil {
-		return err
-	}
-	// References registered before a policy was set must not bypass it either.
-	folders, err := m.recordsFolders(ctx, tenant)
-	if err != nil {
-		return err
-	}
-	for _, folder := range folders {
-		if folder.ref == ws.ref {
-			continue
-		}
-		for _, target := range existing {
-			if !pathsOverlap(target, folder.rootReal) {
-				continue
-			}
-			if pathWithin(folder.rootReal, target) {
-				target = folder.rootReal
-			}
-			if err := m.guardFolderRecords(ctx, tenant, folder, target); err != nil {
+// onEntries runs act, which removes, renames or replaces entries (namedEntry), once nothing
+// the organization keeps stands there. It holds the disposition barrier, then the path lock
+// of each entry, so two acts of one path take turns; first asks what else could refuse the
+// request there (nil for nothing). own is the folder the request holds, nil for none.
+func (m *Module) onEntries(ctx context.Context, tenant model.TenantID, op string, own *resolvedWorkspace, first func(context.Context) error, entries []*namedEntry, act func(context.Context) error) error {
+	return m.underLegalHolds(ctx, tenant, op, func(ctx context.Context) error {
+		if first != nil {
+			if err := first(ctx); err != nil {
 				return err
 			}
+		}
+		defer m.rawWrites.lockEntries(entries)()
+		if err := m.guardEntries(ctx, tenant, own, entries...); err != nil {
+			return err
+		}
+		holdWindow(op, "destroy")
+		return act(ctx)
+	})
+}
+
+// whileTaken runs act, and again when somebody took a name that was free (nameTaken) once
+// what stands there now was judged like the rest.
+func (m *Module) whileTaken(ctx context.Context, tenant model.TenantID, own *resolvedWorkspace, entries []*namedEntry, act func() error) error {
+	for range 3 {
+		err := act()
+		if !nameTaken(err) {
+			return err
+		}
+		if err := m.guardEntries(ctx, tenant, own, entries...); err != nil {
+			return err
+		}
+	}
+	return errEntryChanged
+}
+
+func legalHoldUnavailableErr() error {
+	return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; the edit is refused"}, "legal_hold_unavailable"}
+}
+
+func legalHoldFolderRefusedErr() error {
+	return &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; its files and registration cannot be changed"}, "legal_hold"}
+}
+
+func retentionPeriodErr(msg string) error {
+	return &codedRunErr{&runErr{http.StatusLocked, msg}, "retention_period"}
+}
+
+// isRetentionErr reports whether err is a coded 423 retention_period refusal.
+func isRetentionErr(err error) bool {
+	var ce *codedRunErr
+	return errors.As(err, &ce) && ce.code == "retention_period"
+}
+
+// recordsRule is what the organization keeps at a place of a folder: everything, under a
+// legal hold, or what changed after cutoff, under a retention period of days. The zero rule
+// is that of a place nobody judged, and keeps everything.
+type recordsRule struct {
+	judged bool
+	held   bool
+	days   int64
+	cutoff time.Time
+}
+
+func (r recordsRule) keeps() bool { return !r.judged || r.held || r.days > 0 }
+
+// with is r and o together: a hold, and the longer of the two periods.
+func (r recordsRule) with(o recordsRule) recordsRule {
+	if !o.judged {
+		return r
+	}
+	r.held = r.held || o.held
+	if o.days > r.days {
+		r.days, r.cutoff = o.days, o.cutoff
+	}
+	return r
+}
+
+// refuses is why something last changed at mtime is kept, or nil.
+func (r recordsRule) refuses(mtime time.Time) error {
+	switch {
+	case !r.judged:
+		return legalHoldUnavailableErr()
+	case r.held:
+		return legalHoldFolderRefusedErr()
+	case r.days > 0 && mtime.After(r.cutoff):
+		return retentionPeriodErr(fmt.Sprintf("this folder keeps its files for %d days after their last change; an entry here is kept until %s",
+			r.days, mtime.Add(time.Duration(r.days)*24*time.Hour).UTC().Format(time.DateOnly)))
+	}
+	return nil
+}
+
+// fsPlace is a directory as its file system has it: the file system and the path in it.
+type fsPlace struct{ dev, path string }
+
+// dirPlace says where a directory is, whatever name or mount led to it: the identity of the
+// directory and of each one above it, so another spelling of a name or a mount of a kept
+// folder leads to the same answer, and its place in its own file system (Linux), so a mount
+// of a part of a kept folder does too.
+type dirPlace struct {
+	at    string
+	above []fileID // the directory first
+	fs    fsPlace
+}
+
+// placeOf is the place of dir, which was opened at the path abs. Where the kernel tells the
+// path of an open directory (Linux) it is that one, so a directory renamed since is judged
+// where it is now; elsewhere dir must still be the one at abs.
+func placeOf(dir *os.File, abs string, mounts mountTable) (p dirPlace, err error) {
+	p.at = abs
+	if fileScopeSupported {
+		p.at, err = openedPath(dir)
+	} else {
+		err = dirIs(dir, abs)
+	}
+	if err != nil {
+		return dirPlace{}, err
+	}
+	up := "."
+	for range strings.Count(strings.TrimSuffix(p.at, "/"), "/") + 1 {
+		var st unix.Stat_t
+		if err := unix.Fstatat(int(dir.Fd()), up, &st, 0); err != nil {
+			return dirPlace{}, err
+		}
+		p.above = append(p.above, statID(&st))
+		up = filepath.Join(up, "..")
+	}
+	if fileScopeSupported {
+		if now, err := openedPath(dir); err != nil || now != p.at {
+			return dirPlace{}, errRootChanged // renamed while its place was read
+		}
+	}
+	p.fs, err = mounts.place(dir, p.at)
+	return p, err
+}
+
+// inside reports whether p is the directory o or lies below it.
+func (p dirPlace) inside(o dirPlace) bool {
+	return slices.Contains(p.above, o.above[0]) || p.fs.dev != "" && p.fs.dev == o.fs.dev && within(o.fs.path, p.fs.path)
+}
+
+// child is the place of the directory id, named base in p.
+func (p dirPlace) child(base string, id fileID) dirPlace {
+	return dirPlace{at: filepath.Join(p.at, base), above: append([]fileID{id}, p.above...), fs: fsPlace{p.fs.dev, filepath.Join(p.fs.path, base)}}
+}
+
+// keptFolder is a registered folder the organization keeps files in, open where it is now.
+type keptFolder struct {
+	ref, root string
+	rule      recordsRule
+	open      *os.File // nil when it cannot be opened at its registered path
+	place     dirPlace
+}
+
+// missing is the refusal of a change near a kept folder that cannot be opened: its directory
+// may have another name there now. It says what to do.
+func (k *keptFolder) missing() error {
+	return &codedRunErr{&runErr{http.StatusServiceUnavailable, fmt.Sprintf(
+		"legal-hold check unavailable; the edit is refused because protected folder %s cannot be opened at its registered path (restore or remount the folder, or release its hold and set retention_days to 0 before deregistering)", k.ref),
+	}, "legal_hold_unavailable"}
+}
+
+// keptFolders are the folders of one organization under a legal hold or a retention period.
+type keptFolders struct {
+	list   []keptFolder
+	byDir  map[fileID]recordsRule
+	mounts mountTable
+}
+
+func (k *keptFolders) close() {
+	for _, f := range k.list {
+		if f.open != nil {
+			_ = f.open.Close()
+		}
+	}
+}
+
+// below reports whether the kept folder f, or a mount of a part of it, lies below p.
+func (k *keptFolders) below(p dirPlace, f *keptFolder) bool {
+	return f.place.inside(p) || k.mounts.showsBelow(p.at, f.place.fs)
+}
+
+// overlapping is the first kept folder that is p, lies in it or holds it, whatever led to
+// either, or nil. One that cannot be opened is told by its registered path.
+func (k *keptFolders) overlapping(p dirPlace) *keptFolder {
+	for i := range k.list {
+		f := &k.list[i]
+		if f.open == nil && folderPathTouch(p.at, f.root).touches() || f.open != nil && (p.inside(f.place) || k.below(p, f)) {
+			return f
 		}
 	}
 	return nil
 }
 
-// recordsFolders reads every registration in this tenant, including disabled
-// folders: disabling a reference must not disable preservation of its bytes.
-// Complete the view before consulting the hold gate (another module's store).
+// place opens folder and says where it is.
+func (k *keptFolders) place(folder *resolvedWorkspace) (dirPlace, error) {
+	dir, at, err := openRegistered(folder)
+	if err != nil {
+		return dirPlace{}, err
+	}
+	defer dir.Close()
+	return placeOf(dir, at, k.mounts)
+}
+
+// touching is overlapping for a folder told by its path, or by the handle a request holds. A
+// path that names nothing is judged by its name alone: it holds nothing to change.
+func (k *keptFolders) touching(folder *resolvedWorkspace) (*keptFolder, error) {
+	if len(k.list) == 0 {
+		return nil, nil
+	}
+	for i := range k.list {
+		if folderPathTouch(folder.rootReal, k.list[i].root).touches() {
+			return &k.list[i], nil
+		}
+	}
+	at, err := k.place(folder)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return k.overlapping(at), nil
+}
+
+// add opens folder, whose registration f names, and keeps it under f's rule. One that cannot
+// be opened is kept too, told by its registered path (overlapping), and the reason returned.
+func (k *keptFolders) add(f keptFolder, folder *resolvedWorkspace) error {
+	dir, at, err := openRegistered(folder)
+	if err == nil {
+		if f.place, err = placeOf(dir, at, k.mounts); err != nil {
+			_ = dir.Close()
+		} else {
+			f.open = dir
+			id := f.place.above[0]
+			k.byDir[id] = f.rule.with(k.byDir[id])
+		}
+	}
+	k.list = append(k.list, f)
+	return err
+}
+
+// keptFolders reads which registered folders of tenant are kept, disabled ones included:
+// disabling a reference must not disable the preservation of its bytes. It opens each, so
+// what follows is decided by the directories themselves. Under the disposition barrier no
+// hold or period is added until the act is over. own is a folder the request holds already:
+// it is judged by that handle.
+func (m *Module) keptFolders(ctx context.Context, tenant model.TenantID, own *resolvedWorkspace) (*keptFolders, error) {
+	return m.readKeptFolders(ctx, tenant, own, false)
+}
+
+// foldersUnderHold is keptFolders for the legal holds alone (folderUnderHold).
+func (m *Module) foldersUnderHold(ctx context.Context, tenant model.TenantID, own *resolvedWorkspace) (*keptFolders, error) {
+	return m.readKeptFolders(ctx, tenant, own, true)
+}
+
+func (m *Module) readKeptFolders(ctx context.Context, tenant model.TenantID, own *resolvedWorkspace, holdsOnly bool) (*keptFolders, error) {
+	// The holds and the folder registry are the organization's. The store of a person confined
+	// to a department refuses the first and hides the folders of the others, which may hold or
+	// lie in the folder of this request, so both are read with the engine's authority.
+	ctx = api.EngineAuthority(ctx)
+	folders, err := m.recordsFolders(ctx, tenant)
+	if own != nil && !slices.ContainsFunc(folders, func(f *resolvedWorkspace) bool { return f.ref == own.ref }) {
+		folders = append(folders, own)
+	}
+	var held []bool
+	if err == nil {
+		held, err = m.heldFolders(ctx, tenant, folders)
+	}
+	kept := &keptFolders{byDir: map[fileID]recordsRule{}}
+	now := m.clock.Now().Time()
+	for i, folder := range folders {
+		if err != nil {
+			break
+		}
+		f := keptFolder{ref: folder.ref, root: folder.rootReal, rule: recordsRule{judged: true, held: held[i]}}
+		if folder.retentionDays > 0 && !holdsOnly {
+			f.rule.days, f.rule.cutoff = folder.retentionDays, now.Add(-time.Duration(folder.retentionDays)*24*time.Hour)
+		}
+		if !f.rule.keeps() {
+			continue
+		}
+		if len(kept.list) == 0 {
+			kept.mounts, err = readMounts()
+		}
+		if own != nil && own.root != nil && own.ref == folder.ref {
+			folder = own
+		}
+		// The sweep of the holds asks every ten seconds (startLegalHoldSweep).
+		if derr := kept.add(f, folder); derr != nil && (!holdsOnly || m.useRefused.take("held/"+tenant.String()+"/"+f.ref, m.now())) {
+			m.warnf("sessions: a folder under a legal hold or a retention period cannot be opened; restore or remount it at its registered path, or release its hold and set retention_days to 0",
+				"workspace_ref", f.ref, "err", redactErr(derr))
+		}
+	}
+	if err != nil {
+		kept.close()
+		m.warnf("sessions: could not read the folders' legal holds and retention periods; refusing (fail closed)", "err", redactErr(err))
+		return nil, legalHoldUnavailableErr()
+	}
+	return kept, nil
+}
+
+// openRegistered opens the directory a folder's registered path leads to now, or the one the
+// request holds, and returns its path with every link resolved: a name above it may have
+// become a link since the folder was registered.
+func openRegistered(folder *resolvedWorkspace) (dir *os.File, at string, err error) {
+	if folder.root != nil {
+		dir, err = folder.root.Open(".")
+		return dir, folder.rootReal, err
+	}
+	at, info, err := resolveRoot(folder.rootReal)
+	if err != nil {
+		return nil, "", err
+	}
+	if !info.IsDir() { // the open of a pipe would wait for its writer
+		return nil, "", &fs.PathError{Op: "open", Path: at, Err: unix.ENOTDIR}
+	}
+	root, err := openRoot(at)
+	if err != nil {
+		return nil, "", err
+	}
+	defer root.Close()
+	dir, err = root.Open(".")
+	return dir, at, err
+}
+
+// heldFolders asks the hold gate about each folder, in one read when the gate can.
+func (m *Module) heldFolders(ctx context.Context, tenant model.TenantID, folders []*resolvedWorkspace) ([]bool, error) {
+	refs := make([]string, len(folders))
+	for i, folder := range folders {
+		refs[i] = folder.ref
+	}
+	return m.heldSubjects(ctx, tenant, holdSubjectFolder, refs)
+}
+
+// heldSubjects asks the hold gate about each of refs, subjects of one kind, in one read when
+// the gate can.
+func (m *Module) heldSubjects(ctx context.Context, tenant model.TenantID, kind string, refs []string) (held []bool, err error) {
+	held = make([]bool, len(refs))
+	if m.holdGate == nil || len(refs) == 0 {
+		return held, nil
+	}
+	if gate, ok := m.holdGate.(ScopedHoldGate); ok && m.Data != nil {
+		err = m.Data.View(ctx, tenant, func(sc store.Scope) (err error) {
+			held, err = gate.CheckInScope(ctx, sc, kind, refs)
+			return err
+		})
+		if err == nil && len(held) != len(refs) {
+			err = errors.New("the legal-hold gate did not answer for every subject")
+		}
+		return held, err
+	}
+	for i, ref := range refs {
+		if held[i], err = m.holdGate.Check(ctx, tenant, kind, ref); err != nil {
+			return nil, err
+		}
+	}
+	return held, nil
+}
+
+// guardEntries is the one check before a file of a folder is removed, renamed or replaced.
+// It looks at what stands at each entry's name and decides, on the open directories, whether
+// a legal hold or a retention period keeps it or something below it, and refuses what is
+// kept. While a kept folder cannot be opened, nothing that stands in a folder which overlaps
+// its registered path is changed. A free name holds nothing to keep and passes; the entry's
+// rule then has it taken only while it is free.
+func (m *Module) guardEntries(ctx context.Context, tenant model.TenantID, own *resolvedWorkspace, entries ...*namedEntry) error {
+	kept, err := m.keptFolders(ctx, tenant, own)
+	if err != nil {
+		return err
+	}
+	defer kept.close()
+	var missing error
+	for _, e := range entries {
+		if err := e.look(); err != nil {
+			return mapFSErr(err)
+		}
+		if e.dir == nil {
+			continue // no directory, so nothing in it; one made since is not judged
+		}
+		e.rule, e.kept, e.keptBelow = recordsRule{judged: true}, kept.byDir, false
+		if len(kept.list) == 0 {
+			continue
+		}
+		in, err := placeOf(e.dir, e.dirAbs, kept.mounts)
+		if err != nil {
+			return mapFSErr(errFileNotExist) // the directory is gone, or no longer where it was opened
+		}
+		if err := m.guardEntry(kept, own, in, e); isLegalHoldUnavailableErr(err) {
+			missing = err // another entry of the request may be known to be kept
+		} else if err != nil {
+			return err
+		}
+	}
+	return missing
+}
+
+func (m *Module) guardEntry(kept *keptFolders, own *resolvedWorkspace, in dirPlace, e *namedEntry) error {
+	for i := range kept.list {
+		f := &kept.list[i]
+		at := folderPathTouch(e.abs, f.root).touches()
+		switch {
+		case f.open == nil && !at && (own == nil || !folderPathTouch(own.rootReal, f.root).touches()):
+			// Neither the entry nor the request's folder has anything to do with it.
+		case f.open == nil && !e.exists:
+			e.rule = recordsRule{} // it cannot be told what keeps this place
+			return nil
+		case f.open == nil && f.rule.held && at:
+			return legalHoldFolderRefusedErr()
+		case f.open == nil:
+			return f.missing()
+		case in.inside(f.place), within(f.root, e.abs), kept.mounts.shows(filepath.Join(in.at, e.base), f.place.fs),
+			e.isDir() && in.child(e.base, statID(&e.st)).inside(f.place):
+			e.rule = e.rule.with(f.rule)
+		case e.isDir() && kept.below(in.child(e.base, statID(&e.st)), f):
+			e.keptBelow = true
+			if err := m.keptErr(keptIn(f.open, ".", f.rule, kept.byDir)); err != nil {
+				return err
+			}
+		}
+	}
+	if !e.exists {
+		return nil
+	}
+	return m.keptErr(e.refuses(e.base))
+}
+
+// keptErr is err as the answer of a retention check: its refusal, or 503 when the check
+// itself failed. A thing that went meanwhile is the act's to find.
+func (m *Module) keptErr(err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err == nil, errors.As(err, new(*codedRunErr)):
+		return err
+	}
+	m.warnf("sessions: retention period check failed; refusing the folder edit (fail closed)", "err", redactErr(err))
+	return &codedRunErr{&runErr{http.StatusServiceUnavailable, "retention period check failed; the edit is refused"}, "retention_period"}
+}
+
+// recordsFolders reads every registration in this tenant, disabled folders included, with the
+// engine's authority (api.EngineAuthority): which of them overlap a path decides whether its
+// bytes are kept, whichever department the person asking is placed in, and no row of it is
+// returned to them.
 func (m *Module) recordsFolders(ctx context.Context, tenant model.TenantID) ([]*resolvedWorkspace, error) {
+	if m.Data == nil {
+		return nil, nil
+	}
 	var folders []*resolvedWorkspace
-	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+	err := m.Data.View(api.EngineAuthority(ctx), tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(workspaceKind)
 		if err != nil {
 			return err
@@ -153,22 +569,65 @@ func (m *Module) recordsFolders(ctx context.Context, tenant model.TenantID) ([]*
 	return folders, err
 }
 
-// A registration may not grant a fresh reference to preserved bytes, or drop
-// their policy. Retention must be explicitly removed before deregistration.
-func (m *Module) guardRecordsRegistration(ctx context.Context, tenant model.TenantID, root string) error {
-	folders, err := m.recordsFolders(ctx, tenant)
+// guardFolderOverlap refuses a request for the whole folder at root while a kept folder of
+// tenant is it, lies in it or holds it: 423 with the hold's answer or, under a retention
+// period, retained's.
+func (m *Module) guardFolderOverlap(ctx context.Context, tenant model.TenantID, own *resolvedWorkspace, folder *resolvedWorkspace, retained func(days int64) error) error {
+	kept, err := m.keptFolders(ctx, tenant, own)
 	if err != nil {
 		return err
 	}
-	for _, folder := range folders {
-		if !folderPathTouch(root, folder.rootReal).touches() {
-			continue
-		}
-		if err := m.guardFolderHold(ctx, tenant, folder.ref); err != nil {
-			return err
-		}
-		if folder.retentionDays > 0 {
-			return &codedRunErr{&runErr{http.StatusLocked, "this folder has a retention period; overlapping registrations cannot be changed"}, "retention_period"}
+	defer kept.close()
+	if len(kept.list) == 0 {
+		return nil
+	}
+	at, err := kept.place(folder)
+	if err != nil {
+		return mapFSErr(err)
+	}
+	f := kept.overlapping(at)
+	switch {
+	case f == nil:
+		return nil
+	case f.rule.held:
+		return legalHoldFolderRefusedErr()
+	}
+	return retained(f.rule.days)
+}
+
+func retainedRegistrationErr(int64) error {
+	return retentionPeriodErr("this folder has a retention period; overlapping registrations cannot be changed")
+}
+
+// A registration may not grant a fresh reference to preserved bytes, or drop
+// their policy. Retention must be explicitly removed before deregistration.
+func (m *Module) guardRecordsRegistration(ctx context.Context, tenant model.TenantID, root string) error {
+	return m.guardFolderOverlap(ctx, tenant, nil, &resolvedWorkspace{rootReal: root}, retainedRegistrationErr)
+}
+
+// guardRecordsDeregistration is guardRecordsRegistration for the removal of ref's own
+// registration. A folder that is itself kept is never deregistered. One that is not, and
+// whose directory cannot be opened any more, is judged by its registered path alone, so an
+// operator can always remove a dead registration that no kept folder touches.
+func (m *Module) guardRecordsDeregistration(ctx context.Context, tenant model.TenantID, ref, root string) error {
+	folder := &resolvedWorkspace{ref: ref, rootReal: root}
+	dir, _, err := openRegistered(folder)
+	if err == nil {
+		_ = dir.Close()
+		return m.guardFolderOverlap(ctx, tenant, nil, folder, retainedRegistrationErr)
+	}
+	kept, err := m.keptFolders(ctx, tenant, nil)
+	if err != nil {
+		return err
+	}
+	defer kept.close()
+	for _, f := range kept.list {
+		switch {
+		case f.ref != ref && !folderPathTouch(root, f.root).touches():
+		case f.rule.held:
+			return legalHoldFolderRefusedErr()
+		default:
+			return retainedRegistrationErr(0)
 		}
 	}
 	return nil
@@ -199,6 +658,13 @@ func isLegalHoldUnavailableErr(err error) bool {
 	return errors.As(err, &ce) && ce.code == "legal_hold_unavailable"
 }
 
+// The holds are the organization's, and so are the rows that say what a hold can name. The store
+// of a person confined to a department refuses the first and hides the second where they belong
+// to another department, so the guards below read both with the engine's authority and answer
+// only their decision. The two that start from the caller's own session (guardRunRecordHold,
+// guardRunDestructionHold) read that one row with the caller's rights: a session the caller may
+// not see stays unknown to them, and its row names all its subjects.
+
 // guardSubjectsHold asks m.holdGate about every distinct non-empty (kind, ref) pair in
 // subjects. A tenant-wide hold matches any check, so callers must pass at least one
 // non-empty subject. Any check error fails closed (503 legal_hold_unavailable); any active
@@ -207,6 +673,7 @@ func (m *Module) guardSubjectsHold(ctx context.Context, tenant model.TenantID, s
 	if m.holdGate == nil {
 		return nil
 	}
+	ctx = api.EngineAuthority(ctx)
 	seen := make(map[[2]string]bool, len(subjects))
 	for _, s := range subjects {
 		if s[0] == "" || s[1] == "" || seen[s] {
@@ -300,6 +767,7 @@ func (m *Module) guardRunOrSessionHold(ctx context.Context, tenant model.TenantI
 	if m.holdGate == nil {
 		return nil
 	}
+	ctx = api.EngineAuthority(ctx)
 	subjects := [][2]string{{holdSubjectSession, runRef}}
 	if m.Data != nil {
 		err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
@@ -326,60 +794,194 @@ func (m *Module) guardRunOrSessionHold(ctx context.Context, tenant model.TenantI
 	return m.guardSubjectsHold(ctx, tenant, subjects, what, refusedMsg)
 }
 
-// guardFolderTreeHold refuses a folder-wide destructive capability (such as writable SFTP
-// access) while a legal hold covers ws or any overlapping registered folder in tenant.
+// guardFolderTreeHold refuses writable SFTP access to ws, which can change any file of it,
+// while a legal hold or a retention period covers the folder or one that overlaps it.
 func (m *Module) guardFolderTreeHold(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace) error {
-	if m.holdGate == nil || ws == nil {
+	return m.guardFolderOverlap(ctx, tenant, ws, ws, func(days int64) error {
+		return retentionPeriodErr(fmt.Sprintf("this folder keeps its files for %d days after their last change; writable SFTP access is refused while retention is active", days))
+	})
+}
+
+// folderHoldUnreadErr is the refusal of a start in a folder, or of what else would have used
+// it, while the legal holds on it cannot be read. No file was being edited.
+func folderHoldUnreadErr() error {
+	return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; nothing was opened in this folder"}, "legal_hold_unavailable"}
+}
+
+// folderUnderHold reports whether a legal hold covers folder: a held registered folder is it,
+// lies in it or holds it, whatever name or mount led to either. The start of a program, its
+// registration, the sweep that ends what started before a hold, the console's Git and the
+// release of a session all go by this one answer, so none refuses what another let start. A
+// retention period is not asked: it keeps files from an edit by their age (guardEntries), and
+// people go on working in a folder that has one. A hold that cannot be read, or a folder that
+// does not answer while another is held, refuses what was asked (503 legal_hold_unavailable).
+func (m *Module) folderUnderHold(ctx context.Context, tenant model.TenantID, folder *resolvedWorkspace) (bool, error) {
+	if m.holdGate == nil || folder == nil || folder.rootReal == "" {
+		return false, nil
+	}
+	var own *resolvedWorkspace
+	if folder.ref != "" {
+		own = folder
+	}
+	held, err := m.foldersUnderHold(ctx, tenant, own)
+	if err != nil {
+		return false, folderHoldUnreadErr()
+	}
+	defer held.close()
+	f, err := held.touching(folder)
+	if err != nil {
+		m.warnf("sessions: could not tell whether a folder is one under a legal hold; refusing (fail closed)", "workspace_ref", folder.ref, "err", redactErr(err))
+		return false, folderHoldUnreadErr()
+	}
+	return f != nil, nil
+}
+
+// PathUnderLegalHold is folderUnderHold for a directory granted to a program by its path: a
+// read_only_folders entry, a session's own folder, an MCP server's directory argument.
+func (m *Module) PathUnderLegalHold(ctx context.Context, tenant model.TenantID, abs string) (bool, error) {
+	return m.folderUnderHold(ctx, tenant, &resolvedWorkspace{rootReal: abs})
+}
+
+// heldOrReadOnly reports whether a session in ws (nil: its own folder, held when ownHeld) is
+// launched read-only: its registered folder is read-only (a hold makes it so too:
+// resolveLaunchWorkspace), or a legal hold covers its own folder.
+func heldOrReadOnly(ws *resolvedWorkspace, ownHeld bool) bool {
+	return ownHeld || ws != nil && ws.mountMode == mountRO
+}
+
+// heldFolders returns every folder covered by an active legal hold that a program started in
+// ws can reach: heldFiles, plus the Git directories of the held repository ws is a linked worktree
+// of (heldGitDirs). LaunchSpec.HeldFolders carries these paths to the runner so each gets
+// a read-only bind mount at every Landlock ABI (or 423 legal_hold when mounts are unavailable).
+func (ws *resolvedWorkspace) heldFolders() []string {
+	return append(ws.heldFiles(), ws.heldGitDirs()...)
+}
+
+// heldFiles returns the folders of ws's files that an active legal hold covers: ws.rootReal when
+// ws itself is held, plus any path in ws.readOnlyFolders that overlaps a held folder.
+func (ws *resolvedWorkspace) heldFiles() []string {
+	if ws == nil {
 		return nil
 	}
-	if err := m.guardFolderHold(ctx, tenant, ws.ref); err != nil {
-		return err
+	var out []string
+	if ws.underHold {
+		out = appendUniquePath(out, ws.rootReal)
 	}
-	folders, err := m.recordsFolders(ctx, tenant)
+	for _, p := range ws.heldReadOnlyFolders {
+		out = appendUniquePath(out, p)
+	}
+	return out
+}
+
+// ownFolderHeld reports whether a legal hold covers a session's own folder, the one the engine
+// made for a session that names no registered folder: a hold on one of subjects (the session, the
+// person it acts for, its agent) or on the whole organization preserves what the session holds,
+// and its own folder is covered as a registered folder under a hold is. A hold that cannot be
+// read refuses what was asked (503 legal_hold_unavailable), as it does for a registered folder.
+func (m *Module) ownFolderHeld(ctx context.Context, tenant model.TenantID, subjects [][2]string) (bool, error) {
+	switch err := m.guardSubjectsHold(ctx, tenant, subjects, "the session's folder", "the session's folder is under a legal hold"); {
+	case err == nil:
+		return false, nil
+	case isLegalHoldErr(err):
+		return true, nil
+	case isLegalHoldUnavailableErr(err):
+		return false, folderHoldUnreadErr()
+	default:
+		return false, err
+	}
+}
+
+// runFolderHeld is ownFolderHeld for a stored session, whose own folder may also be, hold or
+// lie in a registered one under a hold (folderUnderHold): false for a session in a registered
+// folder, whose hold the folder's resolution answers (resolveLaunchWorkspace).
+func (m *Module) runFolderHeld(ctx context.Context, tenant model.TenantID, rec model.Record, runRef string) (bool, error) {
+	if rec.String(colWorkspaceRef) != "" {
+		return false, nil
+	}
+	if held, err := m.ownFolderHeld(ctx, tenant, runHoldSubjects(rec, runRef, false)); err != nil || held {
+		return held, err
+	}
+	return m.PathUnderLegalHold(ctx, tenant, rec.String(colRunWorkspacePath))
+}
+
+// refuseHeldRemote refuses a session on another node (node, run_on) whose folder, or the Git
+// repository it is a linked worktree of, a legal hold
+// covers, unless that node keeps a held folder read-only (HoldEnforcingPlacement): a node of an
+// older version, of another system or without confinement would start it writable. The refusal
+// names the node.
+func (m *Module) refuseHeldRemote(ctx context.Context, tenant model.TenantID, node string, held bool) error {
+	if node == "" || !held {
+		return nil
+	}
+	refused := &codedRunErr{&runErr{http.StatusLocked, "this session's folder, or its Git repository, is under a legal hold, and the node " + node +
+		" does not say it keeps a folder under a legal hold read-only (it may run an older version, another system, or no confinement); start the session on this server"}, "legal_hold"}
+	enforcer, ok := m.rt.RunPlacement.(HoldEnforcingPlacement)
+	if !ok {
+		return refused
+	}
+	enforces, err := enforcer.EnforcesLegalHolds(ctx, tenant, node)
 	if err != nil {
-		m.warnf("sessions: could not list registered folders for legal-hold check; refusing (fail closed)", "workspace_ref", ws.ref, "err", redactErr(err))
-		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; the edit is refused"}, "legal_hold_unavailable"}
+		m.warnf("sessions: could not ask a node whether it keeps held folders read-only; the session is refused", "node", node, "err", redactErr(err))
+		return refused
 	}
-	for _, folder := range folders {
-		if folder.ref == ws.ref {
-			continue
-		}
-		if pathsOverlap(ws.rootReal, folder.rootReal) {
-			if err := m.guardFolderHold(ctx, tenant, folder.ref); err != nil {
-				return err
-			}
-		}
+	if !enforces {
+		return refused
 	}
 	return nil
 }
 
-// guardPathRecordsHold checks legal holds and retention periods for an existing file path
-// against ws (if any) and every registered folder in tenant whose root overlaps abs.
-func (m *Module) guardPathRecordsHold(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, abs string) error {
-	if ws != nil {
-		return m.guardRecords(ctx, tenant, ws, abs)
+// HeldHostLimit exports heldHostLimit for callers outside sessions (such as managed local MCP
+// servers in cmd/olivares) so a host-limit failure on any held folder answers 423 legal_hold.
+func HeldHostLimit(held []string, err error) error {
+	return heldHostLimit(held, err)
+}
+
+// pathCoveredBy reports whether path is one of covered, the folders a launch bound read-only
+// (LaunchSpec.HeldFolders), or lies in one. Both are canonical since the launch, and nothing is
+// asked of the file system: the runtime's locks are held, and a file server that does not
+// answer must not hold them.
+func pathCoveredBy(path string, covered []string) bool {
+	if path == "" {
+		return true
 	}
-	if m.holdGate == nil || m.Data == nil {
-		return nil
-	}
-	folders, err := m.recordsFolders(ctx, tenant)
-	if err != nil {
-		m.warnf("sessions: could not list registered folders for legal-hold check; refusing (fail closed)", "err", redactErr(err))
-		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; the edit is refused"}, "legal_hold_unavailable"}
-	}
-	for _, folder := range folders {
-		if !pathsOverlap(abs, folder.rootReal) {
-			continue
+	return slices.ContainsFunc(covered, func(c string) bool {
+		return c != "" && within(filepath.Clean(c), filepath.Clean(path))
+	})
+}
+
+func allPathsCovered(paths, covered []string) bool {
+	for _, p := range paths {
+		if !pathCoveredBy(p, covered) {
+			return false
 		}
-		target := abs
-		if pathWithin(folder.rootReal, target) {
-			target = folder.rootReal
-		}
-		if err := m.guardFolderRecords(ctx, tenant, folder, target); err != nil {
-			return err
-		}
 	}
-	return nil
+	return true
+}
+
+// heldHostLimit answers a program this host could not confine (confine.HostLimitError) in a folder
+// a legal hold covers (held, LaunchSpec.HeldFolders): 423 legal_hold, saying the folder is under
+// a legal hold, that this host cannot open it read-only, and what the host lacks. Any other error,
+// or a folder no hold covers, is returned as it is.
+func heldHostLimit(held []string, err error) error {
+	var host *confine.HostLimitError
+	if len(held) == 0 || !errors.As(err, &host) {
+		return err
+	}
+	return &codedRunErr{&runErr{http.StatusLocked, "this folder, or its Git repository, is under a legal hold, and this host cannot open it read-only: " + host.Msg}, "legal_hold"}
+}
+
+// childStartRefusal answers a terminal or the console's Git that this host could not confine
+// (confine.HostLimitError): in a folder under a legal hold, 423 (heldHostLimit); elsewhere 502,
+// as a session launch is answered (launchFailedErr). Any other error is returned as it is.
+func childStartRefusal(held []string, what string, err error) error {
+	var host *confine.HostLimitError
+	if !errors.As(err, &host) {
+		return err
+	}
+	if len(held) > 0 {
+		return heldHostLimit(held, err)
+	}
+	return launchFailedErr(what, err)
 }
 
 // guardProviderAccountHold refuses emptying or masking a provider account's home while a
@@ -388,6 +990,7 @@ func (m *Module) guardProviderAccountHold(ctx context.Context, tenant model.Tena
 	if m.holdGate == nil {
 		return nil
 	}
+	ctx = api.EngineAuthority(ctx)
 	subjects := [][2]string{{holdSubjectProviderAccount, ref}}
 	if m.Data != nil {
 		err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
@@ -511,6 +1114,7 @@ func (m *Module) guardPersonHomesHold(ctx context.Context, tenant model.TenantID
 	if m.holdGate == nil {
 		return nil
 	}
+	ctx = api.EngineAuthority(ctx)
 	subjects := [][2]string{{holdSubjectUser, user.String()}}
 	for _, ref := range runRefs {
 		if ref != "" {
@@ -585,6 +1189,7 @@ func (m *Module) guardTerminalHistoryHold(ctx context.Context, tenant model.Tena
 	if m.holdGate == nil {
 		return nil
 	}
+	ctx = api.EngineAuthority(ctx)
 	subjects := make([][2]string, 0, 6)
 	if folderRef != "" {
 		subjects = append(subjects, [2]string{holdSubjectFolder, folderRef})
@@ -626,67 +1231,14 @@ func (m *Module) guardTerminalHistoryHold(ctx context.Context, tenant model.Tena
 
 func (m *Module) guardFolderHold(ctx context.Context, tenant model.TenantID, ref string) error {
 	if m.holdGate != nil {
-		held, err := m.holdGate.Check(ctx, tenant, holdSubjectFolder, ref)
+		held, err := m.holdGate.Check(api.EngineAuthority(ctx), tenant, holdSubjectFolder, ref)
 		if err != nil {
 			m.warnf("sessions: legal-hold check failed; refusing the folder edit (fail closed)", "err", redactErr(err))
-			return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; the edit is refused"}, "legal_hold_unavailable"}
+			return legalHoldUnavailableErr()
 		}
 		if held {
-			return &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; its files and registration cannot be changed"}, "legal_hold"}
+			return legalHoldFolderRefusedErr()
 		}
 	}
 	return nil
-}
-
-func (m *Module) guardFolderRecords(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, existing ...string) error {
-	if err := m.guardFolderHold(ctx, tenant, ws.ref); err != nil {
-		return err
-	}
-	if ws.retentionDays <= 0 {
-		return nil
-	}
-	period := time.Duration(ws.retentionDays) * 24 * time.Hour
-	cutoff := m.clock.Now().Time().Add(-period)
-	for _, abs := range existing {
-		changed, err := ws.lastChangeAfter(abs, cutoff)
-		if err != nil {
-			m.warnf("sessions: retention period check failed; refusing the folder edit (fail closed)", "err", redactErr(err))
-			return &codedRunErr{&runErr{http.StatusServiceUnavailable, "retention period check failed; the edit is refused"}, "retention_period"}
-		}
-		if !changed.IsZero() {
-			return &codedRunErr{&runErr{http.StatusLocked, fmt.Sprintf("this folder keeps its files for %d days after their last change; an entry here is kept until %s",
-				ws.retentionDays, changed.Add(period).UTC().Format(time.DateOnly))}, "retention_period"}
-		}
-	}
-	return nil
-}
-
-// lastChangeAfter returns the modification time of the first entry under abs (abs
-// included, symbolic links not followed) changed after cutoff, or the zero time. A path in
-// the folder this request holds is walked through that root; another registration that
-// overlaps it is walked by its name, as it is only judged here.
-func (ws *resolvedWorkspace) lastChangeAfter(abs string, cutoff time.Time) (time.Time, error) {
-	var found time.Time
-	walk := func(dir string, fn fs.WalkDirFunc) error { return filepath.WalkDir(dir, fn) }
-	stat := func(p string, d fs.DirEntry) (fs.FileInfo, error) { return d.Info() }
-	if name, err := ws.name(abs); err == nil {
-		abs = filepath.ToSlash(name)
-		walk = func(dir string, fn fs.WalkDirFunc) error { return fs.WalkDir(ws.root.FS(), dir, fn) }
-		stat = func(p string, _ fs.DirEntry) (fs.FileInfo, error) { return ws.root.Lstat(filepath.FromSlash(p)) }
-	}
-	err := walk(abs, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		info, err := stat(p, d)
-		if err != nil {
-			return err
-		}
-		if info.ModTime().After(cutoff) {
-			found = info.ModTime()
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return found, err
 }

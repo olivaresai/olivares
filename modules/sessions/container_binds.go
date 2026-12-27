@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -275,6 +276,90 @@ func containerFolderAnswer(err error, runtime string) error {
 			"The check is the engine's own program, run first in the container as the engine's user; it cannot report when the runtime runs the container as another user or in a virtual machine. %s", runtime, containerFoldersSupported)}
 	}
 	return err
+}
+
+// containerEndedAnswer is the answer to a launch whose container CLI ended before the
+// container reported its folder check: it made no container, or the container's first process
+// failed. Only the CLI knows why, so the person reads what it said. p has been stopped
+// (stopErr): the rest of its output is waiting in its queue. env is what the CLI was given
+// of the session's environment (containerEnv).
+func containerEndedAnswer(runtime string, p Process, env []string, stopErr error) error {
+	how := "ended"
+	if childWasReaped(stopErr) {
+		if code, _ := p.Wait(); code > 0 {
+			how = fmt.Sprintf("ended with exit status %d", code)
+		}
+	}
+	said, remedy := "It gave no reason.", ""
+	if cause := containerCLISaid(p, env); cause != "" {
+		said = fmt.Sprintf("%s said: %s", runtime, cause)
+		if runtime == "podman" && strings.Contains(cause, "user namespace") {
+			remedy = ` On a server installed from a package, the service has NoNewPrivileges=true and rootless podman cannot work inside it: start the session without container isolation. The guide "Run Claude Code with Olivares AI", section "Topology 4", says more.`
+		}
+	}
+	return &runErr{http.StatusBadGateway, fmt.Sprintf("The session was not started: %s %s before the container reported its folder check to the engine. %s%s", runtime, how, said, remedy)}
+}
+
+// containerCLISaid is what a container CLI wrote to stderr before it ended, on one line and
+// bounded. The CLI held the session's environment (env, NAME=value) with its credentials, so
+// those values are masked, whatever they look like, and so is all that has the shape of a
+// credential (clipCause). Its warnings are left out when it also said something else: podman
+// prints them whether or not it fails.
+func containerCLISaid(p Process, env []string) string {
+	var said, warnings []string
+	for _, f := range queuedOutput(p) {
+		line := strings.TrimSpace(string(f.Data))
+		level, msg, record := podmanLogRecord(line)
+		if record {
+			line = strings.TrimSpace(msg)
+		}
+		switch {
+		case f.Stream != streamStderr || line == "":
+		case level == "warning" || strings.HasPrefix(line, "WARN["):
+			warnings = append(warnings, line)
+		default:
+			said = append(said, line)
+		}
+	}
+	if len(said) == 0 {
+		said = warnings
+	}
+	return clipCause(maskSessionValues(strings.Join(said, "; "), env))
+}
+
+// maskSessionValues masks in s every line of a value of env, the longest first: one value can
+// begin with another. A value under four characters is a switch, not a secret.
+func maskSessionValues(s string, env []string) string {
+	var values []string
+	for _, e := range env {
+		_, value, _ := strings.Cut(e, "=")
+		for _, line := range strings.Split(value, "\n") {
+			if line = strings.TrimSpace(line); len(line) >= 4 {
+				values = append(values, line)
+			}
+		}
+	}
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	for _, value := range values {
+		s = strings.ReplaceAll(s, value, "…")
+	}
+	return s
+}
+
+// queuedOutput takes the output of a stopped process that nobody read. It does not wait: the
+// queue of a process that could not be collected stays open.
+func queuedOutput(p Process) (frames []OutputFrame) {
+	for {
+		select {
+		case f, open := <-p.Output():
+			if !open {
+				return frames
+			}
+			frames = append(frames, f)
+		default:
+			return frames
+		}
+	}
 }
 
 // auditContainerFolderRefused records a container session that did not start because a

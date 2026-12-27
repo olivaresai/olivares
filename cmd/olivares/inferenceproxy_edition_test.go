@@ -120,7 +120,7 @@ func TestInferenceProxyListenerStopsWhenTheLicenceLapses(t *testing.T) {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })}
 	errCh := make(chan error, 1)
 	var lapsed atomic.Bool
-	go serveEditionListener(srv, lis, true, discardLogger(), errCh, &lapsed)
+	go serveEditionListener(srv, lis, true, errCh, &lapsed)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go watchInferenceProxyEdition(ctx, srv, included, 10*time.Millisecond, &lapsed, discardLogger())

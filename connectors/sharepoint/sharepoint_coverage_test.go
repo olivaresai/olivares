@@ -31,8 +31,8 @@ func TestSharePointDescriptorKindCloseCoverage(t *testing.T) {
 	if len(desc.Surfaces) != 1 || desc.Surfaces[0] != "knowledge.document" {
 		t.Errorf("Descriptor().Surfaces = %v, want [knowledge.document]", desc.Surfaces)
 	}
-	if len(desc.ConfigFields) != 5 {
-		t.Errorf("Descriptor().ConfigFields len = %d, want 5", len(desc.ConfigFields))
+	if len(desc.ConfigFields) != 7 {
+		t.Errorf("Descriptor().ConfigFields len = %d, want 7", len(desc.ConfigFields))
 	}
 	if got := s.Kind(); got != contentsource.ClassDocument {
 		t.Errorf("Kind() = %q, want %q", got, contentsource.ClassDocument)

@@ -251,7 +251,7 @@ func TestDeltaListExpiredStartTokenAndFetchACLP68(t *testing.T) {
 					{"fileId":"meta-1"}
 				]
 			}`, "application/json"), nil
-		case strings.HasSuffix(req.URL.Path, "/files/acl-doc"):
+		case strings.Contains(req.URL.Path, "/files/acl-doc/"):
 			return p68GDriveResp(200, `{
 				"permissions":[
 					{"id":"p1","type":"user","emailAddress":"a@b.com"},
@@ -266,16 +266,16 @@ func TestDeltaListExpiredStartTokenAndFetchACLP68(t *testing.T) {
 		}
 	})}
 
-	expired, err := s.DeltaList(context.Background(), "expired-tok")
+	expired, err := s.DeltaList(context.Background(), "gdrive:expired-tok")
 	if err != nil || !expired.Expired {
 		t.Fatalf("410 Gone DeltaList = (%+v, %v), want Expired=true", expired, err)
 	}
 
-	page, err := s.DeltaList(context.Background(), "")
+	page, err := s.DeltaList(context.Background(), "gdrive:start-10")
 	if err != nil {
 		t.Fatalf("DeltaList initial: %v", err)
 	}
-	if len(page.Changes) != 3 || page.NextToken != "next-11" || page.ResumeToken != "resume-12" {
+	if len(page.Changes) != 3 || page.NextToken != "gdrive:next-11" || page.ResumeToken != "" {
 		t.Fatalf("DeltaList page = %+v", page)
 	}
 	if page.Changes[0].ChangeKind != contentsource.ChangeDeleted || page.Changes[1].ChangeKind != contentsource.ChangeContent || page.Changes[2].DocRef.DocID != "meta-1" {

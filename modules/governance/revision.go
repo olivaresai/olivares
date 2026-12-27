@@ -7,6 +7,7 @@ package governance
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,7 +70,10 @@ type revisionDTO struct {
 	Content   string `json:"content,omitempty"`
 	Validated bool   `json:"validated"`
 	Active    bool   `json:"active,omitempty"`
-	Note      string `json:"note,omitempty"`
+	// Applied marks a revision of a managed file that was applied on this server
+	// (POST /{surface}/apply); without it the revision was published to workstations.
+	Applied bool   `json:"applied,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 func toRevisionDTO(rec model.Record, includeContent bool) revisionDTO {
@@ -151,9 +155,22 @@ func appendRevision(ctx context.Context, sc store.Scope, surface, content, autho
 	return num, model.ID(created.String(model.ColID)), nil
 }
 
-// listRevisions returns a surface's revisions newest-first, metadata only (no
-// content). It drains every page so the version history is complete.
+// listRevisions returns the revisions that decide what a surface has in force for whoever
+// receives it, newest-first and metadata only: every revision of a policy engine, and the
+// published ones of a managed file. A revision of a managed file applied on this server
+// (Applied) reaches no workstation, so it is never the newest one a workstation is held to;
+// revisionHistory lists it too.
 func listRevisions(ctx context.Context, sc store.Scope, surface string) ([]revisionDTO, error) {
+	all, err := revisionHistory(ctx, sc, surface)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(d revisionDTO) bool { return d.Applied }), nil
+}
+
+// revisionHistory returns every revision of a surface newest-first, metadata only (no
+// content). It drains every page so the version history is complete.
+func revisionHistory(ctx context.Context, sc store.Scope, surface string) ([]revisionDTO, error) {
 	repo, err := sc.Ext(revisionKind)
 	if err != nil {
 		return nil, err
@@ -166,9 +183,11 @@ func listRevisions(ctx context.Context, sc store.Scope, surface string) ([]revis
 	if err != nil {
 		return nil, err
 	}
+	managed := validSurface(surface)
 	out := make([]revisionDTO, 0, len(recs))
 	for _, r := range recs {
 		d := toRevisionDTO(r, false)
+		d.Applied = managed && d.Active
 		// Stored active flags are immutable legacy publication facts. The activation
 		// stream is the current selection and therefore the only row reported active.
 		d.Active = hasActive && d.Revision == active
@@ -276,6 +295,7 @@ func getRevision(ctx context.Context, sc store.Scope, surface string, number int
 	if revision.Revision != number || revision.Surface != surface {
 		return revisionDTO{}, false, fmt.Errorf("%s revision lookup %d returned mismatched identity", surface, number)
 	}
+	revision.Applied = validSurface(surface) && revision.Active
 	return revision, true, nil
 }
 

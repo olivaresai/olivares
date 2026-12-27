@@ -5,6 +5,7 @@ package cloudqueue
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -90,29 +91,43 @@ type listQueuesEnvelope struct {
 	XMLName xml.Name `xml:"ListQueuesResponse"`
 	Result  struct {
 		QueueURLs []string `xml:"QueueUrl"`
+		NextToken string   `xml:"NextToken"`
 	} `xml:"ListQueuesResult"`
 }
 
+// awsQueryPage is the query of one page of an AWS Query-protocol list.
+func awsQueryPage(action, version, token string) url.Values {
+	q := url.Values{"Action": {action}, "Version": {version}}
+	if token != "" {
+		q.Set("NextToken", token)
+	}
+	return q
+}
+
 // gatherSQS lists the account's SQS queues and emits one aws.account⊳sqs.queue
-// topology edge per queue, in deterministic (sorted) order.
+// topology edge per queue, sorted within each page. SQS returns a NextToken only
+// when MaxResults is set.
 func (s *Source) gatherSQS(ctx context.Context, sink sdk.Sink, origin string, at time.Time) error {
-	q := url.Values{"Action": {"ListQueues"}, "Version": {sqsAPIVersion}}
-	var env listQueuesEnvelope
-	if err := s.awsQueryGet(ctx, s.cfg.sqsEndpoint, sqsService, q, &env); err != nil {
-		return err
-	}
-	urls := append([]string(nil), env.Result.QueueURLs...)
-	sort.Strings(urls)
-	for _, qu := range urls {
-		qu = strings.TrimSpace(qu)
-		if qu == "" {
-			continue
+	return eachPage(ctx, func(token string) (string, error) {
+		q := awsQueryPage("ListQueues", sqsAPIVersion, token)
+		q.Set("MaxResults", "1000")
+		var env listQueuesEnvelope
+		if err := s.awsQueryGet(ctx, s.cfg.sqsEndpoint, sqsService, q, &env); err != nil {
+			return "", err
 		}
-		if err := emit(ctx, sink, topologyEdge(originAWSAccount, origin, resSQSQueue, qu, brokerobs.SignalSQS, at)); err != nil {
-			return err
+		urls := append([]string(nil), env.Result.QueueURLs...)
+		sort.Strings(urls)
+		for _, qu := range urls {
+			qu = strings.TrimSpace(qu)
+			if qu == "" {
+				continue
+			}
+			if err := emit(ctx, sink, topologyEdge(originAWSAccount, origin, resSQSQueue, qu, brokerobs.SignalSQS, at)); err != nil {
+				return "", err
+			}
 		}
-	}
-	return nil
+		return strings.TrimSpace(env.Result.NextToken), nil
+	})
 }
 
 // --- SNS ----------------------------------------------------------------------
@@ -124,6 +139,7 @@ type listTopicsEnvelope struct {
 		Topics []struct {
 			TopicArn string `xml:"TopicArn"`
 		} `xml:"Topics>member"`
+		NextToken string `xml:"NextToken"`
 	} `xml:"ListTopicsResult"`
 }
 
@@ -137,26 +153,33 @@ type listSubsEnvelope struct {
 			Endpoint        string `xml:"Endpoint"`
 			Protocol        string `xml:"Protocol"`
 		} `xml:"Subscriptions>member"`
+		NextToken string `xml:"NextToken"`
 	} `xml:"ListSubscriptionsByTopicResult"`
 }
 
-// gatherSNS lists topics, emits one aws.account⊳sns.topic edge per topic, then
-// best-effort lists each topic's subscriptions to emit sns.topic⊳sns.subscription
-// fan-out edges. A subscription-listing failure is non-fatal (best effort): the
-// topic edges still stand and the service is not marked unhealthy for a fan-out gap.
+// gatherSNS lists topics, emits one aws.account⊳sns.topic edge per topic, then lists each
+// topic's subscriptions to emit sns.topic⊳sns.subscription fan-out edges. A topic whose
+// subscriptions cannot be listed at all stands alone. A list that stops after its first page
+// is a gap: the pass goes on with the next topic and one health finding says so.
 func (s *Source) gatherSNS(ctx context.Context, sink sdk.Sink, origin string, at time.Time) error {
-	q := url.Values{"Action": {"ListTopics"}, "Version": {snsAPIVersion}}
-	var env listTopicsEnvelope
-	if err := s.awsQueryGet(ctx, s.cfg.snsEndpoint, snsService, q, &env); err != nil {
+	var arns []string
+	err := eachPage(ctx, func(token string) (string, error) {
+		var env listTopicsEnvelope
+		if err := s.awsQueryGet(ctx, s.cfg.snsEndpoint, snsService, awsQueryPage("ListTopics", snsAPIVersion, token), &env); err != nil {
+			return "", err
+		}
+		for _, t := range env.Result.Topics {
+			if a := strings.TrimSpace(t.TopicArn); a != "" {
+				arns = append(arns, a)
+			}
+		}
+		return strings.TrimSpace(env.Result.NextToken), nil
+	})
+	if err != nil {
 		return err
 	}
-	arns := make([]string, 0, len(env.Result.Topics))
-	for _, t := range env.Result.Topics {
-		if a := strings.TrimSpace(t.TopicArn); a != "" {
-			arns = append(arns, a)
-		}
-	}
 	sort.Strings(arns)
+	var incomplete error
 	for _, arn := range arns {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -164,12 +187,17 @@ func (s *Source) gatherSNS(ctx context.Context, sink sdk.Sink, origin string, at
 		if err := emit(ctx, sink, topologyEdge(originAWSAccount, origin, resSNSTopic, arn, brokerobs.SignalSNS, at)); err != nil {
 			return err
 		}
-		// Best-effort fan-out: a failure here does not fail the SNS pass.
-		if subErr := s.gatherSNSSubscriptions(ctx, sink, arn, at); subErr != nil {
+		if err := s.gatherSNSSubscriptions(ctx, sink, arn, at); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if incomplete == nil {
+				incomplete = err
+			}
 		}
+	}
+	if incomplete != nil {
+		return emit(ctx, sink, healthFinding(subjectSNS, origin, "AWS SNS subscriptions topology incomplete", incomplete, at))
 	}
 	return nil
 }
@@ -178,26 +206,33 @@ func (s *Source) gatherSNS(ctx context.Context, sink sdk.Sink, origin string, at
 // sns.topic⊳sns.subscription fan-out edge per subscription. The subscription is
 // referenced by its ARN (its identity); the delivery endpoint and protocol are not
 // emitted (an endpoint can carry a token/PII — minimal-data). Mode is unknown: a
-// subscription binding is a topology fact, not a read/write.
+// subscription binding is a topology fact, not a read/write. A first page that cannot be
+// read is no error: the credential may be allowed to list topics alone.
 func (s *Source) gatherSNSSubscriptions(ctx context.Context, sink sdk.Sink, topicArn string, at time.Time) error {
-	q := url.Values{"Action": {"ListSubscriptionsByTopic"}, "Version": {snsAPIVersion}, "TopicArn": {topicArn}}
-	var env listSubsEnvelope
-	if err := s.awsQueryGet(ctx, s.cfg.snsEndpoint, snsService, q, &env); err != nil {
-		return err
-	}
-	subs := make([]string, 0, len(env.Result.Subscriptions))
-	for _, sub := range env.Result.Subscriptions {
-		if a := strings.TrimSpace(sub.SubscriptionArn); a != "" && !strings.EqualFold(a, "PendingConfirmation") {
-			subs = append(subs, a)
+	return eachPage(ctx, func(token string) (string, error) {
+		q := awsQueryPage("ListSubscriptionsByTopic", snsAPIVersion, token)
+		q.Set("TopicArn", topicArn)
+		var env listSubsEnvelope
+		if err := s.awsQueryGet(ctx, s.cfg.snsEndpoint, snsService, q, &env); err != nil {
+			if token == "" {
+				return "", nil
+			}
+			return "", err
 		}
-	}
-	sort.Strings(subs)
-	for _, subArn := range subs {
-		if err := emit(ctx, sink, fanoutEdge(resSNSTopic, topicArn, resSNSSubscription, subArn, model.ModeUnknown, brokerobs.SignalSNS, at)); err != nil {
-			return err
+		subs := make([]string, 0, len(env.Result.Subscriptions))
+		for _, sub := range env.Result.Subscriptions {
+			if a := strings.TrimSpace(sub.SubscriptionArn); a != "" && !strings.EqualFold(a, "PendingConfirmation") {
+				subs = append(subs, a)
+			}
 		}
-	}
-	return nil
+		sort.Strings(subs)
+		for _, subArn := range subs {
+			if err := emit(ctx, sink, fanoutEdge(resSNSTopic, topicArn, resSNSSubscription, subArn, model.ModeUnknown, brokerobs.SignalSNS, at)); err != nil {
+				return "", err
+			}
+		}
+		return strings.TrimSpace(env.Result.NextToken), nil
+	})
 }
 
 // --- EventBridge --------------------------------------------------------------
@@ -209,33 +244,43 @@ type listBusesResponse struct {
 		Name string `json:"Name"`
 		Arn  string `json:"Arn"`
 	} `json:"EventBuses"`
+	NextToken string `json:"NextToken"`
 }
 
 // gatherEventBridge lists the account's event buses (AWS JSON 1.1) and emits one
 // aws.account⊳eventbridge.bus edge per bus, referencing the bus by ARN when present
 // (a stable global id) else by name.
 func (s *Source) gatherEventBridge(ctx context.Context, sink sdk.Sink, origin string, at time.Time) error {
-	var resp listBusesResponse
-	if err := s.awsJSONPost(ctx, s.cfg.evbEndpoint, eventBridgeService, eventBridgeListBuses, []byte("{}"), &resp); err != nil {
-		return err
-	}
-	refs := make([]string, 0, len(resp.EventBuses))
-	for _, b := range resp.EventBuses {
-		ref := strings.TrimSpace(b.Arn)
-		if ref == "" {
-			ref = strings.TrimSpace(b.Name)
+	return eachPage(ctx, func(token string) (string, error) {
+		body := []byte("{}")
+		if token != "" {
+			var err error
+			if body, err = json.Marshal(map[string]string{"NextToken": token}); err != nil {
+				return "", err
+			}
 		}
-		if ref != "" {
-			refs = append(refs, ref)
+		var resp listBusesResponse
+		if err := s.awsJSONPost(ctx, s.cfg.evbEndpoint, eventBridgeService, eventBridgeListBuses, body, &resp); err != nil {
+			return "", err
 		}
-	}
-	sort.Strings(refs)
-	for _, ref := range refs {
-		if err := emit(ctx, sink, topologyEdge(originAWSAccount, origin, resEventBridgeBus, ref, brokerobs.SignalEventBridge, at)); err != nil {
-			return err
+		refs := make([]string, 0, len(resp.EventBuses))
+		for _, b := range resp.EventBuses {
+			ref := strings.TrimSpace(b.Arn)
+			if ref == "" {
+				ref = strings.TrimSpace(b.Name)
+			}
+			if ref != "" {
+				refs = append(refs, ref)
+			}
 		}
-	}
-	return nil
+		sort.Strings(refs)
+		for _, ref := range refs {
+			if err := emit(ctx, sink, topologyEdge(originAWSAccount, origin, resEventBridgeBus, ref, brokerobs.SignalEventBridge, at)); err != nil {
+				return "", err
+			}
+		}
+		return resp.NextToken, nil
+	})
 }
 
 // --- Egress (SNS Publish) -----------------------------------------------------

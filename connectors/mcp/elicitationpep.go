@@ -34,11 +34,10 @@ import (
 // (commercial depth). A nil mediator means no mediation — the surface.go
 // detective still inventories the capability advertisement (no rug-pull).
 //
-// HONESTY: the RS mediates what transits through it. In a deployment where
-// server→client messages bypass the RS (direct SSE), this PEP does not see
-// them. The RS governs the FETCH path and the tool-call path; the
-// server→client SSE channel is a transport concern the RS can proxy but
-// does not force. Verified-deployed at the PEP, never "impossible to bypass."
+// HONESTY: the RS mediates what transits through it: the FETCH path, the
+// tool-call path and what a server asks its client in the middle of a tool call
+// (upstreamquestion.go). A server that a client reaches without the RS stays out
+// of its sight. Verified-deployed at the PEP, never "impossible to bypass."
 
 // Elicitation/sampling inspection channels.
 const (
@@ -57,10 +56,12 @@ type ElicitationInspectionInput struct {
 	Tenant      string // resolved tenant key
 	Subject     string // authenticated subject
 	Channel     string // one of the Channel* constants
+	Method      string // on ChannelMRTRInputRequest, the method of the question: this channel carries every kind; "" elsewhere
 	Content     []byte // the inspected text (in-flight only, never persisted)
 	ContentHash string // SHA-256 hex of Content
 	URLTarget   string // URL-mode elicitation (SEP-1036): the redirect target; "" for non-URL
 	SchemaHash  string // SHA-256 hex of the requestedSchema (if any); "" when absent
+	ParamsHash  string // on a sampling request, SHA-256 hex of its params without _meta: Content leaves out images, audio and tools; "" elsewhere
 	TraceParent string // W3C traceparent for correlation
 }
 

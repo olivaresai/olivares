@@ -17,7 +17,12 @@ import { AsyncSection } from '@/features/_intel'
 import { EDITION_SLOTS } from '@/features/edition-slots'
 import { useAuth } from '@/lib/auth/context'
 import { useModuleEnabled } from '@/stores/modules'
-import { operationsApi, operationsKeys, type ComponentStatusDTO } from './api'
+import {
+  isFault,
+  operationsApi,
+  operationsKeys,
+  type ComponentStatusDTO,
+} from './api'
 import './i18n'
 
 const STATUS_REFETCH_MS = 30_000
@@ -30,8 +35,15 @@ const TONE: Partial<Record<string, StatusTone>> = {
   outage: 'bad',
 }
 
-const isFault = (c: ComponentStatusDTO) =>
-  c.status !== 'operational' && c.status !== 'not_configured'
+/** How several servers of one database share their data directory. */
+const DATA_DIRECTORY_GUIDE =
+  'https://docs.olivares.ai/how-to/high-availability/#the-data-directory'
+
+/** What each state of that directory's row says. */
+const DATA_DIRECTORY_TEXT: Partial<Record<string, string>> = {
+  not_configured: 'status.dataDirectory.apart',
+  outage: 'status.dataDirectory.unlocked',
+}
 
 export function StatusSection() {
   const { t } = useTranslation('operations')
@@ -111,7 +123,29 @@ function StatusBody({ components }: { components: ComponentStatusDTO[] }) {
           <BoxedListRow key={c.name} role="listitem">
             <span className="min-w-0 flex-1 text-body font-medium">
               {name(c)}
+              {/* Listed only while a server has something to say about it. */}
+              {c.name === 'data_directory' && (
+                <span className="mt-0.5 block text-caption font-normal text-muted-foreground">
+                  {t(
+                    DATA_DIRECTORY_TEXT[c.status] ??
+                      'status.dataDirectory.inUse',
+                  )}{' '}
+                  <a
+                    href={DATA_DIRECTORY_GUIDE}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    {t('status.dataDirectory.guide')}
+                  </a>
+                </span>
+              )}
             </span>
+            {!!c.open_incidents && (
+              <span className="text-caption text-muted-foreground">
+                {t('statusPage.openIncidents', { count: c.open_incidents })}
+              </span>
+            )}
             <StatusChip tone={TONE[c.status] ?? 'warn'}>
               {t(`statusPage.status.${c.status}`, {
                 defaultValue: c.status,

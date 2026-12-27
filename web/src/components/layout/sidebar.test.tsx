@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
   needsYou: 0,
   running: 0,
   open: 0,
-  approvals: undefined as { items: unknown[] } | undefined,
+  approvals: undefined as { items: unknown[]; has_more?: boolean } | undefined,
   groups: [] as { id: string; rows: unknown[] }[],
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -633,12 +633,19 @@ describe('the left navigation', () => {
     ).toHaveAttribute('href', '/permissions?tab=approvals')
   })
 
-  it('counts the open sessions, says when one needs the person, and counts pending approvals', () => {
+  it('counts the open sessions, says when one needs the person, and counts the requests they decide', () => {
     // Stop all would also end an archived one; the badge counts what the list shows.
     state.running = 8
     state.open = 7
     state.needsYou = 2
-    state.approvals = { items: [{}, {}, {}] }
+    state.approvals = {
+      items: [
+        { may_decide: true },
+        { may_decide: true },
+        { may_decide: true },
+        { may_decide: false },
+      ],
+    }
     renderIntel(<Sidebar />)
     const nav = column()
     expect(
@@ -648,6 +655,33 @@ describe('the left navigation', () => {
     ).toBeInTheDocument()
     expect(
       within(nav).getByRole('link', { name: /^Rules\s*,\s*3$/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('draws no count for requests that somebody else decides', () => {
+    state.approvals = {
+      items: [{ may_decide: false }, { may_decide: false }],
+      has_more: true,
+    }
+    renderIntel(<Sidebar />)
+    expect(
+      within(column()).getByRole('link', { name: 'Rules' }),
+    ).toBeInTheDocument()
+    expect(column().querySelector('[data-slot="count-badge"]')).toBeNull()
+  })
+
+  it('counts by the role where the engine does not say who decides', () => {
+    state.approvals = { items: [{ requested_by: 'user:ada' }] }
+    can.mockImplementation((p) => p !== 'governance:approval:admin')
+    const { unmount } = renderIntel(<Sidebar />)
+    expect(
+      within(column()).getByRole('link', { name: 'Rules' }),
+    ).toBeInTheDocument()
+    unmount()
+    can.mockReturnValue(true)
+    renderIntel(<Sidebar />)
+    expect(
+      within(column()).getByRole('link', { name: /^Rules\s*,\s*1$/ }),
     ).toBeInTheDocument()
   })
 

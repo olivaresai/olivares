@@ -122,6 +122,27 @@ func TestCommunityRefusesTheWithheldEngineerNamespacesForEveryVerb(t *testing.T)
 	}
 }
 
+// The managed policy files of this server are Engineer's. Publishing one to an organization's
+// workstations, and a workstation's check-in, are Business: the refusal names Business, so nobody
+// gets the edition that does not have them.
+func TestCommunityNamesBusinessForThePoliciesOfWorkstations(t *testing.T) {
+	h, arm := communityGateHarness(t)
+	arm()
+	const policy = "/v1/m/claude-policy/managed-settings"
+	body := map[string]any{"content": "{}"}
+	for _, path := range []string{policy + "/publish", policy + "/checkin"} {
+		code, raw := h.req("POST", path, h.adminToken, h.tenantA, body)
+		var refusal routeRefusal
+		_ = json.Unmarshal(raw, &refusal)
+		if code != http.StatusForbidden || refusal.Error.Code != "edition_required" || refusal.Error.Edition != "business" ||
+			refusal.Error.Capability != "ent:fleet-settings" || refusal.Error.Message != "Workstation policy management is part of Olivares AI Business." {
+			t.Errorf("POST %s in Community = %d %s; want 403 edition_required, edition business, capability ent:fleet-settings", path, code, raw)
+		}
+	}
+	code, raw := h.req("POST", policy+"/apply", h.adminToken, h.tenantA, body)
+	wantEditionRefusal(t, "POST", policy+"/apply", code, raw, "claude-policy", "Policy file management is part of Olivares AI Engineer.")
+}
+
 // The Community build does not carry the SIEM forwarder either: its
 // namespace mounts no route in any edition, and its placeholder holds it for the route gate, so
 // every verb there answers 403 edition_required naming Business, never 404.

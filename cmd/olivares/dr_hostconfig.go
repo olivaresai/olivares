@@ -6,7 +6,9 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,8 +19,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/localinstall"
 	"github.com/olivaresai/olivares/core/dr"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // The service of a package install takes its configuration from the env file its unit
@@ -79,26 +83,102 @@ func useServerConfiguration(cmd *cobra.Command, dataDir string) error {
 	return nil
 }
 
+// useServerConfigurationToChange is useServerConfiguration for a command that changes the store or
+// its keys. Where the server's env file is there and not trusted, or this account cannot read it,
+// such a command does not know the store and the keys of the server: it would change the SQLite file
+// of the data directory, or sign with the wrong key. It is refused, unless its flags name the store.
+// So is `olivares admin address` with nothing to change, and any other command that opens the store
+// as a change does. A file that is not there says nothing about the server, and refuses nothing.
+func useServerConfigurationToChange(cmd *cobra.Command, dataDir string) error {
+	if path := installConfigFor(dataDir); path != "" && !cmd.Flags().Changed("engine") && !cmd.Flags().Changed("dsn") {
+		if _, err := readServerEnvFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fault, remedy := "cannot be read", "Let the account that runs this command read it (a package installs it as root:olivares, mode 0640)"
+			var untrusted untrustedEnvFile
+			if errors.As(err, &untrusted) {
+				fault, remedy = "is not trusted", "Make it a regular file that root owns and only root can write"
+			}
+			return exitcode.New(exitcode.Conflict, fmt.Errorf("the server's configuration %s %s: %w; nothing was changed. The file names the store and the keys the server runs with. "+
+				"%s, and run this command again; "+
+				"or name the store with --engine and --dsn, and set the OLIVARES_* variables the server runs with", path, fault, err, remedy))
+		}
+	}
+	return useServerConfiguration(cmd, dataDir)
+}
+
 // serverPostgresStore is the PostgreSQL store the service of the installation at dataDir
-// runs on: the --dsn its unit gives `olivares serve` (OLIVARES_EXTRA_ARGS
+// runs on: the flags its unit gives `olivares serve`, --dsn among them (OLIVARES_EXTRA_ARGS
 // in the env file the install manifest names, as `olivares setup` writes it for the
 // postgres-prod profile), with the file that says so. ok is false for an installation
 // whose service runs on SQLite, has no env file this account can trust, or names no
 // --dsn: a command then opens the store the data directory holds, as before.
-func serverPostgresStore(dataDir string) (config, dsn string, ok bool) {
+func serverPostgresStore(dataDir string) (config string, flags map[string]string, ok bool) {
 	config = installConfigFor(dataDir)
 	if config == "" {
-		return "", "", false
+		return "", nil, false
 	}
 	values, err := readServerEnvFile(config)
 	if err != nil {
-		return "", "", false
+		return "", nil, false
 	}
-	flags := serveFlagValues(values["OLIVARES_EXTRA_ARGS"])
+	flags = serveFlagValues(values["OLIVARES_EXTRA_ARGS"])
 	if flags["engine"] != "postgres" || flags["dsn"] == "" {
-		return "", "", false
+		return "", nil, false
 	}
-	return config, flags["dsn"], true
+	return config, flags, true
+}
+
+// serviceStore gives a command on a package install what the service runs with: its
+// configuration, which names the keys that sign the audit ledger and seal the stored secrets,
+// and, when the command names no store, the PostgreSQL store of the service with every role it is
+// opened with. The data directory of such a server can still hold the store and the key of its
+// first start: a change made there changes nothing, and an audit event signed with that key fails
+// verification. A store its flags name (addServiceStoreFlags) stays as named.
+func serviceStore(cmd *cobra.Command, cfg bootConfig) (bootConfig, error) {
+	cfg.storeEngineExplicit = cmd.Flags().Changed("engine")
+	// Empty for a command without the flag.
+	cfg.OwnerDSN, _ = cmd.Flags().GetString("owner-dsn")
+	cfg.AdminDSN, _ = cmd.Flags().GetString("admin-dsn")
+	dir, err := resolveExistingDataDir(cfg.DataDir)
+	if err != nil {
+		return cfg, err
+	}
+	use := useServerConfigurationToChange
+	if cfg.ReadOnly {
+		use = useServerConfiguration
+	}
+	if err := use(cmd, dir); err != nil {
+		return cfg, err
+	}
+	if cfg.DSN != "" || cfg.storeEngineExplicit && cfg.Engine != string(store.EnginePostgres) {
+		return cfg, nil
+	}
+	if config, flags, ok := serverPostgresStore(dir); ok {
+		cfg.Engine, cfg.DSN = string(store.EnginePostgres), flags["dsn"]
+		cfg.OwnerDSN, cfg.AdminDSN = cmp.Or(cfg.OwnerDSN, flags["owner-dsn"]), cmp.Or(cfg.AdminDSN, flags["admin-dsn"])
+		cfg.DirectDSN, cfg.PGPoolMode = flags["direct-dsn"], flags["pg-pool-mode"]
+		drNote(cmd, fmt.Sprintf("the service of this installation runs on PostgreSQL (%s): using that store", config))
+	}
+	return cfg, nil
+}
+
+// bootServiceStore boots cmd on its serviceStore.
+func bootServiceStore(cmd *cobra.Command, cfg bootConfig) (*engine, error) {
+	cfg, err := serviceStore(cmd, cfg)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Command, cfg.Version = cmd.CommandPath()+" …", version
+	return boot(cmd.Context(), cfg)
+}
+
+// requireStoreWriter refuses a command that changes the store while an engine serves it. On
+// PostgreSQL that engine holds the writer lease, so this boot is a standby and every write of it
+// would fail, some of them after a file has changed. SQLite cannot tell.
+func requireStoreWriter(eng *engine) error {
+	if eng.store.Leader().Active() {
+		return nil
+	}
+	return exitcode.New(exitcode.Conflict, errors.New("another node is serving this store. Stop every node and run this command again; nothing was changed"))
 }
 
 // serveFlagValues reads the long flags of a serve argument string, in the --name=value
@@ -124,6 +204,12 @@ func serveFlagValues(args string) map[string]string {
 	return out
 }
 
+// untrustedEnvFile is why readServerEnvFile does not use a file that is there: another account than
+// root could have written what it says.
+type untrustedEnvFile string
+
+func (why untrustedEnvFile) Error() string { return string(why) }
+
 // readServerEnvFile reads the OLIVARES_* assignments of a systemd EnvironmentFile.
 func readServerEnvFile(path string) (map[string]string, error) {
 	linfo, err := os.Lstat(path)
@@ -131,10 +217,10 @@ func readServerEnvFile(path string) (map[string]string, error) {
 		return nil, err
 	}
 	if linfo.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("it is a symbolic link")
+		return nil, untrustedEnvFile("it is a symbolic link")
 	}
 	if !linfo.Mode().IsRegular() {
-		return nil, fmt.Errorf("it is not a regular file")
+		return nil, untrustedEnvFile("it is not a regular file")
 	}
 	f, err := os.Open(path) //nolint:gosec // the path the root-owned install manifest names
 	if err != nil {
@@ -146,13 +232,13 @@ func readServerEnvFile(path string) (map[string]string, error) {
 		return nil, err
 	}
 	if !os.SameFile(linfo, info) || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("it changed while opening")
+		return nil, untrustedEnvFile("it changed while opening")
 	}
 	if uid, known := infoOwner(info); known && uid != 0 && uid != os.Geteuid() {
-		return nil, fmt.Errorf("it is owned by uid %d, not root", uid)
+		return nil, untrustedEnvFile(fmt.Sprintf("it is owned by uid %d, not root", uid))
 	}
 	if info.Mode().Perm()&0o022 != 0 {
-		return nil, fmt.Errorf("it is writable by group or others (mode %04o)", info.Mode().Perm())
+		return nil, untrustedEnvFile(fmt.Sprintf("it is writable by group or others (mode %04o)", info.Mode().Perm()))
 	}
 	values := map[string]string{}
 	scanner := bufio.NewScanner(f)

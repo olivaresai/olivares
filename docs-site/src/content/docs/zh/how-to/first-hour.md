@@ -10,7 +10,7 @@ description: >-
 
 ## 1. 安装并打开控制台
 
-请按照 [README 中的安装说明](https://github.com/olivaresai/olivares#install)操作。
+请按照 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose)操作。
 它会显式选择发布镜像，将宿主机上的项目挂载到 `/project`，并打印一个控制台地址和
 一个可替换的一次性设置令牌。如果你的 Docker 主机适用 AppArmor，请使用其中的说明。
 
@@ -51,7 +51,7 @@ Codex 的信用余额。信用余额与百分比限额是两回事：未知的�
 
 1. 打开 **会话**（`/sessions`），然后选择 **新建会话**。
 2. 选择一个就绪的工具。表单会显示一个文件夹并为你填好。若会话使用其自身的文件夹，
-   请保持不变；若要使用 README 安装所挂载的宿主机文件夹，请选择 **文件夹 → 其他文件夹…**，
+   请保持不变；若要使用 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) 安装所挂载的宿主机文件夹，请选择 **文件夹 → 其他文件夹…**，
    并输入 `/project`。
 3. 将 **第一条消息** 留空，然后按 **启动**。会话打开后，你可以在对话中输入消息。
    配置文件和主目录路径由引擎填写；首个会话无需预先登记它们。

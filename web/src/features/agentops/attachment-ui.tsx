@@ -26,13 +26,21 @@ import './i18n'
  * platform's own; the button only opens it. */
 export function AttachButton({
   disabled,
+  documentUnavailableReason,
   onFiles,
 }: {
   disabled?: boolean
+  documentUnavailableReason?: string
   onFiles: (files: File[]) => void
 }) {
   const { t } = useTranslation('agentops')
   const input = useRef<HTMLInputElement>(null)
+  const label = documentUnavailableReason
+    ? t('attach.addImagesOnly')
+    : t('attach.add')
+  const title = documentUnavailableReason
+    ? `${label} — ${documentUnavailableReason}`
+    : label
   return (
     <>
       <input
@@ -55,8 +63,8 @@ export function AttachButton({
         variant="ghost"
         size="sm"
         disabled={disabled}
-        aria-label={t('attach.add')}
-        title={t('attach.add')}
+        aria-label={label}
+        title={title}
         data-testid="attach-button"
         onClick={() => input.current?.click()}
       >

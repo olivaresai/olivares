@@ -384,10 +384,10 @@ func TestRefresherKeepsTheLicenseOnEveryAnswerButAFinalRefusal(t *testing.T) {
 	}
 }
 
-// A renewal at a start that changes nothing the root switcher acts on (the same edition, a license
-// valid before and after, a channel credential that runs past the next renewal) rings nothing; the
-// next due renewal, whose credential would end before the one after, rings it.
-func TestARenewalThatChangesNothingRingsNothing(t *testing.T) {
+// Every renewal stores the package credential it brings and rings license.changed, at a start too, while the one
+// before it is still good: the root switch then writes it into the package manager's file, and tries a package
+// switch that did not complete again.
+func TestEveryRenewalStoresItsPackageCredentialAndRings(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -412,18 +412,19 @@ func TestARenewalThatChangesNothingRingsNothing(t *testing.T) {
 		Now:          func() time.Time { return now },
 		OnTouchEvent: func(string) error { touches++; return nil },
 	}
-	if res, _ := r.RefreshOnce(context.Background(), true, 0); res.Outcome != RefreshOutcomeRenewed || touches != 0 {
-		t.Fatalf("start pass: %+v touches=%d; want renewed without a ring", res, touches)
+	if res, _ := r.RefreshOnce(context.Background(), true, 0); res.Outcome != RefreshOutcomeRenewed || touches != 1 {
+		t.Fatalf("start pass: %+v touches=%d; want renewed with one ring", res, touches)
 	}
-	if got, _, _ := ReadChannelCredential(dir); got != tok {
-		t.Fatal("the channel credential that runs past the next renewal was replaced")
+	first, _, _ := ReadChannelCredential(dir)
+	if first == tok {
+		t.Fatal("the renewal at a start did not store its package credential")
 	}
 	now = now.Add(14 * time.Hour)
-	if res, _ := r.RefreshOnce(context.Background(), false, 0); res.Outcome != RefreshOutcomeRenewed || touches != 1 {
-		t.Fatalf("due renewal: %+v touches=%d; want renewed with one ring", res, touches)
+	if res, _ := r.RefreshOnce(context.Background(), false, 0); res.Outcome != RefreshOutcomeRenewed || touches != 2 {
+		t.Fatalf("due renewal: %+v touches=%d; want renewed with one more ring", res, touches)
 	}
-	if got, _, _ := ReadChannelCredential(dir); got == tok {
-		t.Fatal("the channel credential that ends before the next renewal was kept")
+	if got, _, _ := ReadChannelCredential(dir); got == first {
+		t.Fatal("the due renewal did not store its package credential")
 	}
 }
 

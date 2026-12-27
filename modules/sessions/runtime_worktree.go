@@ -243,13 +243,14 @@ func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cm
 		"-c", "commit.gpgsign=false",
 		"-c", "tag.gpgsign=false",
 	}, args...)
-	// The engine's git is the guard too (an internal design note (not shipped)): this binary, which runs the real
-	// git only in a repository whose configuration runs nothing, and refuses any other whole.
+	// The engine's git is the guard too (an internal design note (not shipped)): this very binary (confine.SelfImage),
+	// never a file put at its path since, which runs the real git only in a repository whose
+	// configuration runs nothing, and refuses any other whole.
 	// A checkpoint's git (a domain of its own) works on the engine's own Git directory, whose
 	// configuration no session writes: it is the real git, in its domain.
 	program, guarded := git, false
 	if domain, _ := ctx.Value(gitDomainKey{}).(string); domain == "" {
-		if program, err = os.Executable(); err != nil {
+		if program, err = confine.SelfImage(); err != nil {
 			return nil, nil, &runErr{http.StatusServiceUnavailable, "the engine cannot find its own program to guard git with"}
 		}
 		guarded = true
@@ -266,6 +267,9 @@ func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cm
 		// #nosec G204 -- Fixed git subcommands and validated refs/paths, without a shell; hooks, fsmonitor and transports are disabled above.
 		cmd = exec.CommandContext(ctx, program, args...)
 		cmd.Dir = dir
+		if err := confineUnheldGit(ctx, cmd, home != "", git); err != nil {
+			return nil, nil, err
+		}
 	}
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "LANG=C", "LC_ALL=C",
@@ -286,9 +290,42 @@ func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cm
 type gitDomainKey struct{}
 
 // withGitDomain makes every git started under ctx enter domain on the Olivares Server (startGit): a session's
-// checkpoint git runs in confine.CheckpointGitDomain, never in the engine's command domain.
-func withGitDomain(ctx context.Context, domain string) context.Context {
-	return context.WithValue(ctx, gitDomainKey{}, domain)
+// checkpoint git runs in confine.CheckpointGitDomain, never in the engine's command domain. own are the engine's
+// directories that git works in, the only ones confineUnheldGit lets it write or read.
+func withGitDomain(ctx context.Context, domain string, own ...string) context.Context {
+	return context.WithValue(context.WithValue(ctx, gitDomainKey{}, domain), gitOwnKey{}, own)
+}
+
+// gitOwnKey marks the directories of a git that has a domain of its own (withGitDomain).
+type gitOwnKey struct{}
+
+// confineUnheldGit confines cmd, a git that runs in no held folder (folderGit), before it starts. It
+// writes the directory it runs in, or its own directories where ctx names them, and nothing else. In a
+// session's worktree the engine asks and never writes: git reads the worktree and the Git directories of its
+// repository. network is for the one git here that fetches (prepareRepositorySource), and realGit is the git
+// the guard starts. A git with a SELinux domain of its own is confined by that domain where it is enforced,
+// which lets it enter by git's own program and not by the engine's.
+func confineUnheldGit(ctx context.Context, cmd *exec.Cmd, network bool, realGit string) error {
+	if domain, _ := ctx.Value(gitDomainKey{}).(string); domain != "" && confine.SELinuxEnforcingConfined() {
+		return nil
+	}
+	policy := confine.Policy{ReadWrite: []string{cmd.Dir}}
+	if own, _ := ctx.Value(gitOwnKey{}).([]string); len(own) > 0 {
+		policy.ReadWrite = own
+	} else if linked := linkedGitDirs(cmd.Dir); len(linked) > 0 {
+		policy = confine.Policy{ReadOnly: append(linked, cmd.Dir)}
+	}
+	return confine.EngineCommand(cmd, policy, network, realGit)
+}
+
+// linkedGitDirs are the Git directories of dir's repository where dir is a linked worktree, whose entry in
+// that repository links back to it (gitlayout.Read); none otherwise.
+func linkedGitDirs(dir string) []string {
+	layout, ok := gitlayout.Read(dir)
+	if !ok || !layout.Linked() {
+		return nil
+	}
+	return []string{layout.GitDir, layout.CommonDir}
 }
 
 // startGit starts the engine's git, in the domain ctx names for it (withGitDomain), else as cmd.Start. A variable only
@@ -373,6 +410,10 @@ func worktreeWorkspaceProblem(ws *resolvedWorkspace, isolation Isolation) string
 		return "a new worktree needs a workspace: choose a registered workspace that is a git repository"
 	case isolation != IsolationNative:
 		return "a new worktree is available for native sessions only (isolation=native)"
+	case ws.underHold:
+		return "a folder under a legal hold cannot take a new worktree, or continue in one, until the hold is released"
+	case len(ws.gitUnderHold) > 0:
+		return "a folder whose Git repository is under a legal hold cannot take a new worktree, or continue in one, until the hold is released"
 	case ws.mountMode == mountRO:
 		return "a read-only workspace cannot take a new worktree"
 	case ws.mountMode == mountNoDelete:
@@ -708,10 +749,22 @@ func (m *Module) releaseRunWorktree(ctx context.Context, tenant model.TenantID, 
 		return unreachable("the recorded directory is not the one this node would make")
 	}
 	ws, err := m.resolveLaunchWorkspace(ctx, tenant, rec.String(colWorkspaceRef))
-	if err != nil || ws == nil {
+	if err != nil {
+		if isLegalHoldErr(err) || isLegalHoldUnavailableErr(err) {
+			return "", err
+		}
+		return unreachable("its workspace is not available")
+	}
+	if ws == nil {
 		return unreachable("its workspace is not available")
 	}
 	defer ws.close()
+	if ws.underHold {
+		return "", &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; its worktree cannot be removed until the hold is released"}, "legal_hold"}
+	}
+	if len(ws.gitUnderHold) > 0 {
+		return "", heldGitErr("its worktree cannot be removed until the hold is released")
+	}
 	repo := ws.rootReal
 	// Every git on the repository below runs in the folder that was judged (ws holds it).
 	git, err := ws.heldGit(true, root)

@@ -12,7 +12,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +27,9 @@ import (
 // (systemd-resolved's 127.0.0.53, a local dnsmasq or unbound) is, inside the session's namespace,
 // the session's own loopback, where nothing answers: the namespace helper answers there instead,
 // relaying each query to the stack's DNS address, which the stack forwards to the host's resolver.
-// A resolver on the network is reached over the route as it is.
+// A resolver on the network is reached over the route as it is. One that is a cloud's metadata
+// service too (Azure's 168.63.129.16, Google Cloud's and Oracle Cloud's 169.254.169.254) is refused
+// but for DNS: its port 53 stays routed (allowSessionNetwork).
 
 // resolvConf is the file the session's resolver reads; a variable for tests.
 var resolvConf = "/etc/resolv.conf"
@@ -33,21 +37,44 @@ var resolvConf = "/etc/resolv.conf"
 // loopbackNameservers are the nameservers of resolv.conf on a loopback address, each with DNS's
 // port 53.
 func loopbackNameservers(path string) []string {
+	var out []string
+	for _, ip := range nameservers(path) {
+		if ip.IsLoopback() {
+			out = append(out, net.JoinHostPort(ip.String(), "53"))
+		}
+	}
+	return out
+}
+
+// metadataNameservers are the nameservers of resolv.conf that are a cloud metadata service too,
+// each once.
+func metadataNameservers(path string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, ip := range nameservers(path) {
+		if p := netip.PrefixFrom(ip, ip.BitLen()); slices.Contains(metadataAddrs, ip) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// nameservers are the addresses resolv.conf names. A scoped one (fe80::1%eth0) is left out: it is
+// never loopback nor a metadata service.
+func nameservers(path string) []netip.Addr {
 	f, err := os.Open(path) // #nosec G304 -- the system resolver configuration
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	var out []string
+	var out []netip.Addr
 	s := bufio.NewScanner(io.LimitReader(f, 1<<20))
 	for s.Scan() {
 		fields := strings.Fields(s.Text())
 		if len(fields) < 2 || fields[0] != "nameserver" {
 			continue
 		}
-		// A scoped address (fe80::1%eth0) is never loopback.
-		if ip := net.ParseIP(fields[1]); ip != nil && ip.IsLoopback() {
-			out = append(out, net.JoinHostPort(ip.String(), "53"))
+		if ip, err := netip.ParseAddr(fields[1]); err == nil && ip.Zone() == "" {
+			out = append(out, ip.Unmap())
 		}
 	}
 	return out

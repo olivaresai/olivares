@@ -51,8 +51,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 Выполняйте команду в POSIX-совместимой оболочке (`bash`, `sh` или `zsh`, но не `fish`).
 
-Для других систем следуйте разделу Install в
-[README](https://github.com/olivaresai/olivares#install). Новая установка `.deb` или `.rpm` на работающем systemd-хосте сама запускает службу и печатает адрес для открытия, SHA-256 удостоверяющего центра сервера и команду ниже; остальные пакеты ничего не запускают и печатают команду запуска. Служба слушает все интерфейсы: порт 8443 для консоли и API и порт 8444 для gRPC-слушателя, которым пользуются сборщики. Браузерам нужен только 8443.
+Для других систем смотрите [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md). Новая установка `.deb` или `.rpm` на работающем systemd-хосте сама запускает службу и печатает адрес для открытия, SHA-256 удостоверяющего центра сервера и команду ниже; остальные пакеты ничего не запускают и печатают команду запуска. Служба слушает все интерфейсы: порт 8443 для консоли и API и порт 8444 для gRPC-слушателя, которым пользуются сборщики. Браузерам нужен только 8443.
 
 На хосте с пакетом убедитесь, что служба работает (`systemctl status olivares`; если пакет её не запустил, `sudo systemctl enable --now olivares`), и выпустите одноразовый токен настройки от имени root на своём терминале (журнал, который могут читать не только root, его никогда не показывает):
 
@@ -60,7 +59,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-Для контейнера из README прочитайте ту же панель командой
+Для контейнера из [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) прочитайте ту же панель командой
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`.
 
 Панель показывает адрес консоли, одноразовый токен настройки и отпечатки SHA-256

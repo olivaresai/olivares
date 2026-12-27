@@ -75,7 +75,11 @@ export function MemberPasswordResetDialog({
       })
     },
     onError: (err) => {
-      const key = err instanceof ApiError ? REFUSALS[err.code ?? ''] : undefined
+      if (!(err instanceof ApiError)) return false
+      const key =
+        err.detailString('remedy_key') === 'role_ceiling_directory'
+          ? 'errors:roleCeiling.directory'
+          : REFUSALS[err.code ?? '']
       if (!key) return false
       setRefused(t(key))
       return true

@@ -6,6 +6,7 @@ package governance
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -114,6 +115,9 @@ const (
 // connectors and hands them to the module via UseRosterProviders; the module
 // never holds a Store or a connector registry of its own.
 type RosterBinding struct {
+	// Name and Kind are those of the source's entry in the configuration: what an answer or
+	// a log line about the source calls it.
+	Name, Kind string
 	// Provider is the identity source to snapshot.
 	Provider identitysource.GraphProvider
 	// TenantRef is the business tenant the provider's roster belongs to.
@@ -213,25 +217,6 @@ func WithAgentAutonomySource(s AgentAutonomySource) Option {
 	}
 }
 
-// WithApprovalEscalationRouting configures deterministic multi-stage fallback
-// approver routing for approval sweeps (both HTTP POST /approvals/sweep and the
-// periodic background sweep). A nil Evaluator leaves single-shot escalate_at
-// behavior unchanged.
-func WithApprovalEscalationRouting(opts ApprovalEscalationSweepOptions) Option {
-	return func(m *Module) {
-		m.escalationRouting = opts
-	}
-}
-
-// ApprovalEscalationRouting returns the module's configured approval escalation
-// routing options.
-func (m *Module) ApprovalEscalationRouting() ApprovalEscalationSweepOptions {
-	if m == nil {
-		return ApprovalEscalationSweepOptions{}
-	}
-	return m.escalationRouting
-}
-
 // Module is module VI — identity, permissions and governance. See doc.go for the
 // five subsystems and the honest composition-root caveat.
 type Module struct {
@@ -245,6 +230,8 @@ type Module struct {
 	data             api.ModuleData
 	host             sdk.Host
 	clock            model.Clock
+	// reactionWaits are the pauses of storeReaction (defaultReactionWaits outside the tests).
+	reactionWaits []time.Duration
 	// offlineStaleness is the deployment-wide offline-trust bound, wired
 	// into the scoped-grant engine at construction. Zero ⇒ no bound (connected default).
 	offlineStaleness time.Duration
@@ -268,13 +255,21 @@ type Module struct {
 
 	// folderGrantCheck answers whether a folder may be granted (UseFolderGrantCheck).
 	folderGrantCheck FolderGrantCheck
+	// sessionFolders answers whose folder a session works in (UseSessionFolders).
+	sessionFolders SessionFolders
 
 	mu        sync.Mutex
-	cancel    func() // bus unsubscribe (the lifecycle finding-driven trigger)
+	cancel    func(context.Context) // ends the reactions to findings and what they still publish
 	providers []RosterBinding
 	// NHI lifecycle: the governed HITL gate (deny-closed default) and the
 	// per-(tenant,source) write-capable actuators the composition root wires.
 	lifecycleGate LifecycleGate
+	// otherApprovers counts the people who may decide an approval besides one
+	// (UseOtherApprovers).
+	otherApprovers func(ctx context.Context, tenant model.TenantID, person model.ID) (int64, error)
+	// assignmentApprovers counts the people who may approve an assignment of a provider or a
+	// tool (UseAssignmentApprovers).
+	assignmentApprovers func(context.Context, model.TenantID) (int64, error)
 	// businessApprovals is the license gate for approval policies beyond the Community line.
 	businessApprovals func() error
 	// scopedStops is the license gate for a stop scoped to a person, a group, a provider or a
@@ -292,6 +287,9 @@ type Module struct {
 	sessionSecretAddress  func(ctx context.Context, address string) string
 	sessionSecretStored   func(ctx context.Context, tenant model.TenantID, secret string) (bool, error)
 	sessionSecretRevoked  func(ctx context.Context, tenant model.TenantID, secret string)
+	// folderRightsChanged runs after a grant, a policy or an inheritance filter changed and
+	// the live engine reads it (UseFolderRightsChanged); nil runs nothing.
+	folderRightsChanged func(ctx context.Context, tenant model.TenantID)
 	// sessionSecretGroup says whether a group id names a directory group of the tenant;
 	// nil refuses every grant to a group (session_secrets.go).
 	sessionSecretGroup func(ctx context.Context, tenant model.TenantID, group model.ID) (bool, error)
@@ -329,14 +327,11 @@ type Module struct {
 	// changeRecordOutages tracks a tenant destination that is down and when it may be
 	// read again (approval_changerecord.go). Cleared by the first answer.
 	changeRecordOutages sync.Map // changeRecordEndpoint -> changeRecordOutage
-	// escalationRouting holds optional multi-stage approval escalation routing
-	// configured at construction (WithApprovalEscalationRouting).
-	escalationRouting ApprovalEscalationSweepOptions
+	// fallback is what the Business build asks of a fallback group (approval_fallback.go);
+	// empty in Community.
+	fallback approvalFallback //nolint:unused // used by modules/governance/approval_fallback.go (//go:build enterprise)
 	// sweepLocks serializes concurrent in-process approval sweeps per tenant.
 	sweepLocks sync.Map // model.TenantID -> *sync.Mutex
-	// escalationBlocked deduplicates identical fail-closed escalation block audit
-	// records across periodic sweep ticks.
-	escalationBlocked sync.Map // escalationBlockKey -> struct{}
 }
 
 // Compile-time proof the module satisfies the SDK lifecycle, the engine-side
@@ -351,7 +346,7 @@ var (
 // data-less) ABAC evaluator; the engine wires the data handle via UseData before
 // Start, which the evaluator shares.
 func New(opts ...Option) *Module {
-	m := &Module{clock: model.SystemClock{}}
+	m := &Module{clock: model.SystemClock{}, reactionWaits: defaultReactionWaits}
 	m.eval = &evaluator{}
 	m.grants = &scopedEngine{}
 	for _, o := range opts {
@@ -394,10 +389,11 @@ func (m *Module) Descriptor() sdk.Descriptor {
 // a tenant's policies through this handle on a cache miss.
 func (m *Module) UseData(d api.ModuleData) {
 	m.data = d
-	m.eval.data = d
-	// The scoped-grant engine resolves each request's lineage through this same
-	// least-privilege, tenant-scoped handle (read-only View on the authorization path).
-	m.grants.resolver = &scopeResolver{data: engineAuthorityView{d}}
+	// What decides a request, the deny rules and the place of its resource in the scope tree,
+	// is read through this same tenant-scoped handle: read-only, and with the engine's authority.
+	decides := engineAuthorityView{d}
+	m.eval.data = decides
+	m.grants.resolver = &scopeResolver{data: decides}
 }
 
 // SecretRequestCapture seals a single-line secret submitted on a session.request_secret
@@ -480,21 +476,23 @@ func (m *Module) auditDecision(req auth.Request, dec auth.Decision) {
 // the NHI lifecycle reacts to external identity-revocation signals (CAEP via
 // the ssf connector) and the guardian loop evaluates its containment rules —
 // the event-driven halves of lifecycle and guardian, beside the explicit sweeps.
-// It must not block; both handlers are fast and idempotent.
+// Both handlers are idempotent, and fast unless one cannot be stored (storeReaction).
 func (m *Module) Init(_ context.Context, host sdk.Host) error {
+	reactions := newReactionHost(host)
 	m.log = host.Logger()
-	m.host = host
+	m.host = reactions
 	m.grants.log = m.log // scoped grants/forbids and per-rule eval errors hit the audit log
-	cancel, err := host.Subscribe([]event.Type{event.TypeFindingReported}, func(ctx context.Context, e event.Event) error {
-		m.onLifecycleSignal(ctx, e)
-		m.onGuardianFinding(ctx, e)
-		return nil
+	unsubscribe, err := reactions.Subscribe([]event.Type{event.TypeFindingReported}, func(ctx context.Context, e event.Event) error {
+		return errors.Join(m.onLifecycleSignal(ctx, e), m.onGuardianFinding(ctx, e))
 	})
 	if err != nil {
 		return err
 	}
 	m.mu.Lock()
-	m.cancel = cancel
+	m.cancel = func(ctx context.Context) {
+		unsubscribe()
+		reactions.finish(ctx)
+	}
 	m.mu.Unlock()
 	return nil
 }
@@ -509,14 +507,15 @@ func (m *Module) Start(context.Context) error {
 	return nil
 }
 
-// Stop is idempotent (no background work, no live subscription in v1).
-func (m *Module) Stop(context.Context) error {
+// Stop ends the reactions to findings and waits, at most until ctx ends, for what they still
+// publish. It is idempotent.
+func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil
 	m.mu.Unlock()
 	if cancel != nil {
-		cancel()
+		cancel(ctx)
 	}
 	return nil
 }
@@ -659,6 +658,7 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("POST", "/nhi/{ref}/offboard", permNHIAdmin, m.handleOffboardNHI)
 	reg.Handle("POST", "/nhi/{ref}/offboard/finalize", permNHIAdmin, m.handleFinalizeNHI)
 	reg.Handle("POST", "/nhi/{ref}/restore", permNHIAdmin, m.handleRestoreNHI)
+	reg.Handle("POST", "/nhi/{ref}/quarantine/lift", permNHIAdmin, m.handleLiftNHIQuarantine)
 	reg.Handle("POST", "/nhi/sweep", permNHIAdmin, m.handleNHISweep)
 
 	// Agent identity: first-class specialization of NHI lifecycle with
@@ -699,12 +699,12 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/rbac/roles", permRBACRead, m.handleListCustomRoles)
 	reg.Handle("POST", "/rbac/roles", permRBACAdmin, m.gateMemberBase(m.handleCreateCustomRole))
 	reg.Handle("GET", "/rbac/roles/{name}", permRBACRead, m.handleGetCustomRole)
-	reg.Handle("PUT", "/rbac/roles/{name}", permRBACAdmin, m.gateMemberBase(m.handleUpdateCustomRole))
+	reg.Handle("PUT", "/rbac/roles/{name}", permRBACAdmin, m.gateMemberBase(afterStepUp(m.handleUpdateCustomRole)))
 	reg.Handle("DELETE", "/rbac/roles/{name}", permRBACAdmin, m.handleDeleteCustomRole)
 	reg.Handle("GET", "/rbac/permission-groups", permRBACRead, m.handleListPermGroups)
 	reg.Handle("POST", "/rbac/permission-groups", permRBACAdmin, m.handleCreatePermGroup)
 	reg.Handle("GET", "/rbac/permission-groups/{name}", permRBACRead, m.handleGetPermGroup)
-	reg.Handle("PUT", "/rbac/permission-groups/{name}", permRBACAdmin, m.handleUpdatePermGroup)
+	reg.Handle("PUT", "/rbac/permission-groups/{name}", permRBACAdmin, afterStepUp(m.handleUpdatePermGroup))
 	reg.Handle("DELETE", "/rbac/permission-groups/{name}", permRBACAdmin, m.handleDeletePermGroup)
 	m.registerCreateScopedGrant(reg)
 	reg.Handle("GET", "/rbac/grants/{id}", permRBACRead, m.handleGetScopedGrant)

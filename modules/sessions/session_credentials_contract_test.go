@@ -234,9 +234,12 @@ func TestCredentials_ABrokersRunFileIsGrantedWhereverTheDataDirectoryLives(t *te
 		"a data directory reached through a link keeps its other files protected":              {layout: viaLink, vault: true},
 		"a data directory inside another protected folder":                                     {layout: insideProtected},
 		"a data directory inside another protected folder keeps its other files protected":     {layout: insideProtected, vault: true},
-		"a data directory given with surrounding spaces": {layout: func(t *testing.T) ([]string, string, string) {
-			dataDir := t.TempDir()
-			return []string{dataDir}, " " + dataDir + " ", dataDir
+		"a data directory whose name ends in a space": {layout: func(t *testing.T) ([]string, string, string) {
+			dataDir := filepath.Join(t.TempDir(), "data ")
+			if err := os.MkdirAll(dataDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return []string{dataDir}, dataDir, dataDir
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -333,6 +336,7 @@ func TestCredentials_ABrokerContractBreachIsDeclinedNotRetried(t *testing.T) {
 		"no release":                func(b *fakeCredentialBroker) { b.noRelease = true },
 		"a variable it may not set": func(b *fakeCredentialBroker) { b.env = []EnvVar{{Name: "PATH", Value: "/x"}} },
 		"a relative file to read":   func(b *fakeCredentialBroker) { b.read = []string{"relative/ssh_config"} },
+		"helpers on this server":    func(b *fakeCredentialBroker) { b.bind = func(int) {} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

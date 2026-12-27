@@ -204,6 +204,7 @@ func reviewLines(a cliApproval, now time.Time) []string {
 	row("Risk", a.RiskTier)
 	row("Votes", fmt.Sprintf("%d of %d needed", a.ApproveCount, a.RequiredApprovals))
 	row("Expires", expiresIn(a.ExpiresAt, now))
+	row("Asked too", a.EscalatedTo)
 	// The request's own words are the last rows, in the column of the others, so
 	// a request cut by a short terminal loses its end and not its start.
 	for i, line := range strings.Split(termSafe(a.Reason), "\n") {

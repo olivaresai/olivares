@@ -122,12 +122,14 @@ func TestCommunityRouteSurfaces(t *testing.T) {
 		"reporting GET /reports":              "edition-refusal",
 		"posture GET /export":                 "edition-refusal",
 
-		// Fleet-wide managed settings are Business; validate stays.
+		// Fleet-wide managed settings are Business; the files of this server are not the fleet's.
 		"claude-policy POST /{surface}/publish":     "edition-refusal",
 		"claude-policy GET /{surface}/artifact":     "edition-refusal",
 		"claude-policy GET /{surface}/artifact/own": "edition-refusal",
 		"claude-policy GET /inventory":              "edition-refusal",
 		"claude-policy POST /{surface}/validate":    "console",
+		"claude-policy POST /{surface}/apply":       "console",
+		"claude-policy GET /{surface}/versions":     "console",
 	} {
 		if withheld[strings.SplitN(route, " ", 2)[0]] {
 			if _, ok := got[route]; ok {

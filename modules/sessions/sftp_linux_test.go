@@ -563,6 +563,44 @@ func TestSFTPOpensInThePersonalFolder(t *testing.T) {
 	}
 }
 
+// sftpWithoutItsProgram gives m the SFTP listener and its host key, without the sftp-server
+// child: for a test whose subject is the rights check, which needs neither the program nor
+// Landlock.
+func sftpWithoutItsProgram(t *testing.T, m *Module) *sftpService {
+	t.Helper()
+	signer, err := loadOrCreateHostKey(filepath.Join(t.TempDir(), "host-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &sftpService{m: m, signer: signer, ln: ln, creds: map[string]*sftpCredential{}, open: map[*sftpSession]struct{}{}}
+	m.sftp.Store(svc)
+	return svc
+}
+
+// sftpCredentialOf connects as the person of token to the folder ref and returns what the
+// issued key opens.
+func sftpCredentialOf(t *testing.T, h *harness, svc *sftpService, token string, tenant model.TenantID, ref string) *sftpCredential {
+	t.Helper()
+	got := h.do("POST", "/v1/m/sessions/workspaces/"+ref+"/sftp", token, tenantHdr(tenant))
+	private, _ := got.body["private_key"].(string)
+	if got.code != http.StatusCreated {
+		t.Fatalf("connect = %d %s", got.code, got.raw)
+	}
+	key, err := ssh.ParsePrivateKey([]byte(private))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := svc.credential(key.PublicKey())
+	if cred == nil {
+		t.Fatal("the issued key opens no credential")
+	}
+	return cred
+}
+
 // The rights a credential is asked again at every sign-in, session start and recheck are the
 // person's current ones, not the ones read when Connect issued it: once the person signs out,
 // is disabled or leaves the organization, neither an unused credential nor an open session opens
@@ -575,18 +613,7 @@ func TestSFTPRightsReadThePersonAgain(t *testing.T) {
 	}
 	WithConfinement([]string{t.TempDir()}, false)(f.m)
 	f.m.CommunicationAuthority = NewCommunicationRequestAuthority(f.authr, f.authz)
-	// The listener and its host key, without the sftp-server child: the rights check is the
-	// subject here, and it needs neither the program nor Landlock.
-	signer, err := loadOrCreateHostKey(filepath.Join(t.TempDir(), "host-key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := &sftpService{m: f.m, signer: signer, ln: ln, creds: map[string]*sftpCredential{}, open: map[*sftpSession]struct{}{}}
-	f.m.sftp.Store(svc)
+	svc := sftpWithoutItsProgram(t, f.m)
 	admin := f.adminLogin()
 	tenant := f.createOrg(admin, "sftp-current-person")
 	ctx := context.Background()
@@ -648,19 +675,7 @@ func TestSFTPRightsReadThePersonAgain(t *testing.T) {
 				t.Fatalf("list folders: %d %s; want the person's own folder", listed.code, listed.raw)
 			}
 			ref := items[0].(map[string]any)["workspace_ref"].(string)
-			got := f.do("POST", "/v1/m/sessions/workspaces/"+ref+"/sftp", token, tenantHdr(tenant))
-			private, _ := got.body["private_key"].(string)
-			if got.code != http.StatusCreated {
-				t.Fatalf("connect = %d %s", got.code, got.raw)
-			}
-			key, err := ssh.ParsePrivateKey([]byte(private))
-			if err != nil {
-				t.Fatal(err)
-			}
-			cred := svc.credential(key.PublicKey())
-			if cred == nil {
-				t.Fatal("the issued key opens no credential")
-			}
+			cred := sftpCredentialOf(t, f.harness, svc, token, tenant, ref)
 			if err := f.m.sftpRights(cred); err != nil {
 				t.Fatalf("before the change the person's credential is refused: %v", err)
 			}

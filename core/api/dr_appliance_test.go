@@ -447,12 +447,13 @@ func TestDRFirstPeriodicTickAfterFreshSeedDoesNotRunImmediateBackup(t *testing.T
 			t.Fatalf("Sunday 02:31:00 UTC tick = ran:%v err:%v, want false, nil", ran, err)
 		}
 		// Jumping directly to Monday 02:00:00 UTC spans Sunday 03:00 UTC, so backup runs
-		// and verification also triggers on the bundle (which lacks an audit key in openDRStore).
+		// and verification also triggers on the bundle. It uses this server's audit key and reads
+		// the ledger, whose entries openDRStore leaves unsigned.
 		monday02 := time.Date(2026, 10, 26, 2, 0, 0, 0, time.UTC)
 		bclk.advance(monday02.Sub(bclk.Now().Time().UTC()))
 		ran, err = bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
-		if !ran || err == nil || !strings.Contains(err.Error(), "no audit-role signing key") {
-			t.Fatalf("Monday 02:00:00 UTC tick = ran:%v err:%v, want backup ran=true with verify audit-key error", ran, err)
+		if !ran || err == nil || !strings.Contains(err.Error(), "event-sig-missing") {
+			t.Fatalf("Monday 02:00:00 UTC tick = ran:%v err:%v, want backup ran=true with its verification refusing the unsigned entries", ran, err)
 		}
 		if bundles, err := filepath.Glob(filepath.Join(bdir, "backups", "*.drbundle")); err != nil || len(bundles) != 1 {
 			t.Fatalf("Monday 02:00:00 UTC bundles = %v, %v; want 1", bundles, err)

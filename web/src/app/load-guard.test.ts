@@ -35,6 +35,10 @@ const guard =
   )?.[1]
 
 const reload = vi.fn()
+/** The running console asks the server before it reloads: it answers unless a case says not. */
+const ask = vi.fn()
+const reloaded = () => vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+const line = () => document.querySelector('[data-load-guard-line]')
 const realLocation = window.location
 
 function failedScript(type = 'module') {
@@ -61,6 +65,8 @@ afterAll(() => {
 })
 beforeEach(() => {
   reload.mockClear()
+  ask.mockReset().mockResolvedValue({ ok: true })
+  vi.stubGlobal('fetch', ask)
   sessionStorage.clear()
   localStorage.clear()
   document.body.innerHTML = '<div id="root"></div>'
@@ -71,45 +77,72 @@ describe('the console load guard (index.html)', () => {
     expect(guard).toBeTruthy()
   })
 
-  it('a module chunk that fails to load: one plain line, and one reload', () => {
+  it('a module chunk that fails to load: one plain line, and one reload', async () => {
     failedScript()
-    expect(reload).toHaveBeenCalledTimes(1)
-    const line = document.querySelector('[data-load-guard-line]')
-    expect(line).toHaveTextContent('Reloading the console…')
-    expect(line).toHaveAttribute('role', 'status')
+    await reloaded()
+    expect(ask).toHaveBeenCalledWith('/readyz', { cache: 'no-store' })
+    expect(line()).toHaveTextContent('Reloading the console…')
+    expect(line()).toHaveAttribute('role', 'status')
   })
 
-  it('never loops: a second failure within two minutes does not reload again', () => {
+  it('never loops: a second failure within two minutes does not reload again', async () => {
     failedScript()
     failedScript()
+    await reloaded()
+    failedScript()
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('a lazy chunk that fails (vite:preloadError) reloads once, and its throw is held', () => {
+  it('a lazy chunk that fails (vite:preloadError) reloads once, its throw left to its caller', async () => {
     const event = new Event('vite:preloadError', { cancelable: true })
     window.dispatchEvent(event)
-    expect(reload).toHaveBeenCalledTimes(1)
-    expect(event.defaultPrevented).toBe(true)
+    expect(event.defaultPrevented).toBe(false)
+    await reloaded()
   })
+
+  // A person typing in the Files editor lost the text: the engine stopped, a card's chunk
+  // failed, and the reload replaced the console with the browser's own error page.
+  it.each([
+    ['does not answer', () => ask.mockRejectedValue(new TypeError('refused'))],
+    ['is not ready', () => ask.mockResolvedValue({ ok: false })],
+  ])(
+    'while the server %s, the running console stays as it is',
+    async (_, down) => {
+      down()
+      window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }))
+      await vi.waitFor(() =>
+        expect(sessionStorage.getItem(RELOAD_NOTICE_KEY)).toBeNull(),
+      )
+      expect(ask).toHaveBeenCalledTimes(1)
+      expect(reload).not.toHaveBeenCalled()
+      expect(line()).toBeNull()
+      // Back up, the one reload is still there for the next failure.
+      ask.mockResolvedValue({ ok: true })
+      failedScript()
+      await reloaded()
+    },
+  )
 
   // the regression: the upgrade hand-off — the old tab's lazy chunk is gone after the
   // engine swapped builds; the reload lands the new build, and the next document
   // says so once ("Updated, reloaded", app/reload-notice.tsx) where the guard
   // flags it. The key name MUST stay identical to RELOAD_NOTICE_KEY there: this
   // script runs before any bundle, so the agreement is by name, not import.
-  it('flags the one-time notice for the next document when a lazy chunk reloads', () => {
+  it('flags the one-time notice for the next document when a lazy chunk reloads', async () => {
     window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }))
-    expect(reload).toHaveBeenCalledTimes(1)
+    await reloaded()
     expect(sessionStorage.getItem(RELOAD_NOTICE_KEY)).toBe('1')
   })
 
-  it('keeps the notice when modulepreload fails before Vite reports the lazy import', () => {
+  it('keeps the notice when modulepreload fails before Vite reports the lazy import', async () => {
     const link = document.createElement('link')
     link.rel = 'modulepreload'
     document.head.appendChild(link)
     link.dispatchEvent(new Event('error'))
     link.remove()
-    expect(reload).toHaveBeenCalledTimes(1)
+    await reloaded()
     expect(sessionStorage.getItem(RELOAD_NOTICE_KEY)).toBe('1')
     const event = new Event('vite:preloadError', { cancelable: true })
     window.dispatchEvent(event)
@@ -126,6 +159,7 @@ describe('the console load guard (index.html)', () => {
       try {
         failedScript()
         expect(reload).toHaveBeenCalledTimes(1)
+        expect(ask).not.toHaveBeenCalled()
         expect(sessionStorage.getItem(RELOAD_NOTICE_KEY)).toBeNull()
       } finally {
         readyState.mockRestore()
@@ -133,7 +167,7 @@ describe('the console load guard (index.html)', () => {
     },
   )
 
-  it('an unsent session draft survives the reload the guard starts', () => {
+  it('an unsent session draft survives the reload the guard starts', async () => {
     const draftKey = sessionDraftKey(
       'tenant',
       { kind: 'user', actor: 'user:alice', user_id: 'alice' },
@@ -141,13 +175,13 @@ describe('the console load guard (index.html)', () => {
     )!
     writeSessionDraft(draftKey, 'Half-written turn')
     window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }))
-    expect(reload).toHaveBeenCalledTimes(1)
+    await reloaded()
     // Drafts are the tab's sessionStorage (lib/session-drafts.ts), which a
     // document reload keeps: the composer reopens with the half-written text.
     expect(readSessionDraft(draftKey)).toBe('Half-written turn')
   })
 
-  it('offline, a lazy chunk that fails is left to its caller: no reload, its throw not held', () => {
+  it('offline, a lazy chunk that fails is left to its caller: no reload, its throw not held', async () => {
     const onLine = vi
       .spyOn(window.navigator, 'onLine', 'get')
       .mockReturnValue(false)
@@ -162,7 +196,7 @@ describe('the console load guard (index.html)', () => {
     }
     // Back online, the one reload is still there for the failure it exists for.
     failedScript()
-    expect(reload).toHaveBeenCalledTimes(1)
+    await reloaded()
   })
 
   it('a failed image or a classic script is not a reason to reload', () => {
@@ -179,11 +213,10 @@ describe('the console load guard (index.html)', () => {
     ['ko', '콘솔을 다시 불러오는 중…'],
     ['uk', 'Консоль перезавантажується…'],
     ['pt', 'A recarregar a consola…'],
-  ])('says it in the console language (%s)', (lang, text) => {
+  ])('says it in the console language (%s)', async (lang, text) => {
     localStorage.setItem('olivares.lang', lang)
     failedScript()
-    expect(document.querySelector('[data-load-guard-line]')).toHaveTextContent(
-      text,
-    )
+    await reloaded()
+    expect(line()).toHaveTextContent(text)
   })
 })

@@ -50,6 +50,14 @@ const (
 // opened in its own tab, and lets only the console frame it.
 const previewCSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; frame-ancestors 'self'"
 
+// isolatePreview sets the headers that keep a previewed page apart from the console: its
+// opaque origin (previewCSP, which also says who may frame it) and its declared type.
+func isolatePreview(h http.Header) {
+	h.Del("X-Frame-Options")
+	h.Set("Content-Security-Policy", previewCSP)
+	h.Set("X-Content-Type-Options", "nosniff")
+}
+
 // previewResponseHeaders are the app's response headers the preview passes on
 // (canonical names): the content's own description, caching, redirects and a
 // WebSocket upgrade for a dev server's live reload.
@@ -233,6 +241,7 @@ func (m *Module) handleOpenRunPreview(w http.ResponseWriter, r *http.Request, mc
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("could not create the preview"))
 		return
 	}
@@ -354,8 +363,7 @@ func (m *Module) auditPreview(r *http.Request, mc api.ModuleContext, action, ref
 // ServePreviewHTTP serves /session/preview/<token>/<path> from the granted port.
 func (m *Module) ServePreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	h.Del("X-Frame-Options")
-	h.Set("Content-Security-Policy", previewCSP)
+	isolatePreview(h)
 	token, rest, slash := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), api.SessionPreviewPathPrefix), "/")
 	grant := m.previews.get(token, m.clock.Now().Time())
 	var lr *liveRun
@@ -414,7 +422,7 @@ func (m *Module) ServePreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	// write timeout; the preview's own end is the session's (best-effort, as in stream.go).
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	out.Host = "localhost:" + strconv.Itoa(grant.port)
-	grant.proxy.ServeHTTP(w, out)
+	grant.proxy.ServeHTTP(&previewWriter{engine: w, app: http.Header{}}, out)
 }
 
 type previewAddressKey struct{}

@@ -72,7 +72,7 @@ func TestDescriptorOpenAndHelpersP37(t *testing.T) {
 		t.Fatalf("unexpected offline finding: %+v", sink.obs[0])
 	}
 
-	// Helper coverage: formatBytes, formatDuration, parseTime, requestCounts.totalLines, toSet.
+	// Helper coverage: formatBytes, formatDuration, parseTime, requestCounts.totalLines.
 	byteCases := []struct {
 		in   int64
 		want string
@@ -116,13 +116,6 @@ func TestDescriptorOpenAndHelpersP37(t *testing.T) {
 	rc := requestCounts{Processing: 1, Succeeded: 2, Errored: 3, Canceled: 4, Expired: 5}
 	if got := rc.totalLines(); got != 15 {
 		t.Errorf("totalLines() = %d, want 15", got)
-	}
-	set := toSet([]string{"a", "b"})
-	if len(set) != 2 {
-		t.Errorf("toSet len = %d, want 2", len(set))
-	}
-	if emptySet := toSet(nil); emptySet == nil || len(emptySet) != 0 {
-		t.Errorf("toSet(nil) = %#v, want empty non-nil map", emptySet)
 	}
 }
 
@@ -169,7 +162,11 @@ func TestGatherPaginationPolicyRetentionAndErrorsP37(t *testing.T) {
 			}`)
 		case filesPath:
 			filePages++
-			if r.URL.Query().Get("after_id") == "" {
+			if r.URL.Query().Has("after_id") {
+				http.Error(w, "after_id is not supported", http.StatusBadRequest)
+				return
+			}
+			if r.URL.Query().Get("page") == "" {
 				_, _ = io.WriteString(w, `{
 					"data": [
 						{"id": "", "filename": "ignored.jsonl"},
@@ -177,12 +174,10 @@ func TestGatherPaginationPolicyRetentionAndErrorsP37(t *testing.T) {
 							"id": "file_old",
 							"filename": "prompts.jsonl",
 							"size_bytes": 2048,
-							"purpose": "batch",
 							"created_at": "2026-05-01T00:00:00Z"
 						}
 					],
-					"has_more": true,
-					"last_id": "file_old"
+					"next_page": "page_2"
 				}`)
 				return
 			}
@@ -193,12 +188,10 @@ func TestGatherPaginationPolicyRetentionAndErrorsP37(t *testing.T) {
 						"id": "file_secret",
 						"filename": "`+secretFilename+`",
 						"size_bytes": 512,
-						"purpose": "batch",
 						"created_at": "2026-06-25T11:00:00Z"
 					}
 				],
-				"has_more": false,
-				"last_id": "file_secret"
+				"next_page": null
 			}`)
 		default:
 			http.Error(w, "not found", http.StatusNotFound)
@@ -248,7 +241,7 @@ func TestGatherPaginationPolicyRetentionAndErrorsP37(t *testing.T) {
 	}
 	if counts[findingKindBatchInventory] != 2 || counts[findingKindPolicyViolation] != 1 ||
 		counts[findingKindFileInventory] != 2 || counts[findingKindRetentionExpired] != 1 ||
-		counts[findingKindPosture] != 1 {
+		counts[findingKindPosture] != 2 { // the coverage one and the unchecked rules
 		t.Fatalf("unexpected finding counts: %+v", counts)
 	}
 	if !sawSecretElev || !sawPolicyEdge {

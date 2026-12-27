@@ -83,7 +83,9 @@ names its `https` URL (`http` only on a loopback host), an optional scope and,
 optionally, a session secret (`env/...`) holding its token. Declaring or
 withdrawing programs or registries needs tenant administration: the token is
 then given to every session launched under the profile, as the profile's
-provider key is, and its agent can read it. At launch the engine writes the npm configuration
+provider key is, and its agent can read it. Giving a registry a token also asks
+what storing the secret asks: a signed-in person who meets the server's
+administrative step-up, never an API token. At launch the engine writes the npm configuration
 for that session alone, mode 0600, removes it when the session ends and points
 npm at it with `npm_config_globalconfig`: the token is never in the session's
 environment, argv or the run's record, and its output shows `[secret <name>]`

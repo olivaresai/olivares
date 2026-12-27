@@ -116,7 +116,8 @@ export function SessionsListHeader({
         </ShellHeaderContent>
         <ShellHeaderContent part="actions">
           <span className="ml-auto flex items-center gap-0.5">
-            {onCockpit ? (
+            {/* On a phone the bar's second line already lists the cockpit beside Sessions. */}
+            {onCockpit && !phone ? (
               <SessionsViewSwitch
                 value="list"
                 onChange={onCockpit}

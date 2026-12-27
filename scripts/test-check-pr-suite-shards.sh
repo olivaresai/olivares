@@ -1457,13 +1457,25 @@ else
   FAIL=$((FAIL + 1))
 fi
 
+# 91. A name group that runs from a test binary built once reports its time. test2json gives an event a Time, and a
+# package result its Elapsed, only with -t; without it the leg says «measured 0 s» and the package counts as 0 s.
+untimed="$(grep -nE 'go tool test2json' scripts/ci-go-changed-leg.sh scripts/ci-withheld-tests.sh scripts/pr-suite-shards.sh |
+  grep -vE 'go tool test2json (.* )?-t( |$)')"
+if [ -z "$untimed" ]; then
+  echo "  ✓ case 91 — every group run from a prebuilt binary reports its time"
+  PASS=$((PASS + 1))
+else
+  printf '  ✗ case 91 — test2json without -t reports no time:\n%s\n' "$untimed" >&2
+  FAIL=$((FAIL + 1))
+fi
+
 echo
 printf 'test-check-pr-suite-shards: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 # A battery that ran nothing exits 0 for free. It has to say how many it ran, and refuse
 # if the number is not the one it was written with.
-[ "$PASS" -eq 87 ] || {
-  echo "test-check-pr-suite-shards: only $PASS of 87 cases ran — the battery was edited without its count" >&2
+[ "$PASS" -eq 88 ] || {
+  echo "test-check-pr-suite-shards: only $PASS of 88 cases ran — the battery was edited without its count" >&2
   exit 1
 }
 exit 0

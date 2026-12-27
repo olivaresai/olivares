@@ -495,7 +495,47 @@ describe('ConversationApproval — the request, answered where it is read', () =
     expect(api.listDecisions).not.toHaveBeenCalled()
   })
 
-  it('stays hidden for a member without governance:approval:read on another person’s session, a held launch, or without sessions:run:read', () => {
+  it('lets a member without governance:approval:read answer the start of their own session in another folder', async () => {
+    const user = userEvent.setup()
+    auth.principal = { actor: 'user:sam', kind: 'user', user_id: 'sam' }
+    auth.can = (p: string) =>
+      p === 'sessions:run:read' || p === 'sessions:run:write'
+    const start: ApprovalDTO = {
+      ...APPROVAL,
+      id: 'apr-start',
+      action: 'session.start_elsewhere',
+      subject_kind: 'session.start',
+      may_decide: true,
+    }
+    api.getApproval.mockResolvedValue(start)
+    api.decide.mockResolvedValue({ ...start, status: 'approved' })
+
+    wrap(
+      <ConversationApproval
+        run={{
+          ...RUN,
+          state: 'waiting_approval',
+          approval_ref: 'apr-start',
+          critical: false,
+          pending_approval_ref: undefined,
+          acts_for: { kind: 'user', user_id: 'sam' },
+        }}
+      />,
+    )
+
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled()
+    expect(api.getApproval).toHaveBeenCalledWith('apr-start')
+    await user.click(approve)
+    expect(api.decide).toHaveBeenCalledWith(
+      'apr-start',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 't1' }),
+    )
+    expect(api.listDecisions).not.toHaveBeenCalled()
+  })
+
+  it('stays hidden for a member without governance:approval:read on another person’s session, a held privileged launch, or without sessions:run:read', () => {
     auth.principal = { actor: 'user:sam', kind: 'user', user_id: 'sam' }
     auth.can = (p: string) =>
       p === 'sessions:run:read' || p === 'sessions:run:write'
@@ -514,6 +554,7 @@ describe('ConversationApproval — the request, answered where it is read', () =
           ...RUN,
           state: 'waiting_approval',
           approval_ref: 'apr-launch',
+          critical: true,
           pending_approval_ref: undefined,
           acts_for: { kind: 'user', user_id: 'sam' },
         }}

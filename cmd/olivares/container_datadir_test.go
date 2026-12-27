@@ -93,9 +93,6 @@ type composeOlivares struct {
 	// StopGracePeriod is the Compose stop_grace_period, a Go duration ("60s"); empty
 	// when the file does not set it.
 	StopGracePeriod string `yaml:"stop_grace_period"`
-	Healthcheck     struct {
-		Test []string `yaml:"test"`
-	} `yaml:"healthcheck"`
 }
 
 func readComposeOlivares(t *testing.T, name string) composeOlivares {
@@ -179,7 +176,8 @@ func TestFirstBootWithoutDataDirFlagFollowsTheEnvironment(t *testing.T) {
 }
 
 // A `docker run` of the release image without -v must not keep the data, CA and store key
-// in the container layer, and the image carries the readiness probe Compose already uses.
+// in the container layer, and the image's health check follows the engine that directory recorded,
+// so it stays right with TLS and with plain HTTP behind a proxy (cmd_readyz_test.go).
 func TestReleaseImageDeclaresDataVolumeAndHealthcheck(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "packaging", "container", "Dockerfile.release"))
 	if err != nil {
@@ -216,11 +214,7 @@ func TestReleaseImageDeclaresDataVolumeAndHealthcheck(t *testing.T) {
 	if seedLine == 0 || volumeLine < seedLine {
 		t.Errorf("VOLUME (line %d) must follow the COPY that seeds /var/lib/olivares (line %d)", volumeLine, seedLine)
 	}
-	compose := readComposeOlivares(t, "docker-compose.yml").Healthcheck.Test
-	if len(compose) < 2 || compose[0] != "CMD" {
-		t.Fatalf("docker-compose.yml healthcheck is not an exec CMD: %q", compose)
-	}
-	if got, want := strings.Join(probe, "\x00"), strings.Join(compose[1:], "\x00"); got != want {
-		t.Errorf("Dockerfile.release HEALTHCHECK = %q, want the Compose probe %q", probe, compose[1:])
+	if got, want := strings.Join(probe, " "), "/usr/local/bin/olivares readyz --data-dir=/var/lib/olivares --timeout=3s"; got != want {
+		t.Errorf("Dockerfile.release HEALTHCHECK = %q, want %q", got, want)
 	}
 }

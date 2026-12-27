@@ -237,31 +237,18 @@ def generate_console(rows) -> str:
         "  readsBelow: boolean",
         "}",
         "",
-        "/** The modules the route gate places above Community (module spec `edition` and",
-        " * `reads_below`, on a row with a `title`): below its edition a module's routes are",
-        " * refused naming that edition, except GET and HEAD where `readsBelow` keeps",
-        " * stored data readable. A row without a title keeps its own refusal. */",
+        "/** Every built-in module above Community (module spec `edition` and `reads_below`):",
+        " * below its edition a module's routes are refused naming that edition, except the reads",
+        " * and removals that `readsBelow` keeps for what it stored. The console's one list. */",
         "export const PLACED_MODULES: Readonly<Record<string, ModulePlacement>> = {",
     ]
     for row in rows:
-        if row.get("title"):
-            edition = quote(row["edition"])
+        if row.get("edition", "community") != "community":
             reads = "true" if row.get("reads_below") else "false"
             lines.append(
                 f"  {object_key(row['namespace'])}: "
-                f"{{ edition: {edition}, readsBelow: {reads} }},"
+                f"{{ edition: {quote(row['edition'])}, readsBelow: {reads} }},"
             )
-    lines += [
-        "}",
-        "",
-        "/** Every built-in module above Community and the edition that holds it (module spec",
-        " * `edition`, which follows the editions' placement), with or without a title. */",
-        "export const MODULE_EDITIONS: Readonly<Record<string, PaidEdition>> = {",
-    ]
-    for row in rows:
-        edition = row.get("edition", "community")
-        if edition != "community":
-            lines.append(f"  {object_key(row['namespace'])}: {quote(edition)},")
     lines.append("}")
     return "\n".join(lines) + "\n"
 

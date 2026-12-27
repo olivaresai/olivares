@@ -129,7 +129,7 @@ COPY --from=engine /usr/local/bin/olivares /usr/local/bin/olivares
 COPY --from=engine /usr/share/doc/olivares /usr/share/doc/olivares
 
 VOLUME ["/var/lib/olivares"]
-HEALTHCHECK --interval=30s --timeout=5s --start-period=190s --retries=3 CMD ["/usr/local/bin/olivares", "readyz", "--server=https://127.0.0.1:8443", "--ca-cert=/var/lib/olivares/public/tls.crt", "--timeout=3s"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=190s --retries=3 CMD ["/usr/local/bin/olivares", "readyz", "--data-dir=/var/lib/olivares", "--timeout=3s"]
 
 USER 65532:65532
 # Documented surface only — dual-stack (:8443 / :8444) binds IPv4 and IPv6;

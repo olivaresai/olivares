@@ -42,3 +42,19 @@ func TestNotSignedInIsOneSentenceAndOneExitCode(t *testing.T) {
 		t.Errorf("olivares logout: err = %v (exit %d)", err, exitcode.From(err))
 	}
 }
+
+// A sign-in belongs to the account that runs the CLI. A command run with sudo said "Sign in
+// first: olivares login", which signs in the person's own account and changes nothing for root.
+func TestNotSignedInUnderSudoNamesTheSignInThatWorks(t *testing.T) {
+	restore := processEUID
+	processEUID = func() int { return 0 }
+	t.Cleanup(func() { processEUID = restore })
+	for sudoUser, want := range map[string]string{"ann": "Sign in first: sudo olivares login", "": "Sign in first: olivares login"} {
+		t.Setenv("SUDO_USER", sudoUser)
+		for _, err := range []error{notSignedIn("--server", "OLIVARES_SERVER_URL"), notSignedInTo("https://ai.example:8443", "--token-file", "OLIVARES_TOKEN")} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("SUDO_USER=%q: %q, want %q", sudoUser, err, want)
+			}
+		}
+	}
+}

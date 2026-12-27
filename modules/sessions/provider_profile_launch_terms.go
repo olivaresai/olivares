@@ -184,15 +184,8 @@ func (m *Module) validateBinaryPath(ctx context.Context, actor auth.Principal, d
 	if path == "" {
 		return nil
 	}
-	if !auth.StepUpSatisfied(ctx, actor) {
-		refusal := auth.StepUpRefusal(ctx, actor)
-		if errors.Is(refusal, auth.ErrRightsDataStale) {
-			return &codedRunErr{&runErr{http.StatusForbidden, refusal.Error()}, "rights_data_stale"}
-		}
-		if errors.Is(refusal, auth.ErrStepUpPolicyUnavailable) {
-			return &codedRunErr{&runErr{http.StatusServiceUnavailable, auth.StepUpPolicyUnavailableSentence}, "policy_unavailable"}
-		}
-		return &codedRunErr{&runErr{http.StatusForbidden, refusal.Error()}, "step_up_required"}
+	if err := stepUpRunErr(ctx, actor); err != nil {
+		return err
 	}
 	if err := m.pinnedToolRefusal(driver); err != nil {
 		return err

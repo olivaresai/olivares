@@ -346,6 +346,8 @@ func TestAzureAISearchManagedIdentityAuth(t *testing.T) {
 		"index_name":     "policies",
 		"credential_ref": "managed-id-token",
 		"auth_scheme":    "managed_identity",
+
+		"timestamp_field": "lastModified",
 	}}
 	if err := s.Open(context.Background(), cfg); err != nil {
 		t.Fatalf("Open: %v", err)

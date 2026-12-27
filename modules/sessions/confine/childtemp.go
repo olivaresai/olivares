@@ -44,12 +44,37 @@ func childRoot() string {
 	return ""
 }
 
-// makeChildTemp creates a 0700 directory with prefix under the explicit childTempRoot when
+// made are the temporary directories this process made and has not removed: a sweep of their root
+// leaves them alone, because their children may still run. Its lock is held while a directory is
+// made, so no sweep meets one whose name is not here yet.
+var made = struct {
+	sync.Mutex
+	dirs map[string]bool
+}{dirs: map[string]bool{}}
+
+func madeHere(dir string) bool {
+	made.Lock()
+	defer made.Unlock()
+	return made.dirs[dir]
+}
+
+// makeChildTemp makes a directory (newChildTemp) and keeps its name in made.
+func makeChildTemp(prefix string) (string, error) {
+	made.Lock()
+	defer made.Unlock()
+	dir, err := newChildTemp(prefix)
+	if err == nil {
+		made.dirs[filepath.Clean(dir)] = true
+	}
+	return dir, err
+}
+
+// newChildTemp creates a 0700 directory with prefix under the explicit childTempRoot when
 // configured, or under a dedicated 0700 subdirectory created under os.TempDir() via
 // os.MkdirTemp when unset. Holding defaultChildRoots.Lock across both parent lookup/creation
 // and child creation keeps a concurrent RemoveChildTemp from removing an empty unset-root
 // parent while a new child directory is being created inside it.
-func makeChildTemp(prefix string) (string, error) {
+func newChildTemp(prefix string) (string, error) {
 	if root := childRoot(); root != "" {
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return "", err
@@ -184,6 +209,11 @@ func pruneDefaultChildRoot(dir string) {
 // removeChildTemp removes dir, also when the child left folders there without the owner's write permission (Go's module
 // cache is read-only): it gives each folder back to the owner, never through a symbolic link, and removes the tree.
 func removeChildTemp(dir string) error {
+	defer func() {
+		made.Lock()
+		defer made.Unlock()
+		delete(made.dirs, filepath.Clean(dir))
+	}()
 	if os.RemoveAll(dir) == nil {
 		return nil
 	}
@@ -268,6 +298,11 @@ func SweepChildTemp() error {
 	if err := holdChildTemp(root); err != nil {
 		return err
 	}
+	return SweepRoot(root)
+}
+
+// SweepRoot is SweepChildTemp for a root its caller holds (TryHoldRoot), or whose storage keeps no locks.
+func SweepRoot(root string) error {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -286,7 +321,9 @@ func SweepChildTemp() error {
 			slog.Warn("sessions: the start-up sweep left an entry that is no child temporary directory", "root", resolved, "entry", e.Name())
 			continue
 		}
-		errs = append(errs, removeChildTemp(filepath.Join(root, e.Name())))
+		if dir := filepath.Join(root, e.Name()); !madeHere(dir) {
+			errs = append(errs, removeChildTemp(dir))
+		}
 	}
 	return errors.Join(errs...)
 }

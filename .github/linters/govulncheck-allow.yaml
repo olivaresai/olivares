@@ -16,7 +16,7 @@
 #     dependency instead. False positives require the exact scope below.
 #
 # Keep this list empty whenever possible. It is audited by the adversarial
-# campaign and surfaced in docs/security/gate-report.md.
+# campaign and surfaced in dist/security/gate-report.md.
 # Reviewed scanner false positives also require an exact scan/module/version,
 # package set and govulncheck OSV-record hash. Every called finding must match.
 # Expiry or a changed scope/record forces re-review; real affected calls still block.

@@ -340,13 +340,15 @@ func (s updateService) record(ctx context.Context, actor auth.Principal, doc upg
 }
 
 // runSelfUpgrade executes this binary with args. A binary replaced while it runs shows
-// as "<path> (deleted)" in /proc; the path itself is the new one.
+// as "<path> (deleted)" in /proc; the path itself is the new one. A release running from a data
+// volume starts the image's binary instead, as its restart does (reexecBinary): that one proves the
+// applied release and hands over to the file it proved, never to whatever the volume's path names.
 func runSelfUpgrade(ctx context.Context, args []string) ([]byte, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	exe = strings.TrimSuffix(exe, " (deleted)")
+	exe = reexecBinary(exe)
 	// No total deadline: the command gives up on its own when a transfer stalls
 	// (`upgrade --timeout`), and a slow download that keeps arriving completes.
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 -- the engine's own binary and a fixed argv

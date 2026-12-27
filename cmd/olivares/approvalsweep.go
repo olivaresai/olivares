@@ -43,14 +43,10 @@ func newApprovalSweepPump(getenv func(string) string, st store.Store, gov *gover
 	if !ok {
 		return nil
 	}
-	routing := gov.ApprovalEscalationRouting()
-	routing.IncludeAuxiliarySweeps = true
-	routing.EnforceTargetEligibility = true
 	runner, err := governance.NewBackgroundSweepRunner(gov, governance.BackgroundSweepConfig{
-		Interval:       interval,
-		Tenants:        func(ctx context.Context) ([]model.TenantID, error) { return servedWorkTenants(ctx, st) },
-		RoutingOptions: routing,
-		Logger:         log,
+		Interval: interval,
+		Tenants:  func(ctx context.Context) ([]model.TenantID, error) { return servedWorkTenants(ctx, st) },
+		Logger:   log,
 		OnTickError: func(tenant model.TenantID, err error) {
 			if log == nil {
 				return

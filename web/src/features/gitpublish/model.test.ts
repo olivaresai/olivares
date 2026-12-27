@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { LANGUAGE_CODES } from '@/lib/i18n'
+import en from './i18n/en.json'
 import {
   REFUSAL_CODES,
   actionAuthority,
@@ -124,6 +125,26 @@ describe('outcomeOf', () => {
       code: 'commit_refused',
       status: 422,
     })
+  })
+
+  it('reads which branch the folder is behind when a change cannot be compared', () => {
+    const outcome = (reason?: string) =>
+      outcomeOf({
+        error: new ApiError(
+          422,
+          'content_mismatch',
+          'Branch main on the Git host has commits',
+          undefined,
+          {},
+          { error: { code: 'content_mismatch' }, reason },
+        ),
+      })
+    const refused = { kind: 'refused', code: 'content_mismatch', status: 422 }
+    for (const reason of ['base_not_in_folder', 'branch_not_in_folder']) {
+      expect(outcome(reason)).toEqual({ ...refused, reason })
+      expect(en.refusalReasons).toHaveProperty(reason)
+    }
+    expect(outcome()).toEqual(refused)
   })
 
   it('falls back to the envelope code when the body is the core envelope', () => {
@@ -268,6 +289,17 @@ describe('the refusal vocabulary', () => {
   it('describes a commit refused for a detected credential', () => {
     // A 403 of the push and pull-request routes (publish.go), not an authority refusal.
     expect(refusalKey('secret_detected')).toBe('refusals.secret_detected')
+  })
+
+  it('reads where the credential is, and the commit only when the engine names one', () => {
+    const read = (body: object) => outcomeOf({ error: refusal(403, body) })
+    const last = { error: 'secret_detected', path: 'app.env' }
+    expect(read(last)).toMatchObject({ secret: { path: 'app.env' } })
+    expect(read(last)).not.toHaveProperty('secret.commit')
+    expect(read({ ...last, commit: 'c1' })).toMatchObject({
+      secret: { path: 'app.env', commit: 'c1' },
+    })
+    expect(read({ error: 'secret_detected' })).not.toHaveProperty('secret')
   })
 
   it('names every code the engine module refuses with', () => {

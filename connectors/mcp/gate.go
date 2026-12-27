@@ -50,13 +50,19 @@ const (
 	StatusNoGate   GateStatus = "no_gate"
 )
 
+// RuleHeldContent is the Rule of an approval that the render inspector or the
+// elicitation mediator asks for before a card, a question or an answer passes.
+const RuleHeldContent = "content:held"
+
 // ToolApprovalRequest describes a destructive call for human review. PlanHash
 // binds the exact canonical arguments, tool and subject. Arguments is a transient
 // copy for the in-process reviewer: an adapter must bound and redact it before
 // storage. It is excluded from serialization and ToolDecision audit records.
 // No bearer is carried through this seam.
 type ToolApprovalRequest struct {
-	Tenant      string
+	Tenant string
+	// Issuer is the trusted issuer that Subject belongs to.
+	Issuer      string
 	Subject     string
 	Tool        string
 	Scope       string
@@ -64,6 +70,7 @@ type ToolApprovalRequest struct {
 	RequestedBy string
 	// Rule is the decision-table row that asked (decision.go): "tool:<name>"
 	// for a destructive entry, "tool:<name>/condition:<id>" for a Cedar condition.
+	// It is RuleHeldContent when no tool asked: Tool is then the channel.
 	Rule      string
 	Arguments json.RawMessage `json:"-"`
 	// ConsumerID, when set, is the approval round trip (ask.go) this call
@@ -152,6 +159,11 @@ type UpstreamRequest struct {
 	OperationID  sdk.OperationID
 	EffectDigest sdk.EffectDigest
 	FenceToken   string
+	// Ask takes a question that the server asks before it answers the call
+	// (upstreamquestion.go). The adapter hands it over and goes on reading; the
+	// returned function withdraws the question when the server cancels it. Nil:
+	// this client cannot be asked, and the adapter refuses the question itself.
+	Ask func(ctx context.Context, q UpstreamQuestion) (withdraw func()) `json:"-"`
 }
 
 // DispatchState classifies what is DURABLY KNOWN about one upstream dispatch. It is

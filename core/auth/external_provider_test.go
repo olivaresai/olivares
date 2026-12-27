@@ -163,7 +163,11 @@ type externalFixture struct {
 
 func newExternalFixture(t *testing.T) *externalFixture {
 	t.Helper()
-	st := testStore(t)
+	return newExternalFixtureOver(t, testStore(t))
+}
+
+func newExternalFixtureOver(t *testing.T, st store.Store) *externalFixture {
+	t.Helper()
 	a := auth.NewAuthenticator(st, nil)
 	super := mustSuperadmin(t, context.Background(), a)
 	tenant := provisionTenant(t, st, "external-provider")

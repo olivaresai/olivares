@@ -87,7 +87,8 @@
     "cannotOpenPullRequest": "Your role cannot open a pull request on this repository.",
     "sendAgain": "Press it again: the same request is sent, and nothing that already happened is repeated.",
     "staleLease": "The branch changed on the repository outside this panel, so nothing was pushed. Check it in Git publication before you push again.",
-    "secretDetected": "The commit contains what looks like a credential, so {{action}} sent nothing. Remove it from the commit, or use Ship: another person has to approve the push before it goes out.",
+    "secretDetected": "What would be sent contains what looks like a credential, so {{action}} sent nothing.",
+    "secretShip": "Or use Ship: another person has to approve the push before it goes out.",
     "sourceRefused": "Only the person who started this session, or a person who administers sessions, can publish its work.",
     "cannotSeeRemote": "Your role cannot see the approved repository of this folder.",
     "pullOpened": "Pull request #{{number}} was opened.",
@@ -236,7 +237,7 @@
     "duration": "Duration",
     "firstSeen": "First event",
     "lastSeen": "Last event",
-    "minimalData": "Only metadata is shown. By design the engine never carries SQL, payloads or secrets here (minimal-data).",
+    "minimalData": "Only who, what and when are shown here. Queries, their contents and secrets are not.",
     "viewAccess": "Access map",
     "viewInventory": "Discovered resources"
   },
@@ -378,8 +379,8 @@
       "remote-control": "Remote-control"
     },
     "postureValue": {
-      "enforced": "Enforced — its tool calls are policed in line",
-      "observed": "Observed — its tool calls are recorded, not policed"
+      "enforced": "Each tool call is checked before it runs",
+      "observed": "Tool calls are recorded, not checked"
     },
     "sessionRef": "Session reference",
     "engine": "Engine",
@@ -421,6 +422,7 @@
       "open": "Open"
     },
     "idlePolicyStopped": "Stopped to free memory.",
+    "engineCutApprovalClosed": "A restart closed the approval request this session was waiting on, and the call did not run. The session asks again if it still needs it.",
     "engineCutApprovalStopped": "This session was interrupted by a restart and needs approval before it can resume.",
     "engineCutStopped": "This session was interrupted by a restart. Resume to continue the turn."
   },
@@ -458,6 +460,7 @@
     "markUnread": "Mark unread",
     "markRead": "Mark read",
     "unreadMark": "Unread",
+    "startedBySchedule": "Started by schedule {{name}}",
     "markFailed": "The mark could not be changed."
   },
   "undo": {
@@ -557,8 +560,8 @@
     "engine": "Agent engine",
     "posture": "Governance posture",
     "governance": "What the server recorded",
-    "pepOn": "Tool calls are policed in line.",
-    "pepOff": "Tool calls are not policed in line.",
+    "pepOn": "Each tool call is checked before it runs.",
+    "pepOff": "Tool calls are not checked here.",
     "recordOn": "Input and output are anchored as evidence.",
     "recordOff": "Input and output are not recorded.",
     "approval": "Approval",
@@ -1101,7 +1104,8 @@
       "activity": "Activity",
       "now": "now",
       "ago": "{{time}} ago"
-    }
+    },
+    "allFinishedHint": "They stay in this list, out of sight until you show them."
   },
   "thread": {
     "copyReference": "Copy reference",
@@ -1351,7 +1355,8 @@
       "reasons": "What it can run",
       "accept": "Accept as it is now",
       "undo": "End my acceptance"
-    }
+    },
+    "endedLegalHold": "The terminal ended because a legal hold was placed on this folder. Its files cannot be changed, and a terminal opened now can read them."
   },
   "strip": {
     "needYou_one": "{{count}} needs you",

@@ -120,6 +120,7 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			intent := sessions.LaunchIntent{RunRef: "task-identity", AgentRef: "task-agent", ClaimSID: sid, Holder: claim.Holder, Fence: claim.Fence, Actor: launcher.Actor(), ActorKind: launcher.ActorKind(), LauncherPrincipal: launcher}
+			hookTestRunID(t, eng.store, tenant, intent.RunRef)
 			bearer, err := eng.sessionHooks.mint(ctx, tenant, intent)
 			if err != nil {
 				t.Fatal(err)

@@ -90,11 +90,11 @@ Native audit attributes activity to a credential or role, not to an agent. A sha
 
 ### Reaching the map
 
-Viewing the access graph is a **privileged action**: tenant-scoped, available to the editor role and above (never the lowest viewer role), and **every read is audited**. The map's routes, the graph and the drift result, are not part of the stable core contract; they are published in the separate **beta** [module-route reference](/reference/api-beta/) (served at `/openapi.beta.json`), with their field-level shapes in typed Go and TypeScript interfaces. The permitted-versus-observed result is exposed at the engine's `drift` route (`/v1/m/accessmap/drift`); there is no separate `diff` endpoint. The stable core REST surface, {{core-paths}} core paths rendered from the product's own OpenAPI 3.1 contract, is documented in the [API reference](/reference/api/). For the full module list, see the [modules catalog](/reference/modules/overview/).
+Viewing the access graph is a **privileged action**: tenant-scoped, available to the admin role and above (its drift, to the editor role and above; neither, to the lowest viewer role), and **every read is audited**. The map's routes, the graph and the drift result, are not part of the stable core contract; they are published in the separate **beta** [module-route reference](/reference/api-beta/) (served at `/openapi.beta.json`), with their field-level shapes in typed Go and TypeScript interfaces. The permitted-versus-observed result is exposed at the engine's `drift` route (`/v1/m/accessmap/drift`); there is no separate `diff` endpoint. The stable core REST surface, {{core-paths}} core paths rendered from the product's own OpenAPI 3.1 contract, is documented in the [API reference](/reference/api/). For the full module list, see the [modules catalog](/reference/modules/overview/).
 
 ## Deployment topology
 
-The same binary supports several topologies. One constraint holds across all of them: the **data plane, the collectors, always runs on the customer's infrastructure**. That is what makes privacy and air-gapped operation possible; there is no mandatory telemetry and no outbound calls to the vendor by default, and what crosses the customer's perimeter is what the customer configures to cross it: calls to their model APIs, the SIEM/webhook outputs they wire, an external embedding provider if they provision one.
+The same binary supports several topologies. In all of them, the **collectors run on your own infrastructure**. There is no mandatory telemetry. Olivares AI Community never calls Olivares AI. Olivares AI Engineer and Olivares AI Business bought online renew their license with `licenses.olivares.ai`, and an Olivares AI Enterprise contract can include a license that needs no call. [What leaves your network](/explanation/security/security-model/#self-hosted-what-crosses-the-customer-perimeter) lists every case.
 
 ### Single binary
 
@@ -125,7 +125,7 @@ Two boundaries shape the architecture beyond the runtime topology:
 
 ## Security posture, in brief
 
-The architecture is secure-by-design: read-first observation (low, asymmetric risk), push-only collectors with no inbound listener, mutual TLS between collector and core, minimal data (edges, never payloads), tamper-evidence through the append-only hash-chained ledger, multi-tenant isolation rooted in the data model, and self-hosting with no mandatory telemetry and no outbound calls to the vendor by default: what crosses the customer's perimeter is what the customer configures to cross it, calls to their model APIs, the SIEM/webhook outputs they wire, an external embedding provider if they provision one. The full analysis, including how each trust boundary is defended and what is explicitly out of scope, lives in the [security model](/explanation/security/security-model/) and the [threat model](/explanation/security/threat-model/).
+The architecture is secure-by-design: read-first observation (low, asymmetric risk), push-only collectors with no inbound listener, mutual TLS between collector and core, minimal data (edges, never payloads), tamper-evidence through the append-only hash-chained ledger, and multi-tenant isolation rooted in the data model. The full analysis, including how each trust boundary is defended and what is explicitly out of scope, lives in the [security model](/explanation/security/security-model/) and the [threat model](/explanation/security/threat-model/).
 
 ## Where to go next
 

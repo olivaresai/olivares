@@ -19,15 +19,16 @@
     "kind": "Kind",
     "key": "Key",
     "lastRotated": "Last rotated",
-    "usedBy": "Used by",
-    "usedByUnread": "Which profiles use each key could not be read.",
-    "usedByPartial": "Some profiles were not read: a key may be used by more than shown.",
+    "usedBy": "Accounts",
+    "usedByUnread": "Which accounts use each key could not be read.",
+    "usedByPartial": "Some accounts were not read: a key may be used by more than shown.",
     "state": "State",
     "connection": "Connection",
     "actions": "Actions",
     "spend": "Spend, 30 days",
     "spendUnread": "What each key spent could not be read.",
-    "spendOwn": "Your spend, 30 days"
+    "spendOwn": "Your spend, 30 days",
+    "usedByNone": "None"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -59,16 +60,19 @@
     "okHint": "The provider answered and accepted this credential.",
     "refusedHint": "The provider answered and rejected this credential. Rotate it.",
     "unreachableHint": "The endpoint did not answer. This says nothing about the credential.",
-    "models": "{{n}} models",
     "latency": "{{ms}} ms",
     "at": "Tested {{when}}",
     "cause": "Why: {{detail}}",
     "local": {
       "neverHint": "This endpoint has not been tested. Registration is not evidence that it works.",
       "okHint": "The local endpoint answered and listed its models.",
+      "noModel": "No model yet",
+      "noModelHint": "Ollama answered, but it has no model yet. On the computer where it runs, download one with “ollama pull” and the model's name, then test the connection.",
       "refusedHint": "The endpoint refused the metadata request. Check its access settings.",
       "unreachableHint": "The local endpoint did not answer. Check its address and availability."
-    }
+    },
+    "models_one": "{{count}} model",
+    "models_other": "{{count}} models"
   },
   "actions": {
     "test": "Test connection",
@@ -219,13 +223,13 @@
     }
   },
   "spend": {
-    "notReported": "Not reported",
+    "notReported": "Cost not reported",
     "none": "No sessions",
     "ownNone": "You ran none"
   },
   "organization": {
     "choice": "Organization key",
-    "choiceHint": "Nobody's own: only administrators reach it until you share it with everyone or assign it. Unchecked, the key is yours alone.",
+    "choiceHint": "Nobody's own: shared with everyone on this server by default; you can stop sharing it at any time. Unchecked, the key is yours alone.",
     "share": "Share with everyone",
     "unshare": "Stop sharing",
     "sharedDone": "Shared with everyone on the server",
@@ -234,7 +238,11 @@
     "departmentBadge": "Department’s",
     "sharedBadge": "Shared",
     "departmentChoice": "Department’s provider",
-    "departmentChoiceHint": "Nobody’s own: administrators and helpdesk manage it until you share it with everyone or assign it to a department."
+    "departmentChoiceHint": "Nobody’s own: shared with everyone on this server by default until you assign it to a department or stop sharing it. Unchecked, the provider is yours alone.",
+    "unsharedNotice": "These organization providers stay administrator-only until shared once: {{names}}.",
+    "sharedOpenNotice": "These keys are shared with everyone on the server: {{names}}; assign one to a department to restrict it.",
+    "sharedOpenNoticeEngineer": "These keys are shared with everyone on the server: {{names}}; stop sharing one to limit it to administrators.",
+    "dismissNotice": "Dismiss"
   },
   "ownerless": {
     "note": "On Olivares AI Community, a provider key with no owner is used by administrators only; each person adds their own provider here, and Olivares AI Engineer shares one key with everyone.",

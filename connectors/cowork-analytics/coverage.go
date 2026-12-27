@@ -24,19 +24,25 @@ type AnalyticsGap struct {
 	Owner  string `json:"owner"`
 }
 
-// analyticsGaps is the verified gap inventory (AsOf 2026-06-10).
+// analyticsGaps is the verified gap inventory (AsOf 2026-12-22).
 var analyticsGaps = []AnalyticsGap{
 	{
 		ID:     "enterprise-gated",
-		Title:  "Analytics API is Team/Enterprise-gated",
-		Detail: "the /v1/organizations/analytics/* endpoints require a Team/Enterprise plan and a read:analytics admin key; without it this connector degrades honestly (offline → no engagement emitted, never fabricated).",
+		Title:  "Analytics API is Enterprise-gated",
+		Detail: "the /v1/organizations/analytics/* endpoints require a Claude Enterprise plan and a key with the read:analytics scope, created in claude.ai; without it this connector degrades honestly (offline → no engagement emitted, never fabricated).",
 		Owner:  "Anthropic plan gating (documented, not closable here)",
 	},
 	{
 		ID:     "freshness-lag",
 		Title:  "Engagement data lags real usage",
-		Detail: "analytics are typically available within ~4h of usage (up to 24h); each response carries data_refreshed_at — usage after that watermark is not yet reflected. The engagement finding carries the day queried; for near-real-time activity use the OTEL connector.",
+		Detail: "a day is typically available about 13:00-13:30 UTC on the next one, and may be revised by a few percent over the following days. The engagement finding carries the day it reports; for near-real-time activity use the OTEL connector.",
 		Owner:  "Anthropic export cadence (documented limitation)",
+	},
+	{
+		ID:     "chat-cowork-unified-not-counted",
+		Title:  "Chat and Cowork unified is not counted",
+		Detail: "the usage of a person who uses Chat and Cowork unified moves out of cowork_metrics into chat_cowork_unified_metrics, which this connector does not read; the Cowork figures fall as people change, with no change in use.",
+		Owner:  "this connector",
 	},
 	{
 		ID:     "counts-not-metric-observations",
@@ -70,7 +76,7 @@ func (s *Source) coverageFinding(at time.Time) model.FindingReport {
 		Severity:    model.SeverityInfo,
 		SubjectKind: "cowork_analytics",
 		SubjectRef:  s.orgRef,
-		Title:       "Cowork analytics ingest covers org engagement (DAU/WAU/MAU + per-user activity + per-skill/per-connector Cowork breakdowns); " + strconv.Itoa(len(ids)) + " known limits documented (Enterprise-gated/freshness/counts-as-finding/cost-via-OTEL)",
+		Title:       "Cowork analytics ingest covers org engagement (DAU/WAU/MAU + per-user activity + per-skill/per-connector Cowork breakdowns); " + strconv.Itoa(len(ids)) + " known limits documented (Enterprise-gated/freshness/Chat and Cowork unified/counts-as-finding/cost-via-OTEL)",
 		DetailHash:  redact.Hash(s.orgRef + "|gaps|" + strings.Join(ids, ",")),
 		OccurredAt:  at,
 	}

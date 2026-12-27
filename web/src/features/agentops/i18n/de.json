@@ -35,7 +35,7 @@
     "hint": "Für diesen Start können nur geladene Vorlagen gewählt werden. Eine fehlende Vorlage kann auf einer späteren Seite liegen."
   },
   "title": "Claude Code",
-  "subtitle": "Claude-Code-Sitzungen erstellen, sich verbinden und steuern — ohne SSH. Jeder Start wird überwacht; jede Sitzung ist beobachtbar.",
+  "subtitle": "Starten Sie Claude-Code-Sitzungen, treten Sie ihnen bei und sehen Sie, was sie tun. Ohne SSH.",
   "untitled": "Unbenannte Sitzung",
   "refresh": "Aktualisieren",
   "search": "Sitzungen suchen…",
@@ -109,10 +109,10 @@
     "lastActivity": "Letzte Aktivität"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "Werkzeugaufrufe werden vom gesteuerten PEP in line überwacht.",
-    "denyClosed": "kein PEP",
-    "denyClosedHint": "Kein PEP bereitgestellt — jeder Werkzeugaufruf wird verweigert (die Sitzung kann denken, nicht handeln).",
+    "governed": "Geprüft",
+    "governedHint": "Jeder Werkzeugaufruf wird vor der Ausführung geprüft.",
+    "denyClosed": "Keine Werkzeuge",
+    "denyClosedHint": "Diese Sitzung hat keine Prüfung für ihre Werkzeugaufrufe, daher wird jeder abgelehnt.",
     "recording": "REC",
     "recordingHint": "Überbrückte I/O als signierter Hauptbuch-Nachweis verankert.",
     "critical": "Kritisch",
@@ -233,7 +233,7 @@
     "governance": "Governance",
     "events": "Lebenszyklus",
     "info": "Details",
-    "minimalData": "Datenminimierung: Es werden keine Geheimnisse, Tokens, Umgebungswerte, Prompts oder Transkripte gespeichert — nur Referenzen und Kennzeichen."
+    "minimalData": "Geheimnisse, Umgebungswerte, Prompts und Transkripte werden in diesem Eintrag nicht gespeichert."
   },
   "info": {
     "runRef": "Lauf-Referenz",
@@ -253,6 +253,7 @@
     "workspaceDirectoryOwn": "eigenes Verzeichnis für diese Sitzung",
     "worktreeBranch": "Worktree-Branch",
     "sourceItem": "Gestartet von",
+    "startedBySchedule": "Gestartet vom Zeitplan",
     "created": "Erstellt",
     "started": "Gestartet",
     "lastActivity": "Letzte Aktivität",
@@ -301,18 +302,17 @@
     }
   },
   "gov": {
-    "title": "Governance-Sicherheitslage",
-    "subtitle": "Was diese Sitzung gerade steuert.",
-    "pep": "Inline-PEP (Werkzeugaufrufe)",
-    "pepProvisioned": "Gesteuert — jeder Werkzeugaufruf wird in line überwacht",
-    "pepDenyClosed": "Deny-closed — kein PEP bereitgestellt, daher wird jeder Werkzeugaufruf verweigert",
-    "pepRemote": "Nicht überbrückt — Remote-control-I/O wird von Anthropic gesteuert",
+    "title": "Was für diese Sitzung gilt",
+    "pep": "Werkzeugaufrufe",
+    "pepProvisioned": "Jeder wird vor der Ausführung geprüft",
+    "pepDenyClosed": "Alle abgelehnt: Diese Sitzung hat keine Prüfung dafür",
+    "pepRemote": "Hier nicht geprüft: Diese Sitzung wird von claude.ai aus gesteuert, es gelten die Regeln von Anthropic",
     "budget": "Budget",
     "budgetOk": "Beim Start innerhalb des Budgets",
     "budgetHint": "Das Budget pro Inferenz wird am Gateway durchgesetzt.",
     "killSwitch": "Not-Aus",
     "killClear": "Frei — kein aktiver Stopp",
-    "killUnreadable": "Nicht lesbar — als nicht-frei behandelt (deny-closed)",
+    "killUnreadable": "Konnte nicht gelesen werden, kann also aktiv sein",
     "killEngaged": "AKTIVIERT — diese Sitzung ist eingefroren",
     "killScopeEstate": "bestandsweit",
     "killScopeAgent": "Agent {{ref}}",
@@ -494,6 +494,9 @@
     "deleteRecursive": "Ordner und seinen gesamten Inhalt löschen (rekursiv)",
     "created": "Erstellt",
     "saved": "Gespeichert",
+    "keptEdit": "Sie haben Änderungen an dieser Datei, die nicht gespeichert wurden.",
+    "keptContinue": "Weiter bearbeiten",
+    "keptDiscard": "Änderungen verwerfen",
     "stale": "Diese Datei wurde auf dem Server geändert, seit Sie sie geöffnet haben. Ihr Text ist noch da: Kopieren Sie ihn, oder laden Sie die Serverfassung neu.",
     "staleReopen": "Diese Datei kann erst gespeichert werden, wenn sie erneut geöffnet wird. Ihr Text ist noch da: Kopieren Sie ihn, oder laden Sie die Serverfassung neu.",
     "staleGone": "Diese Datei ist nicht mehr auf dem Server. Ihr Text ist noch da: Kopieren Sie ihn.",
@@ -537,7 +540,7 @@
   },
   "empty": {
     "title": "Keine Claude-Code-Sitzungen",
-    "description": "Erstellen Sie eine gesteuerte Sitzung, um Claude Code aus der Konsole auszuführen — ohne SSH. Olivares startet den Prozess und überwacht jeden Werkzeugaufruf."
+    "description": "Starten Sie eine Sitzung, um Claude Code in der Konsole auszuführen. Jeder ihrer Werkzeugaufrufe wird vor der Ausführung geprüft."
   },
   "forbidden": {
     "title": "Kein Zugriff",
@@ -621,7 +624,9 @@
       "homesOptionalManaged": "Mit einem API-Schlüssel aus Anbieter beide Ordner leer lassen: Dieser Server legt die eigenen Ordner des Profils an.",
       "missingProvider": "Wählen Sie den API-Schlüssel, den dieses Profil verwendet.",
       "missingHomesOrNone": "Geben Sie beide Ordner an oder lassen Sie beide leer.",
-      "missingHomes": "Geben Sie beide Ordner an. Sie müssen auf diesem Server bereits existieren."
+      "missingHomes": "Geben Sie beide Ordner an. Sie müssen auf diesem Server bereits existieren.",
+      "homesMade": "Dieser Server legt die Ordner des Profils an. Nur ein Administrator der Organisation kann andere wählen.",
+      "missingSource": "Wählen Sie, wie sich das Werkzeug anmeldet."
     },
     "rename": {
       "title": "Profil umbenennen",
@@ -1143,7 +1148,10 @@
     "open": "{{name}} in voller Größe öffnen",
     "fullSize": "Das angehängte Bild in voller Größe",
     "unavailable": "Bild nicht verfügbar",
-    "movedOn": "Sie haben die Sitzung gewechselt, bevor es gespeichert war"
+    "movedOn": "Sie haben die Sitzung gewechselt, bevor es gespeichert war",
+    "addImagesOnly": "Bild anhängen (Dokumentkonvertierung nicht verfügbar)",
+    "documentsUnavailable": "Dokumentanhänge (PDF, Office, CSV) sind auf diesem Host nicht verfügbar. Bilder funktionieren weiterhin; bitten Sie einen Administrator, olivares-documents zu installieren oder das Container-Image bzw. Olivares AI Server zu verwenden.",
+    "documentsUnavailableConfinement": "Dokumentanhänge (PDF, Office, CSV) sind auf diesem Host nicht verfügbar, da dem Kernel die Landlock-Abschottung fehlt. Bilder funktionieren weiterhin; bitten Sie einen Administrator, Landlock zu aktivieren oder einen unterstützten Linux-Kernel zu verwenden."
   },
   "usage": {
     "fiveHour": "5 Stunden",

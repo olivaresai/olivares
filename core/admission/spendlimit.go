@@ -32,6 +32,20 @@ var ErrNotInEdition = errors.New("FinOps budgets are an Olivares AI Business fea
 // the admission seam.
 const PermBudgetAdmin auth.Permission = "finops:budget:admin"
 
+// ErrAgentChangesLimit refuses an agent's change of a spend limit, a budget or a cost center.
+var ErrAgentChangesLimit = errors.New("an agent or a session changes no spend limit, budget or cost center, because they hold what it spends: a person changes them, signed in or with an API token of theirs")
+
+// RefuseAgentLimitChange refuses the credential of an agent or a session, and one made for a
+// single purpose. A limit holds what an agent spends for the person it acts for, so no agent
+// changes one, not even an administrator's. Every route that writes a limit, a budget or a cost
+// center asks this before it asks what the caller administers.
+func RefuseAgentLimitChange(p auth.Principal) error {
+	if p.AgentIdentity != "" || p.SessionIdentity != "" || p.IsSessionCredential() || p.IsPurposeRestricted() {
+		return ErrAgentChangesLimit
+	}
+	return nil
+}
+
 var ErrInvalidSpendLimit = errors.New("invalid spend limit")
 
 // SpendLimitScope is the apps-gateway principal scope.
@@ -48,6 +62,10 @@ type SpendLimitSpec struct {
 	Amount   *string         `json:"amount"`
 	Currency string          `json:"currency,omitempty"`
 	Period   string          `json:"period"`
+	// SelfSet marks the limit a person sets for themself (scope user). It is a limit of its
+	// own, apart from the one an administrator set for that person, and it only tightens
+	// what governs them. The route that knows who asks sets it; no request body carries it.
+	SelfSet bool `json:"-"`
 }
 
 // SpendLimit is the stable wire representation returned by the admin API.
@@ -60,6 +78,8 @@ type SpendLimit struct {
 	Amount    *string         `json:"amount"`
 	Currency  string          `json:"currency"`
 	Period    string          `json:"period"`
+	// SelfSet says the person this limit names set it for themself (SpendLimitSpec.SelfSet).
+	SelfSet bool `json:"-"`
 }
 
 // SpendLimitListResult is an id-keyset page in creation order.
@@ -94,6 +114,9 @@ type SpendLimitEffectiveRow struct {
 	SpendLimitID      *string           `json:"spend_limit_id"`
 	PeriodToDateSpend string            `json:"period_to_date_spend"`
 	Groups            []string          `json:"groups"`
+	// SelfSet is the limit the person set for themself in the period, whether it governs or
+	// a tighter one does; nil when they set none.
+	SelfSet *SpendLimit `json:"-"`
 }
 
 // SpendLimitEffectiveOptions controls the effective-view filters and paging.

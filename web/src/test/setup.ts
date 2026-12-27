@@ -33,8 +33,8 @@ beforeEach(() => setEngineTools(engineTools.tools))
 import { fakeRouter } from './fake-router'
 beforeEach(() => fakeRouter.reset())
 
-// Sweep any mutable src module that resolved after the prior file's afterAll (for example
-// a late-settling React.lazy import) before this file's vi.mock calls and imports run.
+// Sweep any mutable src module the prior file left, before this file's vi.mock calls and imports
+// run: a file that fails to load never reaches the afterAll below.
 resetFileModules({ preserveSetup: true })
 
 let domCleanup: (() => void) | undefined
@@ -216,8 +216,13 @@ if (typeof window !== 'undefined') {
     }) as DOMRect
 }
 
-afterAll(() => {
+afterAll(async () => {
   domCleanup?.()
+  // A view this file loaded with React.lazy may still be loading, and nothing awaits it. Let every
+  // import in flight end here: one that outlived the reset below would go on in a later file's module
+  // graph, bound to the real modules that file mocks (setup.late-import.test.ts). An import that
+  // never settles fails this hook, in the file that started it.
+  await vi.dynamicImportSettled()
   clearBroadcastChannels?.()
   detachClipboardStub()
   resetQueryManagers?.()

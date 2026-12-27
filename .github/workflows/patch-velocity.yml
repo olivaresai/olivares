@@ -1,14 +1,14 @@
-# Purpose: Checks Go vulnerabilities and runtime images, generates SBOM/VEX evidence and opens remediation issues for findings.
+# Purpose: Keeps one issue of vulnerable dependencies up to date every night and, weekly, rebuilds and scans the runtime image, refreshes the SBOM and VEX and opens a remediation issue.
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Patch-velocity program (SCP-11). Hardening is a CADENCE, not a one-time build:
 # a shipped image's CVE posture decays the day after release. This scheduled job
-# rebuilds the image from the latest patched base, re-runs the reachability gate
-# (govulncheck) and the image scanners (grype + trivy), checks whether the pinned
-# agent runtime base has a newer digest, and REFRESHES the SBOM + OpenVEX. On any
-# finding it opens/updates a tracking issue against the published CVE-remediation
-# targets (SECURITY.md §"Vulnerability remediation targets" — targets, never an SLA).
+# rebuilds the image from the latest patched base, re-runs the image scanners
+# (grype + trivy) on it and grype on the published one, checks whether the pinned agent runtime base has a newer
+# digest, and REFRESHES the SBOM + OpenVEX. On any finding it opens/updates a
+# tracking issue against the published CVE-remediation targets (SECURITY.md
+# §"Vulnerability remediation targets" — targets, never an SLA).
 #
 # It does NOT auto-publish: republishing a signed release is a human-cut patch tag
 # (which runs release.yml) — releases are cut manually by a maintainer; never automated.
@@ -21,7 +21,8 @@ name: patch-velocity
 
 on:
   schedule:
-    - cron: "0 6 * * 2" # weekly, Tuesday 06:00 UTC
+    - cron: "0 6 * * 2" # weekly, Tuesday 06:00 UTC: the image (rescan)
+    - cron: "30 3 * * *" # nightly: the dependency census
   workflow_dispatch:
 
 permissions:
@@ -37,11 +38,45 @@ env:
   CRANE_VERSION: "v0.22.1"
 
 jobs:
+  # An advisory is published on its own day, not on ours. A pull request answers only for the dependencies it changes and a
+  # release only for what ships; the rest lands here, in one issue with the day to fix each by, closed when nothing is left.
+  # Never on the public repository: an open vulnerability is private until its fix is released (SECURITY.md).
+  dependency-census:
+    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true')
+    runs-on: ${{ vars.CI_RUNNER }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write # the one issue it keeps
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - name: install govulncheck
+        run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - name: every vulnerable dependency, in one issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/dependency-census.py
+
   rescan:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true. The public
     # repository changes only at a release, so a schedule there re-tests unchanged code
     # (manual `gh workflow run <file>` always works).
-    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    if: github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule != '30 3 * * *')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read
@@ -56,19 +91,6 @@ jobs:
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
-
-      # --- reachability gate on HEAD (the strongest signal) ---------------------
-      - name: govulncheck (workspace)
-        id: govuln
-        run: |
-          set -uo pipefail
-          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
-          if bash scripts/go-work-each.sh govulncheck ./... > govuln.txt 2>&1; then
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
-          tail -40 govuln.txt >> "$GITHUB_STEP_SUMMARY" || true
 
       # --- agent runtime base digest drift -----------------------------------------
       # A failure here (the gate refused the base, or crane could not answer) must not stop the
@@ -99,9 +121,11 @@ jobs:
       # ignore-unfixed): an OS package with no fix in the base distribution is not work a
       # rebuild can do, and on Debian 13 those were 143 of 145 findings. The full
       # package list stays in the refreshed SBOM and VEX below.
+      # No layer of an earlier build, as in a release (.goreleaser.yaml): the runner's Docker cache kept the `dnf upgrade`
+      # of an earlier day, and the scan then found what a release would not carry.
       - name: rebuild image from source
         run: |
-          docker build \
+          docker build --pull --no-cache \
             --build-arg VERSION="$(sh scripts/build-ldflags.sh --version)-patch-velocity-$(date -u +%Y%m%d)" \
             --build-arg COMMIT="$(git rev-parse --short HEAD)" \
             --build-arg SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)" \
@@ -115,6 +139,20 @@ jobs:
           fail-build: false
           only-fixed: true
           output-format: sarif
+          severity-cutoff: high
+
+      # What people run today. A finding here that the image above does not have goes away with a patch release; one that
+      # both have needs a higher pin of ours, or a fixed version of the package that carries it. A scan that fails leaves no
+      # report, and the verdict below then says «unknown».
+      - name: grype scan (published image)
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: registry:${{ env.IMAGE_REF }}   # never the copy this runner's Docker may keep
+          fail-build: false
+          only-fixed: true
+          output-format: sarif
+          output-file: published-grype.sarif
           severity-cutoff: high
 
       # Code scanning is a paid feature (Code Security) on a private repository, and this one keeps it off.
@@ -174,11 +212,24 @@ jobs:
           ignore-unfixed: true
           exit-code: "0"
 
+      - name: trivy scan (published image)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
+        env:
+          TRIVY_IMAGE_SRC: remote   # never the copy this runner's Docker may keep
+        with:
+          image-ref: ${{ env.IMAGE_REF }}
+          format: sarif
+          output: published-trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+
       # The scanners above are deliberately NON-BLOCKING as scanners (SARIF is the
       # product, and a scheduled job that dies on a fresh CVE stops refreshing the
       # SBOM precisely when it matters). But until 2026-08-01 nothing READ their
       # verdicts either: grype carries `fail-build: false`, trivy `exit-code: "0"`,
-      # and the tracking-issue step below keyed only on govulncheck and base drift.
+      # and the tracking-issue step below never read them.
       # So a HIGH/CRITICAL image finding failed nothing AND opened nothing, while
       # this file's header said "On any finding it opens/updates a tracking issue".
       # This step turns the two SARIF files into a verdict the issue step consumes.
@@ -203,17 +254,19 @@ jobs:
           }
           g="$(count_sarif "${GRYPE_SARIF:-grype.sarif}")"
           t="$(count_sarif trivy.sarif)"
-          echo "grype=$g trivy=$t"
-          python3 - "${GRYPE_SARIF:-grype.sarif}" trivy.sarif findings-summary.md <<'PY'
+          pg="$(count_sarif published-grype.sarif)"
+          pt="$(count_sarif published-trivy.sarif)"
+          echo "built today: grype=$g trivy=$t; published: grype=$pg trivy=$pt"
+          python3 - "${GRYPE_SARIF:-grype.sarif}" trivy.sarif published-grype.sarif published-trivy.sarif findings-summary.md <<'PY'
           import json, os, sys
 
-          grype_path, trivy_path, out_path = sys.argv[1:4]
+          *paths, out_path = sys.argv[1:]
           rows = []
 
           def clean(val):
               return " ".join(str(val or "").replace("|", "\\|").split())
 
-          for scanner, path in (("grype", grype_path), ("trivy", trivy_path)):
+          for scanner, path in zip(("grype", "trivy", "published grype", "published trivy"), paths):
               if not path or not os.path.isfile(path):
                   continue
               try:
@@ -234,10 +287,19 @@ jobs:
                           loc = clean(art.get("uri") or "")
                       msg = clean((res.get("message") or {}).get("text") or "")[:160]
                       rows.append((scanner, rule_id, level, loc or "-", msg or "-"))
+          # Each scanner against itself: they name the same vulnerability in different ways.
+          today = {("published " + scanner, rule) for scanner, rule, *_ in rows}
+          rows = [row for row in rows if row[:2] not in today]
+          rows.sort(key=lambda row: not row[0].startswith("published"))
+          with open("released.count", "w", encoding="utf-8") as fh:
+              print(*(sum(row[0] == "published " + scanner for row in rows) for scanner in ("grype", "trivy")), file=fh)
 
           lines = []
           if rows:
               lines.append("### Fixable HIGH/CRITICAL image scanner findings")
+              lines.append("")
+              lines.append("`published`: only in the published image, so a patch release fixes it. The others are in an image built "
+                           "today too, so a rebuild alone does not fix them: raise our pin, or wait for the package that carries them.")
               lines.append("")
               lines.append("| Scanner | Rule | Level | Location | Message |")
               lines.append("| :--- | :--- | :--- | :--- | :--- |")
@@ -245,7 +307,7 @@ jobs:
                   lines.append(f"| {scanner} | `{rule_id}` | {level} | `{loc}` | {msg} |")
               if len(rows) > 50:
                   lines.append("")
-                  lines.append(f"_Showing 50 of {len(rows)} fixable HIGH/CRITICAL findings; inspect `grype.sarif` / `trivy.sarif` artifacts for the full list._")
+                  lines.append(f"_Showing 50 of {len(rows)} fixable HIGH/CRITICAL findings; inspect the `*.sarif` artifacts for the full list._")
 
           summary_md = "\n".join(lines) + ("\n" if lines else "")
           with open(out_path, "w", encoding="utf-8") as fh:
@@ -259,18 +321,19 @@ jobs:
           PY
           # THREE answers, not two: a scan that could not be READ is not a scan
           # that found nothing, and it must not be reported as clean.
-          case "$g$t" in
+          case "$g$t$pg$pt" in
           *MISSING* | *UNREADABLE*)
             echo "found=unknown" >>"$GITHUB_OUTPUT"
-            echo "detail=grype=$g trivy=$t (a scanner report could not be read — treat as UNVERIFIED)" >>"$GITHUB_OUTPUT"
+            echo "detail=grype=$g trivy=$t published grype=$pg trivy=$pt (a scanner report could not be read — treat as UNVERIFIED)" >>"$GITHUB_OUTPUT"
             ;;
           *)
-            if [ "$g" -gt 0 ] || [ "$t" -gt 0 ]; then
+            read -r rg rt <released.count
+            if [ "$((g + t + rg + rt))" -gt 0 ]; then
               echo "found=true" >>"$GITHUB_OUTPUT"
             else
               echo "found=false" >>"$GITHUB_OUTPUT"
             fi
-            echo "detail=grype=$g trivy=$t fixable findings at/above HIGH" >>"$GITHUB_OUTPUT"
+            echo "detail=grype=$g trivy=$t fixable findings at/above HIGH in an image built today; a patch release fixes grype=$rg trivy=$rt more of the published image" >>"$GITHUB_OUTPUT"
             ;;
           esac
 
@@ -293,6 +356,7 @@ jobs:
           # VEX from being produced. The conformance verdict is not lost — it is in
           # this step's log, and the release path (release.yml) is where it BLOCKS.
           bash scripts/sbom-check-cisa.sh refreshed.image.spdx.json --cyclonedx refreshed.image.cdx.json || true
+          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           bash scripts/gen-vex.sh --mode source --out refreshed.vex.openvex.json || true
       - name: Preserve evidence on the runner
         if: always()
@@ -306,6 +370,8 @@ jobs:
             refreshed.vex.openvex.json
             grype.sarif
             trivy.sarif
+            published-grype.sarif
+            published-trivy.sarif
             findings-summary.md
       - name: upload refreshed SBOM/VEX
         if: always()
@@ -319,6 +385,8 @@ jobs:
             refreshed.vex.openvex.json
             grype.sarif
             trivy.sarif
+            published-grype.sarif
+            published-trivy.sarif
             findings-summary.md
           retention-days: 7
 
@@ -326,11 +394,10 @@ jobs:
       - name: open remediation issue on findings
         # Report hard failures even after clean scan verdicts, or an unverified scan.
         # Override implicit success() while respecting cancellation and the opt-in.
-        if: ${{ !cancelled() && vars.CI_NIGHTLIES == 'true' && (failure() || steps.govuln.outputs.found == 'true' || steps.base.outcome != 'success' || steps.base.outputs.drift == 'true' || steps.scanners.outputs.found != 'false') }}
+        if: ${{ !cancelled() && vars.CI_NIGHTLIES == 'true' && (failure() || steps.base.outcome != 'success' || steps.base.outputs.drift == 'true' || steps.scanners.outputs.found != 'false') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          GOVULN_FOUND: ${{ steps.govuln.outputs.found }}
           SCANNERS_FOUND: ${{ steps.scanners.outputs.found }}
           SCANNERS_DETAIL: ${{ steps.scanners.outputs.detail }}
           BASE_OUTCOME: ${{ steps.base.outcome }}
@@ -344,11 +411,10 @@ jobs:
           body=$(cat <<EOF
           Automated patch-velocity scan found work (SECURITY.md remediation targets apply):
 
-          - govulncheck reachable vulns: \`${GOVULN_FOUND}\`
           - image scanners (grype + trivy), fixable at/above HIGH: \`${SCANNERS_FOUND}\` — ${SCANNERS_DETAIL}
           - agent runtime base check: \`${BASE_OUTCOME}\`, drift: \`${BASE_DRIFT}\` (pinned \`${BASE_PINNED}\` vs current \`${BASE_CURRENT}\`)
 
-          Next step (human): cut a patch tag \`vX.Y.Z\` to rebuild + re-sign + republish via release.yml. Refreshed SBOM/VEX and scanner SARIF reports are attached to this workflow run.
+          Next step (human): the findings marked \`published\` go away with a patch release. A rebuild alone does not fix the others: raise our pin, or wait for the package that carries them. Refreshed SBOM/VEX and scanner SARIF reports are attached to this workflow run.
           See the run: ${RUN_URL}
           EOF
           )
@@ -383,4 +449,25 @@ jobs:
           # A redirected POST is replayed as a GET by urllib and still answers 200; the issue or
           # comment URL is only in the answer to a real create.
           print(f"::notice::remediation issue: {done['html_url']}")
+          PY
+
+      - name: close the remediation issue when nothing is left
+        if: ${{ vars.CI_NIGHTLIES == 'true' && steps.base.outputs.drift == 'false' && steps.scanners.outputs.found == 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          def call(method, path, payload=None):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{os.environ['GH_REPO']}{path}", method=method,
+                  data=None if payload is None else json.dumps(payload).encode(),
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.load(resp)
+          for issue in call("GET", "/issues?labels=patch-velocity&state=open&per_page=100"):
+              if issue["title"].startswith("patch-velocity: remediation needed") and "pull_request" not in issue:
+                  print("closed:", call("PATCH", f"/issues/{issue['number']}", {"state": "closed"})["html_url"])
           PY

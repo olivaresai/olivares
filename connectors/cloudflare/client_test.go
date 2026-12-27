@@ -118,7 +118,8 @@ func TestClientHTTP500(t *testing.T) {
 }
 
 // TestClientPaginationCap guards against an endpoint that always reports more
-// pages: the loop must stop at maxPages rather than spin forever.
+// pages: the loop stops at maxPages and says so, rather than spin forever or take
+// what it has for the whole list.
 func TestClientPaginationCap(t *testing.T) {
 	var calls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -137,14 +138,11 @@ func TestClientPaginationCap(t *testing.T) {
 
 	c := newClient(srv.URL, "tok", &http.Client{Timeout: 5 * time.Second})
 	rows, err := c.get(context.Background(), "/loop", nil, nil)
-	if err != nil {
-		t.Fatalf("get: %v", err)
+	if err == nil || rows != nil {
+		t.Fatalf("get = %d rows, %v; want an error and no rows", len(rows), err)
 	}
 	if calls != maxPages {
 		t.Fatalf("want capped at %d calls, got %d", maxPages, calls)
-	}
-	if len(rows) != maxPages {
-		t.Fatalf("want %d rows, got %d", maxPages, len(rows))
 	}
 }
 

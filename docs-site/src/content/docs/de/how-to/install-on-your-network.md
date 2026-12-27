@@ -54,8 +54,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 In einer POSIX-Shell ausführen (`bash`, `sh` oder `zsh`; nicht `fish`).
 
-Für andere Systeme folgen Sie dem Abschnitt Install der
-[README](https://github.com/olivaresai/olivares#install). Eine neue `.deb`- oder `.rpm`-Installation auf einem laufenden systemd-Host startet den Dienst selbst und gibt die Adresse aus, die Sie öffnen, den SHA-256 der Zertifizierungsstelle des Servers und den Befehl unten; die anderen Pakete starten nichts und geben den Startbefehl aus. Der Dienst lauscht auf allen Schnittstellen: Port 8443 für Konsole und API und Port 8444 für den gRPC-Listener, den Collector nutzen. Browser brauchen nur 8443.
+Für andere Systeme siehe [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md). Eine neue `.deb`- oder `.rpm`-Installation auf einem laufenden systemd-Host startet den Dienst selbst und gibt die Adresse aus, die Sie öffnen, den SHA-256 der Zertifizierungsstelle des Servers und den Befehl unten; die anderen Pakete starten nichts und geben den Startbefehl aus. Der Dienst lauscht auf allen Schnittstellen: Port 8443 für Konsole und API und Port 8444 für den gRPC-Listener, den Collector nutzen. Browser brauchen nur 8443.
 
 Stellen Sie auf einem Host mit dem Paket sicher, dass der Dienst läuft (`systemctl status olivares`; hat das Paket ihn nicht gestartet, `sudo systemctl enable --now olivares`), und erzeugen Sie das einmalige Einrichtungs-Token als root auf Ihrem Terminal (das Journal, das auch andere Konten als root lesen können, zeigt es nie):
 
@@ -63,7 +62,7 @@ Stellen Sie auf einem Host mit dem Paket sicher, dass der Dienst läuft (`system
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-Beim Container aus der README lesen Sie dasselbe Startfenster mit
+Beim Container aus der [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) lesen Sie dasselbe Startfenster mit
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`.
 
 Das Startfenster zeigt die Konsolenadresse, das einmalige Setup-Token sowie die

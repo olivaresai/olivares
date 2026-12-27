@@ -41,6 +41,8 @@ type InstantiateScheduleInput struct {
 	MaxCostMicroUSD           int64  `json:"max_cost_micro_usd,omitempty"`
 	ReadOnlyEnforced          *bool  `json:"read_only_enforced,omitempty"`
 	RunOn                     string `json:"run_on,omitempty"`
+	// secretStepUp: as CreateScheduleInput's.
+	secretStepUp error
 }
 
 func unprocessableErr(msg string) *runErr {
@@ -345,6 +347,7 @@ func (m *Module) instantiateScheduleFromTemplate(
 	if err != nil {
 		return Schedule{}, err
 	}
+	createIn.secretStepUp = in.secretStepUp
 	return m.createSchedule(ctx, tenant, ownerID, actor, actorKind, createIn)
 }
 
@@ -362,7 +365,7 @@ func (m *Module) handleInstantiateSchedule(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusBadRequest, errorBody("template id is required"))
 		return
 	}
-	var in InstantiateScheduleInput
+	in := InstantiateScheduleInput{secretStepUp: stepUpRunErr(r.Context(), mc.Principal)}
 	if err := decodeScheduleBody(w, r, &in); err != nil {
 		writeScheduleError(w, r, err)
 		return
@@ -371,13 +374,20 @@ func (m *Module) handleInstantiateSchedule(w http.ResponseWriter, r *http.Reques
 		writeScheduleError(w, r, errScheduleRemoteNodeRequired)
 		return
 	}
-	tpl, err := m.loadTemplate(r.Context(), mc.Tenant, id)
+	if err := m.requireScheduleProvider(r.Context(), mc, in.ProviderRef); err != nil {
+		writeScheduleError(w, r, err)
+		return
+	}
+	// The template is the organization's and the schedule the caller's own: a person placed in
+	// a department makes one as POST /schedules does, with the engine's authority.
+	ctx := launchConfig(withRequestStanding(r.Context(), mc.Standing))
+	tpl, err := m.loadTemplate(ctx, mc.Tenant, id)
 	if err != nil {
 		writeScheduleError(w, r, err)
 		return
 	}
 	sched, err := m.instantiateScheduleFromTemplate(
-		withRequestStanding(r.Context(), mc.Standing), mc.Tenant, mc.Principal.UserID, mc.Principal.Actor(), mc.Principal.ActorKind(), tpl, in,
+		ctx, mc.Tenant, mc.Principal.UserID, mc.Principal.Actor(), mc.Principal.ActorKind(), tpl, in,
 	)
 	if err != nil {
 		writeScheduleError(w, r, err)

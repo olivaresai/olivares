@@ -20,7 +20,7 @@ import (
 )
 
 // ModuleOperationErrorBody exposes only the closed admission answer.
-func ModuleOperationErrorBody(err error) (int, map[string]any) {
+func ModuleOperationErrorBody(ctx context.Context, err error) (int, map[string]any) {
 	switch {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		return http.StatusUnauthorized, ErrorBody("unauthenticated", "authentication required")
@@ -37,7 +37,7 @@ func ModuleOperationErrorBody(err error) (int, map[string]any) {
 	case errors.Is(err, errRecordingUnavailable):
 		return http.StatusServiceUnavailable, ErrorBody("recording_unavailable", "session recording unavailable; privileged surfaces are deny-closed without recording")
 	default:
-		status, body, _ := StoreErrorBody(err)
+		status, body, _ := StoreErrorBodyForRequest(ctx, err)
 		return status, body
 	}
 }
@@ -199,4 +199,24 @@ func (mc ModuleContext) RequireDispositionStepUp(w http.ResponseWriter, r *http.
 		return false
 	}
 	return op.server.requireStepUp(w, r, op.principal)
+}
+
+// AdminChangeStepUp is what the administrative step-up of a role change answers the caller of
+// this route: nil for a person who meets it, and for an API token, which acts with the role it
+// was issued with; else the refusal, which WriteStepUpRefusal answers. A module asks it where
+// its own write gives authority, and before it opens a transaction: the policy and the person's
+// passkeys are read in views of their own.
+func (mc ModuleContext) AdminChangeStepUp(r *http.Request) error {
+	if op := mc.operation; op != nil && op.server != nil {
+		if op.principal.Kind == auth.KindToken {
+			return nil
+		}
+		return op.server.adminChangeStepUp(r, op.principal)
+	}
+	// No server made this context, so none can say what is asked: only a session at the
+	// strictest assurance passes.
+	if auth.StepUpSatisfied(r.Context(), mc.Principal) {
+		return nil
+	}
+	return auth.StepUpRefusal(r.Context(), mc.Principal)
 }

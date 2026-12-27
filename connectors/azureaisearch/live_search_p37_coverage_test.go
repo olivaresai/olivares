@@ -6,6 +6,7 @@ package azureaisearch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -300,7 +301,7 @@ func TestLiveListFetchDeltaAndACLP37(t *testing.T) {
 	if _, err := s.Fetch(context.Background(), "doc-1"); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
 		t.Fatalf("Fetch 403 = %v", err)
 	}
-	if _, err := s.FetchACL(context.Background(), "doc-1"); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
+	if _, err := s.FetchACL(context.Background(), "doc-1"); !errors.As(err, new(contentsource.ReadersUnknown)) || !strings.Contains(err.Error(), "HTTP 403") || !contentsource.Refused(err) {
 		t.Fatalf("FetchACL 403 = %v", err)
 	}
 }

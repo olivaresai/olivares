@@ -15,8 +15,9 @@ import (
 )
 
 // Tool version rings (a candidate release tried on one agent group before it
-// reaches every folder) are an Olivares AI Business capability. Community keeps the published
-// routes and answers 501; its version resolution reads folder and agent pins only.
+// reaches everyone) are an Olivares AI Business capability. Community keeps the published
+// routes and refuses them; its version resolution reads the pins of folders, agents and
+// the organization only.
 
 // toolRingsBusinessRequired returns HTTP 403 with edition_required because tool version rings require Olivares AI Business; no ring is read or changed.
 func toolRingsBusinessRequired(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) {

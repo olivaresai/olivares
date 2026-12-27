@@ -42,7 +42,10 @@ for (const ns of Object.keys(i18n.store.data.en ?? {}))
 const DISTINCT_ONE_OTHER = new Set(['en', 'es', 'fr', 'ru'])
 
 // English inflects but the language's noun does not ("fois" in 1 fois, 2 fois).
-const INVARIANT = new Set(['fr sessions:activity.compactedTimes'])
+const INVARIANT = new Set([
+  'fr sessions:activity.compactedTimes',
+  'fr capabilities:wiring.times',
+])
 
 const render = (
   ns: string,

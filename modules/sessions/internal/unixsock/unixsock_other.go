@@ -10,3 +10,8 @@ package unixsock
 func viaProc(socket string) (string, func(), error) {
 	return "", nil, &TooLong{N: len(socket)}
 }
+
+// Hold is the socket's own path off Linux, where no session's helper covers a directory.
+func Hold(socket string) (route string, done func(), err error) {
+	return socket, func() {}, nil
+}

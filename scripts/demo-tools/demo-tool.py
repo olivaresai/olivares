@@ -192,7 +192,23 @@ def claude(args):
     totals = {"in": 0, "out": 0, "cache": 0, "cost": 0.0}
     calls = 0
     replay = "--replay-user-messages" in args  # the person's message comes back on stdout, as the engine asks
-    for msg in lines():
+    frames, waiting, prompt_hooks = lines(), [], []
+
+    def ask_prompt_hooks():
+        """Ask the hooks the engine registered for a person's message, and keep what else comes meanwhile."""
+        for callback in prompt_hooks:
+            ask = str(uuid.uuid4())
+            emit({"type": "control_request", "request_id": ask, "request": {
+                "subtype": "hook_callback", "callback_id": callback,
+                "input": {"session_id": sid, "cwd": os.getcwd(), "hook_event_name": "UserPromptSubmit"}}})
+            for frame in frames:
+                if frame.get("type") == "control_response" and (frame.get("response") or {}).get("request_id") == ask:
+                    break
+                waiting.append(frame)
+            else:
+                sys.exit(0)  # the engine closed the session without an answer
+
+    while (msg := waiting.pop(0) if waiting else next(frames, None)) is not None:
         if msg.get("type") == "control_request" and (msg.get("request") or {}).get("subtype") == "get_usage":
             share = plan_share("CLAUDE_CONFIG_DIR")
             emit({"type": "control_response", "response": {
@@ -201,11 +217,18 @@ def claude(args):
                         {"kind": "session", "percent": share["five_hour"][0], "resets_at": rfc3339(share["five_hour"][1])},
                         {"kind": "weekly_all", "percent": share["weekly"][0], "resets_at": rfc3339(share["weekly"][1])}]}}}})
             continue
+        if msg.get("type") == "control_request" and (msg.get("request") or {}).get("subtype") == "initialize":
+            for matcher in (msg["request"].get("hooks") or {}).get("UserPromptSubmit") or []:
+                prompt_hooks.extend(matcher["hookCallbackIds"])
+            emit({"type": "control_response", "response": {
+                "subtype": "success", "request_id": msg.get("request_id"), "response": {"commands": [], "agents": []}}})
+            continue
         if msg.get("type") != "user":
             continue
         content = (msg.get("message") or {}).get("content")
         prompt = content if isinstance(content, str) else text_blocks(content)
         turn = lookup(turns, prompt)
+        ask_prompt_hooks()
         if replay:
             emit({"type": "user", "message": msg.get("message"), "session_id": sid, "parent_tool_use_id": None,
                   "uuid": str(uuid.uuid4()), "isReplay": True})

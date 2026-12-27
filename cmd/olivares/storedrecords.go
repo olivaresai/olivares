@@ -96,10 +96,31 @@ func (g complianceHoldGate) CheckInScope(ctx context.Context, sc store.Scope, qu
 type sessionsHoldGate struct{ m holdChecker }
 
 var _ sessions.HoldGate = sessionsHoldGate{}
+var _ sessions.ScopedHoldGate = sessionsHoldGate{}
 
 func (g sessionsHoldGate) Check(ctx context.Context, tenant model.TenantID, subjectKind, subjectRef string) (bool, error) {
 	dec, err := g.m.CheckHold(ctx, tenant, complianceschema.HoldSubject{Kind: subjectKind, Ref: subjectRef})
 	return dec.Held, err
+}
+
+func (g sessionsHoldGate) CheckInScope(ctx context.Context, sc store.Scope, subjectKind string, subjectRefs []string) ([]bool, error) {
+	scoped, ok := g.m.(scopedHoldChecker)
+	if !ok {
+		return nil, errors.New("compliance: scoped legal hold check unavailable")
+	}
+	subs := make([]complianceschema.HoldSubject, len(subjectRefs))
+	for i, ref := range subjectRefs {
+		subs[i] = complianceschema.HoldSubject{Kind: subjectKind, Ref: ref}
+	}
+	decs, err := scoped.CheckHoldsInScope(ctx, sc, subs)
+	if err != nil {
+		return nil, err
+	}
+	held := make([]bool, len(decs))
+	for i, dec := range decs {
+		held[i] = dec.Held
+	}
+	return held, nil
 }
 
 // warnStoredPurgeSchedules runs at a Community boot in place of the sweep loop. Retention

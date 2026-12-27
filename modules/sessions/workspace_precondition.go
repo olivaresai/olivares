@@ -12,13 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
-	"os"
+	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // PUT .../files/raw replaces the whole file with the body, and a move replaces an
@@ -123,6 +123,26 @@ func (l *rawWriteLedger) lock(abs string) func() {
 	}
 }
 
+// lockEntries takes the lock of each entry's path and returns their release. The paths are
+// taken in one order, so two acts of the same entries never wait for each other.
+func (l *rawWriteLedger) lockEntries(entries []*namedEntry) func() {
+	paths := make([]string, 0, len(entries))
+	for _, e := range entries {
+		paths = append(paths, e.abs)
+	}
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+	releases := make([]func(), 0, len(paths))
+	for _, abs := range paths {
+		releases = append(releases, l.lock(abs))
+	}
+	return func() {
+		for _, release := range releases {
+			release()
+		}
+	}
+}
+
 // version is the opaque version of a file of this size and mtime holding bytes with this
 // SHA-256.
 func (l *rawWriteLedger) version(size int64, mtime time.Time, contentHash string) string {
@@ -132,35 +152,22 @@ func (l *rawWriteLedger) version(size int64, mtime time.Time, contentHash string
 	return `"` + hex.EncodeToString(mac.Sum(nil)[:16]) + `"`
 }
 
-// currentVersion is the version a read of name, below the folder's held root, would return
-// now; exists is false when there is no entry. A non-regular entry, a link included, exists
-// with no version.
-func (l *rawWriteLedger) currentVersion(root *os.Root, name string, limit int64) (version string, info fs.FileInfo, exists bool, err error) {
-	info, err = root.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil, false, nil
+// currentVersion is the version a read of the regular file at e would return now; "" for
+// anything else, which the callers refuse. The caller has looked at e.
+func (l *rawWriteLedger) currentVersion(e *namedEntry, limit int64) (string, error) {
+	if !e.isRegular() {
+		return "", nil
 	}
+	f, err := e.open(unix.O_RDONLY)
 	if err != nil {
-		return "", nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return "", info, true, nil
-	}
-	f, err := openRegularWithin(root, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil, false, nil // removed after the Lstat
-	}
-	if err != nil {
-		// Swapped for a pipe, link or folder after the Lstat, or unreadable: it has no
-		// version, and the callers refuse an entry that is not a regular file.
-		return "", info, true, nil
+		return "", nil // swapped after the look, or unreadable: it has no version
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, io.LimitReader(f, limit)); err != nil {
-		return "", nil, false, err
+		return "", err
 	}
-	return l.version(info.Size(), info.ModTime(), hex.EncodeToString(h.Sum(nil))), info, true, nil
+	return l.version(e.st.Size, statMtime(&e.st), hex.EncodeToString(h.Sum(nil))), nil
 }
 
 // etagMatches reports whether the If-Match list names version.
@@ -176,110 +183,52 @@ func etagMatches(header, version string) bool {
 	return false
 }
 
-// check refuses a raw write of bodyLen bytes to name, below the held root, that would lose
-// data. The caller holds the path's lock until the write is done. A create-only write is
-// refused here before it is recorded; its exclusive create refuses a name another writer
-// made meanwhile.
-func (c *writeCondition) check(ledger *rawWriteLedger, root *os.Root, name string, limit, bodyLen int64) error {
+// check refuses a raw write of bodyLen bytes to e that would lose data. The caller holds the
+// path's lock until the write is done. A create-only write is refused here before it is
+// recorded; its exclusive create refuses a name another writer made meanwhile.
+func (c *writeCondition) check(ledger *rawWriteLedger, e *namedEntry, limit, bodyLen int64) error {
+	if e.exists && !e.isRegular() {
+		return errNotRegularFile()
+	}
 	if !c.createOnly && c.ifMatch == "" {
-		// No precondition: the call behaves as before. Only a name that is no regular
-		// file is refused, by refuseNonRegular and the write's own open.
-		return nil
+		return nil // no precondition: the call behaves as before
 	}
-	version, info, exists, err := ledger.currentVersion(root, name, limit)
-	if err != nil {
-		return mapFSErr(err)
-	}
-	if exists && !info.Mode().IsRegular() {
-		return &versionErr{http.StatusConflict, msgNotRegular, ""}
-	}
-	if c.createOnly && exists {
-		return &versionErr{http.StatusConflict, msgNameExists, version}
-	}
-	if !exists {
-		if c.ifMatch != "" {
-			return &versionErr{http.StatusPreconditionFailed, msgGone, ""}
-		}
-		return nil
-	}
+	version, err := ledger.currentVersion(e, limit)
 	switch {
-	case c.ifMatch != "" && !etagMatches(c.ifMatch, version):
-		return &versionErr{http.StatusPreconditionFailed, msgChanged, version}
-	case info.Size() > limit && bodyLen != info.Size():
-		return &versionErr{http.StatusConflict, "The file is larger than the folder's read limit, so its read was cut; saving it would drop the rest of the file. Raise the folder's read limit, read the whole file and save that.", version}
-	}
-	return nil
-}
-
-// refuseNonRegular refuses a name that holds anything but a regular file, before the
-// path lock is taken: writing a pipe would block while holding it. The jail resolved
-// the links of an existing path, so a link here is one it could not resolve.
-func refuseNonRegular(root *os.Root, name string) error {
-	info, err := root.Lstat(name)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
 	case err != nil:
 		return mapFSErr(err)
-	case !info.Mode().IsRegular():
-		return &versionErr{http.StatusConflict, msgNotRegular, ""}
+	case c.createOnly && e.exists:
+		return &versionErr{http.StatusConflict, msgNameExists, version}
+	case !e.exists && c.ifMatch != "":
+		return &versionErr{http.StatusPreconditionFailed, msgGone, ""}
+	case !e.exists:
+		return nil
+	case !etagMatches(c.ifMatch, version):
+		return &versionErr{http.StatusPreconditionFailed, msgChanged, version}
+	case e.st.Size > limit && bodyLen != e.st.Size:
+		return &versionErr{http.StatusConflict, "The file is larger than the folder's read limit, so its read was cut; saving it would drop the rest of the file. Raise the folder's read limit, read the whole file and save that.", version}
 	}
+	e.exact = true
 	return nil
-}
-
-// writeRegular replaces the content of the regular file name, below the held root, or
-// creates it. The open never blocks on a pipe and never follows a link out of root; the
-// descriptor, not the name, is checked to be a regular file before anything is written.
-func writeRegular(root *os.Root, name string, content []byte) error {
-	file, _, err := openForWrite(root, name)
-	if errors.Is(err, syscall.ENXIO) || errors.Is(err, syscall.EISDIR) || errors.Is(err, syscall.ELOOP) {
-		return &versionErr{http.StatusConflict, msgNotRegular, ""}
-	}
-	if err != nil {
-		return mapFSErr(err)
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return mapFSErr(err)
-	}
-	if !info.Mode().IsRegular() {
-		return &versionErr{http.StatusConflict, msgNotRegular, ""}
-	}
-	if err := file.Truncate(0); err != nil {
-		return mapFSErr(err)
-	}
-	if _, err := file.Write(content); err != nil {
-		return mapFSErr(err)
-	}
-	return mapFSErr(file.Close())
 }
 
 // moveTargetCheck refuses a move whose If-Match does not name its target's version. A move
 // with no If-Match replaces its target, as it did before.
-func (l *rawWriteLedger) moveTargetCheck(root *os.Root, name, ifMatch string, limit int64) error {
+func (l *rawWriteLedger) moveTargetCheck(e *namedEntry, ifMatch string, limit int64) error {
 	if ifMatch == "" {
 		return nil
 	}
-	version, _, exists, err := l.currentVersion(root, name, limit)
+	version, err := l.currentVersion(e, limit)
 	switch {
 	case err != nil:
 		return mapFSErr(err)
-	case !exists:
+	case !e.exists:
 		return &versionErr{http.StatusPreconditionFailed, msgGone, ""}
 	case !etagMatches(ifMatch, version):
 		return &versionErr{http.StatusPreconditionFailed, msgChanged, version}
 	}
+	e.exact = true
 	return nil
-}
-
-// written is the version the write left at name, below the held root.
-func (c *writeCondition) written(ledger *rawWriteLedger, root *os.Root, name, contentHash string) string {
-	info, err := root.Stat(name)
-	if err != nil {
-		return ""
-	}
-	return ledger.version(info.Size(), info.ModTime(), contentHash)
 }
 
 // writeFileErr answers a refused write or move with the file's current version, when it

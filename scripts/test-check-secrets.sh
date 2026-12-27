@@ -142,7 +142,7 @@ set -u
 # The ambient git environment OUTRANKS `-C`: with GIT_DIR exported — which git does
 # from every LINKED worktree, i.e. from every parallel session — this script's throwaway
 # repositories would be driven into the LIVE repository instead. Measured 2026-08-06;
-# it left the branch of PR pointing at a fixture commit. Fail closed: a missing
+# it left the branch of an earlier pull request pointing at a fixture commit. Fail closed: a missing
 # sanitiser is "I could not isolate", never "isolation was not needed".
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
@@ -2224,7 +2224,7 @@ mkdir -p "$d/docs" "$d/sessions/status/inbox"
 plant_decoy "$WORK/55.key"
 { filler out 30; cat "$WORK/55.key"; } >"$d/sessions/status/inbox/moved.md"
 commit_all "$d" "a key in an exempt mailbox"
-git -C "$d" mv sessions/status/inbox/moved.md docs/moved.md
+git -C "$d" mv sessions/status""/inbox/moved.md docs/moved.md
 printf 'appended line\n' >>"$d/docs/moved.md"
 commit_all "$d" "the mailbox moves to a scanned path"
 narrow_pair "$d" 55
@@ -2321,7 +2321,7 @@ if [ "$1" = before ]; then
 	key="$(mktemp)"; bash -c "$PLANT" _ "$key"
 	blob="$(git hash-object -w "$key")"; rm -f "$key"
 	export GIT_INDEX_FILE="$d.race-index"; git read-tree HEAD
-	git update-index --add --cacheinfo "100644,$blob,sessions/status/inbox/c
+	git update-index --add --cacheinfo "100644,$blob,sessions/status""/inbox/c
 d.md"
 	git update-ref refs/heads/main "$(git commit-tree "$(git write-tree)" -p HEAD -m late)"
 	git read-tree --empty; git update-index --add --cacheinfo "100644,$blob,docs/side.pem"
@@ -2350,7 +2350,7 @@ elif ! grep -q "captured subject — HEAD ${pre:0:12}" "$WORK/59.n.out" || ! gre
 	fail "59 names the captured HEAD" "the subject line does not name the HEAD that was captured"
 elif grep -q "side.pem\|inbox/c" "$WORK/59.n.out" "$WORK/59.f.out"; then
 	fail "59 does not qualify what landed after the capture" "a change that arrived in the window was scanned"
-elif [ "$late_rc" != "1" ] || ! grep -q 'file       : sessions/status/inbox/c\\nd.md' "$WORK/59.late.out"; then
+elif [ "$late_rc" != "1" ] || ! grep -q 'file       : sessions/status''/inbox/c\\nd.md' "$WORK/59.late.out"; then
 	fail "59 the late commit is judged when it is captured" "a later sweep got exit $late_rc and did not name it"
 else
 	pass "59 concurrent HEAD/ref/config change: same verdict on the captured subject; later capture names it"
@@ -3268,9 +3268,39 @@ else
 	pass "80 production OpenPGP key fingerprint allowlist is descriptor-pinned and exact"
 fi
 
+# ── 81 · the loose values and the file names of gitleaks' default allowlist, and an ignore file, hide no new secret ──
+# The default configuration drops a secret that contains "false" or ends in "null", and every go.sum. The tokens are made up,
+# and assembled here so that this file holds none. A real line of a go.sum stays clean.
+c81=""
+c81_body="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+c81_sum='github.com/example/au''th v1.2.3 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0='
+d="$(new_repo c81)" || exit 2
+c81_base="$(git -C "$d" rev-parse HEAD)" || { setup_fail "c81-base" "$d"; exit 2; }
+for c81_case in "0|go.sum|$c81_sum" "1|a.env|T=gh""p_${c81_body:0:20}false${c81_body:25}" "1|a.env|T=gh""p_${c81_body:0:32}null" "1|go.sum|gh""p_$c81_body"; do
+	IFS='|' read -r c81_want c81_file c81_text <<<"$c81_case"
+	git -C "$d" reset -q --hard "$c81_base" && printf '%s\n' "$c81_text" >"$d/$c81_file" && git -C "$d" add -A &&
+		git -C "$d" commit -qm "one line in $c81_file" || { setup_fail "c81-commit" "$c81_file"; exit 2; }
+	rc="$( (cd "$d" && OLIVARES_SECRETS_RANGE="$c81_base..$(git rev-parse HEAD)" bash "$GATE" >"$WORK/81.out" 2>&1); echo $?)"
+	[ "$rc" = "$c81_want" ] || c81="$c81 [range $c81_file: wanted $c81_want, got $rc: $(tr '\n' ' ' <"$WORK/81.out" | head -c 260)]"
+	# The whole history keeps the names, because nobody can correct an old commit, and not the loose values.
+	[ "$c81_file" = go.sum ] && c81_want=0
+	rc="$(run_gate "$d" "$WORK/81.out")"
+	[ "$rc" = "$c81_want" ] || c81="$c81 [history $c81_file: wanted $c81_want, got $rc]"
+done
+# gitleaks obeys a .gitleaksignore in the directory it runs in, so a second commit could hide what the first one leaks.
+c81_leak="$(git -C "$d" rev-parse HEAD)" && printf '%s:%s:github-pat:1\n' "$c81_leak" "$c81_file" >"$d/.gitleaksignore" &&
+	git -C "$d" add -A && git -C "$d" commit -qm "an ignore file" || { setup_fail "c81-ignore" "$d"; exit 2; }
+rc="$( (cd "$d" && OLIVARES_SECRETS_RANGE="$c81_base..$(git rev-parse HEAD)" bash "$GATE" >"$WORK/81.out" 2>&1); echo $?)"
+[ "$rc" = 2 ] && grep -q "a .gitleaksignore" "$WORK/81.out" || c81="$c81 [ignore file: wanted 2, got $rc: $(tr '\n' ' ' <"$WORK/81.out" | tail -c 260)]"
+if [ -n "$c81" ]; then
+	fail "81 no loose value, no file name and no ignore file hides a new secret" "$c81"
+else
+	pass "81 no loose value, no file name and no ignore file hides a new secret"
+fi
+
 echo ""
 if [ "$fails" -eq 0 ]; then
-	echo "test-check-secrets: OK — 80/80"
+	echo "test-check-secrets: OK — 81/81"
 	exit 0
 fi
 echo "test-check-secrets: $fails case(s) failed" >&2

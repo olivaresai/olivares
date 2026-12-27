@@ -159,6 +159,91 @@ func TestTheLaunchOfAnAgentsStartHoldsNoMoreThanTheStartingSession(t *testing.T)
 	}
 }
 
+// folderGate records, each time it is asked about a start, the folder that start is in when it
+// is not the starting session's.
+type folderGate struct {
+	controlledLaunchApproval
+	asked []string
+}
+
+func (g *folderGate) Authorize(ctx context.Context, tenant model.TenantID, intent LaunchIntent) (LaunchDecision, error) {
+	g.asked = append(g.asked, intent.StartedOutside)
+	return g.controlledLaunchApproval.Authorize(ctx, tenant, intent)
+}
+
+// A session an agent starts in a registered folder that is not its own is put to the launch
+// gate as such, and again when its approval arrives, with the request that asked it long gone.
+// A gate that allows it without naming an approval, and a kept question that cannot be read,
+// start nothing. A start in the session's own folder, and a person's anywhere, are ordinary.
+func TestAStartInAnotherFolderIsPutToTheGateUntilItRuns(t *testing.T) {
+	f, session, _ := newSessionPeersFixture(t, false)
+	m := f.h.m
+	runner := m.rt.Runner.(*fakeRunner)
+	m.stopApprovalWorkers(t.Context()) // the test itself continues an approved start
+	root := t.TempDir()
+	folder := f.h.doJSON("POST", "/v1/m/sessions/workspaces", f.admin, map[string]any{"root_path": root, "name": "Another folder"}, tenantHdr(f.tenant))
+	if folder.code != http.StatusCreated {
+		t.Fatalf("another folder = %d %s", folder.code, folder.raw)
+	}
+	elsewhere := map[string]any{"workspace_ref": folder.body["workspace_ref"]}
+	grant := admitStart(t, f, session)
+	held := WithAgentStart(t.Context(), grant)
+
+	before := launchCount(runner)
+	if got := postAgentLaunch(t, f, held, elsewhere); got.code != http.StatusServiceUnavailable || !strings.Contains(got.raw, "a person's approval") {
+		t.Fatalf("a start elsewhere allowed with no approval = %d %s, want 503", got.code, got.raw)
+	}
+	if now := launchCount(runner); now != before {
+		t.Fatalf("a start elsewhere allowed with no approval ran: %d processes, want %d", now, before)
+	}
+
+	gate := &folderGate{}
+	m.rt.LaunchGate = gate
+	gate.approved.Store(true)
+	for name, start := range map[string]struct {
+		ctx   context.Context
+		terms map[string]any
+	}{
+		"a start in the session's own folder": {held, map[string]any{"workspace_ref": grant.WorkspaceRef}},
+		"a person's start in another folder":  {t.Context(), elsewhere},
+	} {
+		gate.asked = nil
+		if got := postAgentLaunch(t, f, start.ctx, start.terms); got.code != http.StatusCreated || !slices.Equal(gate.asked, []string{""}) {
+			t.Fatalf("%s = %d %s, put to the gate as in %q; want 201 and an ordinary launch", name, got.code, got.raw, gate.asked)
+		}
+	}
+
+	waits := func() string {
+		t.Helper()
+		gate.approved.Store(false)
+		gate.asked = nil
+		got := postAgentLaunch(t, f, held, elsewhere)
+		if got.code != http.StatusAccepted || got.body["state"] != stateWaitingApproval || !slices.Equal(gate.asked, []string{root}) {
+			t.Fatalf("a start elsewhere = %d %s, put to the gate as in %q; want it to wait for its approval", got.code, got.raw, gate.asked)
+		}
+		gate.approved.Store(true)
+		return got.body["run_ref"].(string)
+	}
+	approved := func(ref string) (runDTO, error) {
+		return m.resumeRunInternal(t.Context(), f.tenant, ref, "", "", "", true, callerAsks{})
+	}
+
+	ref := waits()
+	if run, err := approved(ref); err != nil || run.State != stateRunning || !slices.Equal(gate.asked, []string{root, root}) {
+		t.Fatalf("an approved start elsewhere = %q, %v, put to the gate as in %q; want it running and asked as it was", run.State, err, gate.asked)
+	}
+
+	ref = waits()
+	setRunColumns(t, m, f.tenant, ref, model.Record{colRunQueuedIntent: "{"})
+	before = launchCount(runner)
+	if _, err := approved(ref); agentStatus(err) != http.StatusConflict || !strings.Contains(err.Error(), "can no longer be read") {
+		t.Fatalf("an approved start whose question cannot be read = %v, want 409", err)
+	}
+	if now := launchCount(runner); now != before {
+		t.Fatalf("an approved start whose question cannot be read ran: %d processes, want %d", now, before)
+	}
+}
+
 // A message that resumes a stopped session (olivares_session_send, olivares_peer_send: mode auto
 // or restart) starts it again, so it is bounded as a start is: within the sending session's own
 // mode and secrets, and within the stopped session's own mode, which its resume does not widen.

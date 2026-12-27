@@ -200,6 +200,38 @@ func TestGrantGivesNoUseBelowEngineer(t *testing.T) {
 	if got, err := eng.sessionsMod.SecretGrants.GrantedTo(ctx, tenant, person); err != nil || len(got) != 0 {
 		t.Fatalf("below Engineer Ivan's launch is told %+v (%v), want nothing: no stand-in, no use, no entry", got, err)
 	}
+	// The run can say so: the stored grant is named with the edition that gives it, to its
+	// person alone, and to nobody once the edition is back.
+	below, ok := eng.sessionsMod.SecretGrants.(sessions.SessionSecretGrantsBelowEdition)
+	if !ok {
+		t.Fatal("the wired grants do not answer what an edition leaves out")
+	}
+	named := func(user model.ID) string {
+		t.Helper()
+		got, err := below.GrantedBelowEdition(ctx, tenant, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := make([]string, 0, len(got))
+		for _, s := range got {
+			parts = append(parts, s.Env+"<-"+s.Secret+" at "+s.Host+" from "+s.Edition)
+		}
+		return strings.Join(parts, ",")
+	}
+	if got, want := named(person.UserID), "FACTURAS_TOKEN<-env/facturas at https://facturas.example from "+license.EditionEngineer; got != want {
+		t.Fatalf("below Engineer Ivan's session can say %q, want %q", got, want)
+	}
+	luis, err := eng.authr.Authenticate(ctx, h.newUser("luis@example.invalid", "secret-fixture-1234", h.tenantA, "editor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := named(luis.UserID); got != "" {
+		t.Fatalf("a person with no grant is told %q", got)
+	}
+	edition = license.EditionEngineer
+	if got := named(person.UserID); got != "" {
+		t.Fatalf("at Engineer Ivan's session says %q is missing, and it is given", got)
+	}
 }
 
 // percentile is the value at p (0..1) of sorted.
@@ -460,9 +492,9 @@ func aGroupJoinedAfterTheLaunchGivesNothing(t *testing.T, h *harness, eng *engin
 func TestAStartThatNamesASecretAfterItsGrantWasRemovedIsRefused(t *testing.T) {
 	secretGrantEdition(t, license.EditionEngineer)
 	d := newDepartmentEngine(t)
-	stub := "#!/usr/bin/env python3\nimport json, sys\n" +
+	stub := "#!/usr/bin/env python3\nimport json, sys\n" + claudeStandInTurns +
 		"print(json.dumps({'type':'system','subtype':'init','session_id':'dormant-stub'}), flush=True)\n" +
-		"for line in sys.stdin:\n" +
+		"for line in turns():\n" +
 		"    print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'ok','session_id':'dormant-stub'}), flush=True)\n"
 	if err := os.WriteFile(filepath.Join(d.s.folder, "agent.py"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)

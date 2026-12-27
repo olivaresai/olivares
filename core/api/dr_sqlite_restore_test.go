@@ -82,6 +82,12 @@ func runConsoleRestoreJob(t *testing.T, hold, failKey bool, afterStage ...func(s
 // runConsoleRestoreBundle runs, with the data directory.
 var consoleRestoreAtBoundary func(stage, dataDir string)
 
+// consoleRestoreNotCarried is the NotCarried of a restore runConsoleRestoreBundle makes.
+var consoleRestoreNotCarried func(*dr.Manifest) []string
+
+// consoleRestoreUnpack is the RestoreTree of a restore runConsoleRestoreBundle makes.
+var consoleRestoreUnpack dr.TreeUnpacker
+
 func runConsoleRestoreBundle(t *testing.T, bundle string, hold, failKey bool, afterStage ...func(string)) (drJob, string, *sql.DB, *Server) {
 	t.Helper()
 	dataDir := t.TempDir()
@@ -116,7 +122,7 @@ func runConsoleRestoreBundle(t *testing.T, bundle string, hold, failKey bool, af
 			t.Fatal(err)
 		}
 	}
-	svc := newDRService(DRConfig{DataDir: dataDir, EngineKind: "sqlite", QuiesceStore: func(ctx context.Context) error {
+	svc := newDRService(DRConfig{DataDir: dataDir, EngineKind: "sqlite", NotCarried: consoleRestoreNotCarried, RestoreTree: consoleRestoreUnpack, QuiesceStore: func(ctx context.Context) error {
 		for _, fn := range afterStage {
 			fn(dataDir)
 		}

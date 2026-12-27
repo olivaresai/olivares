@@ -25,6 +25,9 @@ func flockTry(f *os.File, _ bool) (bool, error) {
 		f.Name())
 }
 
+// needsWriting is the answer of an NFS mount, and flockTry above never asks one.
+func needsWriting(error) bool { return false }
+
 // openNoFollow is zero off unix: the constant is not portable, and flockTry above
 // refuses on such a platform before any lock is taken anyway.
 const openNoFollow = 0

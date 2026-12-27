@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
@@ -39,14 +40,19 @@ type ProcessViewCheck struct {
 	// covers it again: a container that gives the view without the image's session AppArmor
 	// profile (containerExposure). Empty when there is nothing to say.
 	Exposure string `json:"exposure,omitempty"`
+	// SessionMounts is the engine's check of a confined child's read-only mounts, made when it
+	// started (CheckSessionMounts).
+	SessionMounts *SessionMountsCheck `json:"session_mounts,omitempty"`
+	// Server is the host whose engine checked: servers that share a data directory share the record.
+	Server string `json:"server,omitempty"`
 }
 
-// The deployments a remedy is written for.
+// The deployments a remedy is written for (coreconfine.HostRemedy).
 const (
-	DeploymentUnit      = "systemd unit"
-	DeploymentContainer = "container"
-	DeploymentAppliance = "appliance"
-	DeploymentHost      = "host"
+	DeploymentUnit      = coreconfine.DeploymentUnit
+	DeploymentContainer = coreconfine.DeploymentContainer
+	DeploymentAppliance = coreconfine.DeploymentAppliance
+	DeploymentHost      = coreconfine.DeploymentHost
 )
 
 // ProcessViewCheckFile is the record's name in the engine's data directory.
@@ -64,28 +70,50 @@ var processViewUnavailable = confine.ProcessViewUnavailable
 // deploymentOfEngine and engineAppArmorLabel say how this engine runs and under which AppArmor
 // profile; a test replaces them.
 var (
-	deploymentOfEngine  = engineDeployment
+	deploymentOfEngine  = coreconfine.EngineDeployment
 	engineAppArmorLabel = appArmorLabel
 )
 
 // CheckProcessView makes the check in this process and records it: in memory for the reason of
-// a refusal, and in dataDir (when named) for `olivares doctor`. The composition root calls it
-// when the engine starts.
+// a refusal, and in dataDir for `olivares doctor`. The composition root calls it when the engine
+// starts, and with no dataDir in a command that only opens the engine's data: such a command runs
+// outside what confines the engine, so its answer is not the engine's and is not written.
 func CheckProcessView(dataDir string) ProcessViewCheck {
-	if dataDir != "" {
+	if dataDir == "" {
+		processViewCheckDir.Store(nil)
+	} else {
 		processViewCheckDir.Store(&dataDir)
 	}
 	return recordProcessView(processViewUnavailable())
 }
 
+// ProcessView is the engine's last check, for the security posture; ok is false where the engine
+// has not checked.
+func ProcessView() (check ProcessViewCheck, ok bool) {
+	last := lastProcessViewCheck.Load()
+	if last == nil {
+		return ProcessViewCheck{}, false
+	}
+	return *last, true
+}
+
 // recordProcessView records the outcome of a check or of a launch's own attempt.
 func recordProcessView(err error) ProcessViewCheck {
-	check := ProcessViewCheck{CheckedAt: time.Now().UTC(), Available: err == nil, Deployment: deploymentOfEngine()}
+	check := ProcessViewCheck{CheckedAt: time.Now().UTC(), Available: err == nil, Deployment: deploymentOfEngine(), Server: engineNode()}
 	if err != nil {
 		check.Refusal = err.Error()
-		check.Remedy = processViewRemedy(check.Deployment, check.Refusal)
+		check.Remedy = coreconfine.HostRemedy(check.Deployment, check.Refusal)
+	}
+	if mounts, ok := SessionMounts(); ok {
+		check.SessionMounts = &mounts
 	}
 	check.Exposure = containerExposure(check.Deployment, check.Available, engineAppArmorLabel())
+	keepProcessView(check)
+	return check
+}
+
+// keepProcessView keeps check in memory and, where the engine named one, in its data directory.
+func keepProcessView(check ProcessViewCheck) {
 	lastProcessViewCheck.Store(&check)
 	if dir := processViewCheckDir.Load(); dir != nil {
 		// Written beside its name and renamed, so a reader never sees half of it. A record
@@ -97,7 +125,6 @@ func recordProcessView(err error) ProcessViewCheck {
 			}
 		}
 	}
-	return check
 }
 
 // ReadProcessViewCheck decodes the record an engine left in its data directory.
@@ -107,32 +134,10 @@ func ReadProcessViewCheck(raw []byte) (ProcessViewCheck, error) {
 	return check, err
 }
 
-// applianceImageFile is the file the Server appliance's image carries (the engine reads it for
-// its disaster-recovery page too).
-const applianceImageFile = "/etc/olivares-appliance/image"
-
-// engineDeployment says how this engine runs, from what its own process can see: the
-// appliance's image marker or the label its policy gives the engine, a container runtime's
-// marker, the invocation systemd names for a unit. Anything else is a host started by hand.
-func engineDeployment() string {
-	if info, err := os.Stat(applianceImageFile); err == nil && info.Mode().IsRegular() {
-		return DeploymentAppliance
-	}
-	if label, err := os.ReadFile("/proc/self/attr/current"); err == nil && strings.Contains(string(label), ":olivares_t:") {
-		return DeploymentAppliance
-	}
-	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
-		if _, err := os.Stat(marker); err == nil {
-			return DeploymentContainer
-		}
-	}
-	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
-		return DeploymentContainer
-	}
-	if os.Getenv("INVOCATION_ID") != "" {
-		return DeploymentUnit
-	}
-	return DeploymentHost
+// toAllow names the setting of this engine's deployment that allows what the host refused a child,
+// for the end of a refusal that says what that was.
+func toAllow(refused error) string {
+	return "; to allow it: " + coreconfine.HostRemedy(deploymentOfEngine(), refused.Error())
 }
 
 // sessionAppArmorProfile is the AppArmor profile the image ships for the engine's container
@@ -166,40 +171,4 @@ func containerExposure(deployment string, available bool, label string) string {
 		shown = "none, this host gives the container no AppArmor"
 	}
 	return "this container gives a session its own view of processes with systempaths=unconfined but runs without the image's session AppArmor profile in enforce mode (its AppArmor label: " + shown + "), so every session, terminal and SFTP session here reads what Docker would mask: /proc/acpi, /proc/interrupts, /proc/keys (its own keys), /proc/latency_stats, /proc/scsi and /sys/firmware (SECURITY.md); on an AppArmor 4 host, load the image's profile and select it with --security-opt apparmor=olivares-sessions (INSTALL.md shows the commands)"
-}
-
-// processViewRemedy names, for a deployment, the setting that allows what the check was
-// refused. The check fails at its first refusal, and each was measured under the confinement
-// it names. The process that cannot be started in its namespaces: the clone, EPERM from the
-// unit's RestrictNamespaces or the container's seccomp profile. The /proc of the child's own,
-// which the kernel refuses (EPERM) while the engine's own /proc is partly covered, as a unit's
-// ProtectKernel lines and a container's masked paths cover it. And a mount that a security
-// module of the host refuses (EACCES): AppArmor under Docker's default profile, or SELinux.
-func processViewRemedy(deployment, refusal string) string {
-	clone := strings.Contains(refusal, "fork/exec")
-	module := !clone && strings.Contains(refusal, "permission denied")
-	proc := !clone && !module && strings.Contains(refusal, "mount a /proc")
-	switch deployment {
-	case DeploymentUnit:
-		switch {
-		case clone:
-			return "set RestrictNamespaces=user net mnt pid ipc uts in the engine's systemd unit (the unit of this version has it; an older unit or a local override that says \"user net mnt\" refuses the PID and IPC namespaces): systemctl edit olivares, then systemctl restart olivares"
-		case proc:
-			return "the engine's systemd unit covers entries of /proc, and the kernel then refuses a child a /proc of its own: the unit of this version sets neither ProtectKernelTunables= nor ProtectKernelLogs=, so an older unit or a local override does; set ProtectKernelTunables=false and ProtectKernelLogs=false (systemctl edit olivares), then systemctl restart olivares"
-		case module:
-			return "a security module of this host (SELinux or AppArmor) refuses the engine a mount of the view in the child's own namespaces: read the refusal (ausearch --input-logs -m avc -c olivares, or the kernel log for AppArmor) and allow the engine's domain or profile the proc, tmpfs and devpts mounts"
-		}
-		return "the engine's systemd unit refuses a mount the view makes in the child's own namespaces: the unit needs SystemCallFilter=mount and RestrictNamespaces=user net mnt pid ipc uts; compare a local override (systemctl cat olivares) with the packaged unit, then systemctl restart olivares"
-	case DeploymentContainer:
-		switch {
-		case clone:
-			return "start the container with the seccomp profile of this version, /usr/share/olivares/olivares-sessions.json in the image (--security-opt seccomp=olivares-sessions.json, or Compose's security_opt): its clone rule allows CLONE_NEWPID and CLONE_NEWIPC, which an older copy of the file and Docker's default profile refuse"
-		case proc:
-			return "Docker covers parts of the container's /proc, and the kernel then refuses a child a /proc of its own: start the container with --security-opt systempaths=unconfined (in Compose, add systempaths=unconfined to security_opt)"
-		}
-		return "a security module of the container's host refuses the mounts of the view in this container. On an AppArmor host, load and select the image's AppArmor profile, /usr/share/olivares/olivares-sessions.conf (--security-opt apparmor=olivares-sessions; INSTALL.md shows the commands). A container that SELinux confines is not supported for a server of two or more people in this version"
-	case DeploymentAppliance:
-		return "the appliance allows the view from olivares-selinux 1.0.0-46, whose policy rows PVIEW-01 to PVIEW-09 let olivares_t mount a session's /proc, /dev/shm and /dev/pts, with the unit of this version (RestrictNamespaces=user net mnt pid ipc uts, no ProtectKernelTunables= or ProtectKernelLogs=): compare rpm -q olivares-selinux, update the appliance, and read a refusal with ausearch --input-logs -m avc -c olivares"
-	}
-	return "allow the engine unprivileged user, mount, PID and IPC namespaces and the /proc, tmpfs and devpts mounts in them (on Ubuntu, the AppArmor profile the package installs)"
 }

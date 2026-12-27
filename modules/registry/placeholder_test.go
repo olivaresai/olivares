@@ -137,7 +137,7 @@ func TestPlaceholderDescriptorFallbackTitleAndEmptyEdition(t *testing.T) {
 	if empty.Title != "custom" {
 		t.Errorf("empty-title fallback = %q, want %q", empty.Title, "custom")
 	}
-	if empty.Description != "custom is part of Olivares AI. This build holds only its namespace." {
+	if empty.Description != "Custom is part of Olivares AI. This build holds only its namespace." {
 		t.Errorf("empty-edition Description = %q", empty.Description)
 	}
 }

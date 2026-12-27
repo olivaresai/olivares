@@ -150,18 +150,23 @@ import { chordHint, resolveBinding } from '@/lib/keybindings/model'
 import { useKeyName } from '@/lib/keybindings/key-names'
 import { useCommandKeys } from '@/lib/keybindings/effective'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
+import { useKeyboardRing } from '@/lib/use-keyboard-ring'
 import { cn } from '@/lib/utils'
 import { useIsPhone } from '@/lib/hooks/use-is-phone'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { useTenantLabel } from './tenant-label'
 import { SlashMenu } from './slash-menu'
 import { WorkComposerQueue } from './work-composer-queue'
 import {
   COMPOSER_CARD,
   CommandsButton,
+  ComposerField,
   PICKER,
   PlanToggle,
   StashedLine,
 } from './work-composer-controls'
+import { useDraftWords, useOfWords } from './work-composer-words'
 import {
   commandLabel,
   filterCommands,
@@ -169,9 +174,7 @@ import {
   menuKeyOf,
   mentionEntries,
   mentionFolder,
-  mentionQuery,
   slashOptionId,
-  slashQuery,
   type SlashMenuEmpty,
   type MenuCommand,
 } from './slash-menu-model'
@@ -198,8 +201,6 @@ const BAR = 'flex min-w-0 flex-nowrap items-center gap-0.5 px-2 pt-1 pb-2'
 /** A picker's chevron, which a phone and a narrow pane do without. */
 const CHEVRON =
   'size-3 shrink-0 max-[760px]:hidden @max-[30rem]/composer:hidden'
-/** Eight rows of 24 px and the field's own padding. */
-const MAX_FIELD_PX = 8 * 24 + 16
 
 function AdvancedDisclosure({
   children,
@@ -458,6 +459,7 @@ function SessionComposer({
   const { activeTenant, can, principal } = useAuth()
   // The keyboard sends too: a refused send says why while the engine cannot be reached.
   const offlineGuard = useOfflineGuard()
+  const keyboardRing = useKeyboardRing()
   const boundary = useAuthBoundary()
   const org = useTenantLabel()
 
@@ -502,22 +504,18 @@ function SessionComposer({
     (w) => w.state === 'active',
   )
 
-  const savedTurn = useSyncExternalStore(subscribeSessionDrafts, () =>
-    readSessionDraft(draftKey),
-  )
+  // THE WORDS LIVE IN THE FIELD (ComposerField), which alone is drawn again with every key.
+  // This component, with its pickers and buttons, hears only what they need of the words:
+  // whether there are any, and the "/" or "@" being typed.
+  const words = useDraftWords(draftKey)
+  const hasWords = useOfWords(words, (text) => text.trim() !== '')
   const draftCitations = useSyncExternalStore(subscribeDraftCitations, () =>
     readDraftCitations(draftKey),
   )
-  // Without a scoped address there is nowhere to save: the field holds this tab's text only.
-  const [unsavedTurn, setUnsavedTurn] = useState<string | null>(null)
-  const turn = unsavedTurn ?? savedTurn
   // The draft store keeps refused writes for this tab; the notice follows its verdict.
-  const draftSaveFailed = sessionDraftRefused(draftKey)
-  // The draft as it is NOW, for a callback that fires seconds after it was made (dictation).
-  const turnRef = useRef(turn)
-  useEffect(() => {
-    turnRef.current = turn
-  }, [turn])
+  const draftSaveFailed = useSyncExternalStore(subscribeSessionDrafts, () =>
+    sessionDraftRefused(draftKey),
+  )
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const field = fieldRef.current
@@ -532,19 +530,21 @@ function SessionComposer({
       fieldHadFocus.current = document.activeElement === field
     }
   }, [fieldHadFocus])
-  // The field grows with its text from 2 to 8 rows, then scrolls.
-  useLayoutEffect(() => {
-    const el = fieldRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD_PX)}px`
-  }, [turn])
   const [accessChoice, setAccessChoice] = useState<string | null>(null)
   const accessRestriction = usePermissionRestriction()
   const [wire, setWire] = useState('')
+  const serverInfo = useServerInfo().data
+  const documentConversionUnavailable =
+    serverInfo?.document_conversion_unavailable === true
+  const documentUnavailableReason = documentConversionUnavailable
+    ? serverInfo?.document_conversion_unavailable_code ===
+      'confinement_unavailable'
+      ? t('agentops:attach.documentsUnavailableConfinement')
+      : t('agentops:attach.documentsUnavailable')
+    : undefined
   // The images of the message being written; they are stored with the session as they
   // are attached and go with the message by id.
-  const images = useImageDraft(attached.run.run_ref)
+  const images = useImageDraft(attached.run.run_ref, documentUnavailableReason)
   const sendReasonId = useId()
   const slashListId = useId()
   const wireReasonId = useId()
@@ -558,6 +558,7 @@ function SessionComposer({
     return () => compactionAbort.current.abort()
   }, [])
   const turnQueue = ['session-turn', activeTenant, attached.run.run_ref]
+  const report = useFailedActionReporter('sessions')
   const sendMutation = useMutation({
     mutationKey: turnQueue,
     mutationFn: async (payload: {
@@ -627,7 +628,7 @@ function SessionComposer({
     onMutate: (payload) => {
       if (payload.compactOnly || payload.asWire) return {}
       const optimisticId = nextOptimisticTurnId()
-      const previousTurn = payload.draftText ?? turnRef.current
+      const previousTurn = payload.draftText ?? words.read()
       // Show the user's bubble and clear the composer synchronously on Enter so fast
       // turns feel instant and the user can immediately compose a follow-up.
       // A slash command is answered by the tool, not shown as a message.
@@ -684,11 +685,22 @@ function SessionComposer({
         if (key !== null) {
           if (readSessionDraft(key) === '')
             writeSessionDraft(key, context.previousTurn)
-        } else if (turnRef.current === '') {
+        } else if (words.read() === '') {
           changeTurn(context.previousTurn)
         }
       }
-      toast.error(launchFailureMessage(error, t('nav:launcher.turnFailed')))
+      // A session that holds secrets can ask the person for the administrative step-up
+      // before it goes on under another access: offer the ceremony, and send the same
+      // message after it, from the draft the lines above gave back.
+      if (error instanceof ApiError && error.isStepUpRequired)
+        report(error, () =>
+          sendMutation.mutate({
+            ...payload,
+            draftSnapshot: sessionDraftSnapshot(payload.draftKey ?? null),
+          }),
+        )
+      else
+        toast.error(launchFailureMessage(error, t('nav:launcher.turnFailed')))
     },
   })
 
@@ -717,7 +729,7 @@ function SessionComposer({
   const queue = queueRead.data
   const queueTurn = useQueueTurn(attached.run, (text, attachments) => {
     rememberPrompt(draftKey, citedPlainText(text))
-    if (turnRef.current.trim() === text) changeTurn('')
+    if (words.read().trim() === text) changeTurn('')
     if (attachments?.length) images.discard(attachments)
   })
 
@@ -729,18 +741,15 @@ function SessionComposer({
   // Commands and skills (the row's "/") opens it over words already typed: the command
   // picked goes first, and the words follow it as what the command is given.
   const [slashOver, setSlashOver] = useState(false)
-  const slash = slashQuery(turn)
-  const mention = slash === null && !slashOver ? mentionQuery(turn) : null
-  const menuKey = menuKeyOf(turn)
+  const menuKey = useOfWords(words, menuKeyOf)
+  const slash = menuKey?.startsWith('/') ? menuKey.slice(1) : null
+  const mention =
+    menuKey?.startsWith('@') && !slashOver ? menuKey.slice(1) : null
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashActive, setSlashActive] = useState(0)
   /** Every change of the draft: the choice goes back to the first entry, and an Escape lasts only while the word is the same. */
   function changeTurn(next: string) {
-    if (draftKey === null) setUnsavedTurn(next)
-    else {
-      setUnsavedTurn(null)
-      writeSessionDraft(draftKey, next)
-    }
+    words.write(next)
     setSlashActive(0)
     setSlashOver(false)
     if (menuKeyOf(next) !== slashDismissed) setSlashDismissed(null)
@@ -937,7 +946,7 @@ function SessionComposer({
       mention !== null &&
       (command.context === 'session' || command.context === 'pull_request')
     ) {
-      const original = turn
+      const original = words.read()
       const generation = boundary.credentialGeneration
       const guard = () => {
         if (
@@ -975,7 +984,7 @@ function SessionComposer({
         guard()
         if (new TextEncoder().encode(text).length > CONTEXT_MAX_BYTES)
           throw new Error('context too large')
-        if (turnRef.current !== original) return
+        if (words.read() !== original) return
         changeTurn(
           original.slice(0, original.length - (mention?.length ?? 0) - 1) +
             text +
@@ -998,13 +1007,14 @@ function SessionComposer({
     if (mention === null)
       changeTurn(
         insertText(command) +
-          (slashOver && slash === null ? turn.trimStart() : ''),
+          (slashOver && slash === null ? words.read().trimStart() : ''),
       )
     else {
       // The mention replaces the "@path" typed at the end; a folder stays open for its own.
       const text = command.name.endsWith('/')
         ? (command.insert_text ?? '')
         : insertText(command)
+      const turn = words.read()
       changeTurn(turn.slice(0, turn.length - mention.length - 1) + text)
     }
     fieldRef.current?.focus()
@@ -1012,9 +1022,12 @@ function SessionComposer({
   // A disabled Send says why, from the state that disables it.
   const sendReason = sendBlockedReason({
     live: approvalId ? canDecline : runLive,
-    draft:
-      turn.trim() ||
-      (!approvalId && draftCitations.length > 0 ? '[citation]' : ''),
+    // Only whether there is something to send matters here, not what it says.
+    draft: hasWords
+      ? '[words]'
+      : !approvalId && draftCitations.length > 0
+        ? '[citation]'
+        : '',
     sending,
     uploading: images.uploading,
     waitingApproval: !!approvalId || waitingApproval,
@@ -1028,6 +1041,7 @@ function SessionComposer({
   // `steer` is the person's other choice while the tool works (Ctrl+Enter): into the
   // running turn now, where the plain Enter lines the message up behind it.
   const sendSentence = (steer = false) => {
+    const turn = words.read()
     const value = turn.trim()
     const citations = approvalId ? [] : draftCitations
     const wireText =
@@ -1082,7 +1096,7 @@ function SessionComposer({
         {
           onSuccess: () => {
             if (citationIds.length) discardDraftCitations(draftKey, citationIds)
-            if (turnRef.current.trim() === value) changeTurn('')
+            if (words.read().trim() === value) changeTurn('')
           },
         },
       )
@@ -1120,6 +1134,7 @@ function SessionComposer({
   // keys for its caret, and an edited one is the person's own text again.
   const recalled = useRef<number | null>(null)
   function recall(key: 'ArrowUp' | 'ArrowDown'): boolean {
+    const turn = words.read()
     const history = readPromptHistory(draftKey)
     const at = recalled.current
     const showing = at !== null && history[at] === turn
@@ -1146,10 +1161,15 @@ function SessionComposer({
     turn: string
     alert?: boolean
   } | null>(null)
-  const stashShown = stashNote?.turn === turn ? stashNote : null
+  const stashHolds = useOfWords(
+    words,
+    (text) => stashNote !== null && stashNote.turn === text,
+  )
+  const stashShown = stashHolds ? stashNote : null
   function stashOrRestore() {
     if (draftKey === null || sending) return
     setStashNote(null)
+    const turn = words.read()
     if (turn.trim() || images.images.length > 0 || draftCitations.length > 0) {
       if (images.uploading) return
       const attachments = images.images.flatMap((i) =>
@@ -1200,7 +1220,7 @@ function SessionComposer({
       if (names.length > 0)
         setStashNote({
           said: t('nav:launcher.stashGone', { names: names.join(', ') }),
-          turn: turnRef.current,
+          turn: words.read(),
         })
     })
   }
@@ -1219,7 +1239,7 @@ function SessionComposer({
   /** Commands and skills, from the row: an empty message starts with "/", a command being
    * typed gets its list back, and words already typed get the list over them. */
   const openCommands = () => {
-    if (turn.trim() === '') changeTurn('/')
+    if (words.read().trim() === '') changeTurn('/')
     else if (slash !== null) setSlashDismissed(null)
     else setSlashOver(true)
     fieldRef.current?.focus()
@@ -1249,7 +1269,8 @@ function SessionComposer({
       const active = slashMatches[slashIndex]
       // A name typed in full is a command already: Enter sends it (the menu ranks it
       // first), Tab still completes. Any other Enter chooses the active entry.
-      const typedInFull = !active.context && commandLabel(active) === turn
+      const typedInFull =
+        !active.context && commandLabel(active) === words.read()
       if (e.key === 'Tab' || (e.key === 'Enter' && !typedInFull)) {
         e.preventDefault()
         pickCommand(active)
@@ -1390,7 +1411,7 @@ function SessionComposer({
     return <ScopeLine {...attachedScope} className="px-3 py-2" />
   }
 
-  const hasText = turn.trim().length > 0 || draftCitations.length > 0
+  const hasText = hasWords || draftCitations.length > 0
   // Stop takes Send's place while a turn runs and the field is empty; a message still on its
   // way keeps Send, which says so, until the session takes it.
   const stopping =
@@ -1609,7 +1630,7 @@ function SessionComposer({
         e.preventDefault()
         images.add(files)
       }}
-      className={COMPOSER_CARD}
+      className={cn(COMPOSER_CARD, keyboardRing.ring)}
     >
       {menuOpen ? (
         <SlashMenu
@@ -1667,6 +1688,15 @@ function SessionComposer({
           onRestore={stashOrRestore}
         />
       ) : null}
+      {documentConversionUnavailable && documentUnavailableReason ? (
+        <p
+          role="status"
+          data-testid="composer-documents-unavailable"
+          className="px-4 pt-2 text-caption text-text-2"
+        >
+          {documentUnavailableReason}
+        </p>
+      ) : null}
       <AttachmentTray
         images={images.images}
         uploading={images.uploading}
@@ -1676,11 +1706,11 @@ function SessionComposer({
         citations={draftCitations}
         onRemove={(id) => removeDraftCitation(draftKey, id)}
       />
-      <textarea
-        ref={fieldRef}
+      <ComposerField
+        words={words}
+        fieldRef={fieldRef}
         id={inputId}
         data-session-draft-key={draftKey ?? undefined}
-        value={turn}
         rows={2}
         onChange={(e) => changeTurn(e.target.value)}
         onKeyDown={onKeyDown}
@@ -1690,8 +1720,11 @@ function SessionComposer({
           e.preventDefault()
           images.add(files)
         }}
+        onFocus={keyboardRing.field.onFocus}
+        onPointerDown={keyboardRing.field.onPointerDown}
         // Leaving the field closes the menu: its keys only reach it while it has focus.
         onBlur={() => {
+          keyboardRing.field.onBlur()
           if (!menuOpen) return
           setSlashDismissed(menuKey)
           setSlashOver(false)
@@ -1721,6 +1754,7 @@ function SessionComposer({
         <div data-testid="composer-bar" className={BAR}>
           <AttachButton
             disabled={!runLive || !!approvalId || sending}
+            documentUnavailableReason={documentUnavailableReason}
             onFiles={images.add}
           />
           {/* WHAT "/" OPENS, ALWAYS IN SIGHT: the tool's commands and skills. A phone
@@ -2107,7 +2141,7 @@ function SessionComposer({
                 disabled={!runLive || sending}
                 field={fieldRef}
                 onText={(text) =>
-                  changeTurn(Dictation.joinDictation(turnRef.current, text))
+                  changeTurn(Dictation.joinDictation(words.read(), text))
                 }
               />
             ) : null}

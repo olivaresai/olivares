@@ -14,6 +14,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/internal/awssig"
 	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -102,6 +103,12 @@ func NewSigV4Doer(inner modelprovider.Doer, akid, secret, token, service, region
 }
 
 func (d *sigV4Doer) Do(req *http.Request) (*http.Response, error) {
+	if err := keyguard.Check(req); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 	var body []byte
 	if req.Body != nil {
 		if req.ContentLength > maxSigV4BodyBytes {

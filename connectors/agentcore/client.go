@@ -15,6 +15,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/internal/awssig"
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -48,6 +49,9 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("agentcore: %s: status %d: %s", e.op, e.status, e.excerpt)
 }
 
+// UpstreamStatus is the HTTP status the service answered, as httpx.StatusError has it.
+func (e *apiError) UpstreamStatus() int { return e.status }
+
 // client is the package-local signed transport for bedrock-agentcore-control.
 // This API is NOT GET-only, so the shared httpx.Client cannot serve it: the
 // identity operations are RPC-style POSTs under /identities/<OperationName>
@@ -69,7 +73,7 @@ type client struct {
 func (s *Source) newClient() *client {
 	doer := s.doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	return &client{
 		endpoint: s.endpoint,

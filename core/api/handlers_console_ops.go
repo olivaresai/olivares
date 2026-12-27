@@ -187,8 +187,10 @@ func (s *Server) handleHealthSummary(w http.ResponseWriter, r *http.Request, mc 
 
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	healthy := s.st.Ping(pingCtx) == nil
-	ready := healthy && s.st.Leader().Active()
+	reachable := s.st.Ping(pingCtx) == nil
+	ready := reachable && s.st.Leader().Active()
+	database := s.databaseState()
+	healthy := reachable && (database == nil || database.State != databaseDamaged)
 
 	// Two different populations, counted separately and named for what they are.
 	// connectors_available is the CATALOG (kinds this build can wire) — a
@@ -333,6 +335,7 @@ func (s *Server) handleHealthSummary(w http.ResponseWriter, r *http.Request, mc 
 		Healthy:              healthy,
 		Ready:                ready,
 		StoreEngine:          string(s.st.Engine()),
+		Database:             database,
 		ConnectorsAvailable:  available,
 		ConnectorsConfigured: configured,
 		ConnectorsRunning:    running,

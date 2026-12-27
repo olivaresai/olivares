@@ -32,6 +32,8 @@ The engine applies four deny-closed rules on every token operation:
 3. **Cross-tenant oracle prevention**: Attempting to rotate or revoke a token outside your authority returns `404 Not Found` rather than `403 Forbidden`, preventing callers from probing whether a token ID exists in another tenant.
 4. **Dedicated workload identity**: Issue one token per service or collector rather than sharing a single credential across agent pools; shared credentials collapse attribution and widen revocation blast radius.
 
+When the [administrative step-up](/how-to/configure-hardware-passkeys-and-step-up-assurance/) applies, a signed-in person completes it before they issue or rotate a token that can administer (`admin`, `owner`, or superadmin). An API token that issues or rotates another token within its own role ceiling is not asked for it.
+
 ## Step 1: Issue a least-privilege API token
 
 Choose the lowest role the workload requires (`viewer` for read-only reporting, `editor` for configuration updates, `admin` for tenant operations). Output JSON to stdout so the show-once warning on stderr never contaminates automated secret capture:
@@ -126,6 +128,7 @@ Listing tokens (`GET /v1/tokens`) and querying audit logs (`GET /v1/audit`) are 
 |---|---|---|
 | Lost API token secret | Engine stores only selector and hash; secrets are never recoverable | Issue a new token (`olivares tokens issue`), roll it out, and revoke the lost token ID |
 | `403 Forbidden` on `tokens issue` | Caller lacks `token:write`, requested role exceeds caller's role ceiling, or caller is workspace-confined | Request issuance from a tenant `admin`/`owner` with an unconfined membership at or above the target role |
+| `403 step_up_required` on `tokens issue` or `tokens rotate` | The token can administer and your session has not completed the administrative step-up | Complete the step-up in the console and create the token there, or request a lower role |
 | `404 Not Found` on `tokens rotate` or `tokens revoke` | Token ID does not exist, or belongs to a tenant outside the caller's authority | Verify the token ID and active tenant context with `olivares tokens ls --include-revoked` |
 | `400 Bad Request` (`cannot rotate a revoked token`) | Attempted to rotate an already-revoked token ID | Issue a new token with `olivares tokens issue` instead |
 | Usage error combining `--superadmin` with `--tenant` or `--role` | Superadmin tokens are cross-tenant and unbound | Omit `--tenant` and `--role` when using `--superadmin`, or omit `--superadmin` for a tenant-bound token |

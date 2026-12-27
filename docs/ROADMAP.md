@@ -3,81 +3,69 @@ SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Public Roadmap
+# Roadmap
 
-> **Direction, not a commitment.** This roadmap describes the direction of Olivares AI over the next 12 months without invented delivery dates or binding commitments. Priorities may change as the product, open standards, and user evidence evolve. An item is factual and shipped only when it appears in [`CHANGELOG.md`](../CHANGELOG.md).
+What we are working on. There are no dates here, and the list can change. Something has shipped when it is in the
+[changelog](../CHANGELOG.md).
 
-This document is the repository companion to [https://olivares.ai/roadmap](https://olivares.ai/roadmap). Both surfaces follow the same rule: roadmap status expresses direction, while [`CHANGELOG.md`](../CHANGELOG.md) is the factual record of published releases.
+## 1.0.6: repairs
 
-## Current Stable Line (`1.x`)
+No new features, and nothing you use changes.
 
-Olivares AI is on the **current GA stable line (`1.x`)**. Security fixes and maintenance patches land on `main` and ship as signed `1.x` maintenance releases (see [`CHANGELOG.md`](../CHANGELOG.md) for published releases and [`SECURITY.md`](../SECURITY.md) for supported versions and vulnerability reporting).
+- **Restarts.** Sessions come back after the machine reboots ([issue 364](https://github.com/olivaresai/olivares/issues/364)),
+  and a command that was waiting for your approval says what happened to it
+  ([issue 365](https://github.com/olivaresai/olivares/issues/365)).
+- **Files.** The editor keeps a file's line endings ([issue 351](https://github.com/olivaresai/olivares/issues/351)) and the
+  text you had not saved ([issue 337](https://github.com/olivaresai/olivares/issues/337)). Renaming or deleting a symbolic link
+  acts on that link ([issue 341](https://github.com/olivaresai/olivares/issues/341)).
+- **Backup.** A backup carries the SFTP host key ([issue 356](https://github.com/olivaresai/olivares/issues/356)) and the
+  certificate settings ([issue 358](https://github.com/olivaresai/olivares/issues/358)). Folders work again after a restore on
+  another server ([issue 335](https://github.com/olivaresai/olivares/issues/335)).
+- **Installing and upgrading.** Every install ends with the address to open and the command for the setup token
+  ([issue 346](https://github.com/olivaresai/olivares/issues/346)). The package repositories keep the previous release
+  ([issue 384](https://github.com/olivaresai/olivares/issues/384)), and Alpine hosts upgrade
+  ([issue 378](https://github.com/olivaresai/olivares/issues/378)).
+- **SELinux.** Fewer denials with Claude Code, OpenCode and Codex
+  ([issue 382](https://github.com/olivaresai/olivares/issues/382), [issue 321](https://github.com/olivaresai/olivares/issues/321)).
+- **Speed.** Several Claude Code sessions of one person start at the same time
+  ([issue 374](https://github.com/olivaresai/olivares/issues/374)), and typing in a very long session stays quick
+  ([issue 375](https://github.com/olivaresai/olivares/issues/375)).
 
-Olivares AI is built on a single open-source core:
+[All open issues](https://github.com/olivaresai/olivares/issues)
 
-- **Olivares AI Community (`AGPL-3.0-only`):** The open-source server, engine, and browser console for running official AI coding tools and local models on a Linux host, with no per-user seat limits. Every edition includes the same trust floor: OS-level session confinement on Linux, user approvals, emergency stop with dual-person recovery, and a hash-chained, Ed25519-signed audit record verifiable with `olivares audit verify`.
-- **SDK, connectors, and client libraries (`Apache-2.0`):** Permissively licensed interfaces and open connectors for extending Olivares AI without copyleft friction.
-- **Olivares AI Engineer and Business (commercial editions), plus Enterprise (by contract):** Additional team, organization, identity, oversight, compliance evidence, and fleet capabilities built on top of Community on the same server, also with no per-user seat limits in self-hosted editions.
+## 1.1.0: new things
 
-## Next 12 Months: Planned Focus Areas (`1.x`)
+These come first; part of the work is already written:
 
-Over the next 12 months, development focuses on stability, platform depth, and open-ecosystem growth across the following areas:
+- **Files:** move them, see earlier versions, and compare two side by side.
+- **Network:** a session asks you before it reaches an address that is blocked.
+- **Console:** manage network folders and schedules from the browser.
+- **Olivares AI Server:** turn speech into text on the machine itself.
 
-### 1. Go Toolchain Updates and Platform Maintenance
+These follow, in this release or in a later one:
 
-- Track supported Go toolchain releases and maintain Node.js and web console dependencies with timely security updates.
-- Maintain Linux session confinement profiles (AppArmor, SELinux, seccomp, Landlock, and Linux user/network namespaces) across supported Linux distributions.
-- Keep native packaging (`.deb`, `.rpm`, `.apk`), multi-arch container images, and Olivares AI Server images aligned on synchronized releases.
-- Adopt signed release tags (`git tag -s`) for upcoming releases alongside existing Sigstore keyless artifact signing, and continue strengthening OpenSSF Best Practices compliance.
+- Restore one folder from a backup, without restoring the whole server.
+- Save the prompts you repeat, and pick a skill by typing `/`.
+- Have an agent watch a pull request and continue when a check or a review needs it. Publish to Forgejo and Gitea.
+- Open a session of the server from Zed, JetBrains or VS Code.
+- Use the console in Dutch or Polish, or with your own VS Code theme.
 
-### 2. PostgreSQL Performance and Connection Pooling
+## The next twelve months
 
-- Improve PostgreSQL query performance, indexing, and connection pooling behavior under concurrent multi-session and multi-department workloads.
-- Harden schema migration, backup, and clean-host restore workflows across both SQLite (single-node) and PostgreSQL deployments.
+We keep up with the official AI tools as their vendors change them, with new Linux releases, and with security updates.
+We make PostgreSQL faster when many people work at once. Olivares AI has no SOC 2 or ISO 27001 certificate today; we
+plan to work toward both.
 
-### 3. Governance and Policy Depth
+## What we do not plan to do
 
-- Deepen managed policy workflows, deny-closed enforcement coverage, and review tooling across supported AI tools and MCP servers.
-- Advance live agent-identity federation from operator-declared read-only rules toward live integration with generally available hyperscaler agent-identity registries.
-- Connect real session sources for evaluation sampling and ordered history sources for faithful sandbox replay.
-- Continue refining compliance evidence mapping across established framework catalogs, keeping the strict boundary that Olivares AI produces verifiable evidence rather than formal certification.
+- Ask people to install a program on their computers. A browser is enough.
+- Write our own version of a vendor's AI tool, or change the official one.
+- Count people. No edition has a limit on them.
+- Sell or bill AI usage. You use your own accounts, keys and models.
+- Add required telemetry to Community.
+- Replace your firewall. Your network decides which addresses a session can reach.
 
-### 4. Observability and Integrations
+## Ask for something
 
-- Expand the open connector ecosystem through the Apache-2.0 SDK while keeping every catalog entry tied to verifiable source evidence.
-- Broaden coverage and integration depth for official AI coding tools and agents from the ACP Registry.
-- Improve operational telemetry, OTLP/SIEM export workflows, and diagnostic tooling for self-hosted operators.
-
-### 5. Accessibility, Internationalization, and Contributor Experience
-
-- Maintain WCAG 2.2 AA accessibility and multi-language console and documentation quality.
-- Improve contributor onboarding, automated test coverage, and public architecture documentation.
-
-## Exploring (No Committed Scope or Timeline)
-
-The following directions are under consideration, consistent with [https://olivares.ai/roadmap](https://olivares.ai/roadmap), with no committed scope or schedule:
-
-- **Server-executed fine-tuning jobs:** Olivares AI Engineer records owned models, datasets, fine-tune jobs, and inference deployments; running model training directly on the server is being explored and is not available today.
-- **Formal assurance and certification:** SOC 2 Type II and ISO 27001 are planned; ISO/IEC 42001 remains readiness-mapped and not certified unless a formal engagement begins.
-- **Broader connector coverage:** Continuing to expand open source and destination connectors through the Apache-2.0 SDK.
-
-## Explicit Non-Goals (Next 12 Months)
-
-To keep the product focused and predictable, Olivares AI explicitly does **not** intend to pursue the following over the next 12 months:
-
-- **No desktop client or workstation agent installation:** End users access Olivares AI through a browser. We do not intend to require installing client software on user desktops.
-- **No re-implementation or forks of vendor AI tools:** Olivares AI runs official vendor tools unmodified and preserves their sign-in flows. We do not intend to build a proprietary replacement for those tools.
-- **No mandatory telemetry or cloud lock-in in Community:** Olivares AI Community has no mandatory telemetry and makes no outbound calls to Olivares AI. We will not add required phone-home telemetry to Community.
-- **No per-user seat limits in self-hosted editions:** Self-hosted editions differ by capability, never by how many people use the server.
-- **No general-purpose network firewall replacement:** Which external network addresses a session may reach remains the responsibility of the organization's own router, firewall, DNS, and Linux networking. Olivares AI focuses on isolating sessions from the host itself, its local link, and stored server secrets.
-- **No AI token resale or usage billing:** Organizations connect their own vendor accounts, API keys, and local models. Olivares AI does not resell or bill AI provider usage.
-- **No binding delivery dates or unverified security claims:** Roadmap entries are not delivery promises, and readiness or evidence mappings are never represented as third-party certifications.
-
-## How Priorities Change and How to Participate
-
-Olivares AI is currently maintainer-led. Technical direction, release scope, and prioritization decisions follow the process documented in [`.github/GOVERNANCE.md`](../.github/GOVERNANCE.md).
-
-- **Feature proposals and bug reports:** Open an issue on [GitHub Issues](https://github.com/olivaresai/olivares/issues) or join [GitHub Discussions](https://github.com/olivaresai/olivares/discussions).
-- **Security vulnerabilities:** Report security issues privately by following [`SECURITY.md`](../SECURITY.md). Do not open public issues for suspected vulnerabilities.
-- **Shipped changes:** Review [`CHANGELOG.md`](../CHANGELOG.md) and [GitHub Releases](https://github.com/olivaresai/olivares/releases) for the factual record of released work.
-- **Web roadmap:** See [https://olivares.ai/roadmap](https://olivares.ai/roadmap) for the live public direction summary.
+Tell us in [Ideas](https://github.com/olivaresai/olivares/discussions/categories/ideas), or
+[open an issue](https://github.com/olivaresai/olivares/issues/new/choose). [How decisions are made](../.github/GOVERNANCE.md).

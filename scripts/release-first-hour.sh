@@ -101,7 +101,6 @@ nobody_by_root=false
 engine_profile=''
 # The session AppArmor profile of the daemon's host (below): untouched, new, replaced or the same.
 # Both paths are the kernel's and AppArmor's own; the variables let the orchestration's test use its own.
-apparmor_mask=${FIRST_HOUR_APPARMOR_MASK:-/sys/kernel/security/apparmor/features/namespaces/mask}
 apparmor_profile=${FIRST_HOUR_APPARMOR_PROFILE:-/etc/apparmor.d/olivares-sessions}
 apparmor_state=untouched
 declare -A previous=()
@@ -264,18 +263,18 @@ fi
 # No engine overrides: same image selection, command, policy, TLS, mounts and
 # limits as the README, except the run-private container name and ports of the CI layer.
 # Empty project volume; no seeded user, profile or passkey.
-# Session confinement on AppArmor hosts, as deploy/compose/README.md says before `up`: where the
-# kernel mediates userns_create, Docker's docker-default profile refuses the user namespace of a
-# session's boundary and of its route to the network, and no session starts. The run loads the
+# Session confinement on AppArmor hosts, as deploy/compose/README.md says before `up`: where Docker
+# uses AppArmor, its docker-default profile refuses the mounts of a session's boundary and, where the
+# kernel mediates userns_create, its user namespace too, and no session starts. The run loads the
 # candidate image's own profile and selects it, and puts the host's copy back when it ends. A
 # runner without sudo selects the profile its host already loaded (installed at boot from
 # /etc/apparmor.d), and only when that file is the candidate's own: the run never measures a
 # session under a profile the release does not ship.
-if grep -qsw userns_create "$apparmor_mask"; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$image" /usr/share/olivares/olivares-sessions.conf > "$work/apparmor-candidate"
   if ! sudo -n true 2>/dev/null; then
     if [[ ! -e $apparmor_profile ]]; then
-      echo "FAIL: this host mediates userns_create and has no $apparmor_profile; loading the session AppArmor profile as the Compose README does needs sudo" >&2
+      echo "FAIL: this host's Docker uses AppArmor and has no $apparmor_profile; loading the session AppArmor profile as the Compose README does needs sudo" >&2
       exit 1
     fi
     cmp -s "$apparmor_profile" "$work/apparmor-candidate" || {

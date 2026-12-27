@@ -158,10 +158,10 @@ func TestSessionMCPServesABearerOnlyToItsOwnSession(t *testing.T) {
 // MCP endpoint its settings name and reports a finished Read to the hook decision endpoint its
 // launch names (PostToolUse: no approval to wait for), with its own bearer or, when its folder
 // holds present-bearer, with that one. It writes only the answers' statuses.
-const sessionBearerProbeAgent = `import json, os, sys, urllib.request, urllib.error
+const sessionBearerProbeAgent = claudeStandInTurns + `import json, os, sys, urllib.request, urllib.error
 print(json.dumps({'type':'system','subtype':'init','session_id':'bearer-probe'}),flush=True)
 with open('own-bearer','w') as f: f.write(os.environ.get('OLIVARES_HOOK_PEP_TOKEN',''))
-for line in sys.stdin:
+for line in turns():
     out = {}
     try:
         config = sys.argv[sys.argv.index('--mcp-config')+1]

@@ -76,6 +76,8 @@ const RATIFIED: Record<string, [AreaId, string] | 'root'> = {
   // The cockpit: a page of the Sessions place beside work items and channels, not a second
   // entry of the Sessions section.
   sessionsInWork: ['work-communications', 'work'],
+  // Recurring session schedules: a page of the Sessions place, under More.
+  sessionSchedules: ['work-communications', 'work'],
   protocolBindings: ['work-communications', 'work'],
   communications: ['work-communications', 'work'],
   communicationsInbox: ['work-communications', 'work'],

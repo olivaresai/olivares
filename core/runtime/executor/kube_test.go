@@ -60,7 +60,7 @@ func (s *kubeAPIStub) handler() http.Handler {
 			live := map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "Deployment",
-				"metadata":   map[string]any{"name": "acme-bot", "namespace": "agents"},
+				"metadata":   map[string]any{"name": "acme-bot", "namespace": "agents", "uid": "uid-1", "labels": map[string]any{ownerMark: "t1"}},
 				"spec": map[string]any{
 					"replicas": repl,
 					"template": map[string]any{

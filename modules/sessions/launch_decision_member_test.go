@@ -226,8 +226,8 @@ func TestNothingToStartOnIsTheSameWhateverOthersHold(t *testing.T) {
 
 	// A viewer, who may sign in no account of their own, is not told to: they hear the one
 	// refusal a viewer always heard (TestACallerWhoCannotSignInHearsOneRefusal).
-	if r := f.preview(f.vera); r.code != http.StatusForbidden || errMessageOf(r) != ErrProfileNotAssigned.Error() {
-		t.Errorf("the viewer's preview = %d %s, want 403 %q", r.code, r.raw, ErrProfileNotAssigned.Error())
+	if r := f.preview(f.vera); r.code != http.StatusForbidden || errMessageOf(r) != errProfileNotAssignedNoDepartments.Error() {
+		t.Errorf("the viewer's preview = %d %s, want 403 %q", r.code, r.raw, errProfileNotAssignedNoDepartments.Error())
 	}
 	if r := f.resolve(f.vera, map[string]any{"driver": acctHomeDriver}); r.code != http.StatusForbidden {
 		t.Errorf("the viewer's resolve = %d %s, want 403", r.code, r.raw)
@@ -304,8 +304,8 @@ func TestACallerWhoCannotSignInHearsOneRefusal(t *testing.T) {
 			secrets := sit.setUp(t, f)
 			for who, tok := range map[string]string{"the viewer": f.vera, "the custom role": f.cleo} {
 				r := f.preview(tok)
-				if r.code != http.StatusForbidden || errMessageOf(r) != ErrProfileNotAssigned.Error() {
-					t.Errorf("%s's preview = %d %s, want 403 %q", who, r.code, r.raw, ErrProfileNotAssigned.Error())
+				if r.code != http.StatusForbidden || errMessageOf(r) != errProfileNotAssignedNoDepartments.Error() {
+					t.Errorf("%s's preview = %d %s, want 403 %q", who, r.code, r.raw, errProfileNotAssignedNoDepartments.Error())
 				}
 				if first.code == 0 {
 					first = r

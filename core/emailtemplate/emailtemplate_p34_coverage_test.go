@@ -164,7 +164,7 @@ func TestRenderSessionAllKindsAndErrorsP34(t *testing.T) {
 		URL:  "https://console.example.invalid/sessions/s1?tab=log&v=2",
 	}
 
-	for _, kind := range []string{"approval", "finished", "failed"} {
+	for _, kind := range []string{"approval", "finished", "failed", "asked"} {
 		msg, err := RenderSession(DefaultLocale, kind, in)
 		if err != nil {
 			t.Fatalf("RenderSession(%q) error: %v", kind, err)

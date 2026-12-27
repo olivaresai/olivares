@@ -1,66 +1,93 @@
 <div align="center">
-<a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
-# Olivares AI
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/olivares-mark-dark.svg"><img src="../../.github/assets/olivares-mark-light.svg" height="34" align="absmiddle" alt=""></picture> Olivares AI</h1>
 
-**모든 AI 도구. 하나의 서버. 어떤 브라우저에서나.**
+**Olivares AI는 가족, 작은 팀, 회사처럼 여러 사람이 함께 쓰는 하나의 AI 서버입니다.** Linux 머신에 한 번 설치하면 각자 브라우저에서 Claude Code, Antigravity, OpenCode, Codex 또는 로컬 모델로 작업합니다.
 
-[설치](#설치) · [문서](https://docs.olivares.ai) · [릴리스](https://github.com/olivaresai/olivares/releases) · [아키텍처](../ARCHITECTURE.md)
+로그인, 계정, 세션은 사람마다 따로 있습니다. 노트북을 닫아도 작업은 계속되고, 휴대폰에서 이어서 할 수 있습니다.
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
+[![릴리스](https://img.shields.io/github/v/release/olivaresai/olivares?color=f08000&label=%EB%A6%B4%EB%A6%AC%EC%8A%A4)](https://github.com/olivaresai/olivares/releases/latest)
+[![라이선스: AGPL-3.0](https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-AGPL--3.0-28282B)](../../LICENSING.md)
+[![질문: Discussions](https://img.shields.io/badge/%EC%A7%88%EB%AC%B8-Discussions-28282B?logo=github)](https://github.com/olivaresai/olivares/discussions)
 
 [English](../../README.md) · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · **한국어** · [Português](./README.pt.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-overview-dark.webp">
-  <img src="../../.github/assets/readme-overview-light.webp" width="840" alt="Larkspur Freight 조직의 Olivares AI Community 콘솔 개요 화면: 오늘의 세션과 승인, 내 응답이 필요한 요청, 공식 AI 도구 전반에서 작업 중인 세션">
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-session-dark.webp">
+  <img src="../../.github/assets/readme-session-light.webp" width="880" alt="Olivares AI 콘솔의 Claude Code 세션. 늦게 도착하던 인증서 경고를 고치고, Go 파일 두 개를 편집하고, 테스트를 실행했습니다. 오른쪽 패널에는 서브에이전트 두 개가, 사이드바에는 다른 세션 세 개가 표시됩니다.">
 </picture>
+
+<sub>Olivares AI의 Claude Code 세션. 도구, 편집, 테스트는 실제이며 모델의 말은 대본에 따른 것입니다.</sub>
 
 </div>
 
-Olivares AI는 공식 AI 코딩 에이전트와 로컬 모델을 직접 소유한 Linux 서버에서 실행하고, 모두가 브라우저에서 함께 사용하게 합니다. Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI, ACP Registry의 도구를 벤더가 배포한 그대로 시작하고, Ollama, vLLM, llama.cpp의 모델과 나란히 씁니다. 각 세션은 Linux 커널로 격리되고, 실행된 내용은 서명된 원장에 기록됩니다. 이 저장소는 오픈 소스 서버, 엔진, 웹 콘솔인 Olivares AI Community입니다.
-
-## 제공 기능
-
-- **브라우저 속 세션.** 공식 도구의 세션을 시작하고, 확인하고, 방향을 잡고, 중지하고, 재개하며, 모든 도구 호출과 서브에이전트를 실행되는 그대로 따라갑니다. 노트북을 닫아도 세션은 계속 실행됩니다.
-- **직접 선택한 프로바이더와 로컬 모델.** 벤더 로그인, API 키, OpenAI 호환 엔드포인트, 또는 Ollama, vLLM, llama.cpp를 쓸 수 있습니다. 저장된 키는 서버에 그대로 남고, 각 세션은 자신만의 토큰을 받으며 키는 받지 않습니다.
-- **터미널, 파일, Git.** 에이전트와 같은 Linux 호스트의 터미널, 파일 브라우저, 모든 변경 사항의 diff, 풀 리퀘스트까지 이어지는 Git.
-- **커널이 격리하는 세션.** Linux에서는 각 세션이 격리된 상태로 실행되고, 각 사람의 세션, 대화 기록, 계정은 관리자를 포함해 본인의 것입니다. 격리 범위는 도구에 따라 다릅니다: [지원 도구](https://docs.olivares.ai/reference/supported-tools/) (영어).
-- **승인, 긴급 중지, 서명된 기록.** 에이전트의 질문에 직접 답하고, 스위치 하나로 모든 세션을 멈추며, 실행된 내용을 해시 체인으로 잇고 Ed25519로 서명한 기록은 [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record)로 검증합니다.
-- **Deny-closed 검사.** Olivares AI에는 동작을 실행하기 전에 검사하는 4개의 deny-closed 시행 지점이 있습니다. Olivares AI Community에는 그중 두 곳이 들어 있습니다: Claude Code 훅과 MCP 도구 호출 게이트.
-- **인원 제한 없음.** 로컬 사용자의 좌석 수를 세지 않습니다. 모든 설치는 매일 스스로 백업하고 매주 복원을 테스트합니다.
-- **하나의 Go 바이너리.** REST API, gRPC 하위 집합, CLI 뒤에 33개 모듈과 136개 통합이 있으며, SQLite 또는 행 수준 보안을 갖춘 PostgreSQL에서 실행됩니다.
-
 ## 설치
 
-서버는 Linux(또는 macOS와 Windows의 Docker Desktop)에서 실행되며, 사람들은 어떤 시스템에서든 브라우저로 콘솔을 사용합니다. 모든 릴리스는 Sigstore로 서명됩니다.
+Linux 서버에서:
 
-**AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 및 Fedora 45.** `.rpm` 패키지는 SELinux 정책과 함께 보안이 강화된 `olivares` 서비스를 추가하고 `git`도 함께 설치하며, 실행 중인 systemd 호스트에서는 서비스를 자동으로 시작합니다.
+```sh
+curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+```
 
-**openSUSE Leap 16.0.** 같은 `.rpm`을 SELinux 정책과 함께 `zypper`로 설치하면 같은 보안 강화 `olivares` 서비스가 추가되며, 실행 중인 systemd 호스트에서는 서비스가 시작됩니다.
+첫 번째 명령은 서명된 패키지를 설치하고 서비스를 시작합니다. 두 번째 명령은 한 번만 쓸 수 있는 설정 토큰을 보여 줍니다.
 
-**Debian 12, Debian 13, Ubuntu 24.04 LTS 및 Ubuntu 26.04 LTS.** `.deb` 패키지는 보안이 강화된 `olivares` 서비스를 추가하며, 실행 중인 systemd 호스트에서는 서비스를 자동으로 시작합니다. Ubuntu 24.04 이상에서는 세션에 필요한 AppArmor 프로파일도 불러옵니다.
+1. 아무 컴퓨터에서나 `https://<서버>:8443`을 엽니다. 서버가 자체 인증서에 직접 서명하므로 브라우저가 한 번 경고합니다. 신뢰하는 방법은 `https://<서버>:8443/trust`에 있습니다. 서버에 방화벽이 있으면 8443 포트를 여세요.
+2. 토큰을 붙여 넣고 관리자를 만듭니다.
+3. **AI 도구**에서 도구를 설치하고 로그인합니다. API 키나 로컬 모델은 **프로바이더**에서 추가합니다.
+4. **세션**에서 폴더를 고르고 시작합니다.
 
-`INSTALL.md`의 패키지 단계는 설치 전에 서명된 체크섬을 `cosign`으로, 패키지를 `sha256sum`으로 검증하고, 방화벽을 여는 방법도 보여 줍니다. 릴리스의 모든 파일: [릴리스 페이지](https://github.com/olivaresai/olivares/releases/latest).
+AlmaLinux, Rocky Linux, RHEL 10, Fedora 44와 45, Debian 12와 13, Ubuntu 24.04와 26.04, openSUSE Leap 16([별도 절차](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160))에서 테스트했습니다.
 
-**Docker.** AlmaLinux 10 기반의 멀티 아키텍처 이미지로, 비루트 사용자로 실행됩니다. [Docker 단계](../../INSTALL.md#docker)는 `cosign`으로 이미지 서명을 검증하고, 세션 프로파일을 불러오고, 검증된 다이제스트로 실행합니다. Windows에서는 `OlivaresAI-Setup-<version>-x64.exe` 설치 프로그램, `install.ps1`(WSL 2), Docker Desktop을 쓸 수 있습니다: [Windows에 설치](https://docs.olivares.ai/how-to/install-on-windows/).
+**다른 방법:** [Docker](../../INSTALL.md#docker) · [Windows](https://docs.olivares.ai/how-to/install-on-windows/) · [macOS](../INSTALL-OTHER-WAYS.md#macos-and-homebrew) · [apt, dnf, apk 저장소](../INSTALL-OTHER-WAYS.md#the-signed-package-repository) · [바로 쓰는 서버 이미지](../INSTALL-OTHER-WAYS.md#olivares-ai-server) · [소스에서 빌드](../INSTALL-OTHER-WAYS.md#from-source) · [모든 방법](../INSTALL-OTHER-WAYS.md)
 
-첫 시작, 일회용 설정 토큰, 서버 인증서: [`INSTALL.md`](../../INSTALL.md)와 [네트워크에 설치](https://docs.olivares.ai/how-to/install-on-your-network/) (영어).
+## `npx`로 실행하는 도구와 다른 점
 
-## 문서
+- **모든 세션을 Linux가 격리합니다.** 세션마다 사용자, 네트워크, 프로세스 네임스페이스가 따로 있고 그 위에 Landlock과 seccomp가 적용됩니다. 서버가 이를 준비하지 못하면 세션은 시작되지 않습니다.
+- **API 키는 에이전트에 전달되지 않습니다.** 키는 서버에 남습니다. 에이전트는 자기 세션에서만 쓸 수 있는 토큰을 받습니다.
+- **서버 하나로 여러 사람이 여러 회사의 도구를 씁니다.** 인원 제한은 없습니다. Claude Code에서 시작해 OpenCode나 Codex에서 이어 갈 수 있습니다. 첫 세션의 요약으로 새 세션이 시작되며, 요약은 편집할 수 있습니다.
 
-모든 문서는 [docs.olivares.ai](https://docs.olivares.ai)에 있습니다(영어): [Quickstart](https://docs.olivares.ai/start/quickstart/) · [첫 한 시간](https://docs.olivares.ai/how-to/first-hour/) · [백업과 복원](https://docs.olivares.ai/how-to/backup-and-restore/) · [업그레이드와 롤백](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [네트워크 대상](https://docs.olivares.ai/reference/network-destinations/) · [모든 모듈](https://docs.olivares.ai/reference/modules/overview/).
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/claude-code-dark.png"><img src="../../.github/assets/tools/claude-code-light.png" height="34" alt="Claude Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/antigravity-dark.png"><img src="../../.github/assets/tools/antigravity-light.png" height="34" alt="Antigravity"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/opencode-dark.png"><img src="../../.github/assets/tools/opencode-light.png" height="34" alt="OpenCode"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/kimi-code-dark.png"><img src="../../.github/assets/tools/kimi-code-light.png" height="34" alt="Kimi Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/codex-dark.png"><img src="../../.github/assets/tools/codex-light.png" height="34" alt="Codex"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/grok-build-dark.png"><img src="../../.github/assets/tools/grok-build-light.png" height="34" alt="Grok Build"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/qwen-code-dark.png"><img src="../../.github/assets/tools/qwen-code-light.png" height="34" alt="Qwen Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/mistral-vibe-dark.png"><img src="../../.github/assets/tools/mistral-vibe-light.png" height="34" alt="Mistral Vibe"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/cursor-cli-dark.png"><img src="../../.github/assets/tools/cursor-cli-light.png" height="34" alt="Cursor CLI"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/github-copilot-dark.png"><img src="../../.github/assets/tools/github-copilot-light.png" height="34" alt="GitHub Copilot"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/muse-code-dark.png"><img src="../../.github/assets/tools/muse-code-light.png" height="34" alt="Muse Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/glm-agent-dark.png"><img src="../../.github/assets/tools/glm-agent-light.png" height="34" alt="GLM Agent"></picture>
+</p>
 
-전체 구성: [`ARCHITECTURE.md`](../ARCHITECTURE.md). 모든 커넥터: [`connectors/README.md`](../../connectors/README.md). 변경 사항: [`CHANGELOG.md`](../../CHANGELOG.md).
+모든 도구는 배포자 또는 ACP Registry에서 수정 없이 설치합니다. GLM Agent는 커뮤니티 프로젝트이며 Z.ai 제품이 아닙니다. 로컬 모델은 Ollama, vLLM, llama.cpp, LM Studio로 실행합니다. 에이전트 옆에는 서버의 터미널, 파일, 변경마다의 diff, 풀 리퀘스트까지 이어지는 Git이 있습니다. 에이전트의 질문에는 브라우저에서 답하고, 스위치 하나로 모든 세션을 멈출 수 있으며, 실행된 내용은 서명된 기록에 남습니다. [도구별로 할 수 있는 일](https://docs.olivares.ai/reference/supported-tools/).
 
-## 보안
+## 하지 않는 일
 
-취약점을 발견했나요? [`SECURITY.md`](../../SECURITY.md)에 따라 비공개로 신고해 주세요. Olivares AI에는 필수 텔레메트리가 없습니다. Olivares AI Community는 Olivares AI에 연결하지 않습니다. 셀프 서비스 Olivares AI Engineer 또는 Olivares AI Business 라이선스는 라이선스 서비스(`licenses.olivares.ai`)에서 온라인 활성화가 1회 필요하며, 연결 가능한 동안 12시간마다 72시간 리스를 갱신합니다. 업데이트 및 패키지 채널 명령도 실행 시 서비스에 연결합니다. Olivares AI로의 외부 호출 없이 운영하려면 Olivares AI Community 또는 오프라인 Olivares AI Enterprise 계약 라이선스를 사용하세요. 4개의 deny-closed 시행 지점 중 어느 곳에서든 검사가 결정을 내리지 못하면 동작은 실행되지 않습니다. [보안 모델](https://docs.olivares.ai/explanation/security/security-model/) · [설치 강화](https://docs.olivares.ai/how-to/security-hardening/) (영어).
+- **자체 AI는 없습니다.** 가지고 있는 구독, API 키 또는 자체 모델을 쓰고, 비용은 해당 회사에 직접 냅니다.
+- **macOS나 Windows만으로는 세션을 실행하지 않습니다.** Docker Desktop이나 WSL 2가 필요합니다.
+- **방화벽이 아닙니다.** 세션은 서버 자체를 제외하고 네트워크가 허용하는 곳에 접속할 수 있습니다.
+- **개인 로그인 정보를 해당 도구에게까지 숨기지는 않습니다.** 구독으로 Claude Code에 로그인하면 그 정보는 노트북에서처럼 서버에 있는 본인의 비공개 폴더에 저장됩니다.
+- **한 사람이 노트북 한 대로 쓴다면 가장 빠른 방법은 아닙니다.** 그럴 때는 제조사의 도구를 바로 쓰세요.
 
-## 기여하기
+## 에디션
 
-기여를 환영합니다. [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md)에서 환경 설정, 서명(sign-off), 커넥터가 들어맞는 방식을 설명합니다. [행동 강령](../../.github/CODE_OF_CONDUCT.md) · [거버넌스](../../.github/GOVERNANCE.md) · 질문과 버그를 어디에 올릴지는 [`SUPPORT.md`](../../.github/SUPPORT.md)에 있습니다.
+- **Olivares AI Community**, 무료 오픈 소스: 이 페이지에 있는 모든 것.
+- **Olivares AI Engineer**, 월 19달러(US$): 한 화면의 여러 세션, 프로바이더와 폴더 공유, 규칙, skills, 지식, 사용량 한도.
+- **Olivares AI Business**, 월 99달러(US$): 회사 계정으로 로그인, 부서, 사람별 비용, 감사용 증빙.
 
-## 라이선스
+가격은 서버 단위이며 사람 수와 관계없습니다. [비교하기](https://olivares.ai/ko/pricing). 여러 조직이나 인터넷이 없는 곳에는 계약으로 제공하는 Olivares AI Enterprise가 있습니다.
 
-엔진, 모듈, 콘솔은 **AGPL-3.0-only**이고, SDK, 커넥터, 클라이언트는 **Apache-2.0**입니다: [`LICENSING.md`](../../LICENSING.md). 기여에는 DCO sign-off(`git commit -s`)와 [CLA](../../.github/CLA.md)가 필요합니다. **있는 그대로** 제공되며, 어떠한 종류의 보증도 없고 데이터 손실, 영업 중단, 이익 손실에 대한 책임도 지지 않습니다: [`DISCLAIMER.md`](../../DISCLAIMER.md).
+## 질문하거나, 어디서 막혔는지 알려 주세요
+
+- 질문 또는 막힌 설치: [Discussions](https://github.com/olivaresai/olivares/discussions)
+- 버그: [이슈 열기](https://github.com/olivaresai/olivares/issues/new/choose)
+- 취약점: 비공개로 알려 주세요. 방법: [`SECURITY.md`](../../SECURITY.md)
+
+## 더 보기
+
+[빠른 시작](https://docs.olivares.ai/start/quickstart/) · [문서](https://docs.olivares.ai/) · [보안 모델](https://docs.olivares.ai/explanation/security/security-model/) · [아키텍처](../ARCHITECTURE.md) · [로드맵](../ROADMAP.md) · [변경 기록](../../CHANGELOG.md) · [기여하기](../../.github/CONTRIBUTING.md) · [후원하기](https://github.com/sponsors/olivaresai)
+
+Olivares AI Community는 라이선스 키가 필요 없고 텔레메트리를 보내지 않습니다. 서버와 콘솔은 AGPL-3.0, SDK와 커넥터, 클라이언트는 Apache-2.0입니다([라이선스](../../LICENSING.md)). 보증 없이 제공됩니다([면책 조항](../../DISCLAIMER.md)).

@@ -18,41 +18,80 @@ import (
 
 var _ store.DispositionBarrier = (*sqlStore)(nil)
 
-// errRetryWithDispositionLock signals sqlStore.Mutate on SQLite to roll back
-// its open transaction (releasing SQLite's single connection), acquire the
-// per-tenant disposition gate without holding the database connection, and
-// retry the mutation.
+// errRetryWithDispositionLock signals sqlStore.Mutate to roll back its open transaction
+// (on SQLite, the single connection), wait for the tenant's disposition lock holding no
+// database connection, and run the mutation again.
 var errRetryWithDispositionLock = errors.New("sqlstore: retry with disposition gate")
 
-// dispositionGate serializes preservation-authority mutations with external
-// disposition barriers for one tenant on one node, on both engines. It is a FIFO lock: lock waits
-// in line, context-aware, and unlock hands the gate to the first in line, so a
-// hold placement that waits for one destruction goes before any barrier that
-// asks after it. Nobody holds a database connection while waiting.
+// dispositionMode is how a transaction or a barrier holds its tenant's disposition lock. The
+// lock is what keeps the legal holds and the retention periods still while a destruction that
+// asked them runs, and nothing else: destructions share it, and only a change of what they
+// ask excludes them.
+type dispositionMode int
+
+const (
+	dispositionNone   dispositionMode = iota
+	dispositionAct                    // shared: a destruction
+	dispositionChange                 // exclusive: a hold placed or released, a retention period changed
+)
+
+// dispositionGate is one tenant's disposition lock on one node, on both engines: any number of
+// acts, or one change. It is a FIFO lock: lock waits in line, context-aware, so a hold
+// placement that waits for the destructions running goes before any that asks after it.
+// Nobody holds a database connection while waiting.
 type dispositionGate struct {
-	mu      sync.Mutex
-	held    bool
-	waiters []chan struct{}
+	mu       sync.Mutex
+	acts     int
+	changing bool
+	waiters  []dispositionWaiter
 }
 
-func newDispositionGate() *dispositionGate {
-	return &dispositionGate{}
+type dispositionWaiter struct {
+	mode dispositionMode
+	turn chan struct{}
 }
 
-// lock takes the gate, waiting in line while another holds it. queued, when not
+// take takes the gate in mode unless a holder excludes it. The caller holds mu.
+func (g *dispositionGate) take(mode dispositionMode) bool {
+	switch {
+	case g.changing, mode == dispositionChange && g.acts > 0:
+		return false
+	case mode == dispositionChange:
+		g.changing = true
+	default:
+		g.acts++
+	}
+	return true
+}
+
+// admit hands the gate to the first in line, and to those after it that fit beside it. The
+// caller holds mu.
+func (g *dispositionGate) admit() {
+	for len(g.waiters) > 0 && g.take(g.waiters[0].mode) {
+		close(g.waiters[0].turn)
+		g.waiters = g.waiters[1:]
+	}
+}
+
+func (g *dispositionGate) tryLock(mode dispositionMode) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.waiters) == 0 && g.take(mode)
+}
+
+// lock takes the gate in mode, waiting in line while another excludes it. queued, when not
 // nil, runs once this caller is in line (tests learn from it that it waits).
-func (g *dispositionGate) lock(ctx context.Context, queued func()) error {
+func (g *dispositionGate) lock(ctx context.Context, mode dispositionMode, queued func()) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	g.mu.Lock()
-	if !g.held {
-		g.held = true
+	if len(g.waiters) == 0 && g.take(mode) {
 		g.mu.Unlock()
 		return nil
 	}
 	turn := make(chan struct{})
-	g.waiters = append(g.waiters, turn)
+	g.waiters = append(g.waiters, dispositionWaiter{mode, turn})
 	g.mu.Unlock()
 	if queued != nil {
 		queued()
@@ -61,41 +100,31 @@ func (g *dispositionGate) lock(ctx context.Context, queued func()) error {
 	case <-turn:
 		return nil
 	case <-ctx.Done():
-		g.mu.Lock()
-		for i, w := range g.waiters {
-			if w == turn {
-				g.waiters = append(g.waiters[:i], g.waiters[i+1:]...)
-				g.mu.Unlock()
-				return ctx.Err()
-			}
-		}
-		g.mu.Unlock()
+	}
+	g.mu.Lock()
+	i := slices.IndexFunc(g.waiters, func(w dispositionWaiter) bool { return w.turn == turn })
+	if i >= 0 {
+		// Those behind may fit now that this one no longer stands between.
+		g.waiters = slices.Delete(g.waiters, i, i+1)
+		g.admit()
+	}
+	g.mu.Unlock()
+	if i < 0 {
 		// The gate was handed over as ctx ended: pass it on.
-		g.unlock()
-		return ctx.Err()
+		g.unlock(mode)
 	}
+	return ctx.Err()
 }
 
-func (g *dispositionGate) tryLock() bool {
+func (g *dispositionGate) unlock(mode dispositionMode) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.held {
-		return false
+	if mode == dispositionChange {
+		g.changing = false
+	} else {
+		g.acts--
 	}
-	g.held = true
-	return true
-}
-
-func (g *dispositionGate) unlock() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if len(g.waiters) == 0 {
-		g.held = false
-		return
-	}
-	next := g.waiters[0]
-	g.waiters = g.waiters[1:]
-	close(next) // held stays true: the gate passes to next
+	g.admit()
 }
 
 func dispositionLockKey(tenant model.TenantID) string {
@@ -110,7 +139,7 @@ func (s *sqlStore) dispositionGate(tenant model.TenantID) *dispositionGate {
 	}
 	gate := s.dispositionGates[tenant]
 	if gate == nil {
-		gate = newDispositionGate()
+		gate = new(dispositionGate)
 		s.dispositionGates[tenant] = gate
 	}
 	return gate
@@ -118,18 +147,22 @@ func (s *sqlStore) dispositionGate(tenant model.TenantID) *dispositionGate {
 
 // WithDispositionBarrier implements store.DispositionBarrier.
 //
+// It takes the tenant's disposition lock as an act: barriers of one tenant run side by side,
+// and only a change of a hold or of a retention period waits for them.
+//
 // Lock order:
 //   - SQLite: dispositionGate(tenant) -> external store -> core SQLite DB.
 //     The read View closes before destroy runs, so the barrier never holds the
 //     core SQLite connection while touching an external store. Preservation
 //     authority writes that find the gate contended roll back their core SQLite
 //     transaction before waiting on the gate, keeping the lock graph acyclic.
-//   - PostgreSQL: pg_advisory_xact_lock("disposition:" + tenant) on a read-only
+//   - PostgreSQL: dispositionGate(tenant), then
+//     pg_advisory_xact_lock_shared("disposition:" + tenant) on a read-only
 //     READ COMMITTED transaction, without taking lineage locks. Every hold
 //     query after the lock sees all holds committed before the lock was
-//     granted, and preservation-authority writes block on the same advisory
-//     lock across all engine nodes until destroy returns and the barrier
-//     transaction rolls back.
+//     granted, and preservation-authority writes take the same advisory lock
+//     exclusively, on all engine nodes, so they wait until destroy returns and
+//     the barrier transaction rolls back.
 func (s *sqlStore) WithDispositionBarrier(
 	ctx context.Context,
 	tenant model.TenantID,
@@ -161,7 +194,7 @@ func (s *sqlStore) withDispositionBarrierSQLite(
 	check func(store.Scope) error,
 	destroy func(context.Context) error,
 ) error {
-	_, release, err := s.enterDisposition(ctx, tenant, nil)
+	release, err := s.enterDisposition(ctx, tenant, dispositionAct, nil)
 	if err != nil {
 		return err
 	}
@@ -185,7 +218,7 @@ func (s *sqlStore) withDispositionBarrierPostgres(
 	// The barrier waits in the tenant's line on this node holding no connection, and then
 	// takes the lock on a connection of a pool of its own (dispositionPool): the destruction's
 	// reads and writes have the whole application pool, however many barriers run.
-	_, release, err := s.enterDisposition(ctx, tenant, nil)
+	release, err := s.enterDisposition(ctx, tenant, dispositionAct, nil)
 	if err != nil {
 		return err
 	}
@@ -214,7 +247,7 @@ func (s *sqlStore) withDispositionBarrierPostgres(
 		return viewBeginErr(ctx, err)
 	}
 	if _, err := tx.ExecContext(txCtx,
-		`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`,
+		pgDispositionLock("pg_advisory_xact_lock", dispositionAct),
 		dispositionLockKey(tenant),
 	); err != nil {
 		if ctx.Err() != nil {
@@ -255,19 +288,20 @@ func (s *sqlStore) withDispositionBarrierPostgres(
 	return destroy(underDispositionBarrier(ctx, tenant))
 }
 
-// lockDispositionFirst waits on tx for tenant's disposition lock on PostgreSQL. The caller
-// holds the tenant's gate on this node (enterDisposition), so only a destruction on another
-// node can still hold the lock.
-func (s *sqlStore) lockDispositionFirst(ctx context.Context, tx *sql.Tx, tenant model.TenantID) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`, dispositionLockKey(tenant))
-	return err
+// pgDispositionLock is the statement that takes the disposition lock $1 in mode with fn,
+// pg_advisory_xact_lock or pg_try_advisory_xact_lock.
+func pgDispositionLock(fn string, mode dispositionMode) string {
+	if mode == dispositionAct {
+		fn += "_shared"
+	}
+	return "SELECT pg_catalog." + fn + "(pg_catalog.hashtextextended($1, 0))"
 }
 
 // dispositionBarrierConns is how many disposition barriers hold their lock at once on one
 // node of PostgreSQL: the size of their own pool (dispositionPool), outside the application
 // pool's bound. A barrier past it waits for one of those connections, holding none of the
 // application pool's.
-const dispositionBarrierConns = 4
+const dispositionBarrierConns = 16
 
 // dispositionPool is the PostgreSQL pool the disposition barriers take their lock on, opened
 // on first use with the store's DSN and closed with the store.
@@ -284,7 +318,7 @@ func (s *sqlStore) dispositionPool() (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	pool.SetMaxIdleConns(dispositionBarrierConns)
+	pool.SetMaxIdleConns(dispositionBarrierConns / 4)
 	s.dispositionPoolDB = pool
 	return pool, nil
 }
@@ -313,12 +347,13 @@ func (s *sqlStore) dispositionWaitSlot(ctx context.Context) (free func(), err er
 }
 
 // errDispositionLockUnderBarrier is a destruction run under a tenant's disposition barrier
-// that asked for the same tenant's disposition lock (a delete of preservation material, a
-// hold placed or released, LockHolds): it would wait for the barrier it runs under, forever.
+// that asked to change what that barrier keeps still (a hold placed or released, a retention
+// period), or for a second barrier of the same tenant: it would wait for the barrier it runs
+// under, forever.
 var errDispositionLockUnderBarrier = errors.New("sqlstore: a destruction under the disposition barrier asked for the disposition lock it is under; it is refused instead of waiting for itself")
 
-// errDispositionRetryAgain is a write that held its tenant's disposition gate and waited for the
-// lock, and still found it held.
+// errDispositionRetryAgain is a write that waited for its tenant's disposition lock and still
+// found it held.
 var errDispositionRetryAgain = errors.New("sqlstore: the disposition lock was found held by a write that already waited for it")
 
 type dispositionBarrierKey struct{}
@@ -335,15 +370,15 @@ func runsUnderDispositionBarrier(ctx context.Context, tenant model.TenantID) boo
 }
 
 // enterDisposition waits in tenant's line on this node for its disposition gate, holding no
-// database connection, and returns the gate and the function that hands it on. A destruction
-// that runs under the same tenant's barrier is refused at once (errDispositionLockUnderBarrier).
-func (s *sqlStore) enterDisposition(ctx context.Context, tenant model.TenantID, queued func()) (*dispositionGate, func(), error) {
+// database connection, and returns the function that hands it on. A destruction that runs
+// under the same tenant's barrier is refused at once (errDispositionLockUnderBarrier).
+func (s *sqlStore) enterDisposition(ctx context.Context, tenant model.TenantID, mode dispositionMode, queued func()) (release func(), err error) {
 	if runsUnderDispositionBarrier(ctx, tenant) {
-		return nil, nil, errDispositionLockUnderBarrier
+		return nil, errDispositionLockUnderBarrier
 	}
 	gate := s.dispositionGate(tenant)
-	if err := gate.lock(ctx, queued); err != nil {
-		return nil, nil, err
+	if err := gate.lock(ctx, mode, queued); err != nil {
+		return nil, err
 	}
-	return gate, gate.unlock, nil
+	return func() { gate.unlock(mode) }, nil
 }

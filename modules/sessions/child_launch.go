@@ -117,7 +117,7 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	}
 	// Tell the tool the folder's effective access before argv, sandbox probes and
 	// the protocol handshake consume the launch parameters.
-	if d.ws != nil && d.ws.mountMode == mountRO {
+	if heldOrReadOnly(d.ws, p.ownFolderHeld) {
 		p.PermissionMode = "plan"
 	}
 	if p.Isolation == IsolationContainer {
@@ -137,6 +137,9 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	p.resolvedVersion = m.launchRelease(ctx, launchDriverKey(*p), p.resolvedProgram, p.resolvedIdentity, probed)
 	d.networkModel, d.networkModelSet = launchNetworkModel(launchDriverKey(*p), *p, d), true
 	spec := m.childSpec(*p, d)
+	if err := m.holdGitOutside(ctx, tenant, d.ws, p.RunOn, &spec); err != nil {
+		return spec, nil, "legal hold", err
+	}
 	m.attachFileScopeHoldGuard(spec.files, tenant, runRef, d.ws)
 	spec.RunOn, spec.RunRef, spec.WorkspaceDirOwned = p.RunOn, runRef, p.WorkspaceDirOwned
 	spec.TenantID = string(tenant)
@@ -208,6 +211,14 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 // createCancelStage names the stage that finds a start's create request canceled.
 const createCancelStage = "create request cancellation"
 
+// The stages that start the tool's own program: only there is a program that is missing, or
+// that this server may not run, why the session did not start (launchFailedErr).
+const (
+	toolLaunchStage       = "tool process launch"
+	remoteToolLaunchStage = "remote tool process launch"
+	codexSandboxStage     = "Codex sandbox check"
+)
+
 // createCancelled is the refusal of a start whose create request was canceled (err says
 // how) before its session could start.
 func createCancelled(err error) error {
@@ -235,35 +246,35 @@ func (m *Module) startChildProcess(ctx, runCtx context.Context, tenant model.Ten
 	}
 	// The wall between people's homes refuses now what it would refuse at the launch: a start
 	// it refuses is told at once, not after its turn (wallRefusal).
-	if spec.RunOn == "" {
-		if _, native := m.rt.Runner.(*procRunner); native {
-			if err := m.wallRefusal(ctx, spec); err != nil {
-				return nil, "tool process launch", err
-			}
+	if spec.RunOn == "" && m.nativeRunner(spec.Isolation) != nil {
+		if err := m.wallRefusal(ctx, spec); err != nil {
+			return nil, toolLaunchStage, err
 		}
 	}
-	// One initialization per tool home, a host width at once: the start waits for its
-	// turn here, once its spec is final and before its tool exists (start_admission.go).
+	// So many launches at once, one initialization per tool home, a host width: the start waits
+	// for its turn here, once its spec is final and before its tool exists (start_admission.go).
 	if err := m.admitStart(ctx, tenant, runRef, p, spec); err != nil {
 		return nil, startQueueStage, err
 	}
 	if spec.RunOn != "" {
-		proc, err := m.launch(runCtx, m.rt.RunPlacement, spec)
-		if err != nil || proc == nil {
+		p.startTicket.launched() // the other host does this launch's work
+		proc, err := m.launchOnNode(runCtx, p, spec)
+		if proc == nil {
 			p.startTicket.release()
 		}
-		return proc, "remote tool process launch", err
+		return proc, remoteToolLaunchStage, heldHostLimit(spec.HeldFolders, err)
 	}
 	proc, err := m.launch(runCtx, m.rt.Runner, spec)
-	if err != nil || proc == nil {
-		p.startTicket.release()
+	p.startTicket.launched()
+	if proc == nil {
+		p.startTicket.release() // a process returned with an error keeps it until it has ended
 	}
 	var refused *containerFolderRefusal
 	if errors.As(err, &refused) {
 		// The container held another folder than the one that was judged: said in the ledger.
 		m.auditContainerFolderRefused(ctx, tenant, ws, refused.cause)
 	}
-	return proc, "tool process launch", err
+	return proc, toolLaunchStage, heldHostLimit(spec.HeldFolders, err)
 }
 
 func launchPreparationProcess(err error) Process {
@@ -289,7 +300,7 @@ func launchNetworkModel(driver string, p CreateRunParams, d childDecision) strin
 // model and the account's configuration sets none. Such a session would keep the host
 // network, and a session reaches only its provider or does not start.
 func openCodeUnknownHosts(driver string, bound BoundProvider, model string, network *egress.Policy) error {
-	if driver != providerDriverOpenCode || bound.Kind != "" || network != nil && !network.Open {
+	if driver != providerDriverOpenCode || bound.Kind != "" || network.Closed() {
 		return nil
 	}
 	if facts, ok := driverfacts.Lookup(driver); !ok || !facts.EgressMeasured {
@@ -361,11 +372,6 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		netModel = launchNetworkModel(driverKey, p, d)
 	}
 	network := childNetworkPolicy(p, m.rt.baseURL, driverKey, d.cred.bound, netModel, d.gateEnv, d.providerEnv)
-	if network != nil && driverKey == providerDriverOpenCode && openCode2(p.resolvedVersion) {
-		// OpenCode 2's private server takes a loopback port it picks at start, which no
-		// pinned port names; 2.2.0 sends its own calls to it through the proxy otherwise.
-		network.LoopbackPorts, network.Loopback = nil, true
-	}
 	if network != nil && len(d.cred.heldKey) > 0 {
 		// The child holds the session token; its proxy, in this process, holds the key and
 		// puts it in place of the token on the bound endpoint (provider_key_held.go).
@@ -375,6 +381,11 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		// A granted secret: the child holds a stand-in and its proxy asks for the value at
 		// each use (session_secret_door.go).
 		network.Secrets = p.secretDoors.entries()
+	}
+	if network != nil && p.RunOn != "" {
+		// Its node reaches the provider through this server, which holds the key and decides
+		// on each request (launchOnNode).
+		network.Relayed = slices.Concat(network.Providers, network.PublicProviders)
 	}
 	var args []string
 	var driverLaunch DriverLaunch
@@ -542,6 +553,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	// than resolved by order.
 	if p.ProviderHome != nil {
 		env = append(env, m.profileHomeEnv(*p.ProviderHome)...)
+		env = append(env, antigravityCredentialsEnv(p, d.cred.bound, env, d.gateEnv)...)
 	}
 	if driven {
 		// A registered driver may need an explicit, non-secret variable of its OWN
@@ -576,7 +588,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		}
 		if d.cred.bound.Kind != "" {
 			env = append(env, claudeBoundProviderEnv...)
-		} else if network != nil && !network.Open {
+		} else if network.Closed() {
 			// On its own sign-in held to its vendor's hosts: the traffic the quiet switch
 			// stops (telemetry, error reporting, feature flags) would only be refused, and
 			// each refusal told and asked of the person. A launch held to no host (Remote
@@ -609,6 +621,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	var mounts confine.Mounts
 	var mountsNote string
 	var binds []ContainerBind
+	var gitDirs []string
 	if p.Isolation == IsolationContainer {
 		// A container is held by what it is given, not by a Landlock policy: dir is a
 		// path inside it, so nothing here may be computed from it on the host.
@@ -624,7 +637,9 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 			mount.ReadOnly = true
 		}
 	} else {
-		policy, judged = m.folderConfinement(d.ws, dir, p.ProviderHome, preset)
+		layout, _ := d.ws.gitLayout(dir)
+		policy, judged = m.folderConfinement(d.ws, dir, layout, p.ProviderHome, preset)
+		gitDirs = m.gitDirsOutside(d.ws, dir, layout)
 		if policy != nil && d.ws != nil {
 			confinementFiles = d.ws.readOnlyHandles
 			if dir == d.ws.rootReal {
@@ -644,11 +659,13 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		if policy != nil {
 			judgedHomes = judgedHomeDirs(policy, p.ProviderHome)
 		}
-		if policy != nil && preset != PresetReadOnly && dir != "" {
+		if policy != nil && preset != PresetReadOnly && dir != "" && p.RunOn == "" {
 			// A read-only session cannot write its folder at all.
-			mounts, mountsNote = m.gitMounts(d.ws, dir)
+			mounts, mountsNote = m.gitMounts(d.ws, dir, layout)
 		}
-		if policy != nil {
+		// Mounts name folders of this server, and another node has none of them: a session there
+		// gets its node's own.
+		if policy != nil && p.RunOn == "" {
 			// Keep the registered workspace folder when running in a session worktree of it:
 			// the worktree itself lives under session-worktrees outside the personal files
 			// root, while its Git directories (.git, .git/worktrees/<name>, hooks, config)
@@ -680,7 +697,11 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		ConfinementMounts: mounts, ConfinementMountsNote: mountsNote,
 		files:                                newFileScope(dir, p.Isolation != IsolationNative && p.Isolation != "", preset, d.ws, policy, mounts),
 		reads:                                newReadScope(dir, p.Isolation != IsolationNative && p.Isolation != "", d.ws, policy),
-		ConfinementRequireTruncateProtection: p.requireTruncateProtection,
+		ConfinementRequireTruncateProtection: p.requireTruncateProtection || len(launchHeldFolders(p, d.ws, dir)) > 0,
+		// A folder a legal hold covers stays read-only to the tool, and to every companion and
+		// local server it starts, whatever their own grants (holdConfinement).
+		HeldFolders: launchHeldFolders(p, d.ws, dir),
+		gitDirs:     gitDirs,
 		// A read-only session's promise, like a no-delete folder's, is the operating
 		// system's: it does not start where it cannot be confined, whatever the node's
 		// own setting. A native OpenCode child is the same: it loads the plugins, agents and
@@ -692,6 +713,18 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		TasksMax:            m.rt.limits.TasksMax,
 		NoCeilings:          m.rt.limits.MemoryMax == "" && m.rt.limits.TasksMax == "",
 	}
+}
+
+// launchHeldFolders are the folders a legal hold covers that a session's tool works in (dir):
+// its registered folder's (resolveLaunchWorkspace) or its own folder (CreateRunParams.ownFolderHeld).
+func launchHeldFolders(p CreateRunParams, ws *resolvedWorkspace, dir string) []string {
+	if held := ws.heldFolders(); held != nil {
+		return held
+	}
+	if p.ownFolderHeld && dir != "" {
+		return []string{resolvedPath(dir)}
+	}
+	return nil
 }
 
 // launchWorkspaceTarget resolves the child's working directory and, for a
@@ -740,7 +773,8 @@ const sessionLaunchSetupTimeout = 30 * time.Second
 // longer than sessionLaunchSetupTimeout.
 func (m *Module) prepareSessionLaunch(ctx, runCtx context.Context, tenant model.TenantID, runRef string, p *CreateRunParams, spec *LaunchSpec) (string, error) {
 	// The provider's own hosts, before skills, credentials, registries, listed hosts,
-	// remotes and grants add theirs: what is beyond them is the session's network access.
+	// remotes and grants add theirs: what a launch held to its hosts names beyond them is its
+	// network access (launchReachesBeyondProvider).
 	provider := providerHosts(spec.NetworkPolicy)
 	if err := m.prepareSessionSkills(ctx, runCtx, tenant, runRef, *p, spec); err != nil {
 		return "assigned skills delivery", err
@@ -771,7 +805,7 @@ func (m *Module) prepareSessionLaunch(ctx, runCtx context.Context, tenant model.
 	// The check waits for its home as this start would, and stands for it in the queue
 	// meanwhile (startsOwnCheck).
 	if err := m.prepareCodexSandbox(m.startsOwnCheck(ctx, tenant, runRef, p), p, spec); err != nil {
-		return "Codex sandbox check", err
+		return codexSandboxStage, err
 	}
 	if err := m.prepareClaudeHooks(spec, *p, runRef); err != nil {
 		return "session hook setup", err
@@ -835,6 +869,7 @@ func (m *Module) prepareClaudeHooks(spec *LaunchSpec, p CreateRunParams, runRef 
 	if err := ConfigureClaudeHookPEP(spec, m.rt.hookDataDir, runRef, binary); err != nil {
 		return err
 	}
+	spec.toolHooks = true
 	if spec.Isolation == IsolationContainer {
 		// The hook command is the engine's own program, wherever it lives on the host:
 		// a container that lacked it would run its tool calls with no hook to ask.
@@ -893,10 +928,7 @@ func sessionNetworkPolicy(driver string, bound BoundProvider, model string, inje
 	default:
 		p = openNetworkPolicy()
 	}
-	if driver == providerDriverOpenCode {
-		p.LoopbackPorts = []int{openCodeACPPort}
-	}
-	if !p.Open && keyHeaderKinds[bound.Kind] {
+	if p.Closed() && keyHeaderKinds[bound.Kind] {
 		keyEnv := providerRecordKeyEnv(bound.Kind)
 		for _, item := range credentials {
 			if key := strings.TrimSpace(item.Value); (item.Name == keyEnv || bound.Kind == ProviderKindAnthropic && item.Name == "ANTHROPIC_AUTH_TOKEN") && key != "" {

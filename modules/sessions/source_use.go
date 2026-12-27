@@ -53,11 +53,14 @@ type SourceUse struct {
 }
 
 // SourceVerdict is the bindings' answer on one use of a source. Binding names the binding
-// that refused it (its id), when one binding did: for the record, never for the person.
+// that refused it (its id), when one binding did: for the record, never for the person. A
+// refusal without one is a use the source's allow bindings do not name.
 type SourceVerdict struct {
 	Allowed bool
-	Reason  string
-	Binding string
+	// Assigned says an allow binding names this use: it is not merely a source nobody bound.
+	Assigned bool
+	Reason   string
+	Binding  string
 }
 
 // SourceAccess decides one use of a bound source. An error is a refusal (deny-closed): the
@@ -139,27 +142,36 @@ func runSources(rec model.Record) sessionSources {
 // (a build without source bindings). A refusal is written in the record: who, which source,
 // which binding.
 func (m *Module) refuseSource(ctx context.Context, tenant model.TenantID, use SourceUse, kind, ref string) error {
+	_, err := m.decideSource(ctx, tenant, use, kind, ref, false)
+	return err
+}
+
+// decideSource is refuseSource that also says whether an allow binding names this use of the
+// source. With onlyForbids, not being on the source's allow list is no refusal.
+func (m *Module) decideSource(ctx context.Context, tenant model.TenantID, use SourceUse, kind, ref string, onlyForbids bool) (assigned bool, err error) {
 	ref = strings.TrimSpace(ref)
 	if m.rt.SourceAccess == nil || ref == "" {
-		return nil
+		return false, nil
 	}
 	verdict, err := m.rt.SourceAccess.MayUseSource(launchConfig(ctx), tenant, use, kind, ref)
 	if err != nil {
 		if !auth.CallerLeft(ctx) {
 			m.warnf("sessions: source bindings could not be read", "kind", kind, "err", redactErr(err))
 		}
-		return errSourceUnread
+		return false, errSourceUnread
 	}
-	if !verdict.Allowed {
+	if !verdict.Allowed && (!onlyForbids || verdict.Binding != "") {
 		m.recordSourceRefused(ctx, tenant, use, kind, ref, verdict)
-		return sourceRefusalErr(kind, ref)
+		return false, sourceRefusalErr(kind, ref)
 	}
-	return nil
+	return verdict.Allowed && verdict.Assigned, nil
 }
 
 // refuseSessionSources decides every source s names for use: the model, the provider record
 // by its reference and by its name (a binding may name either), the provider profile (and the
-// provider key a profile binding may name in its place) and the AI tool.
+// provider key a profile binding may name in its place) and the AI tool. An assignment on the
+// key adds people, as in keyAdmits: a use the profile is assigned to is refused by a forbid on
+// the key, not by an allow list on it that names others.
 func (m *Module) refuseSessionSources(ctx context.Context, tenant model.TenantID, use SourceUse, s sessionSources) error {
 	if m.rt.SourceAccess == nil {
 		return nil
@@ -170,10 +182,12 @@ func (m *Module) refuseSessionSources(ctx context.Context, tenant model.TenantID
 	if err := m.refuseProviderSource(ctx, tenant, use, s.providerRecord); err != nil {
 		return err
 	}
-	for _, ref := range []string{s.profile, s.providerRecord} {
-		if err := m.refuseSource(ctx, tenant, use, SourceKindProfile, ref); err != nil {
-			return err
-		}
+	assigned, err := m.decideSource(ctx, tenant, use, SourceKindProfile, s.profile, false)
+	if err != nil {
+		return err
+	}
+	if _, err := m.decideSource(ctx, tenant, use, SourceKindProfile, s.providerRecord, assigned); err != nil {
+		return err
 	}
 	return m.refuseSource(ctx, tenant, use, SourceKindTool, s.driver)
 }

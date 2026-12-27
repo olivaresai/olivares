@@ -92,6 +92,23 @@ describe('CodeEditor', () => {
       'rego-help',
     )
   })
+
+  it('names the document it holds now, not the one it opened with', () => {
+    const { rerender } = render(
+      <CodeEditor value="permit;" language="cedar" ariaLabel="Cedar policy" />,
+    )
+    rerender(
+      <CodeEditor
+        value="allow := true"
+        language="rego"
+        ariaLabel="Rego policy"
+        describedById="rego-help"
+      />,
+    )
+    const box = screen.getByRole('textbox', { name: 'Rego policy' })
+    expect(box).toHaveTextContent('allow := true')
+    expect(box).toHaveAttribute('aria-describedby', 'rego-help')
+  })
 })
 
 it('selects a requested line and clamps it to the loaded document', () => {

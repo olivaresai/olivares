@@ -126,6 +126,25 @@ func TestOrganizationProfileDefaultDenyEveryDoor(t *testing.T) {
 							return err
 						}
 						rec[colPPOwnerRef], rec[colPPSharedProvider] = owner, kind == "shared"
+						if kind == "shared" {
+							// Under the single per-key rule, a shared key-backed account requires
+							// its bound organization key to be shared as well.
+							rec[colPPAuthSource], rec[colPPProviderRecordRef] = AuthSourceManagedInjection, key.Ref
+							if pr, perr := findProviderRecordRec(ctx, sc, key.Ref); perr == nil {
+								prRepo, rerr := sc.Ext(providerRecordKind)
+								if rerr != nil {
+									return rerr
+								}
+								pr[colPRShared] = true
+								if _, uerr := prRepo.Update(ctx, pr); uerr != nil {
+									return uerr
+								}
+							}
+						} else {
+							// A personal account cannot bind to an organization key; clear the
+							// organization key binding when converting the fixture row to own/other.
+							rec[colPPAuthSource], rec[colPPProviderRecordRef] = AuthSourceAccountHome, ""
+						}
 						_, err = repo.Update(ctx, rec)
 						return err
 					}); err != nil {

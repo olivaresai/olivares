@@ -221,8 +221,8 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-With SQLite, run roster mutations offline while the engine is stopped; with PostgreSQL, they can
-run alongside the engine. The console is the recommended path for live changes to SQLite.
+Run roster mutations offline while the engine is stopped, on SQLite and on PostgreSQL. The console is
+the recommended path for live changes.
 
 ### Connectivity test and its limits
 
@@ -237,7 +237,7 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "codex-demo" (codex): ANSWERED — the connector opened with this configuration and was closed again
+source "codex-demo" (codex): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
@@ -328,4 +328,4 @@ that screen.
 
 Completion is cumulative: the source must be reloaded, the first `Gather` must return enterprise
 data, the system policy must be verified, the trusted hook must be observed, and `PreToolUse` must
-be demonstrably vetoed. `ANSWERED` covers only the first part of `Open`.
+be demonstrably vetoed. `SETTINGS COMPLETE` covers only the first part of `Open`.

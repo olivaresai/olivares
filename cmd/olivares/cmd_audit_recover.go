@@ -96,7 +96,7 @@ type recoveryPinnedKey struct {
 }
 
 func auditRecoverCmd() *cobra.Command {
-	return auditRecoverCmdWithDeps(auditRecoverDeps{boot: auditBoot, gate: gateAuditRecovery})
+	return auditRecoverCmdWithDeps(auditRecoverDeps{boot: storeBoot, gate: gateAuditRecovery})
 }
 
 func auditRecoverCmdWithDeps(deps auditRecoverDeps) *cobra.Command {
@@ -157,6 +157,11 @@ func auditRecoverCmdWithDeps(deps auditRecoverDeps) *cobra.Command {
 				return refuse("engine boot failed: " + err.Error())
 			}
 			defer func() { _ = eng.Close() }()
+			if !dryRun {
+				if err := requireStoreWriter(eng); err != nil {
+					return err
+				}
+			}
 
 			// 1. The genesis walk must show a real structural break. Recovery is
 			// never a way to rotate an otherwise healthy ledger into a new epoch.
@@ -469,7 +474,7 @@ func auditRecoverCmdWithDeps(deps auditRecoverDeps) *cobra.Command {
 			return printAuditRecoveryReport(cmd, report)
 		},
 	}
-	addStoreFlags(cmd, &dataDir, &engineKind, &dsn)
+	addServiceStoreFlags(cmd, &dataDir, &engineKind, &dsn)
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id whose corrupt audit tail will be sealed (default $OLIVARES_TENANT)")
 	cmd.Flags().StringArrayVar(&pubSpecs, "pubkey", nil, "required pinned off-box checkpoint public key, repeatable: raw base64 Ed25519 or \"<alg>:<base64 DER SPKI>\"")
 	cmd.Flags().StringVar(&pubAlg, "pubkey-alg", "", "algorithm of a SINGLE bare --pubkey (compat form, as in 'audit verify')")

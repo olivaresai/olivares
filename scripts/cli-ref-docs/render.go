@@ -400,9 +400,28 @@ func cell(s string) string {
 // slug reproduces the heading id github-slugger derives, for the restricted
 // alphabet inspect() guarantees: lowercase, drop the colon, spaces to hyphens.
 // The index links are checked against the headings by scripts/check-docs-anchors.mjs,
-// which is the independent oracle for this function.
+// which is the independent oracle for this function. A command with an explicit id
+// (explicitID) has that id instead.
 func slug(path string) string {
+	if id, ok := explicitID(path); ok {
+		return id
+	}
 	return "command-" + strings.ReplaceAll(strings.ToLower(path), " ", "-")
+}
+
+// explicitID is the heading id of a command whose derived id may not be published:
+// `olivares enterprise` and its subcommands. Hyphenated, their derived id spells a
+// name the export's private-reference gate refuses in a published page (in the
+// HTML id of the heading, not only in a link to it). Their heading carries an id of
+// its own, the command path without the root `olivares`: `command-enterprise`,
+// `command-enterprise-disable`. No other command's id changes, and none of them is
+// one of these, since every other id starts with `command-olivares-`.
+func explicitID(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, "olivares ")
+	if !ok || (rest != "enterprise" && !strings.HasPrefix(rest, "enterprise ")) {
+		return "", false
+	}
+	return "command-" + strings.ReplaceAll(strings.ToLower(rest), " ", "-"), true
 }
 
 // linkable reports whether a command's heading anchor can be predicted with
@@ -433,7 +452,28 @@ func indexEntry(path string) string {
 	return fmt.Sprintf("`%s`", path)
 }
 
-func heading(path string) string { return "#### Command: " + path }
+// heading is a command's section heading: a markdown heading, whose id the site derives
+// from its text (slug), or, for a command with an explicit id, the same heading in HTML
+// with that id.
+func heading(path string) string {
+	if id, ok := explicitID(path); ok {
+		return fmt.Sprintf(`<h4 id="%s">Command: %s</h4>`, id, path)
+	}
+	return "#### Command: " + path
+}
+
+// headingPath is the command path of a heading line, and whether the line is one.
+func headingPath(line string) (string, bool) {
+	if p, ok := strings.CutPrefix(line, "#### Command: "); ok {
+		return p, true
+	}
+	if rest, ok := strings.CutPrefix(line, `<h4 id="command-`); ok {
+		if _, tail, ok := strings.Cut(rest, `">Command: `); ok {
+			return strings.TrimSuffix(tail, "</h4>"), true
+		}
+	}
+	return "", false
+}
 
 // ── rendering ──────────────────────────────────────────────────────────────────────────
 
@@ -671,8 +711,8 @@ func describeDrift(published, want string, d cliDump) []string {
 	wantHeads := headingSet(want)
 	for h := range pubHeads {
 		if !wantHeads[h] {
-			out = append(out, fmt.Sprintf("PUBLISHED but no longer in the binary: %s",
-				strings.TrimPrefix(h, "#### Command: ")))
+			p, _ := headingPath(h)
+			out = append(out, fmt.Sprintf("PUBLISHED but no longer in the binary: %s", p))
 		}
 	}
 	sort.Strings(out)
@@ -694,7 +734,7 @@ func describeDrift(published, want string, d cliDump) []string {
 func headingSet(region string) map[string]bool {
 	out := map[string]bool{}
 	for _, l := range strings.Split(region, "\n") {
-		if strings.HasPrefix(l, "#### Command: ") {
+		if _, ok := headingPath(l); ok {
 			out[l] = true
 		}
 	}

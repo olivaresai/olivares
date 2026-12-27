@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "comment": "Committed manifest of published systemd.service templates and historical frozen templates. scripts/check-service-install.sh verifies every listed file exists with its exact sha256, verifies list_sha256 against its pinned manifest_list_pin, covers every published release from 1.0.0 through RELEASE-VERSION/CHANGELOG.md without reading git state, and matches scripts/install-service.sh.",
+  "list_sha256": "3409929b2aae7fc28dd653247ebd1206fbb012aaf8d117ba93b451a72ce9702e",
+  "current_template": {
+    "file": "packaging/service/systemd.service",
+    "sha256": "c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24"
+  },
+  "published": {
+    "1.0.0": {
+      "file": "packaging/service/systemd-1.0.service",
+      "sha256": "422ca02ffa4b9725cc7839246fa78462462944db46acea791bca000011f06445"
+    },
+    "1.0.1": {
+      "file": "packaging/service/systemd-1.0.service",
+      "sha256": "422ca02ffa4b9725cc7839246fa78462462944db46acea791bca000011f06445"
+    },
+    "1.0.2": {
+      "file": "packaging/service/systemd-1.0.5.service",
+      "sha256": "b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4"
+    },
+    "1.0.3": {
+      "file": "packaging/service/systemd-1.0.5.service",
+      "sha256": "b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4"
+    },
+    "1.0.4": {
+      "file": "packaging/service/systemd-1.0.5.service",
+      "sha256": "b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4"
+    },
+    "1.0.5": {
+      "file": "packaging/service/systemd-1.0.5.service",
+      "sha256": "b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4"
+    },
+    "1.0.6": {
+      "file": "packaging/service/systemd.service",
+      "sha256": "c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24"
+    }
+  },
+  "extra_frozen": {
+    "1.0.1-pre": {
+      "file": "packaging/service/systemd-1.0.1.service",
+      "sha256": "9dc04dd62f5ee8dd0f7b638585ec22ba901a13baa82b38b78dd11cbee3ee717f"
+    },
+    "0.9": {
+      "file": "packaging/service/systemd-0.9.service",
+      "sha256": "a7ead1c4a24fc59dd1b922af6f662322a3cf2680503e09ef637fb01f89415413"
+    },
+    "0.5": {
+      "file": "packaging/service/systemd-0.5.service",
+      "sha256": "8266f91154a45d6ca2b9758a1449804f9610453aa9a24eca875850eed231ebae"
+    },
+    "0.2": {
+      "file": "packaging/service/systemd-0.2.service",
+      "sha256": "f668c047c263b6c62d3bac8f69f639e06c6b3d826431a134955b107e2b135723"
+    },
+    "26.10": {
+      "file": "packaging/service/systemd-26.10.service",
+      "sha256": "2effb264f48f52cb51c8858d93fab15033895f4ef08e084c62a1747f54a48ad3"
+    }
+  }
+}

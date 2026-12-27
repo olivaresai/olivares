@@ -122,6 +122,12 @@ func (f *fakeProfileAccess) grantBearer(t *testing.T, h *harness, tenant model.T
 	f.grant(tenant, person.UserID, sources...)
 }
 
+func (f *fakeProfileAccess) Forbidden(_ context.Context, _ model.TenantID, _ auth.Principal, profile string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err == nil && f.denied[profile], f.err
+}
+
 func (f *fakeProfileAccess) Assigned(_ context.Context, tenant model.TenantID, person auth.Principal, profile string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -230,8 +236,8 @@ func TestProfileAccess_LaunchUnderAnUnassignedProfileIsRefusedBeforeAnySpawn(t *
 
 	access.deny(f.b)
 	r := f.launchUnder(t, f.b)
-	if r.code != http.StatusForbidden || !strings.Contains(r.raw, "request access from a department admin or owner") {
-		t.Fatalf("launch under an unassigned profile = %d %s, want 403 with the request-access route", r.code, r.raw)
+	if r.code != http.StatusForbidden || !strings.Contains(r.raw, "ask an administrator for access") {
+		t.Fatalf("launch under an unassigned profile = %d %s, want 403 naming who gives access", r.code, r.raw)
 	}
 	if f.runCount(t) != runs || launchCount(f.fr) != spawned {
 		t.Fatalf("a refused launch left a run row (%d -> %d) or spawned a child (%d -> %d)", runs, f.runCount(t), spawned, launchCount(f.fr))
@@ -610,10 +616,9 @@ func TestProfileAccess_AKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly
 	f, access := assignedFixture(t)
 	setProfileRecord(t, f, f.a, "prv_finance")
 	editor := f.h.userToken(f.admin, f.tenant, "editor@acme.invalid", auth.RoleEditor)
-	home, userHome := t.TempDir(), t.TempDir()
 	createOn := func(token, ref string) resp {
 		return f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", token, map[string]any{
-			"driver": "claude", "config_home": home, "user_home": userHome, "display_name": "On finance's key",
+			"driver": "claude", "display_name": "On finance's key",
 			"auth_source": "managed_injection", "provider_record_ref": ref,
 		}, f.hdr)
 	}
@@ -670,14 +675,14 @@ func TestProfileAccess_ARetiredOpenProfileDoesNotOpenAKey(t *testing.T) {
 	}
 	ctx := context.Background()
 	retireProfile(t, f, f.b)
-	if err := f.m.requireRecordAccess(ctx, mc, "prv_finance"); err != ErrProfileNotAssigned {
+	if err := f.m.requireRecordAccess(ctx, mc, "prv_finance"); !errors.Is(err, ErrProfileNotAssigned) {
 		t.Fatalf("a key whose only open profile is retired = %v, want the refusal", err)
 	}
 	// Putting a profile on the key is the administrators': a person who is no administrator
 	// never does it on an organization key nobody shared.
 	access.deny()
 	access.limit(f.b)
-	if err := f.m.requireRecordShare(ctx, mc, "prv_finance", "", ""); err != ErrProfileNotAssigned {
+	if err := f.m.requireRecordShare(ctx, mc, "prv_finance", "", ""); !errors.Is(err, ErrProfileNotAssigned) {
 		t.Fatalf("a profile put on an organization key by a person who is no administrator = %v, want the refusal", err)
 	}
 }

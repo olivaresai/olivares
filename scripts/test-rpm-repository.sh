@@ -15,6 +15,7 @@ renderer="${root}/scripts/render-rpm-repodata.py"
 client="${root}/scripts/dnf-repository-client.sh"
 template="${root}/packaging/repositories/dnf-repo.template"
 publish_workflow="${root}/.github/workflows/publish-packages.yml"
+tool_pins="${root}/packaging/repositories/rpm-signing-tools.txt"
 
 fail() {
 	printf 'test-rpm-repository: refused — %s\n' "$*" >&2
@@ -274,7 +275,7 @@ PY
 STUB_FINGERPRINT=0123456789ABCDEF0123456789ABCDEF01234567
 # The olivares package the fixture repositories hold, named for the release this tree builds.
 # release
-FIXTURE_RPM=olivares-1.0.5-1.x86_64.rpm
+FIXTURE_RPM=olivares-1.0.6-1.x86_64.rpm
 # /release
 
 # Stub gpg, rpm, rpmkeys, rpmsign and createrepo_c for the path tests. Every call
@@ -344,6 +345,24 @@ def _read_real_rpm_nevra(path):
     if not tags or 1000 not in tags or 1001 not in tags or 1002 not in tags or 1022 not in tags:
         return None
     return str(tags[1000]), str(tags[1001]), str(tags[1002]), str(tags[1022])
+
+
+def header_signed(path):
+    """Whether the signature header of the file itself carries an OpenPGP signature tag."""
+    data = Path(path).read_bytes()
+    if data[96:100] != b"\x8e\xad\xe8\x01":
+        return False
+    count = int.from_bytes(data[104:108], "big")
+    return any(int.from_bytes(data[112 + 16 * i : 116 + 16 * i], "big") in (267, 268, 278, 1002, 1005) for i in range(count))
+
+
+# The signings of this run. The default stub rpmsign changes no byte, so what it signed is written here, under the pid
+# of the signer that ran it: the next signer finds the package unsigned again.
+SIGNINGS = Path(os.environ["STUB_LOG"] + ".signings")
+SIGNING = f"{os.getppid()} {args[-1] if args else ''}"
+if tool == "rpmsign":
+    with SIGNINGS.open("a", encoding="utf-8") as handle:
+        handle.write(SIGNING + "\n")
 
 
 def stub_nevra(file_path):
@@ -461,11 +480,12 @@ elif tool == "rpm" and "--qf" in args:
         sys.stderr.write("rpm: unknown tag OPENPGP\n")
         raise SystemExit(0)
     carrier = os.environ.get("STUB_RPM_SIGNATURE", "RSAHEADER")
+    signed = header_signed(args[-1]) or (SIGNINGS.is_file() and SIGNING in SIGNINGS.read_text(encoding="utf-8").splitlines())
     for line in query.split("\\n"):
         tag = re.match(r"%\{(\w+)", line)
         if tag is None:
             continue
-        sys.stdout.write(("RSA/SHA256, stub\n" if tag.group(1) == carrier else "(none)\n"))
+        sys.stdout.write(("RSA/SHA256, stub\n" if signed and tag.group(1) == carrier else "(none)\n"))
 elif tool == "rpm":
     sys.stdout.write("RSA/SHA256, stub\n(none)\n(none)\n(none)\n(none)\n")
 elif tool == "rpmkeys" and "-Kv" in args and os.environ.get("STUB_RPMKEYS_NOKEY_DB", "\0") in (value("--dbpath") or ""):
@@ -1255,7 +1275,7 @@ import sys
 document = json.load(open(sys.argv[1], encoding="utf-8"))
 want_packages = [
     # release
-    ["olivares", "olivares-1.0.5-1.x86_64", "x86_64", "olivares-1.0.5-1.x86_64.rpm"],
+    ["olivares", "olivares-1.0.6-1.x86_64", "x86_64", "olivares-1.0.6-1.x86_64.rpm"],
     # /release
     ["olivares-appliance-base", "olivares-appliance-base-1.9.0-1.noarch", "noarch",
      "olivares-appliance-base-1.9.0-1.noarch.rpm"],
@@ -1391,10 +1411,13 @@ PY
 	mkdir -p "$publish_dir/assets"
 	write_fixture_rpm "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm"
 	write_fixture_rpm "$publish_dir/assets/olivares_1.9.0_linux_arm64.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares-documents_1.9.0_linux_amd64.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares-documents_1.9.0_linux_arm64.rpm"
 	write_fixture_rpm "$publish_dir/assets/olivares-selinux_1.9.0_linux_noarch.rpm"
 	write_fixture_rpm "$publish_dir/assets/olivares-appliance-base_1.9.0_linux_amd64.rpm"
 	write_fixture_rpm "$publish_dir/assets/olivares-appliance-selinux_1.9.0_linux_noarch.rpm"
 	(cd "$publish_dir/assets" && sha256sum olivares_1.9.0_linux_amd64.rpm olivares_1.9.0_linux_arm64.rpm \
+		olivares-documents_1.9.0_linux_amd64.rpm olivares-documents_1.9.0_linux_arm64.rpm \
 		olivares-selinux_1.9.0_linux_noarch.rpm olivares-appliance-base_1.9.0_linux_amd64.rpm \
 		olivares-appliance-selinux_1.9.0_linux_noarch.rpm >checksums.txt)
 	check_release_sha256 "$publish_dir/assets/checksums.txt" "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" \
@@ -1435,11 +1458,13 @@ if sys.argv[2] == "x86_64":
         ("olivares", "x86_64", "olivares_1.9.0_linux_amd64.rpm"),
         ("olivares-appliance-base", "x86_64", "olivares-appliance-base_1.9.0_linux_amd64.rpm"),
         ("olivares-appliance-selinux", "noarch", "olivares-appliance-selinux_1.9.0_linux_noarch.rpm"),
+        ("olivares-documents", "x86_64", "olivares-documents_1.9.0_linux_amd64.rpm"),
         ("olivares-selinux", "noarch", "olivares-selinux_1.9.0_linux_noarch.rpm"),
     ]
 else:
     want = [
         ("olivares", "aarch64", "olivares_1.9.0_linux_arm64.rpm"),
+        ("olivares-documents", "aarch64", "olivares-documents_1.9.0_linux_arm64.rpm"),
         ("olivares-selinux", "noarch", "olivares-selinux_1.9.0_linux_noarch.rpm"),
     ]
 if got != want:
@@ -1465,6 +1490,8 @@ PY
 	) >/dev/null 2>"$publish_dir/no-app-policy.err" || rc=$?
 	[[ "$rc" -ne 0 && ! -e "$publish_dir/no-app-policy-tree/stable" ]] ||
 		fail "a release with olivares-selinux alone published an rpm tree (exit ${rc})"
+	grep -q 'appliance policy rpm is absent' "$publish_dir/no-app-policy.err" ||
+		fail "olivares-selinux alone was refused for another reason: $(cat "$publish_dir/no-app-policy.err")"
 	rm -rf -- "$no_app_policy"
 
 	# (b) EVR mismatch between olivares-selinux and olivares-appliance-selinux is refused.
@@ -1500,6 +1527,35 @@ PY
 	grep -qi "olivares-logos\|forbidden" "$logos_repo/logos.err" || fail "logos refusal did not state cause: $(cat "$logos_repo/logos.err")"
 	rm -rf -- "$logos_repo"
 	printf 'test-rpm-repository: SRV-D8 shared-repo gates refuse solo policy, EVR drift, and distro-logos\n'
+
+	# The release before this one stays beside it: only its olivares and olivares-documents, only when named, only older.
+	local keeps_repo keep_case keep_flags keep_want keep_reason
+	keeps_repo=$(scratch_dir)
+	for keep_case in 1.8.0 1.9.0; do
+		python3 "$root/scripts/package_repository_test_fixtures.py" --out "$keeps_repo/$keep_case" --variant stable \
+			--version "$keep_case" --policy-version "$keep_case" >/dev/null
+	done
+	while IFS='|' read -r keep_case keep_flags keep_want keep_reason; do
+		rm -rf -- "$keeps_repo/repo"
+		mkdir "$keeps_repo/repo"
+		cp "$keeps_repo/1.9.0"/*_1.9.0_linux_{amd64,noarch}.rpm "$keeps_repo/1.8.0/olivares_1.8.0_linux_amd64.rpm" "$keeps_repo/repo/"
+		[[ "$keep_case" != policy ]] || cp "$keeps_repo/1.8.0/olivares-selinux_1.8.0_linux_noarch.rpm" "$keeps_repo/repo/"
+		rc=0
+		# shellcheck disable=SC2086  # the options of the case
+		run_with_stubs "$tools" "$keys" python3 "$renderer" render --repo "$keeps_repo/repo" --shared-repo $keep_flags \
+			>/dev/null 2>"$keeps_repo/$keep_case.err" || rc=$?
+		check_rc "a repository that keeps the previous release (${keep_case})" "$keep_want" "$rc" "$keeps_repo/$keep_case.err"
+		[[ -z "$keep_reason" ]] || grep -qF -- "$keep_reason" "$keeps_repo/$keep_case.err" ||
+			fail "the previous release (${keep_case}) was refused for another reason: $(cat "$keeps_repo/$keep_case.err")"
+	done <<'CASES'
+kept|--previous-rpm olivares_1.8.0_linux_amd64.rpm|0|
+unnamed||1|primary metadata must name each package exactly once
+absent|--previous-rpm olivares_1.8.0_linux_amd64.rpm --previous-rpm olivares_1.7.0_linux_amd64.rpm|1|is not in the repository
+newer|--previous-rpm olivares_1.9.0_linux_amd64.rpm|1|is not older than the current one
+policy|--previous-rpm olivares_1.8.0_linux_amd64.rpm --previous-rpm olivares-selinux_1.8.0_linux_noarch.rpm|1|must not keep olivares-selinux
+CASES
+	rm -rf -- "$keeps_repo"
+	printf 'test-rpm-repository: the previous release stays beside the current one only as an older olivares or olivares-documents\n'
 
 	# Community-only release inventory (when Server release is absent or draft):
 	# (a) allowed when olivares-selinux EVR <= Server 1.0.0 baseline (0:1.0.0-52.el10);
@@ -1591,8 +1647,12 @@ for arch, want in (("x86_64", ["olivares", "olivares-appliance-selinux", "olivar
 PY
 			fail "community-paired ${channel} rpm trees do not serve exactly the paired shape"
 	done
-	local refused
+	local refused want
 	for refused in release community-release; do
+		case "$refused" in
+		release) want='appliance base rpm is absent' ;;
+		community-release) want='refusing Community-only olivares-selinux' ;;
+		esac
 		rc=0
 		(
 			export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
@@ -1600,6 +1660,8 @@ PY
 				--key-dir "$anchors/approved" --out "$comm_dir/tree-102-paired-as-$refused"
 		) >/dev/null 2>"$comm_dir/paired-refused.err" || rc=$?
 		[[ "$rc" -ne 0 ]] || fail "the paired assets were published as $refused"
+		grep -q "$want" "$comm_dir/paired-refused.err" ||
+			fail "the paired assets as $refused were refused for another reason: $(cat "$comm_dir/paired-refused.err")"
 	done
 
 	# Run 2 with --existing-rpm-dir reuses Run 1's signed RPM bytes untouched even when the signer stamp changes.
@@ -1657,6 +1719,8 @@ PY
 	) >/dev/null 2>"$publish_dir/no-policy.err" || rc=$?
 	[[ "$rc" -ne 0 && ! -e "$publish_dir/no-policy-tree/stable" ]] ||
 		fail "a release without olivares-selinux published an rpm tree (exit ${rc})"
+	grep -q ' policy rpm is absent: olivares-selinux_' "$publish_dir/no-policy.err" ||
+		fail "a release without olivares-selinux was refused for another reason: $(cat "$publish_dir/no-policy.err")"
 	rm -rf -- "$no_policy"
 	grep -q -- '--network none --security-opt no-new-privileges' <<<"$(declare -f publish_rpm)" ||
 		fail "the publish container is not network-none"
@@ -1715,6 +1779,19 @@ run)
 esac
 SH
 	chmod 0755 "$publish_bin/docker"
+	# With a production key the tools image was built before: nothing is downloaded beside the key.
+	rc=0
+	(
+		export PATH="$publish_bin:$PATH" STUB_RPM_Q="${TOOL_NEVRAS[*]}" STUB_DOCKER_LOG="$publish_bin/run.args" \
+			OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE="$publish_keys/descriptor.json" \
+			OLIVARES_PACKAGE_REPO_OPENPGP_SECRET_KEY_FILE="$publish_keys/openpgp-secret.asc"
+		unset OLIVARES_PACKAGE_REPO_TEST_ONLY
+		bash "$0" --publish-rpm --assets "$publish_dir/assets" --version 1.9.0 \
+			--public-key "$publish_keys/openpgp-public.asc" --out "$publish_dir/published-no-image" \
+			--work "$publish_bin/work-no-image"
+	) >/dev/null 2>"$publish_bin/no-image.err" || rc=$?
+	check_rc "a publication without its tools image" 2 "$rc" "$publish_bin/no-image.err"
+	grep -q -- '--tools-image must be the image ID' "$publish_bin/no-image.err" || fail "the missing tools image was not named"
 	local publish_case
 	for publish_case in ok failed; do
 		rc=0
@@ -1728,7 +1805,7 @@ SH
 			unset GITHUB_STEP_SUMMARY
 			bash "$0" --publish-rpm --assets "$publish_dir/assets" --version 1.9.0 \
 				--public-key "$publish_keys/openpgp-public.asc" --out "$publish_dir/published-$publish_case" \
-				--work "$publish_bin/work-$publish_case"
+				--tools-image "sha256:$(printf 'b%.0s' {1..64})" --work "$publish_bin/work-$publish_case"
 		) >/dev/null 2>"$publish_bin/publish-$publish_case.err" || rc=$?
 		[[ "$publish_case" == ok ]] && check_rc "publish_rpm through a docker stub" 0 "$rc" "$publish_bin/publish-ok.err"
 		[[ "$publish_case" == failed && "$rc" -eq 0 ]] && fail "a failed publish container exited 0"
@@ -1767,11 +1844,16 @@ PY
 		mkdir -p "$version_assets"
 		write_fixture_rpm "$version_assets/olivares_${release_version}_linux_amd64.rpm"
 		write_fixture_rpm "$version_assets/olivares_${release_version}_linux_arm64.rpm"
+		write_fixture_rpm "$version_assets/olivares-documents_${release_version}_linux_amd64.rpm"
+		write_fixture_rpm "$version_assets/olivares-documents_${release_version}_linux_arm64.rpm"
 		write_fixture_rpm "$version_assets/olivares-selinux_${release_version}_linux_noarch.rpm"
 		write_fixture_rpm "$version_assets/olivares-appliance-base_${release_version}_linux_amd64.rpm"
 		write_fixture_rpm "$version_assets/olivares-appliance-selinux_${release_version}_linux_noarch.rpm"
 		(cd "$version_assets" && sha256sum "olivares_${release_version}_linux_amd64.rpm" \
-			"olivares_${release_version}_linux_arm64.rpm" "olivares-selinux_${release_version}_linux_noarch.rpm" \
+			"olivares_${release_version}_linux_arm64.rpm" \
+			"olivares-documents_${release_version}_linux_amd64.rpm" \
+			"olivares-documents_${release_version}_linux_arm64.rpm" \
+			"olivares-selinux_${release_version}_linux_noarch.rpm" \
 			"olivares-appliance-base_${release_version}_linux_amd64.rpm" \
 			"olivares-appliance-selinux_${release_version}_linux_noarch.rpm" >checksums.txt)
 		rc=0
@@ -1797,7 +1879,7 @@ PY
 			unset GITHUB_STEP_SUMMARY
 			bash "$0" --publish-rpm --assets "$version_assets" --version "$release_version" \
 				--public-key "$publish_keys/openpgp-public.asc" --out "$publish_dir/published-$release_version" \
-				--work "$publish_bin/work-$release_version"
+				--tools-image "sha256:$(printf 'b%.0s' {1..64})" --work "$publish_bin/work-$release_version"
 		) >/dev/null 2>"$publish_bin/publish-$release_version.err" || rc=$?
 		check_rc "publish preserves $release_version" 0 "$rc" "$publish_bin/publish-$release_version.err"
 		[[ ! -e "$publish_bin/work-$release_version" ]] || fail "publish left $release_version work directory"
@@ -1814,7 +1896,7 @@ PY
 	done
 	[[ "$(tool_names | tr '\n' ' ')" == "rpm rpm-sign createrepo_c dnf5 gnupg2 python3 python3-libs " ]] ||
 		fail "TOOL_NEVRAS does not name rpm, rpm-sign, createrepo_c, dnf5, gnupg2, python3 and python3-libs"
-	grep -q 'install __TOOL_NEVRAS__' <<<"$(declare -f prepare_tools_image)" || fail "the tools image installs unpinned names"
+	test_tools_image
 	grep -q -- '--iidfile' <<<"$(declare -f prepare_tools_image)" || fail "the tools image ID is not recorded"
 	grep -q 'check_tool_identity "$image_id"' <<<"$(declare -f qualify)" || fail "the tool identity is not checked"
 	grep -q '"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-qualify' <<<"$(declare -f qualify)" ||
@@ -2056,21 +2138,84 @@ PY
 	return "$rc"
 }
 
-# The signing and client toolchain, by exact NEVRA. Fedora 44 stable on
-# https://packages.fedoraproject.org/pkgs/<source>/<name>/ read 2026-09-27T15:16Z
-# for rpm, rpm-sign, createrepo_c, dnf5 and gnupg2. rpm, dnf5 and gnupg2 are the
-# NEVRAs the pinned base image already holds (its rpmdb, 2026-12-05).
-# python3 and python3-libs (source python3.14) are the build of the `fedora`
-# repository, which keeps its packages for the life of Fedora 44, as
-# createrepo_c's is. `updates` keeps only the newest build, and each new one took
-# the pinned one away (`dnf install` answered "No match"): 3.14.10-1 before
-# 2026-12-05, 3.14.10-2 before 2026-12-22. The container that signs with them has
-# no network. rpm-sign has to be the build of the image's rpm, from `updates`.
-# python3 is here because the signer and the renderer are python3 programs that
-# drive rpmsign, rpm, rpmkeys, createrepo_c and gpg-preset-passphrase, which exist
-# only in this image; the base image has no python3. When Fedora ships a newer
-# build, the install or the identity check fails closed and names what it found;
-# update these lines, never the check.
+# The tools image is built from the files of tool_pins alone, and one of them that
+# cannot be had stops --build-tools by its name, before docker builds anything.
+test_tools_image() {
+	local line='^[0-9a-f]{64} [1-9][0-9]* https://kojipkgs\.fedoraproject\.org/packages/[^/ ]+/[^/ ]+/[^/ ]+/(x86_64|noarch)/[^/ ]+\.rpm$'
+	local pins nevra
+	pins=$(read_tool_pins)
+	[[ -n "$pins" ]] && ! grep -Evq "$line" <<<"$pins" || fail "$(basename -- "$tool_pins") has a line that is not «sha256 size url»"
+	[[ -z "$(sed 's|.*/||' <<<"$pins" | sort | uniq -d)" ]] || fail "$(basename -- "$tool_pins") names a file twice"
+	for nevra in "${TOOL_NEVRAS[@]}"; do
+		case "$nevra" in
+		rpm-sign-* | createrepo_c-* | python3-*)
+			grep -qF "/${nevra}.rpm" <<<"$pins" || fail "$(basename -- "$tool_pins") does not hold ${nevra}" ;;
+		esac
+	done
+
+	local bin case_name rc
+	bin=$(scratch_dir)
+	printf 'the pinned file' >"$bin/served"
+	printf '# a comment\n%s 15 https://kojipkgs.fedoraproject.org/packages/one/1/1.fc44/noarch/one-1-1.fc44.noarch.rpm\n' \
+		"$(sha256sum <"$bin/served" | cut -d' ' -f1)" >"$bin/pins.txt"
+	cat >"$bin/curl" <<'SH'
+#!/bin/bash
+[[ -f "$STUB_SERVED" ]] || { printf 404; exit 22; }
+while [[ "$#" -gt 0 ]]; do
+	[[ "$1" == -o ]] && cp -- "$STUB_SERVED" "$2"
+	shift
+done
+printf 200
+SH
+	cat >"$bin/docker" <<'SH'
+#!/bin/bash
+case "$1" in
+build)
+	printf '%s\n' "$@" >"$STUB_BIN/build.args"
+	cp -R -- "${!#}" "$STUB_BIN/context"
+	while [[ "$#" -gt 0 ]]; do
+		[[ "$1" == --iidfile ]] && printf 'sha256:%s\n' "$(printf 'c%.0s' {1..64})" >"$2"
+		shift
+	done
+	;;
+run) printf '%s\n' $STUB_RPM_Q ;;
+esac
+SH
+	chmod 0755 "$bin/curl" "$bin/docker"
+	for case_name in missing served; do
+		rc=0
+		(
+			export PATH="$bin:$PATH" STUB_BIN="$bin" STUB_SERVED="$bin/$case_name" STUB_RPM_Q="${TOOL_NEVRAS[*]}"
+			tool_pins="$bin/pins.txt"
+			build_tools "$bin/$case_name.iid"
+		) >/dev/null 2>"$bin/$case_name.err" || rc=$?
+		if [[ "$case_name" == missing ]]; then
+			check_rc "a pinned tool that the archive does not have" 2 "$rc" "$bin/missing.err"
+			grep -q 'could not get one-1-1.fc44.noarch.rpm with sha256 .* from https://kojipkgs\.fedoraproject\.org/packages/one/1/1\.fc44/noarch/one-1-1\.fc44\.noarch\.rpm' \
+				"$bin/missing.err" || fail "the pinned tool that cannot be had was not named"
+			[[ ! -e "$bin/build.args" && ! -e "$bin/missing.iid" ]] || fail "docker built an image without a pinned tool"
+		else
+			check_rc "the tools image from its pinned files" 0 "$rc" "$bin/served.err"
+			[[ "$(<"$bin/served.iid")" == "sha256:$(printf 'c%.0s' {1..64})" ]] || fail "--build-tools did not write the image ID"
+		fi
+	done
+	grep -qx -- '--network=none' "$bin/build.args" || fail "the tools image is built with a network"
+	cmp -s "$bin/served" "$bin/context/pins/one-1-1.fc44.noarch.rpm" || fail "the pinned file is not in the build"
+	# Every dnf call of the build installs those files, with every repository disabled.
+	[[ "$(grep -oE 'dnf .*install.*' "$bin/context/Containerfile")" == \
+		"dnf -y --disablerepo='*' --setopt=install_weak_deps=False install /tmp/pins/*.rpm \\" ]] ||
+		fail "the tools image installs something else than its pinned files"
+	printf 'test-rpm-repository: the tools image holds its pinned files alone; one that cannot be had stops it by name\n'
+}
+
+# The signing and client toolchain, by exact NEVRA. rpm, dnf5 and gnupg2 are the
+# NEVRAs the pinned base image already holds (its rpmdb, 2026-12-05); the others
+# and what they need are the files of tool_pins.
+# rpm-sign has to be the build of the image's rpm. python3 is here because the
+# signer and the renderer are python3 programs that drive rpmsign, rpm, rpmkeys,
+# createrepo_c and gpg-preset-passphrase, which exist only in this image; the base
+# image has no python3. The container that signs with them has no network.
+# To move to newer builds, change these lines and run --pin-tools; never the check.
 TOOL_NEVRAS=(
 	rpm-6.0.2-1.fc44.x86_64
 	rpm-sign-6.0.2-1.fc44.x86_64
@@ -2089,16 +2234,41 @@ tool_names() {
 	done
 }
 
-# Build the tools image from the pinned base and print its image ID. The image
-# is used by that ID, never by a tag (docker build --iidfile, docs.docker.com
-# reference/cli/docker/buildx/build, read 2026-09-27).
+# Print tool_pins without its comments: one "SHA256 SIZE URL" line per package file.
+read_tool_pins() {
+	grep -v '^#' "$tool_pins"
+}
+
+# Download each pinned file into DIR. `updates` keeps only the newest build of a
+# package, so a tool installed from it by version is gone the day Fedora ships the
+# next one. Fedora's build archive keeps every build that was released, and it is
+# the only address that does.
+fetch_tools() {
+	local dir="$1" sha size url
+	while read -r sha size url; do
+		bash "$root/scripts/fetch-pinned.sh" --url "$url" --size "$size" --sha256 "$sha" --out "$dir/${url##*/}" </dev/null ||
+			blind "could not get ${url##*/} with sha256 ${sha} from ${url}, the only address Fedora keeps it at (why is above)"
+	done < <(read_tool_pins)
+}
+
+# Build the tools image from the pinned base and the pinned files, without a
+# network, and print its image ID. The image is used by that ID, never by a tag
+# (docker build --iidfile, docs.docker.com reference/cli/docker/buildx/build, read
+# 2026-09-27). The archive keeps the builds without Fedora's signature: what
+# stands for it is the digest of each file, taken from the build whose signed copy
+# dnf verified (--pin-tools).
 prepare_tools_image() {
 	local base="$1" iidfile="$2"
-	local dockerfile
-	dockerfile="$(scratch_dir)/Containerfile"
+	local context dockerfile
+	context=$(scratch_dir)
+	dockerfile="$context/Containerfile"
+	mkdir "$context/pins"
+	fetch_tools "$context/pins"
 	cat >"$dockerfile" <<'EOF'
 FROM __BASE_IMAGE__
-RUN dnf -y --setopt=install_weak_deps=False install __TOOL_NEVRAS__ \
+COPY pins /tmp/pins
+RUN dnf -y --disablerepo='*' --setopt=install_weak_deps=False install /tmp/pins/*.rpm \
+ && rm -rf /tmp/pins \
  && if ! command -v dnf5 >/dev/null 2>&1; then \
       if dnf --version 2>&1 | head -n 1 | grep -q dnf5; then ln -s "$(command -v dnf)" /usr/local/bin/dnf5; \
       else printf '%s\n' 'dnf5 is absent' >&2; exit 1; fi; \
@@ -2112,12 +2282,62 @@ EOF
 	local quoted
 	quoted=$(printf '%s\n' "$base" | sed 's/[\/&]/\\&/g')
 	sed -i "s/__BASE_IMAGE__/${quoted}/" "$dockerfile"
-	sed -i "s/__TOOL_NEVRAS__/${TOOL_NEVRAS[*]}/" "$dockerfile"
-	timeout 600 docker build --network=default --iidfile "$iidfile" -f "$dockerfile" "$(dirname -- "$dockerfile")" >&2
+	timeout 600 docker build --network=none --iidfile "$iidfile" -f "$dockerfile" "$context" >&2
+	rm -rf -- "$context"
 	local image_id
 	image_id=$(<"$iidfile")
 	[[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || blind "docker build wrote no image ID"
 	printf '%s\n' "$image_id"
+}
+
+# --build-tools IIDFILE: build and check the tools image and write its ID to
+# IIDFILE, for --publish-rpm --tools-image. The publication does this before the
+# repository key is on the host, so a file that cannot be had stops it there.
+build_tools() {
+	local iidfile="${1:-}" image_id work
+	[[ "$#" -eq 1 && "$iidfile" == /* && ! -e "$iidfile" && -d "$(dirname -- "$iidfile")" ]] ||
+		blind "--build-tools needs one new absolute path for the image ID"
+	command -v docker >/dev/null 2>&1 || blind "docker is absent"
+	# shellcheck disable=SC1090
+	source "$client"
+	work=$(scratch_dir)
+	timeout 300 docker pull "$FEDORA_44_IMAGE" >&2
+	image_id=$(prepare_tools_image "$FEDORA_44_IMAGE" "$work/tools.iid") || exit
+	check_tool_identity "$image_id" "$work/tool-identity.txt"
+	rm -rf -- "$work"
+	printf '%s\n' "$image_id" >"$iidfile"
+}
+
+# --pin-tools: print a new tool_pins for TOOL_NEVRAS. dnf installs them on the
+# pinned base from Fedora's repositories, with Fedora's signature checked, and
+# each package that this added is looked up in the build archive: its header and
+# payload digests must be the installed one's, so the pinned file is that build.
+pin_tools() {
+	command -v docker >/dev/null 2>&1 || blind "docker is absent"
+	# shellcheck disable=SC1090
+	source "$client"
+	sed -n '/^#/p' "$tool_pins"
+	docker run --rm --interactive "$FEDORA_44_IMAGE" bash -s -- "${TOOL_NEVRAS[@]}" <<'EOF' ||
+set -euo pipefail
+identity='%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} %{SOURCERPM} %{SHA256HEADER} %{PAYLOADSHA256}\n'
+pin() {
+	rpm -qa --qf "$identity" | sort >/tmp/before
+	dnf -y --setopt=install_weak_deps=False install "$@" >&2
+	rpm -qa --qf "$identity" | sort >/tmp/after
+	comm -13 /tmp/before /tmp/after >/tmp/added
+	while read -r package source header payload; do
+		source=${source%.src.rpm}
+		release=${source##*-} source=${source%-*}
+		url=https://kojipkgs.fedoraproject.org/packages/${source%-*}/${source##*-}/$release/${package##*.}/$package.rpm
+		curl -fsSL --retry 3 -o /tmp/file "$url"
+		[ "$(rpm -qp --nosignature --qf '%{SHA256HEADER} %{PAYLOADSHA256}' /tmp/file)" = "$header $payload" ] ||
+			{ echo "$url is not the build that dnf installed" >&2; exit 1; }
+		echo "$(sha256sum </tmp/file | cut -d' ' -f1) $(stat -c %s /tmp/file) $url"
+	done </tmp/added
+}
+pin "$@"
+EOF
+		blind "the tools could not be pinned (why is above)"
 }
 
 # Refuse a tools image whose installed NEVRAs are not exactly TOOL_NEVRAS.
@@ -2200,6 +2420,34 @@ inside_qualify() {
 	rpmkeys --dbpath /work/tmp/rpmdb-record -Kv "$signed"/*.rpm ||
 		printf 'test-rpm-repository: rpmkeys -Kv of the signed rpm exited non-zero\n'
 
+	# The Server's packages arrive signed by its release. With the real rpmsign: a signature of the repository key is
+	# kept byte for byte, whichever digest it was made with (rpmsign --addsign fails on a digest other than its own),
+	# and one by another key is refused and not signed over.
+	local arrived=/work/cases/arrived approved_fpr digest before
+	approved_fpr=$(python3 -c 'import json; print(json.load(open("/keys/descriptor.json"))["openpgp_fingerprint"])')
+	mkdir -p "$arrived"
+	mkdir -m 0700 /tmp/arrived-gnupg
+	gpg --homedir /tmp/arrived-gnupg --batch --import /keys/openpgp-secret.asc
+	for digest in sha256 sha512; do
+		cp -- "$unsigned"/*.rpm "$arrived/"
+		rpmsign --addsign --key-id "$approved_fpr" --define '_openpgp_sign gpg' --define '_gpg_path /tmp/arrived-gnupg' \
+			--define "_gpg_digest_algo ${digest}" "$arrived"/*.rpm
+		before=$(sha256sum "$arrived"/*.rpm)
+		python3 "$signer" --rpm "$arrived"/*.rpm
+		[[ "$(sha256sum "$arrived"/*.rpm)" == "$before" ]] || fail "a ${digest} signature of the repository key was not kept"
+	done
+	gpgconf --homedir /tmp/arrived-gnupg --kill all
+	rm -rf /tmp/arrived-gnupg
+	cp -- "$unsigned"/*.rpm "$arrived/"
+	with_foreign_key python3 "$signer" --rpm "$arrived"/*.rpm
+	before=$(sha256sum "$arrived"/*.rpm)
+	rc=0
+	python3 "$signer" --rpm "$arrived"/*.rpm 2>/tmp/arrived.err || rc=$?
+	[[ "$rc" -eq 1 && "$(sha256sum "$arrived"/*.rpm)" == "$before" ]] ||
+		fail "an rpm signed by another key exited ${rc} (want 1), or was signed over"
+	grep -q 'does not verify with the repository key' /tmp/arrived.err || fail "the other key's signature was not named"
+	printf 'test-rpm-repository: an rpm signed by the repository key is kept; one signed by another key is refused\n'
+
 	local tampered=/work/cases/tampered
 	copy_tree "$signed" "$tampered"
 	rm -rf "$tampered/repodata" "$tampered/checksums.txt"
@@ -2274,9 +2522,10 @@ PY
 	python3 - "$wrong" <<'PY'
 import pathlib, sys
 repo = pathlib.Path(sys.argv[1]) / "repodata"
-matches = sorted(path for path in repo.iterdir() if path.name.endswith(".xml.gz"))
-if not matches:
-    raise SystemExit("no compressed metadata to alter")
+# The file names begin with a hash, so "the first one" was any of them. An install always loads primary.
+matches = sorted(path for path in repo.iterdir() if path.name.endswith("primary.xml.gz"))
+if len(matches) != 1:
+    raise SystemExit("expected one primary metadata file to alter")
 data = bytearray(matches[0].read_bytes())
 data[0] ^= 0x01
 matches[0].write_bytes(data)
@@ -2329,6 +2578,7 @@ RPM_ARCHES=(amd64:x86_64 arm64:aarch64)
 RPM_CHANNELS=(stable security)
 # The product's SELinux policy package, served in every arch tree (package_repository_lib.POLICY_PACKAGE).
 POLICY_PACKAGE=olivares-selinux
+DOCUMENTS_PACKAGE=olivares-documents
 APPLIANCE_BASE_PACKAGE=olivares-appliance-base
 APPLIANCE_POLICY_PACKAGE=olivares-appliance-selinux
 
@@ -2366,8 +2616,24 @@ use_inventory() {
 	esac
 }
 
+# documents_assets INVENTORY VERSION: the names of the release's olivares-documents rpms, one line per rpm arch; none for a
+# release from before that package (package_repository_lib.inventory_entries).
+documents_assets() {
+	python3 -B - "$root/scripts" "$1" "$2" <<'PY' || blind "cannot read the inventory $1 of $2"
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from package_repository_lib import DOCUMENTS_PACKAGE, inventory_asset_name, inventory_entries
+
+for name, arch, fmt in inventory_entries(sys.argv[3], sys.argv[2]):
+    if name == DOCUMENTS_PACKAGE and fmt == "rpm":
+        print(inventory_asset_name(sys.argv[3], arch, fmt, name))
+PY
+}
+
 publish_rpm() {
-	local assets="" server_assets="" server_checksums="" version="" out="" public_key="" image="" work="" inventory=release existing_rpm_dir=""
+	local assets="" server_assets="" server_checksums="" version="" out="" public_key="" image="" work="" inventory=release existing_rpm_dir="" previous_dir=""
+	local image_id=""
 	# shellcheck disable=SC1090
 	source "$client"
 	image="$FEDORA_44_IMAGE"
@@ -2378,10 +2644,12 @@ publish_rpm() {
 		--server-assets) server_assets="${2:-}"; shift 2 ;;
 		--server-checksums) server_checksums="${2:-}"; shift 2 ;;
 		--existing-rpm-dir) existing_rpm_dir="${2:-}"; shift 2 ;;
+		--previous-dir) previous_dir="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
 		--public-key) public_key="${2:-}"; shift 2 ;;
 		--image) image="${2:-}"; shift 2 ;;
+		--tools-image) image_id="${2:-}"; shift 2 ;;
 		--work) work="${2:-}"; shift 2 ;;
 		*) blind "unknown publish argument: $1" ;;
 		esac
@@ -2401,6 +2669,8 @@ publish_rpm() {
 		[[ "$existing_rpm_dir" == /* && -d "$existing_rpm_dir" && ! -L "$existing_rpm_dir" ]] ||
 			blind "--existing-rpm-dir must be an existing absolute directory"
 	fi
+	[[ -z "$previous_dir" || ( "$previous_dir" == /* && -d "$previous_dir" && ! -L "$previous_dir" ) ]] ||
+		blind "--previous-dir must be an existing absolute directory"
 	[[ "$out" == /* && ! -e "$out" && -d "$(dirname -- "$out")" ]] || blind "--out must be a new absolute path"
 	local descriptor="${OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE:-}"
 	local secret="${OLIVARES_PACKAGE_REPO_OPENPGP_SECRET_KEY_FILE:-}"
@@ -2412,8 +2682,12 @@ publish_rpm() {
 	*@sha256:*) ;;
 	*) blind "image is not pinned by digest" ;;
 	esac
+	# With the production key on this host nothing is downloaded or built any more.
+	[[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ || ( -z "$image_id" && -n "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" ) ]] ||
+		blind "--tools-image must be the image ID that --build-tools wrote before the key was on this host"
 	command -v docker >/dev/null 2>&1 || blind "docker is absent"
-	local pair asset
+	local pair asset documents
+	documents=$(documents_assets "$inventory" "$version") || exit 2
 	if [[ -n "$work" ]]; then
 		[[ "$work" == /* && ! -e "$work" && -d "$(dirname -- "$work")" ]] || blind "--work must be a new absolute path"
 		mkdir -m 0700 -- "$work"
@@ -2423,7 +2697,7 @@ publish_rpm() {
 	PUBLISH_WORK="$work"
 	mkdir -p "$work/input" "$work/out" "$work/tmp"
 	for asset in $(for pair in "${RPM_ARCHES[@]}"; do printf 'olivares_%s_linux_%s.rpm\n' "$version" "${pair%%:*}"; done) \
-		"$(policy_asset "$version")"; do
+		$documents "$(policy_asset "$version")"; do
 		check_release_sha256 "$assets/checksums.txt" "$assets/$asset" "$asset"
 		cp -- "$assets/$asset" "$work/input/"
 	done
@@ -2448,9 +2722,15 @@ publish_rpm() {
 		done
 		extra_inside_args=(--existing-rpm-dir /work/existing)
 	fi
-	timeout 300 docker pull "$image"
-	local image_id
-	image_id=$(prepare_tools_image "$image" "$work/tools.iid")
+	if [[ -n "$previous_dir" ]]; then
+		mkdir -p "$work/previous"
+		cp -- "$previous_dir"/*.rpm "$work/previous/" || blind "--previous-dir holds no rpm"
+		extra_inside_args+=(--previous-dir /work/previous)
+	fi
+	if [[ -z "$image_id" ]]; then
+		timeout 300 docker pull "$image"
+		image_id=$(prepare_tools_image "$image" "$work/tools.iid") || exit
+	fi
 	check_tool_identity "$image_id" "$work/tool-identity.txt"
 	if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
 		{
@@ -2514,6 +2794,7 @@ PY
 # Verify that an already-published signed RPM keeps the exact header+payload body
 # of the authenticated release asset before reusing it untouched (preventing
 # non-deterministic rpmsign timestamps from colliding with immutable R2 objects).
+# An SELinux policy that did not change may be the file an earlier release published.
 check_existing_rpm_body() {
 	python3 - "$signer" "$1" "$2" <<'PY'
 import importlib.util
@@ -2526,7 +2807,10 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 release_body = mod.rpm_body(Path(release_rpm).read_bytes(), Path(release_rpm).name)
 existing_body = mod.rpm_body(Path(existing_rpm).read_bytes(), Path(existing_rpm).name)
-if existing_body != release_body:
+sys.path.insert(0, str(Path(signer_path).parent))
+from package_repository_lib import is_policy_built_again
+
+if existing_body != release_body and not is_policy_built_again(Path(existing_rpm).read_bytes(), Path(release_rpm).read_bytes()):
     print(
         f"test-rpm-repository: refused — existing signed RPM {Path(existing_rpm).name} payload differs from authenticated release asset",
         file=sys.stderr,
@@ -2556,7 +2840,7 @@ stage_rpm_for_sign() {
 # via --existing-rpm-dir after proving payload identity and pinned signature),
 # then render and verify one rpm-md tree per channel and arch.
 inside_publish_rpm() {
-	local input="" out="" public_key="" version="" inventory=release existing_rpm_dir=""
+	local input="" out="" public_key="" version="" inventory=release existing_rpm_dir="" previous_dir=""
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
 		--inventory) inventory="${2:-}"; shift 2 ;;
@@ -2565,24 +2849,27 @@ inside_publish_rpm() {
 		--public-key) public_key="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--existing-rpm-dir) existing_rpm_dir="${2:-}"; shift 2 ;;
+		--previous-dir) previous_dir="${2:-}"; shift 2 ;;
 		*) blind "unknown inside publish argument: $1" ;;
 		esac
 	done
 	use_inventory "$inventory"
 	[[ -d "$input" && -d "$out" && -f "$public_key" ]] || blind "inside publish mounts are absent"
 	[[ -z "$existing_rpm_dir" || -d "$existing_rpm_dir" ]] || blind "existing rpm mount is absent: ${existing_rpm_dir}"
+	[[ -z "$previous_dir" || -d "$previous_dir" ]] || blind "previous release mount is absent: ${previous_dir}"
 	release_tag "$version" >/dev/null || exit 2
 	command -v python3 >/dev/null 2>&1 || blind "python3 is absent from the tools image; TOOL_NEVRAS pins it"
 	local fingerprint
 	fingerprint=$(python3 -c 'import json, os; print(json.load(open(os.environ["OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE"]))["openpgp_fingerprint"])') ||
 		blind "the key descriptor has no fingerprint"
-	local pair asset arch identity rc channel dir policy app_base app_policy policy_evr app_policy_evr STAGED_NEEDS_SIGN
+	local pair asset docs_asset documents arch identity rc channel dir policy app_base app_policy policy_evr app_policy_evr STAGED_NEEDS_SIGN
 	local signed="$input/signed" served=() to_sign=()
 	local render_flags=(--shared-repo)
 	[[ "$inventory" == candidate ]] && render_flags+=(--allow-candidate)
 	[[ "$inventory" == community-release ]] && render_flags+=(--allow-community-only)
 	[[ "$inventory" == community-paired ]] && render_flags+=(--policy-pair-only)
 	mkdir -p "$signed"
+	documents=$(documents_assets "$inventory" "$version") || exit 2
 
 	policy=$(policy_asset "$version")
 	[[ -f "$input/$policy" ]] || blind "policy rpm is absent: ${policy}"
@@ -2617,12 +2904,19 @@ inside_publish_rpm() {
 	fi
 	for pair in "${RPM_ARCHES[@]}"; do
 		asset="olivares_${version}_linux_${pair%%:*}.rpm"
+		docs_asset="olivares-documents_${version}_linux_${pair%%:*}.rpm"
 		arch="${pair##*:}"
 		[[ -f "$input/$asset" ]] || blind "release rpm is absent: ${asset}"
 		stage_rpm_for_sign "$asset" "$input" "$existing_rpm_dir" "$signed" "$public_key"
 		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$asset")
 		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$asset") || blind "rpm cannot read ${asset}"
 		[[ "$identity" == "olivares ${version} ${arch}" ]] || fail "${asset} is '${identity}', want 'olivares ${version} ${arch}'"
+		[[ -n "$documents" ]] || continue
+		[[ -f "$input/$docs_asset" ]] || blind "documents rpm is absent: ${docs_asset}"
+		stage_rpm_for_sign "$docs_asset" "$input" "$existing_rpm_dir" "$signed" "$public_key"
+		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$docs_asset")
+		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$docs_asset") || blind "rpm cannot read ${docs_asset}"
+		[[ "$identity" == "${DOCUMENTS_PACKAGE} ${version} ${arch}" ]] || fail "${docs_asset} is '${identity}', want '${DOCUMENTS_PACKAGE} ${version} ${arch}'"
 	done
 	if [[ "${#to_sign[@]}" -gt 0 ]]; then
 		rc=0
@@ -2632,6 +2926,7 @@ inside_publish_rpm() {
 	for channel in "${RPM_CHANNELS[@]}"; do
 		for pair in "${RPM_ARCHES[@]}"; do
 			asset="olivares_${version}_linux_${pair%%:*}.rpm"
+			docs_asset="olivares-documents_${version}_linux_${pair%%:*}.rpm"
 			arch="${pair##*:}"
 			dir="$out/$channel/rpm/${arch}"
 			mkdir -p "$dir"
@@ -2639,6 +2934,11 @@ inside_publish_rpm() {
 			cp -- "$signed/$policy" "$dir/$policy"
 			local expect_flags=(--expect-package olivares --expect-package "$POLICY_PACKAGE")
 			local tree_rpms=("$dir/$asset" "$dir/$policy")
+			if [[ -n "$documents" ]]; then
+				cp -- "$signed/$docs_asset" "$dir/$docs_asset"
+				expect_flags+=(--expect-package "$DOCUMENTS_PACKAGE")
+				tree_rpms+=("$dir/$docs_asset")
+			fi
 			if [[ -n "$app_base" && "$arch" == x86_64 ]]; then
 				cp -- "$signed/$app_base" "$dir/$app_base"
 				expect_flags+=(--expect-package "$APPLIANCE_BASE_PACKAGE")
@@ -2648,6 +2948,19 @@ inside_publish_rpm() {
 				cp -- "$signed/$app_policy" "$dir/$app_policy"
 				expect_flags+=(--expect-package "$APPLIANCE_POLICY_PACKAGE")
 				tree_rpms+=("$dir/$app_policy")
+			fi
+			# The previous release's rpms go in as the channel serves them, signed when they were published.
+			if [[ -n "$previous_dir" ]]; then
+				local previous_rpm kept=""
+				for previous_rpm in "$previous_dir"/*.rpm; do
+					identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$previous_rpm") || blind "rpm cannot read ${previous_rpm##*/}"
+					[[ "${identity##* }" == "$arch" ]] || continue
+					cp -- "$previous_rpm" "$dir/"
+					expect_flags+=(--previous-rpm "${previous_rpm##*/}")
+					tree_rpms+=("$dir/${previous_rpm##*/}")
+					kept=yes
+				done
+				[[ -n "$kept" ]] || fail "the previous release has no ${arch} rpm"
 			fi
 			python3 "$renderer" render --repo "$dir" "${render_flags[@]}" "${expect_flags[@]}"
 			python3 "$renderer" verify-delivery --repo "$dir" --fingerprint "$fingerprint" \
@@ -2664,7 +2977,7 @@ inside_publish_rpm() {
 # gpg, so the publisher batteries can hold a genuine S3 tree without a
 # container. It refuses to run without OLIVARES_PACKAGE_REPO_TEST_ONLY=1.
 fixture_publish_tree() {
-	local assets="" version="" key_dir="" out="" inventory=release existing_rpm_dir=""
+	local assets="" version="" key_dir="" out="" inventory=release existing_rpm_dir="" previous_dir=""
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
 		--inventory) inventory="${2:-}"; shift 2 ;;
@@ -2673,13 +2986,15 @@ fixture_publish_tree() {
 		--key-dir) key_dir="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
 		--existing-rpm-dir) existing_rpm_dir="${2:-}"; shift 2 ;;
+		--previous-dir) previous_dir="${2:-}"; shift 2 ;;
 		*) blind "unknown fixture argument: $1" ;;
 		esac
 	done
 	[[ "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" == 1 ]] || blind "the fixture tree requires OLIVARES_PACKAGE_REPO_TEST_ONLY=1"
 	use_inventory "$inventory"
 	[[ "$assets" == /* && "$key_dir" == /* && "$out" == /* && ! -e "$out" ]] || blind "fixture paths must be absolute and --out new"
-	local bin work pair tool
+	local bin work pair tool asset documents
+	documents=$(documents_assets "$inventory" "$version") || exit 2
 	bin=$(scratch_dir)
 	work=$(scratch_dir)
 	write_stub_tools "$bin"
@@ -2693,7 +3008,9 @@ fixture_publish_tree() {
 	for pair in "${RPM_ARCHES[@]}"; do
 		cp -- "$assets/olivares_${version}_linux_${pair%%:*}.rpm" "$work/input/"
 	done
-	cp -- "$assets/$(policy_asset "$version")" "$work/input/"
+	for asset in $documents "$(policy_asset "$version")"; do
+		cp -- "$assets/$asset" "$work/input/"
+	done
 	if [[ "$inventory" == release || "$inventory" == community-paired ]]; then
 		local app_base app_policy
 		app_base=$(appliance_base_asset "$version")
@@ -2705,6 +3022,7 @@ fixture_publish_tree() {
 	if [[ -n "$existing_rpm_dir" ]]; then
 		extra_args=(--existing-rpm-dir "$existing_rpm_dir")
 	fi
+	[[ -z "$previous_dir" ]] || extra_args+=(--previous-dir "$previous_dir")
 	# A child process, so errexit holds inside it whatever the caller's context.
 	local rc=0
 	STUB_LOG="$bin/calls.jsonl" STUB_RPMSIGN_REAL_GPG=1 PATH="$bin" \
@@ -2756,7 +3074,7 @@ qualify() {
 	foreign_fpr=$(make_test_key "$work/foreign-key")
 	[[ "$foreign_fpr" != "$approved_fpr" ]] || blind "the foreign test key has the approved fingerprint"
 	timeout 300 docker pull "$image"
-	image_id=$(prepare_tools_image "$image" "$work/tools.iid")
+	image_id=$(prepare_tools_image "$image" "$work/tools.iid") || exit
 	check_tool_identity "$image_id" "$work/tool-identity.txt"
 	if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
 		{
@@ -2790,6 +3108,8 @@ main() {
 	--qualify) qualify "$@" ;;
 	--inside-qualify) inside_qualify "$@" ;;
 	--publish-rpm) publish_rpm "$@" ;;
+	--build-tools) build_tools "$@" ;;
+	--pin-tools) pin_tools "$@" ;;
 	--inside-publish-rpm) inside_publish_rpm "$@" ;;
 	--fixture-publish-tree) fixture_publish_tree "$@" ;;
 	--container-commands)
@@ -2797,8 +3117,9 @@ main() {
 		;;
 	-h | --help)
 		printf '%s\n' "usage: test-rpm-repository.sh --self-test | --fetch-release VERSION ABS_DIR | --qualify --rpm ABS" \
-			"       | --publish-rpm --assets ABS --version MAJOR.MINOR --public-key ABS --out ABS [--image DIGEST]" \
+			"       | --publish-rpm --assets ABS --version MAJOR.MINOR --public-key ABS --out ABS [--image DIGEST] [--tools-image ID]" \
 			"         [--inventory release|community-paired|community-release|candidate]  (candidate: amd64 only, test key only)" \
+			"       | --build-tools ABS_IIDFILE | --pin-tools" \
 			"       | --fixture-publish-tree --assets ABS --version MAJOR.MINOR --key-dir ABS --out ABS (test key only)" \
 			"         [--inventory release|community-paired|community-release|candidate]"
 		;;

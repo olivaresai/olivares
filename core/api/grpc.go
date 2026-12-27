@@ -554,9 +554,13 @@ func (g *grpcService) CreateAgent(ctx context.Context, req *apiv1.CreateAgentReq
 	}
 	var out *apiv1.Agent
 	err = g.s.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		organization := sc
 		var err error
 		sc, err = collectionMutationScopeCtx(ctx, sc, tenant, resource.WorkspaceID, req.GetWorkspaceId())
 		if err != nil {
+			return err
+		}
+		if err := refuseTakenExternalID(ctx, organization, req.GetExternalId(), ""); err != nil {
 			return err
 		}
 		a := model.Agent{

@@ -21,6 +21,7 @@ import { KvList, KvRow } from '@/components/ui/kv'
 import { MetricStat, StatGrid } from '@/components/ui/figures'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { drApi, drKeys } from './api'
+import { UnknownContentNotice } from './job-progress'
 import type { BackupListItem, DRSchedule, DROffsite } from './types'
 import {
   formatBytes,
@@ -94,12 +95,18 @@ function ProtectionStatus({
           {t('schedule.rtoExceeded', { minutes: data.rto_minutes })}
         </p>
       )}
-      {data.last_verify_error && (
+      {data.last_verify_status === 'failed' &&
+      data.last_verify_unknown_content?.length ? (
+        <UnknownContentNotice paths={data.last_verify_unknown_content} />
+      ) : data.last_verify_error ? (
         <p className="text-danger">{data.last_verify_error}</p>
-      )}
-      {data.last_run_error && (
+      ) : null}
+      {data.last_run_status === 'failed' &&
+      data.last_run_unknown_content?.length ? (
+        <UnknownContentNotice paths={data.last_run_unknown_content} />
+      ) : data.last_run_error ? (
         <p className="text-danger">{data.last_run_error}</p>
-      )}
+      ) : null}
       {data.offsite?.bucket &&
         data.offsite_lock &&
         data.offsite_lock !== 'compliance' && (

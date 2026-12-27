@@ -7,7 +7,6 @@ package sessions
 import (
 	"context"
 	"path/filepath"
-	"slices"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -17,7 +16,7 @@ import (
 
 // Project the final launch terms, never the requested permission label or an
 // account's presumed provider. No credential or environment value is retained.
-func (m *Module) publishLaunchReach(ctx context.Context, lr *liveRun, spec LaunchSpec, tool string, ws *resolvedWorkspace) {
+func (m *Module) publishLaunchReach(ctx context.Context, lr *liveRun, spec LaunchSpec, tool, coreSession string, ws *resolvedWorkspace) {
 	if m.publishObservation == nil {
 		return
 	}
@@ -32,8 +31,14 @@ func (m *Module) publishLaunchReach(ctx context.Context, lr *liveRun, spec Launc
 		edge := sdkmodel.EdgeObservation{OriginKind: "session", OriginRef: lr.launchID.String(),
 			ResourceKind: kind, ResourceRef: ref, ToolRef: tool, Mode: mode,
 			Source: sdkmodel.SignalSessionLaunch, Confidence: sdkmodel.ConfidenceAttributed, ObservedAt: m.now()}
-		if kind == "resource" {
-			edge.Labels = map[string]string{sdkmodel.LabelProjectFolder: filepath.Base(folder)}
+		edge.Labels = map[string]string{event.SessionCoreIDLabel: coreSession}
+		switch kind {
+		case "resource":
+			edge.Labels[sdkmodel.LabelProjectFolder] = filepath.Base(folder)
+		case "mcp_server":
+			if transport := spec.SessionMCPTransport[ref]; transport != "" {
+				edge.Labels[event.MCPTransportLabel] = transport
+			}
 		}
 		e := event.FromObservation(lr.tenant.String(), Name, edge)
 		e.SessionProjection = true
@@ -42,34 +47,16 @@ func (m *Module) publishLaunchReach(ctx context.Context, lr *liveRun, spec Launc
 		}
 	}
 	// The final policy, including sealed/no-delete grants, determines the mode.
-	if spec.Dir != "" {
-		mode := sdkmodel.AccessMode("")
-		if spec.Workspace != nil {
-			mode = sdkmodel.ModeReadWrite
-			if spec.Workspace.ReadOnly {
-				mode = sdkmodel.ModeRead
+	if mode := launchFolderMode(spec); mode != "" && ws != nil {
+		relative, err := filepath.Rel(ws.rootReal, folder)
+		if err != nil {
+			m.warnf("session folder reach unavailable", "err", redactErr(err))
+		} else {
+			ref := "workspace:" + ws.ref
+			if relative != "." {
+				ref += "/" + filepath.ToSlash(relative)
 			}
-		} else if spec.Confinement != nil {
-			switch {
-			case slices.Contains(spec.Confinement.Sealed, spec.Dir):
-				mode = sdkmodel.ModeRead
-			case slices.Contains(spec.Confinement.ReadWrite, spec.Dir), slices.Contains(spec.ConfinementNoDelete, spec.Dir):
-				mode = sdkmodel.ModeReadWrite
-			case slices.Contains(spec.Confinement.ReadOnly, spec.Dir):
-				mode = sdkmodel.ModeRead
-			}
-		}
-		if mode != "" && ws != nil {
-			relative, err := filepath.Rel(ws.rootReal, folder)
-			if err != nil {
-				m.warnf("session folder reach unavailable", "err", redactErr(err))
-			} else {
-				ref := "workspace:" + ws.ref
-				if relative != "." {
-					ref += "/" + filepath.ToSlash(relative)
-				}
-				publish("resource", ref, mode)
-			}
+			publish("resource", ref, mode)
 		}
 	}
 	// Confinement states a folder's mode; it says nothing about what a server's

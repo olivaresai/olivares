@@ -6,6 +6,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -184,7 +187,8 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 		log.Warn("agent-gateway: bound to a NON-loopback address; front it with your ingress — its security is fail-closed token/JWT verification, not network isolation", "addr", addr)
 	}
 	srv := eng.api.NewHTTPServer(addr)
-	srv.Handler = mux
+	// The answer to a call takes the time of its MCP server, and of the person that server may ask.
+	srv.Handler = eng.api.WithStallDeadlines(mux)
 	eng.mcpTaskSweepDone = mcpgateway.StartTaskKillSwitchSweep(srv, mcpRS, eng.killSwitch, mcpTenant, defaultStopSweepInterval, log)
 	return srv, nil
 }
@@ -253,9 +257,11 @@ func buildMCPResourceServerWithDurableTaskStore(
 			return nil, "", err
 		}
 	}
-	var gate mcpc.ApprovalGate // nil ⇒ the connector's deny-closed default
+	var gate mcpc.ApprovalGate    // nil ⇒ the connector's deny-closed default
+	var consent mcpc.ConsentStore // nil ⇒ a card that asks for consent is never served
 	if eng.approvalBridge != nil && !rsTenant.IsZero() {
-		gate = mcpToolGate{bridge: eng.approvalBridge, tenant: rsTenant, guard: eng.killSwitch, rec: eng.stopDeny}
+		gate = mcpToolGate{bridge: eng.approvalBridge, tenant: rsTenant, guard: eng.killSwitch, rec: eng.stopDeny, authr: eng.authr}
+		consent = mcpCardConsent{gate: gate}
 	}
 	upstream := cfg.ManagedUpstream // nil ⇒ deny-closed (admitted/gated but not actuated)
 	var subscriptionUpstream mcpc.SubscriptionUpstream
@@ -383,6 +389,8 @@ func buildMCPResourceServerWithDurableTaskStore(
 		Auditor:               mcpgateway.GateAuditor{Log: log, Store: eng.store, Tenant: rsTenant},
 		PinVerifier:           eng.pinVerifier,
 		PinKey:                managedGatewayPinKey(cfg.ManagedServerID),
+		UITemplates:           cfg.UITemplates,
+		Consent:               consent,
 		RenderInspectorSource: renderInspector,
 		ElicitationMediator:   em,
 
@@ -428,6 +436,19 @@ type mcpToolGate struct {
 	tenant model.TenantID
 	guard  killSwitchGuard   // nil ⇒ no kill-switch consult (boot always wires it)
 	rec    *stopDenyRecorder // throttled tamper-evident deny evidence
+	authr  *auth.Authenticator
+}
+
+// person returns whose account the token's subject signs in to. A subject that no active
+// account signs in with names nobody: a bare subject or an email never matches.
+func (g mcpToolGate) person(ctx context.Context, req mcpc.ToolApprovalRequest) (model.ID, error) {
+	if g.authr == nil {
+		return "", nil
+	}
+	// A pair that forms no key gives an empty one, which no account has.
+	key, _ := auth.QualifiedSubjectKey(req.Issuer, req.Subject)
+	p, _, err := g.authr.PrincipalForSSOSubject(ctx, string(key), 0)
+	return p.UserID, err
 }
 
 func (g mcpToolGate) Authorize(ctx context.Context, req mcpc.ToolApprovalRequest) (mcpc.GateDecision, error) {
@@ -446,9 +467,14 @@ func (g mcpToolGate) Authorize(ctx context.Context, req mcpc.ToolApprovalRequest
 		}
 	}
 	reason := "MCP destructive tools/call: " + req.Tool
-	if strings.Contains(req.Rule, "/condition:") {
+	switch {
+	case strings.Contains(req.Rule, "/condition:"):
 		// A Cedar condition asked, not the destructive flag: name it for the approver.
 		reason = "MCP tools/call held by " + req.Rule + ": " + req.Tool
+	case req.Rule == mcpCardConsentRule:
+		reason = "Show the MCP App card " + req.Tool + " to " + req.Subject
+	case req.Rule == mcpc.RuleHeldContent:
+		reason = "MCP content held by its policy on " + req.Tool + " for " + req.Subject
 	}
 	// tools/call is re-issued on every retry of the same call and holds no approval
 	// between calls. The MCP 2026-07-28 approval round trip spends the approval for
@@ -458,9 +484,13 @@ func (g mcpToolGate) Authorize(ctx context.Context, req mcpc.ToolApprovalRequest
 	if req.ConsumerID != "" {
 		spend = spendOnce
 	}
+	person, err := g.person(ctx, req)
+	if err != nil {
+		return mcpc.GateDecision{}, fmt.Errorf("mcp gateway: the caller's account is unreadable; tools/call denied (deny-closed): %w", err)
+	}
 	a, err := gateEffect(ctx, g.bridge, gatedEffect{
 		Tenant: g.tenant, Action: "mcp.tool.call", SubjectKind: "tool", SubjectRef: req.Tool, PlanHash: req.PlanHash,
-		Reason: reason, RequestedBy: req.RequestedBy, Consumer: req.ConsumerID, PolicyVersion: "mcp-toolcall-v1", Spend: spend,
+		Reason: reason, RequestedBy: req.RequestedBy, Person: person, Consumer: req.ConsumerID, PolicyVersion: "mcp-toolcall-v1", Spend: spend,
 	})
 	if a.Failed == stepSpend {
 		if g.bridge.Log != nil {
@@ -478,6 +508,28 @@ func (g mcpToolGate) Authorize(ctx context.Context, req mcpc.ToolApprovalRequest
 		status = mcpc.StatusRejected
 	}
 	return mcpc.GateDecision{ApprovalRef: a.Ref, Status: status, PlanHash: a.BoundHash, Spent: a.Spent}, nil
+}
+
+// mcpCardConsentRule tells the approval gate that a card asks, not a tool.
+const mcpCardConsentRule = "ui-template:consent"
+
+// mcpCardConsent answers a card's require_consent with the approvals people already
+// decide: the first read opens one for this subject of this issuer and this card, and the
+// card is served while an approved one lasts.
+type mcpCardConsent struct{ gate mcpc.ApprovalGate }
+
+func (c mcpCardConsent) Granted(ctx context.Context, issuer, subject, uri string) (bool, error) {
+	// A JSON array keeps the values apart whatever characters they hold.
+	seed, err := json.Marshal([]string{mcpCardConsentRule, issuer, subject, uri})
+	if err != nil {
+		return false, err
+	}
+	sum := sha256.Sum256(seed)
+	plan := hex.EncodeToString(sum[:])
+	d, err := c.gate.Authorize(ctx, mcpc.ToolApprovalRequest{
+		Issuer: issuer, Subject: subject, Tool: uri, PlanHash: plan, RequestedBy: subject, Rule: mcpCardConsentRule,
+	})
+	return err == nil && d.Allowed() && d.PlanHash == plan, err
 }
 
 // mapMCPGateStatus maps the bridge's neutral status onto the MCP gate vocabulary; every

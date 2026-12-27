@@ -7,8 +7,8 @@
     "federation": "Inicio de sesión único"
   },
   "seam": {
-    "badge": "Backend pendiente",
-    "body": "{{what}} es un contrato declarado: el endpoint del backend aún no está activo, así que no hay nada que mostrar. Este panel se rellenará en cuanto llegue; nunca fabrica datos."
+    "badge": "Aún no disponible",
+    "body": "{{what}} todavía no está disponible en este servidor."
   },
   "assurance": {
     "address": {

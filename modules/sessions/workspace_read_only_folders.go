@@ -277,6 +277,17 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 	}
 	var out workspaceDTO
 	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		if retentionDays != nil {
+			// As a legal hold is placed: once every destruction already checked is over, and
+			// before the next one asks (underLegalHolds).
+			lock, ok := sc.(store.TransactionLocker)
+			if !ok {
+				return errors.New("sessions: the store offers no disposition lock; a retention period cannot be changed safely")
+			}
+			if err := lock.LockTransaction(ctx, store.DispositionChangeLockKey(tenant)); err != nil {
+				return err
+			}
+		}
 		repo, err := sc.Ext(workspaceKind)
 		if err != nil {
 			return err
@@ -327,6 +338,9 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 		out, err = toWorkspaceDTOForOwner(updated, owner)
 		return err
 	})
+	if err == nil && retentionDays != nil && *retentionDays > 0 {
+		m.sftp.Load().closeWriters(tenant, ref, "retention_period")
+	}
 	if err == nil && folders != nil && m.rt != nil {
 		m.rt.folderIndex.forget()
 	}

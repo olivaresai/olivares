@@ -55,15 +55,14 @@ import {
   ApprovalWhy,
   FLAG_ARM_MS,
   oneClickApprove,
+  requestWords,
   useApprovalSession,
 } from '@/features/governance/approval-preview'
 import { governanceApi, governanceKeys } from '@/features/governance/api'
 import { flaggedApprovalId } from '@/features/governance/approval-queue'
 import { DenyDialog, useDecision } from '@/features/governance/decision-dialog'
-import {
-  canDecideOnRequest,
-  type ApprovalDTO,
-} from '@/features/governance/types'
+import type { ApprovalDTO } from '@/features/governance/types'
+import { useDecides } from '@/features/governance/use-pending-approvals'
 import { useAuth } from '@/lib/auth/context'
 import { useCommandKeys } from '@/lib/keybindings/effective'
 import {
@@ -169,9 +168,6 @@ function QueueRow({ row, run }: { row: RailRow; run?: RunDTO }) {
   )
 }
 
-/** The permission that decides a request (governance-view.tsx `canDecide`). */
-const APPROVAL_DECIDE = 'governance:approval:admin'
-
 /** The request Estate's card holds, and whether the queue still holds it. */
 export interface FlaggedRequest {
   approval?: ApprovalDTO
@@ -192,7 +188,8 @@ export interface FlaggedRequest {
 export function useFlaggedRequest(
   approvals: readonly ApprovalDTO[] | undefined,
 ): FlaggedRequest {
-  const { can, principal, activeTenant } = useAuth()
+  const { activeTenant } = useAuth()
+  const decides = useDecides()
   const [held, setHeld] = useState<{
     tenant: string | null
     approval: ApprovalDTO
@@ -202,17 +199,10 @@ export function useFlaggedRequest(
     (id: string) => setSettled((s) => new Set(s).add(id)),
     [],
   )
-  // Only an open request is decided. Who may decide it is the engine's answer
-  // (`may_decide`, the field the bell and the ask panel read); an engine that sends none
-  // leaves it to the role and the separation of duties: the requester cannot decide
-  // their own, and a token has no stable user id. Asked of the current answer on every
-  // render, so a role, a sign-in or a re-read request that changes takes the card.
+  // Only an open request is decided. Asked of the current answer on every render, so a
+  // role, a sign-in or a re-read request that changes takes the card.
   const mayDecide = (a: ApprovalDTO) =>
-    !settled.has(a.id) &&
-    a.status === 'pending' &&
-    (a.may_decide ??
-      (can(APPROVAL_DECIDE) &&
-        canDecideOnRequest(a.requested_by, principal?.actor, principal?.kind)))
+    !settled.has(a.id) && a.status === 'pending' && decides(a)
   // A request of another workspace is never this one's. The held request is asked as
   // the current answer has it; one that answer no longer holds, as it was.
   const fresh =
@@ -244,7 +234,7 @@ function FlaggedCard({
   onSettled: () => void
 }) {
   const { t } = useTranslation(['home', 'governance', 'common'])
-  const { principal, activeTenant } = useAuth()
+  const { can, principal, activeTenant } = useAuth()
   const navigate = useNavigate()
   const session = useApprovalSession(approval)
   const [denyOpen, setDenyOpen] = useState(false)
@@ -281,7 +271,10 @@ function FlaggedCard({
   const decisions = useQuery({
     queryKey: governanceKeys.decisions(activeTenant, approval.id),
     queryFn: () => governanceApi.listDecisions(approval.id),
-    enabled: approval.required_approvals > 1 && !gone,
+    enabled:
+      approval.required_approvals > 1 &&
+      !gone &&
+      can('governance:approval:read'),
   })
   const decidedByMe =
     !!principal?.actor &&
@@ -313,7 +306,7 @@ function FlaggedCard({
   // A request a person raised leads with their own words (the queue's rule,
   // ApprovalRequestCell): the card then names itself by them. With none, it is called a
   // request: an action name made readable ("Db migrate") is still a record's name.
-  const words = !toolCall && !!approval.reason
+  const words = toolCall ? undefined : requestWords(approval)
   const head =
     [approval.review?.tool, session.name].filter(Boolean).join(' · ') ||
     (words ? '' : t('governance:preview.requestSummary'))
@@ -321,7 +314,7 @@ function FlaggedCard({
   return (
     <article
       aria-labelledby={head ? headingId : undefined}
-      aria-label={head ? undefined : approval.reason}
+      aria-label={head ? undefined : words}
       data-testid="now-flagged-request"
       data-trust-chrome=""
       onKeyDown={onKeyDown}
@@ -468,9 +461,10 @@ function ApprovalRow({ approval }: { approval: ApprovalDTO }) {
   )
 }
 
-/** What needs a person besides the requests: the sessions that went silent or that
- * nobody claimed, and the handoffs offered to this person. Estate's sentence counts the
- * same rows this list shows. */
+/** What needs this person: the requests they decide, the sessions that went silent or that
+ * nobody claimed, and the handoffs offered to them. A request that waits for somebody else
+ * stays in the approval queue: here it would ask for what the engine refuses. Estate's
+ * sentence counts the same rows this list shows. */
 export function useNeedsYouRows(
   sessions: LiveDTO[] | undefined,
   sessionsReadable = true,
@@ -482,6 +476,10 @@ export function useNeedsYouRows(
   const now = useClock(true, { everyMs: 60_000 })
   const { readHandoffs, handoffs } = useOfferedHandoffs()
   const canOpenApprovals = useCanOpenApprovals()
+  const decides = useDecides()
+  const mine = approvals.filter(decides)
+  // Every request read, also one of somebody else's: its session does not wait for this
+  // person either.
   const listedApprovals = new Set(approvals.map((a) => a.id))
   const sources = {
     live: sessionsReadable ? (sessions ?? []) : [],
@@ -491,7 +489,7 @@ export function useNeedsYouRows(
   const destinations = {
     canOpenApprovals,
     // Keep the live page's sessions, including echoes folded into a run.
-    // A listed approval already has its own row; filter before the cap.
+    // A session's row for a request read above adds nothing; filter before the cap.
     keepNeeds: (row: RailRow, session: UnifiedSession) =>
       (!!session.live || !!session.echoes?.length) &&
       !(row.to === '/permissions' && listedApprovals.has(row.search.approval)),
@@ -517,30 +515,27 @@ export function useNeedsYouRows(
         ? 'loading'
         : 'ready'
   // THE COUNT the section header and the Overview strip both print: every row the rail
-  // holds (the list shows eight) and every pending approval listed above it.
+  // holds (the list shows eight) and every request listed above it.
   const count =
     status === 'ready' &&
     sessionsState === 'ready' &&
     approvalsState === 'ready' &&
     (!readHandoffs || !handoffs.isError)
-      ? (group?.total ?? 0) + approvals.length
+      ? (group?.total ?? 0) + mine.length
       : null
-  return { rows: group?.rows ?? [], count, status }
+  return { rows: group?.rows ?? [], approvals: mine, count, status }
 }
 
 export type NeedsYou = ReturnType<typeof useNeedsYouRows>
 
 export function NowQueue({
   needs,
-  approvals = [],
   approvalsState = 'ready',
   flag,
   runs,
 }: {
   /** The rows and their count, read once by Overview (the strip prints the same count). */
   needs: NeedsYou
-  /** The pending approvals this principal may read (none when it may not). */
-  approvals?: readonly ApprovalDTO[]
   /** The approvals read's own state: a failed read is said, never "nothing waits". */
   approvalsState?: TileState
   /** The request the card holds: Estate's own, which also decides its orange control. */
@@ -549,7 +544,7 @@ export function NowQueue({
   runs?: readonly RunDTO[]
 }) {
   const { t } = useTranslation(['home', 'nav'])
-  const { rows, count, status } = needs
+  const { rows, approvals, count, status } = needs
   const flagged = flag.approval
   const quiet = approvals.filter((a) => a.id !== flagged?.id)
   const { settle } = flag

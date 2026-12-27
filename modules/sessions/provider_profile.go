@@ -1355,6 +1355,10 @@ type ProfilePatch struct {
 	DefaultEffort *string
 	// MayUseSecretEnv: as CreateProfileInput's.
 	MayUseSecretEnv bool
+	// RegistryStepUp refuses SessionRegistries that give a secret to an address the profile does
+	// not give it to (bindsRegistryToken). The route sets it for a caller without the step-up
+	// storing the secret asks (secretStepUp).
+	RegistryStepUp error
 	// AdmittedOwner, when set, is the owner the route authorized the caller on. The write
 	// refuses a profile whose owner has changed since, as a profile the caller cannot reach.
 	AdmittedOwner *string
@@ -1555,8 +1559,10 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 			if err != nil {
 				return err
 			}
-			// A key a person added takes only that person's own profiles.
-			if keyOwner != "" && rec.String(colPPOwnerRef) != keyOwner {
+			// A key a person added takes only that person's own profiles, and a personal
+			// profile cannot bind to an ownerless organization key.
+			profileOwner := rec.String(colPPOwnerRef)
+			if (keyOwner != "" && profileOwner != keyOwner) || (profileOwner != "" && keyOwner == "") {
 				return errOwnedRecordBinding
 			}
 			rec[colPPProviderRecordRef] = recordRef
@@ -1653,6 +1659,9 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		}
 		if p.SessionRegistries != nil {
 			setOrNull(rec, colPPSessionRegistries, registries)
+			if p.RegistryStepUp != nil && bindsRegistryToken(prev.SessionRegistries, profileFromRecord(rec).SessionRegistries) {
+				return p.RegistryStepUp
+			}
 		}
 		if p.SessionEgressHosts != nil {
 			setOrNull(rec, colPPSessionEgressHosts, egressHosts)

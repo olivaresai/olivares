@@ -12,11 +12,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/connectors/internal/content"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
+	"github.com/olivaresai/olivares/connectors/internal/signin"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -29,14 +33,19 @@ const cfDeltaCursorPrefix = "cfdelta:"
 // liveClient holds the runtime state for Confluence Cloud REST API v2 access.
 type liveClient struct {
 	http     *http.Client
+	session  *signin.Session
 	spaceKey string
 	baseURL  string
-	token    string
+
+	mu      sync.Mutex
+	spaceID string // the id of spaceKey, once asked
+	seen    recent
 }
 
 // newLiveClient constructs a liveClient from resolved configuration.
-// The credential_ref setting is expected to hold the already-resolved bearer
-// token (the composition root resolves the secret reference before Open).
+// The credential_ref setting is expected to hold the already-resolved token (the
+// composition root resolves the secret reference before Open): with email, an API token of
+// that account; without it, an OAuth access token.
 func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	spaceKey := strings.TrimSpace(cfg.Get("space_key"))
 	if spaceKey == "" {
@@ -50,13 +59,121 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("confluence: invalid base_url: %w", err)
 	}
-	token := strings.TrimSpace(cfg.Get("credential_ref"))
+	scheme, credential := "Bearer", strings.TrimSpace(cfg.Get("credential_ref"))
+	if email := strings.TrimSpace(cfg.Get("email")); email != "" {
+		if credential == "" || keyguard.IsPrivateKey(credential) {
+			return nil, signin.Errorf("Confluence needs the API token of %s in credential_ref", email)
+		}
+		scheme, credential = "Basic", base64.StdEncoding.EncodeToString([]byte(email+":"+credential))
+	}
+	session, err := signin.Stored("Confluence", scheme, credential)
+	if err != nil {
+		return nil, err
+	}
 	return &liveClient{
 		http:     content.NewLiveHTTPClient(0),
+		session:  session,
 		spaceKey: spaceKey,
-		baseURL:  baseURL,
-		token:    token,
+		baseURL:  strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/wiki"), // as the browser shows it
 	}, nil
+}
+
+// statusError is an answer that is not 200, 401 or 403.
+type statusError struct {
+	what   string
+	status int
+}
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("confluence: %s returned HTTP %d", e.what, e.status)
+}
+
+// UpstreamStatus is the HTTP status of the answer (contentsource.Refused).
+func (e statusError) UpstreamStatus() int { return e.status }
+
+// refused reports that the API refused this one request: it has no such list, or keeps it from
+// this credential. An answer that the credential itself is not good (401) tells nothing of the
+// list, and neither does a failure that may pass.
+func refused(err error) bool {
+	status := 0
+	var answered statusError
+	var public *contentsource.PublicError
+	switch {
+	case errors.As(err, &answered):
+		status = answered.status
+	case errors.As(err, &public):
+		status = public.Status
+	}
+	return status == http.StatusBadRequest || status == http.StatusForbidden || status == http.StatusNotFound
+}
+
+// getJSON reads one answer of the API into out. what names the call in an error.
+func (lc *liveClient) getJSON(ctx context.Context, what, reqURL string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return fmt.Errorf("confluence: build %s request: %w", what, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := lc.session.Do(lc.http, req)
+	if err != nil {
+		return fmt.Errorf("confluence: %s request: %w", what, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return statusError{what, resp.StatusCode}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
+	if err != nil {
+		return fmt.Errorf("confluence: read %s body: %w", what, err)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("confluence: parse %s response: %w", what, err)
+	}
+	return nil
+}
+
+// space returns the id of the configured space: the API lists pages by the id, and people
+// know the key. A key that is no space's and is a number is taken as the id itself.
+func (lc *liveClient) space(ctx context.Context) (string, error) {
+	lc.mu.Lock()
+	id := lc.spaceID
+	lc.mu.Unlock()
+	if id != "" {
+		return id, nil
+	}
+	var found struct {
+		Results []struct {
+			ID  string `json:"id"`
+			Key string `json:"key"`
+		} `json:"results"`
+	}
+	if err := lc.getJSON(ctx, "space", lc.baseURL+"/wiki/api/v2/spaces?keys="+url.QueryEscape(lc.spaceKey), &found); err != nil {
+		return "", err
+	}
+	for _, sp := range found.Results {
+		if strings.EqualFold(sp.Key, lc.spaceKey) {
+			id = strings.TrimSpace(sp.ID)
+		}
+	}
+	if id == "" {
+		if _, err := strconv.ParseUint(lc.spaceKey, 10, 64); err != nil {
+			return "", signin.Errorf("Confluence has no space with the key %q that this credential can see", lc.spaceKey)
+		}
+		id = lc.spaceKey
+	}
+	lc.mu.Lock()
+	lc.spaceID = id
+	lc.mu.Unlock()
+	return id, nil
+}
+
+// pagesURL is the first page of the space's list, oldest change first.
+func (lc *liveClient) pagesURL(ctx context.Context) (string, error) {
+	id, err := lc.space(ctx)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s/wiki/api/v2/spaces/%s/pages?sort=modified-date&limit=100", lc.baseURL, url.PathEscape(id)), nil
 }
 
 // --- Confluence Cloud v2 API response shapes ---------------------------------
@@ -69,16 +186,26 @@ type confluenceV2PagesResponse struct {
 }
 
 type confluenceV2Page struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	SpaceID string `json:"spaceId"`
-	Version struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	SpaceID    string `json:"spaceId"`
+	ParentID   string `json:"parentId"`
+	ParentType string `json:"parentType"`
+	Version    struct {
 		CreatedAt string `json:"createdAt"`
 	} `json:"version"`
+	Body struct {
+		Storage struct {
+			Value string `json:"value"`
+		} `json:"storage"`
+	} `json:"body"`
 }
 
 type confluenceV2PermissionsResponse struct {
 	Results []confluenceV2Permission `json:"results"`
+	Links   struct {
+		Next string `json:"next"`
+	} `json:"_links"`
 }
 
 type confluenceV2Permission struct {
@@ -135,6 +262,9 @@ func decodeDeltaCursor(raw, baseURL string) (cfDeltaCursor, error) {
 	return c, nil
 }
 
+// OmitsDeletes says that DeltaList never names a deleted document (contentsource.DeletionBlind).
+func (s *Source) OmitsDeletes() bool { return true }
+
 // DeltaList calls the Confluence Cloud v2 pages endpoint and returns pages
 // modified since sinceToken. sinceToken is an ISO 8601 timestamp (the last
 // sync high-water mark) or an intra-pass NextToken returned by an earlier
@@ -156,7 +286,7 @@ func decodeDeltaCursor(raw, baseURL string) (cfDeltaCursor, error) {
 // from content changes.
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("confluence: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("confluence: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
 
 	var (
@@ -191,39 +321,14 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 	}
 
 	if reqURL == "" {
-		reqURL = fmt.Sprintf(
-			"%s/wiki/api/v2/spaces/%s/pages?sort=modified-date&limit=100",
-			s.live.baseURL, url.PathEscape(s.live.spaceKey),
-		)
+		var err error
+		if reqURL, err = s.live.pagesURL(ctx); err != nil {
+			return contentsource.DeltaPage{}, err
+		}
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("confluence: build delta request: %w", err)
-	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := s.live.http.Do(req)
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("confluence: delta request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.DeltaPage{}, fmt.Errorf("confluence: delta returned HTTP %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
-	if err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("confluence: read delta body: %w", err)
-	}
-
 	var pr confluenceV2PagesResponse
-	if err := json.Unmarshal(body, &pr); err != nil {
-		return contentsource.DeltaPage{}, fmt.Errorf("confluence: parse delta response: %w", err)
+	if err := s.live.getJSON(ctx, "delta", reqURL, &pr); err != nil {
+		return contentsource.DeltaPage{}, err
 	}
 
 	// Timestamps never expire — Expired is always false.
@@ -285,36 +390,14 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 		}
 		reqURL = validated
 	} else {
-		reqURL = fmt.Sprintf(
-			"%s/wiki/api/v2/spaces/%s/pages?sort=modified-date&limit=100",
-			s.live.baseURL, url.PathEscape(s.live.spaceKey),
-		)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, "", fmt.Errorf("confluence: build list request: %w", err)
-	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := s.live.http.Do(req)
-	if err != nil {
-		return nil, "", fmt.Errorf("confluence: list request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("confluence: list returned HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
-	if err != nil {
-		return nil, "", fmt.Errorf("confluence: read list body: %w", err)
+		var err error
+		if reqURL, err = s.live.pagesURL(ctx); err != nil {
+			return nil, "", err
+		}
 	}
 	var pr confluenceV2PagesResponse
-	if err := json.Unmarshal(body, &pr); err != nil {
-		return nil, "", fmt.Errorf("confluence: parse list response: %w", err)
+	if err := s.live.getJSON(ctx, "list", reqURL, &pr); err != nil {
+		return nil, "", err
 	}
 	refs := make([]contentsource.DocRef, 0, len(pr.Results))
 	for _, p := range pr.Results {
@@ -342,34 +425,10 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 	if strings.TrimSpace(docID) == "" {
 		return contentsource.Document{}, errors.New("confluence: docID is required")
 	}
-	reqURL := fmt.Sprintf(
-		"%s/wiki/rest/api/content/%s?expand=body.storage,version,space",
-		s.live.baseURL, url.PathEscape(docID),
-	)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return contentsource.Document{}, fmt.Errorf("confluence: build fetch request: %w", err)
-	}
-	if s.live.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := s.live.http.Do(req)
-	if err != nil {
-		return contentsource.Document{}, fmt.Errorf("confluence: fetch request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return contentsource.Document{}, fmt.Errorf("confluence: fetch returned HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes))
-	if err != nil {
-		return contentsource.Document{}, fmt.Errorf("confluence: read fetch body: %w", err)
-	}
-	var p confluencePage
-	if err := json.Unmarshal(body, &p); err != nil {
-		return contentsource.Document{}, fmt.Errorf("confluence: parse fetch response: %w", err)
+	var p confluenceV2Page
+	reqURL := fmt.Sprintf("%s/wiki/api/v2/pages/%s?body-format=storage", s.live.baseURL, url.PathEscape(docID))
+	if err := s.live.getJSON(ctx, "fetch", reqURL, &p); err != nil {
+		return contentsource.Document{}, err
 	}
 	return contentsource.Document{
 		Source:      contentsource.SourceConfluence,
@@ -377,124 +436,25 @@ func (s *Source) fetchLive(ctx context.Context, docID string) (contentsource.Doc
 		Title:       content.Truncate(p.Title, content.MaxTitleLen),
 		Body:        content.Truncate(p.Body.Storage.Value, content.MaxBodyBytes),
 		ContentType: "text/html",
-		SpaceRef:    "space:" + p.Space.Key,
-		ModifiedAt:  parseTime(p.Version.When),
+		SpaceRef:    "space:" + s.live.spaceKey,
+		ModifiedAt:  parseTime(p.Version.CreatedAt),
 	}, nil
 }
 
 // safeNextURL resolves and validates a Confluence _links.next URL, enforcing
-// same-origin and HTTPS against s.live.baseURL.
+// same-origin and HTTPS against s.live.baseURL. A link that is a path starts at /wiki also
+// when the API is reached through https://api.atlassian.com/ex/confluence/<cloud id>.
 func (s *Source) safeNextURL(next string) (string, error) {
 	next = strings.TrimSpace(next)
 	if next == "" {
 		return "", nil
+	}
+	if base, err := url.Parse(s.live.baseURL); err == nil && base.Path != "" && strings.HasPrefix(next, "/wiki/") {
+		next = base.EscapedPath() + next
 	}
 	validated, err := content.ValidateSameOriginURL(s.live.baseURL, next)
 	if err != nil {
 		return "", fmt.Errorf("confluence: unsafe _links.next URL: %w", err)
 	}
 	return validated, nil
-}
-
-// FetchACL fetches the space-level permissions for the page identified by
-// docID. It makes two API calls: first to GET the page (to resolve its spaceId),
-// then to GET the space permissions.
-//
-// Confluence has no native sensitivity labels on pages; ExternalLabels and
-// Classification are always empty in the returned ACLResult.
-func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
-	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("confluence: FetchACL requires live mode")
-	}
-	if strings.TrimSpace(docID) == "" {
-		return contentsource.ACLResult{}, errors.New("confluence: docID is required")
-	}
-
-	// Step 1: fetch the page to resolve its spaceId.
-	pageURL := fmt.Sprintf("%s/wiki/api/v2/pages/%s", s.live.baseURL, url.PathEscape(docID))
-	pageReq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
-	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: build page request: %w", err)
-	}
-	if s.live.token != "" {
-		pageReq.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-	pageReq.Header.Set("Accept", "application/json")
-
-	pageResp, err := s.live.http.Do(pageReq)
-	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: page request: %w", err)
-	}
-	defer func() { _ = pageResp.Body.Close() }()
-
-	if pageResp.StatusCode != http.StatusOK {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: page returned HTTP %d", pageResp.StatusCode)
-	}
-
-	pageBody, err := io.ReadAll(io.LimitReader(pageResp.Body, content.MaxBodyBytes))
-	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: read page body: %w", err)
-	}
-
-	var p confluenceV2Page
-	if err := json.Unmarshal(pageBody, &p); err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: parse page response: %w", err)
-	}
-	spaceID := strings.TrimSpace(p.SpaceID)
-	if spaceID == "" {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: page %s has no spaceId", docID)
-	}
-
-	// Step 2: fetch space-level permissions using the resolved spaceId.
-	permsURL := fmt.Sprintf("%s/wiki/api/v2/spaces/%s/permissions", s.live.baseURL, url.PathEscape(spaceID))
-	permsReq, err := http.NewRequestWithContext(ctx, http.MethodGet, permsURL, nil)
-	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: build permissions request: %w", err)
-	}
-	if s.live.token != "" {
-		permsReq.Header.Set("Authorization", "Bearer "+s.live.token)
-	}
-	permsReq.Header.Set("Accept", "application/json")
-
-	permsResp, err := s.live.http.Do(permsReq)
-	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: permissions request: %w", err)
-	}
-	defer func() { _ = permsResp.Body.Close() }()
-
-	if permsResp.StatusCode != http.StatusOK {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: permissions returned HTTP %d", permsResp.StatusCode)
-	}
-
-	permsBody, err := io.ReadAll(io.LimitReader(permsResp.Body, content.MaxBodyBytes))
-	if err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: read permissions body: %w", err)
-	}
-
-	var permsResult confluenceV2PermissionsResponse
-	if err := json.Unmarshal(permsBody, &permsResult); err != nil {
-		return contentsource.ACLResult{}, fmt.Errorf("confluence: parse permissions response: %w", err)
-	}
-
-	acl := make([]string, 0, len(permsResult.Results))
-	for _, perm := range permsResult.Results {
-		// Only include group principals with read permission for space-level ACL.
-		if strings.ToLower(perm.Principal.Type) != "group" {
-			continue
-		}
-		if strings.ToLower(perm.Operation.Key) != "read" {
-			continue
-		}
-		if name := strings.TrimSpace(perm.Principal.Name); name != "" {
-			acl = append(acl, "group:"+name)
-		} else if id := strings.TrimSpace(perm.Principal.ID); id != "" {
-			acl = append(acl, "group:"+id)
-		}
-	}
-
-	// Confluence does not expose native sensitivity labels on pages.
-	// ExternalLabels and Classification are always empty.
-	return contentsource.ACLResult{
-		ACL: content.CleanACL(acl),
-	}, nil
 }

@@ -93,6 +93,11 @@ type GatedEffect struct {
 	Action, SubjectKind, SubjectRef string
 	PlanHash                        string // binds the approval to the exact plan (anti-TOCTOU)
 	Reason, RequestedBy, SessionRef string
+	// Person is who is behind an effect that no session asks for, as the engine
+	// verified them (governance.WithRequestPerson). RequestedBy only describes.
+	Person model.ID
+	// Review is what the human reads beside Reason in the approval this opens. Nil: Reason only.
+	Review *governance.ApprovalReview
 	// Ref names an approval the caller already holds. It is read, scope-checked
 	// against the effect, instead of opening or finding one.
 	Ref string
@@ -131,7 +136,10 @@ func Gate(ctx context.Context, bridge Bridge, e GatedEffect) (Answer, error) {
 		if e.Spend == SpendOnce && e.Consumer == "" {
 			open = bridge.GateUnspentForSession
 		}
-		a.Ref, a.Status, a.BoundHash, err = open(ctx, e.Tenant, e.Action, e.SubjectKind, e.SubjectRef, e.PlanHash, e.Reason, e.RequestedBy, e.SessionRef)
+		if !e.Person.IsZero() {
+			ctx = governance.WithRequestPerson(ctx, e.Person)
+		}
+		a.Ref, a.Status, a.BoundHash, err = open(governance.WithApprovalReview(ctx, e.Review), e.Tenant, e.Action, e.SubjectKind, e.SubjectRef, e.PlanHash, e.Reason, e.RequestedBy, e.SessionRef)
 	}
 	if err != nil {
 		return Answer{Failed: Open}, err
@@ -268,7 +276,8 @@ func Hold(ctx context.Context, queue Queue, e HeldEffect) (Answer, error) {
 			return a, withCause(ctx, err)
 		}
 	}
-	spent, err := queue.Consume(ctx, e.Tenant, request.ID, e.Consumer, e.PolicyVersion)
+	// The spend compares the folder the call runs in now with the one the approval opened on.
+	spent, err := queue.Consume(governance.WithApprovalWorkspaceDir(ctx, e.Request.WorkspaceDir), e.Tenant, request.ID, e.Consumer, e.PolicyVersion)
 	if err != nil {
 		a.Failed = Spend
 		return a, withCause(ctx, err)

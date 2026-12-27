@@ -23,11 +23,25 @@ func (m *Module) handleClaimProviderAccount(w http.ResponseWriter, r *http.Reque
 		writeRunErr(w, r, forbiddenErr("only a signed-in person can claim a provider account"))
 		return
 	}
-	if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
+	ctx := r.Context()
+	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
+		// The organization's logins are not a department's to take: a person placed in one
+		// reaches their own account, claimed already, and no other exists for them.
+		account, err := m.GetProviderAccount(ctx, mc.Tenant, ref)
+		if err == nil && account.OwnerRef != mc.Principal.UserID.String() {
+			err = ErrAccountNotFound
+		}
+		if err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, m.accountDTO(ctx, account))
+		return
+	}
+	if err := m.requireProfileAccess(ctx, mc, ref); err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
-	ctx := r.Context()
 	// A member can claim an ownerless login only if it has no assignment and nobody else
 	// has used it. An assignment shares the login even when the stored shared flag is NULL.
 	member := !m.mayAdministerProfiles(ctx, mc)
@@ -75,14 +89,14 @@ func (m *Module) handleClaimProviderAccount(w http.ResponseWriter, r *http.Reque
 		if out.State == ProfileRetired {
 			return conflictErr("a retired provider account cannot be claimed")
 		}
-		exists, retired, err := ownAccountsWithin(ctx, profiles, out.EnvironmentRef, out.Driver, owner)
+		exists, others, err := ownAccountsWithin(ctx, profiles, out.EnvironmentRef, out.Driver, owner)
 		if err != nil {
 			return err
 		}
 		if exists {
 			return conflictErr("you already have an account of this tool")
 		}
-		_, reserved, err := accountOperationByKey(ctx, ops, out.EnvironmentRef, ownAccountKey(mc.Tenant, out.EnvironmentRef, out.Driver, mc.Principal.UserID, retired))
+		_, reserved, err := accountOperationByKey(ctx, ops, out.EnvironmentRef, ownAccountKey(mc.Tenant, out.EnvironmentRef, out.Driver, mc.Principal.UserID, others))
 		if err != nil {
 			return err
 		}
@@ -159,23 +173,33 @@ func (m *Module) handleClaimProviderAccount(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, m.accountDTO(r.Context(), out))
 }
 
+// liveOwnAccount reports a live account on the tool's own login: the one a person has of each
+// tool unless they ask for another. An account that runs on a provider key, or on a local
+// model, signs in to no vendor and never takes its place.
+func liveOwnAccount(state, authSource string) bool {
+	return state != ProfileRetired && authSource != AuthSourceManagedInjection
+}
+
 // ownAccountsWithin reports whether owner has a live own account of driver on env, and,
-// when not, how many retired ones: the count the next own account's retry key carries.
-func ownAccountsWithin(ctx context.Context, profiles store.GenericRepo, env, driver, owner string) (live bool, retired int, err error) {
-	q := model.Query{Filters: []model.Filter{eq(colPPEnvRef, env), eq(colPPDriver, driver), eq(colPPOwnerRef, owner)}, Limit: accountNamePageSize}
+// when not, how many of their accounts of it are none: the count the next own account's
+// retry key carries. It reads the rows CreateOwnProviderAccount lists: a profile nobody has
+// named is not an account.
+func ownAccountsWithin(ctx context.Context, profiles store.GenericRepo, env, driver, owner string) (live bool, others int, err error) {
+	q := model.Query{Filters: []model.Filter{eq(colPPEnvRef, env), eq(colPPDriver, driver), eq(colPPOwnerRef, owner),
+		{Column: colPPAccountName, Op: model.OpNotNull}}, Limit: accountNamePageSize}
 	for {
 		rows, page, err := profiles.List(ctx, q)
 		if err != nil {
 			return false, 0, err
 		}
 		for _, row := range rows {
-			if row.String(colPPState) != ProfileRetired {
+			if liveOwnAccount(row.String(colPPState), row.String(colPPAuthSource)) {
 				return true, 0, nil
 			}
-			retired++
+			others++
 		}
 		if !page.HasMore {
-			return false, retired, nil
+			return false, others, nil
 		}
 		if page.Cursor == "" {
 			return false, 0, conflictErr("own account could not be established")

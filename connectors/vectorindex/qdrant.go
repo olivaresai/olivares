@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -38,7 +39,7 @@ type qdrant struct {
 func openQdrant(cfg Config) (Backend, error) {
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	return &qdrant{
 		base:       strings.TrimRight(cfg.DSN, "/"),

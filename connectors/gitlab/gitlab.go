@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -51,7 +52,9 @@ type Source struct {
 var _ sdk.SourceConnector = (*Source)(nil)
 
 // New returns a GitLab source with an unconfigured default state.
-func New() *Source { return &Source{client: &http.Client{Timeout: 30 * time.Second}} }
+func New() *Source {
+	return &Source{client: &http.Client{Timeout: 30 * time.Second, Transport: keyguard.Transport(nil)}}
+}
 
 // Descriptor returns the connector's self-description.
 func (s *Source) Descriptor() sdk.Descriptor {

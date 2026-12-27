@@ -202,7 +202,7 @@ func TestCockpitDepartmentForbidConfines(t *testing.T) {
 	src := loadCockpitPolicy(t, "department-forbid.cedar", map[string]string{
 		"<<DEPARTMENT_MEMBERS_GROUP_ID>>": e.deptGrp.String(),
 	})
-	e.h.publishGrant(e.admin, e.tenant, src)
+	e.h.storeGrant(e.tenant, src)
 
 	if sd := e.scopedOn(e.confined, "session-cockpit:session:read", e.outside); sd.Effect != auth.EffectForbid {
 		t.Errorf("a confined principal must be FORBIDDEN on a session outside its department, got %v (%s)", sd.Effect, sd.Reason)
@@ -227,7 +227,7 @@ func TestCockpitDepartmentForbidConfines(t *testing.T) {
 // agent and abstained on that agent's session — the same authored rule, two answers.
 func TestCockpitSessionInheritsAgentGroup(t *testing.T) {
 	e := newCockpitEnv(t)
-	e.h.publishGrant(e.admin, e.tenant,
+	e.h.storeGrant(e.tenant,
 		`permit(principal, action == Action::"session-cockpit:session:read", resource) when { resource in AgentGroup::"finance-ops" };`)
 
 	if sd := e.scopedOn(e.plain, "session-cockpit:session:read", e.finance); sd.Effect != auth.EffectGrant {
@@ -276,7 +276,7 @@ func TestCockpitAgentGroupIsTenantScoped(t *testing.T) {
 	pB := authenticateCockpit(t, h, tokB)
 
 	const src = `permit(principal, action == Action::"session-cockpit:session:read", resource) when { resource in AgentGroup::"finance-ops" };`
-	h.publishGrant(admin, tenantA, src)
+	h.storeGrant(tenantA, src)
 
 	decide := func(tenant model.TenantID, p auth.Principal, id model.ID) auth.ScopedDecision {
 		t.Helper()
@@ -316,7 +316,7 @@ func TestCockpitAgentGroupIsTenantScoped(t *testing.T) {
 // API only checks that both ids exist, so the inheritance reached ACROSS workspaces.
 func TestSessionAgentGroupInheritanceIsOptIn(t *testing.T) {
 	e := newCockpitEnv(t)
-	e.h.publishGrant(e.admin, e.tenant,
+	e.h.storeGrant(e.tenant,
 		`permit(principal, action == Action::"session-cockpit:session:read", resource) when { resource in AgentGroup::"finance-ops" };`)
 
 	ask := func(optIn bool) auth.ScopedDecision {
@@ -367,7 +367,7 @@ func TestSessionAgentGroupInheritanceDoesNotCrossWorkspaces(t *testing.T) {
 	_, tok := h.roleUser(admin, tenant, "viewer@crossws.io", auth.RoleViewer)
 	p := authenticateCockpit(t, h, tok)
 
-	h.publishGrant(admin, tenant,
+	h.storeGrant(tenant,
 		`permit(principal, action == Action::"session-cockpit:session:read", resource) when { resource in AgentGroup::"cross-group" };`)
 
 	sd, err := h.gov.ScopedGrants().Scoped(context.Background(), auth.Request{
@@ -389,7 +389,7 @@ func TestSessionAgentGroupInheritanceDoesNotCrossWorkspaces(t *testing.T) {
 	// CONTROL POSITIVO in the same world: a group in the session's OWN workspace does
 	// reach it, so the test above is not passing merely because nothing resolves.
 	h.addAgentToGroup(tenant, agent.ID, "same-group", wsA)
-	h.publishGrant(admin, tenant,
+	h.storeGrant(tenant,
 		`permit(principal, action == Action::"session-cockpit:session:read", resource) when { resource in AgentGroup::"same-group" };`)
 	sd2, err := h.gov.ScopedGrants().Scoped(context.Background(), auth.Request{
 		Principal:  p,
@@ -410,7 +410,7 @@ func TestSessionAgentGroupInheritanceDoesNotCrossWorkspaces(t *testing.T) {
 
 func TestCockpitDelegatedTranscriptPermit(t *testing.T) {
 	e := newCockpitEnv(t)
-	e.h.publishGrant(e.admin, e.tenant, loadCockpitPolicy(t, "delegated-transcript.cedar", nil))
+	e.h.storeGrant(e.tenant, loadCockpitPolicy(t, "delegated-transcript.cedar", nil))
 
 	if sd := e.scopedOn(e.plain, "session-cockpit:transcript:read", e.finance); sd.Effect != auth.EffectGrant {
 		t.Errorf("the delegated permit must grant on the delegated group, got %v (%s)", sd.Effect, sd.Reason)
@@ -434,7 +434,7 @@ func TestCockpitForbidOverridesDelegatedPermit(t *testing.T) {
 	src := loadCockpitPolicy(t, "department-forbid.cedar", map[string]string{
 		"<<DEPARTMENT_MEMBERS_GROUP_ID>>": e.deptGrp.String(),
 	}) + "\n" + loadCockpitPolicy(t, "delegated-transcript.cedar", nil)
-	e.h.publishGrant(e.admin, e.tenant, src)
+	e.h.storeGrant(e.tenant, src)
 
 	if sd := e.scopedOn(e.confined, "session-cockpit:transcript:read", e.outside); sd.Effect != auth.EffectForbid {
 		t.Errorf("forbid must override the delegated permit, got %v (%s)", sd.Effect, sd.Reason)
@@ -479,7 +479,7 @@ func inputTarget() map[string]string {
 
 func TestCockpitTerminalPermitsAreExact(t *testing.T) {
 	e := newCockpitEnv(t)
-	e.h.publishGrant(e.admin, e.tenant, loadCockpitPolicy(t, "terminal-operators.cedar", map[string]string{
+	e.h.storeGrant(e.tenant, loadCockpitPolicy(t, "terminal-operators.cedar", map[string]string{
 		"<<TERMINAL_OPERATORS_GROUP_ID>>": e.opsGrp.String(),
 	}))
 
@@ -551,7 +551,7 @@ func TestCockpitTranscriptKindMustBeSession(t *testing.T) {
 	src := loadCockpitPolicy(t, "department-forbid.cedar", map[string]string{
 		"<<DEPARTMENT_MEMBERS_GROUP_ID>>": e.deptGrp.String(),
 	})
-	e.h.publishGrant(e.admin, e.tenant, src)
+	e.h.storeGrant(e.tenant, src)
 
 	// Declared as the route must declare it: the forbid reaches the row.
 	if sd := e.decide(e.confined, "session-cockpit:transcript:read", "session", e.outside); sd.Effect != auth.EffectForbid {
@@ -584,7 +584,7 @@ func TestCockpitTranscriptKindMustBeSession(t *testing.T) {
 // request without the declaration must NOT match.
 func TestCockpitCedarActionIsTheRegisteredID(t *testing.T) {
 	e := newCockpitEnv(t)
-	e.h.publishGrant(e.admin, e.tenant,
+	e.h.storeGrant(e.tenant,
 		`permit(principal, action == Action::"shell:open", resource) when { resource.kind == "shell_target" };`)
 
 	ask := func(action string) auth.ScopedDecision {
@@ -616,9 +616,9 @@ func TestCockpitCedarActionIsTheRegisteredID(t *testing.T) {
 
 // --- 4 · the fixture compiles as authored ------------------------------------------
 
-// TestCockpitFixtureCompiles publishes each file on its own through the REAL authoring
-// surface, which is what compiles it. A fixture that only ever runs concatenated with
-// another could hide a syntax error the combined text happens to make legal.
+// TestCockpitFixtureCompiles puts each file in force on its own, which is what compiles it. A
+// fixture that only ever runs concatenated with another could hide a syntax error the combined
+// text happens to make legal.
 func TestCockpitFixtureCompiles(t *testing.T) {
 	e := newCockpitEnv(t)
 	subs := map[string]string{
@@ -635,7 +635,7 @@ func TestCockpitFixtureCompiles(t *testing.T) {
 			continue
 		}
 		seen++
-		e.h.publishGrant(e.admin, e.tenant, loadCockpitPolicy(t, ent.Name(), subs))
+		e.h.storeGrant(e.tenant, loadCockpitPolicy(t, ent.Name(), subs))
 	}
 	// CERO = ROJO: a battery that examined no file is not a battery that passed.
 	if seen == 0 {

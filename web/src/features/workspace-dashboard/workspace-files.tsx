@@ -24,7 +24,10 @@ import { StateBlock } from '@/components/ui/state-block'
 import { StatusChip } from '@/components/ui/status-chip'
 import { Tag } from '@/components/ui/tag'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
-import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import {
+  keepAcrossRenewal,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
 import type { RunDTO, WorkspaceDTO } from '@/lib/api/sessions/types'
 import { WorkspaceBrowser } from '@/features/agentops/workspace-browser'
 import { EDITION_SLOTS } from '@/features/edition-slots'
@@ -128,9 +131,12 @@ function WorkspaceFiles({
   onOverview: () => void
 }) {
   const boundary = useAuthBoundary()
+  // One page per person and organization. A renewed credential is the same person at work:
+  // the page reads again under it (the epoch is in its keys) and stays mounted, with the
+  // file they are editing.
   return (
     <FilesPage
-      key={boundary.epoch}
+      key={`${boundary.principal}|${boundary.tenant}`}
       tenant={tenant}
       epoch={boundary.epoch}
       onOverview={onOverview}
@@ -163,8 +169,10 @@ function FilesPage({
   const [renaming, setRenaming] = useState<WorkspaceDTO | null>(null)
   const [removing, setRemoving] = useState<WorkspaceDTO | null>(null)
 
+  const foldersKey = [...scope, 'workspaces', 'files-page', tenant, 'cursor']
   const foldersQuery = useInfiniteQuery({
-    queryKey: [...scope, 'workspaces', 'files-page', tenant, 'cursor'],
+    queryKey: foldersKey,
+    placeholderData: keepAcrossRenewal(foldersKey),
     queryFn: ({ pageParam, signal }) =>
       agentOpsApi.listWorkspaces(
         {
@@ -185,8 +193,10 @@ function FilesPage({
       (foldersQuery.data?.pages.flatMap((p) => p.items) ?? []).filter(mayOpen),
     [foldersQuery.data],
   )
+  const runsKey = [...scope, 'runs', 'worktrees', RUN_PAGE, tenant]
   const runsQuery = useQuery({
-    queryKey: [...scope, 'runs', 'worktrees', RUN_PAGE, tenant],
+    queryKey: runsKey,
+    placeholderData: keepAcrossRenewal(runsKey),
     queryFn: ({ signal }) =>
       agentOpsApi.listRuns({ limit: RUN_PAGE }, { tenant, signal }),
     enabled: can('sessions:run:read'),
@@ -208,8 +218,10 @@ function FilesPage({
 
   const wanted = location.workspace
   const listed = all.find((f) => f.workspace_ref === wanted)
+  const lookupKey = [...scope, 'workspace', wanted ?? '', tenant]
   const lookup = useQuery({
-    queryKey: [...scope, 'workspace', wanted ?? '', tenant],
+    queryKey: lookupKey,
+    placeholderData: keepAcrossRenewal(lookupKey),
     queryFn: ({ signal }) =>
       agentOpsApi.getWorkspace(wanted as string, { tenant, signal }),
     enabled: !!wanted && !listed && foldersQuery.isSuccess,

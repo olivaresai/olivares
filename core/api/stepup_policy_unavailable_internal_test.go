@@ -43,6 +43,26 @@ func TestThePolicyReadRefusalIsTheSameOnRESTAndGRPC(t *testing.T) {
 			t.Errorf("the message %q does not name the policy read, or names a hardware authenticator", msg)
 		}
 	}
+	// Rights data nobody could read has its own code, although it matches the policy's error.
+	for name, write := range map[string]func(http.ResponseWriter){
+		"writeError": func(w http.ResponseWriter) {
+			s.writeError(w, httptest.NewRequest(http.MethodPost, "/v1/users", nil), auth.ErrRightsDataUnavailable)
+		},
+		"WriteStepUpPolicyUnavailable": func(w http.ResponseWriter) { WriteStepUpPolicyUnavailable(w, auth.ErrRightsDataUnavailable) },
+	} {
+		rec := httptest.NewRecorder()
+		write(rec)
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusServiceUnavailable || body.Error.Code != "rights_data_unavailable" ||
+			body.Error.Message != auth.RightsDataUnavailableSentence || rec.Header().Get("Retry-After") == "" {
+			t.Errorf("%s = %d %s Retry-After %q, want 503 rights_data_unavailable with Retry-After", name, rec.Code, rec.Body, rec.Header().Get("Retry-After"))
+		}
+	}
+	if st, _ := status.FromError(grpcError(auth.ErrRightsDataUnavailable)); st.Code() != codes.Unavailable || !strings.Contains(st.Message(), auth.RightsDataUnavailableSentence) {
+		t.Errorf("gRPC = %v %q, want %v with the reason", st.Code(), st.Message(), codes.Unavailable)
+	}
 	// The step-up refusal keeps its own answer.
 	if st, _ := status.FromError(grpcError(auth.ErrStepUpRequired)); st.Code() != codes.PermissionDenied {
 		t.Errorf("gRPC step_up_required = %v, want %v", st.Code(), codes.PermissionDenied)

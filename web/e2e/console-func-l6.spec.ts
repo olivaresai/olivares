@@ -547,9 +547,7 @@ test('protocol composer persists a draft and disables it through all three modes
   const detail = page.getByRole('dialog', { name: 'Binding specification' })
   await expect(detail).toBeVisible()
   await expect(
-    detail.getByText(
-      'Activation requires a timestamped CLEAN witness issued by the server.',
-    ),
+    detail.getByText(/^This server has no \S+ gateway yet/),
   ).toBeVisible()
   await expect(detail.getByRole('button', { name: 'Activate' })).toBeDisabled()
   await expect(detail.getByRole('button', { name: 'Disable' })).toBeEnabled()

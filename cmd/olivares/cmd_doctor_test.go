@@ -807,6 +807,33 @@ func TestDoctorReportsTheEnginesOwnCheckOfThePrivateView(t *testing.T) {
 	}
 }
 
+// The engine asks, when it starts, whether its host gives a session read-only mounts. Doctor reports
+// the answer: refused, sessions start and doctor warns with the setting that allows the mounts; not
+// answered, no session starts and doctor fails; given, it says nothing.
+func TestDoctorReportsTheEnginesOwnCheckOfTheReadOnlyMounts(t *testing.T) {
+	o, deps := doctorFixture(t)
+	deps.processViewUnavailable = func() error { return nil }
+	record := `{"checked_at":"2026-12-22T09:00:00Z","available":true,"deployment":"container","session_mounts":`
+	for _, c := range []struct{ mounts, status, detail, remedy string }{
+		{`{"state":"refused","cause":"make the mount namespace private: permission denied","remedy":"load the profile"}`, "warn", "refuses the read-only mounts of a session (make the mount namespace private: permission denied): with one person on the server sessions start, and Landlock alone keeps them from what they may not write; from two people on they are refused", "load the profile"},
+		{`{"state":"unanswered","cause":"fork/exec: no space left on device","remedy":"raise the limit"}`, "fail", "no session starts until a launch can", "raise the limit"},
+		{`{"state":"given"}`, "pass", "", ""},
+	} {
+		writeEngineProcessViewCheck(t, o.dataDir, record+c.mounts+`}`)
+		report, _, err := runDoctor(t.Context(), o, deps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := doctorCheckByName(report, "session-confinement")
+		if check.Status != c.status || !strings.Contains(check.Detail, c.detail) || !strings.Contains(check.Remediation, c.remedy) {
+			t.Errorf("session-confinement with session_mounts %s = %+v, want %s, %q and %q", c.mounts, check, c.status, c.detail, c.remedy)
+		}
+		if c.status == "pass" && strings.Contains(check.Detail, "read-only mounts") {
+			t.Errorf("a host that gives the mounts = %q, want nothing said of them", check.Detail)
+		}
+	}
+}
+
 // TestDoctorWarnsWhenTheEnginesContainerLeavesDockersMaskedPathsReadable: a container gives a
 // session its own view of processes only with systempaths=unconfined, and then only the image's
 // session AppArmor profile refuses the paths Docker used to mask. When the engine recorded that

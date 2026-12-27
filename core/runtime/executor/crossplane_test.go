@@ -225,7 +225,7 @@ func TestCrossplanePlanIdempotentNoop(t *testing.T) {
 		xr: map[string]any{
 			"apiVersion": "platform.acme.io/v1alpha1",
 			"kind":       "XAgent",
-			"metadata":   map[string]any{"name": "acme-bot"},
+			"metadata":   map[string]any{"name": "acme-bot", "labels": map[string]any{ownerMark: "t1"}},
 			"spec":       wantSpec,
 		},
 	}
@@ -249,7 +249,7 @@ func TestCrossplanePlanUpdateWhenDrifted(t *testing.T) {
 		gvrPrefix: "/apis/platform.acme.io/v1alpha1/xagents",
 		xr: map[string]any{
 			"apiVersion": "platform.acme.io/v1alpha1",
-			"metadata":   map[string]any{"name": "acme-bot"},
+			"metadata":   map[string]any{"name": "acme-bot", "labels": map[string]any{ownerMark: "t1"}},
 			"spec":       map[string]any{"parameters": map[string]any{"image": "registry.example/acme-bot:OLD", "replicas": 2}},
 		},
 	}
@@ -353,7 +353,7 @@ func TestCrossplaneDestroyPlanAndDelete(t *testing.T) {
 		gvrPrefix: "/apis/platform.acme.io/v1alpha1/xagents",
 		xr: map[string]any{
 			"apiVersion": "platform.acme.io/v1alpha1",
-			"metadata":   map[string]any{"name": "acme-bot"},
+			"metadata":   map[string]any{"name": "acme-bot", "labels": map[string]any{ownerMark: "t1"}},
 			"spec":       map[string]any{"parameters": map[string]any{}},
 		},
 	}
@@ -416,7 +416,7 @@ func TestCrossplaneDestroyPlanAbsentIsNoop(t *testing.T) {
 func TestCrossplaneObserveInSync(t *testing.T) {
 	api := &crossplaneFakeAPI{
 		gvrPrefix:        "/apis/platform.acme.io/v1alpha1/xagents",
-		xr:               map[string]any{"metadata": map[string]any{"name": "acme-bot"}, "spec": map[string]any{}},
+		xr:               map[string]any{"metadata": map[string]any{"name": "acme-bot", "labels": map[string]any{ownerMark: "t1"}}, "spec": map[string]any{}},
 		statusConditions: crossplaneConds("True", "True"),
 	}
 	srv := httptest.NewServer(api)
@@ -440,7 +440,7 @@ func TestCrossplaneObserveInSync(t *testing.T) {
 func TestCrossplaneObserveDriftWhenNotReady(t *testing.T) {
 	api := &crossplaneFakeAPI{
 		gvrPrefix:        "/apis/platform.acme.io/v1alpha1/xagents",
-		xr:               map[string]any{"metadata": map[string]any{"name": "acme-bot"}, "spec": map[string]any{}},
+		xr:               map[string]any{"metadata": map[string]any{"name": "acme-bot", "labels": map[string]any{ownerMark: "t1"}}, "spec": map[string]any{}},
 		statusConditions: crossplaneConds("True", "False"),
 	}
 	srv := httptest.NewServer(api)
@@ -656,7 +656,7 @@ func TestCrossplaneE2EBlastRadiusGate(t *testing.T) {
 func TestCrossplaneRetireE2E(t *testing.T) {
 	api := &crossplaneFakeAPI{
 		gvrPrefix: "/apis/platform.acme.io/v1alpha1/xagents",
-		xr:        map[string]any{"metadata": map[string]any{"name": "acme-bot"}, "spec": map[string]any{}},
+		xr:        map[string]any{"metadata": map[string]any{"name": "acme-bot", "labels": map[string]any{ownerMark: "t1"}}, "spec": map[string]any{}},
 	}
 	srv := httptest.NewServer(api)
 	defer srv.Close()

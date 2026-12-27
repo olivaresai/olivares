@@ -31,12 +31,11 @@ class RemediationConditionTest(unittest.TestCase):
         # GitHub adds success() unless a status function is present. Empty scanner
         # output after a skipped verdict must still count as an unverified scan.
         # failure() also covers Trivy SARIF upload, syft download and SBOM failures
-        # after govuln/base/scanners have all reported clean results.
+        # after base/scanners have all reported clean results.
         condition = self.step["if"].removeprefix("${{").removesuffix("}}").strip()
         self.assertEqual(condition,
                          "!cancelled() && vars.CI_NIGHTLIES == 'true' && "
-                         "(failure() || steps.govuln.outputs.found == 'true' || "
-                         "steps.base.outcome != 'success' || "
+                         "(failure() || steps.base.outcome != 'success' || "
                          "steps.base.outputs.drift == 'true' || "
                          "steps.scanners.outputs.found != 'false')")
 
@@ -116,11 +115,15 @@ class RemediationConditionTest(unittest.TestCase):
             self.assertEqual((code, out), (1, ""))
             self.assertIn("::error::", log)
 
-    def scanner_verdict(self, grype_levels: list[str], trivy_levels: list[str]) -> str:
+    def scanner_verdict(self, grype_levels: list[str], trivy_levels: list[str],
+                        published_grype=(), published_trivy=()) -> str:
         # Run the verdict step's own bash on SARIF files holding results of the given levels.
         step, = (s for s in self.steps if s.get("id") == "scanners")
         with tempfile.TemporaryDirectory() as tmp:
-            for name, levels in (("grype.sarif", grype_levels), ("trivy.sarif", trivy_levels)):
+            for name, levels in (("grype.sarif", grype_levels), ("trivy.sarif", trivy_levels),
+                                 ("published-grype.sarif", published_grype), ("published-trivy.sarif", published_trivy)):
+                if levels is None:
+                    continue  # the scan failed and left no report
                 runs = [{"results": [{"ruleId": f"R{i}", "level": lvl} for i, lvl in enumerate(levels)]}]
                 (Path(tmp) / name).write_text(json.dumps({"version": "2.1.0", "runs": runs}))
             out = Path(tmp) / "github_output"
@@ -128,7 +131,7 @@ class RemediationConditionTest(unittest.TestCase):
             self.assertEqual(step["env"].get("GRYPE_SARIF"), "${{ steps.grype.outputs.sarif }}")
             subprocess.run(["bash", "-c", step["run"]], cwd=tmp, check=True, capture_output=True,
                            env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "GRYPE_SARIF": "grype.sarif"})
-            return out.read_text()
+            return out.read_text() + (Path(tmp) / "findings-summary.md").read_text()
 
     def test_scanner_verdict_counts_only_high_and_critical(self) -> None:
         # Both SARIF reports carry every fixable finding: grype's --fail-on high only sets its exit
@@ -139,6 +142,51 @@ class RemediationConditionTest(unittest.TestCase):
         verdict = self.scanner_verdict(["error", "warning"], ["error", "error", "warning"])
         self.assertIn("found=true", verdict)
         self.assertIn("detail=grype=1 trivy=2 fixable findings at/above HIGH", verdict)
+
+    def test_only_what_a_release_built_today_would_fix_asks_for_one(self) -> None:
+        # Rules are numbered by position: R0 is in both images, R1 only in the published one.
+        verdict = self.scanner_verdict(["error"], [], ["error", "error"])
+        self.assertIn("a patch release fixes grype=1 trivy=0 more of the published image", verdict)
+        self.assertIn("| published grype | `R1` |", verdict)
+        self.assertNotIn("| published grype | `R0` |", verdict)
+        # Each scanner is compared with itself: R0 of grype in today's image hides nothing trivy found.
+        verdict = self.scanner_verdict(["error"], [], ["error"], ["error"])
+        self.assertIn("a patch release fixes grype=0 trivy=1 more of the published image", verdict)
+        self.assertIn("| published trivy | `R0` |", verdict)
+        # A clean image built today still asks for a release while the published one has a finding.
+        self.assertIn("found=true", self.scanner_verdict([], [], ["error"]))
+        self.assertIn("found=true", self.scanner_verdict([], [], [], ["error"]))
+        self.assertIn("found=false", self.scanner_verdict([], [], ["warning"], ["warning"]))
+        build, = (s for s in self.steps if s.get("name") == "rebuild image from source")
+        self.assertIn("docker build --pull --no-cache ", build["run"])
+
+    def test_a_published_scan_that_fails_leaves_the_verdict_unknown(self) -> None:
+        for reports in (([], [], None, []), ([], [], [], None)):
+            self.assertIn("found=unknown", self.scanner_verdict(*reports))
+        scans = [s for s in self.steps if s.get("name") in ("grype scan (published image)", "trivy scan (published image)")]
+        self.assertEqual([s.get("continue-on-error") for s in scans], [True, True])
+
+    def test_the_issue_closes_only_on_a_read_and_clean_scan(self) -> None:
+        close, = (s for s in self.steps if s.get("name") == "close the remediation issue when nothing is left")
+        self.assertEqual(close["if"], "${{ vars.CI_NIGHTLIES == 'true' && steps.base.outputs.drift == 'false' && "
+                                      "steps.scanners.outputs.found == 'false' }}")
+        source = re.search(r"python3 - <<'PY'\n(.*?)\nPY\n", close["run"], re.S).group(1)
+        listing = [{"number": 9, "title": "Vulnerable dependencies to fix"},
+                   {"number": 8, "title": "patch-velocity: remediation needed (2026-10-15)", "pull_request": {}},
+                   {"number": 7, "title": "patch-velocity: remediation needed (2026-10-06)"}]
+
+        def answer(request, timeout=None):
+            reply = listing if request.get_method() == "GET" else {"html_url": "https://x/1"}
+            return mock.MagicMock(__enter__=lambda s: s, __exit__=lambda s, *a: None,
+                                  read=lambda: json.dumps(reply).encode())
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "GH_REPO": "example/repo"}), \
+             mock.patch.object(urllib.request, "urlopen", side_effect=answer) as urlopen, \
+             mock.patch("sys.stdout", io.StringIO()):
+            exec(compile(source, "close", "exec"), {})
+        changed = [(r.get_method(), r.full_url.rsplit("/repos/", 1)[1], r.data)
+                   for r in (c.args[0] for c in urlopen.call_args_list) if r.get_method() != "GET"]
+        self.assertEqual(changed, [("PATCH", "example/repo/issues/7", b'{"state": "closed"}')])
 
     def test_remediation_comments_on_the_open_tracking_issue_of_an_earlier_day(self) -> None:
         # The title carries the date. A new issue per day would bury the one a human must act on.
@@ -184,6 +232,8 @@ class RemediationConditionTest(unittest.TestCase):
             ]
             (Path(tmp) / "grype-in.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [{"results": grype_results}]}))
             (Path(tmp) / "trivy.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [{"results": trivy_results}]}))
+            (Path(tmp) / "published-grype.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [{"results": grype_results}]}))
+            (Path(tmp) / "published-trivy.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [{"results": trivy_results}]}))
             out = Path(tmp) / "github_output"
             summary = Path(tmp) / "step_summary.md"
             out.touch()
@@ -211,7 +261,7 @@ class RemediationConditionTest(unittest.TestCase):
     def test_sarif_and_summary_are_archived_for_seven_days_and_appended_to_issue(self) -> None:
         preserve, = (s for s in self.steps if s.get("name") == "Preserve evidence on the runner")
         upload, = (s for s in self.steps if s.get("name") == "upload refreshed SBOM/VEX")
-        for expected in ("grype.sarif", "trivy.sarif", "findings-summary.md"):
+        for expected in ("grype.sarif", "trivy.sarif", "published-grype.sarif", "published-trivy.sarif", "findings-summary.md"):
             self.assertIn(expected, preserve["with"]["path"])
             self.assertIn(expected, upload["with"]["path"])
         self.assertEqual(upload["with"]["retention-days"], 7)

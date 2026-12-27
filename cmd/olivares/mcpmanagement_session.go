@@ -9,6 +9,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -116,9 +118,10 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 				allowed[policy.Name] = true
 			}
 		}
+		changed := entry.changedTools(ctx, p, companion, allowed)
 		filtered := []mcpc.Tool{}
 		for _, tool := range tools {
-			if allowed[tool.Name] {
+			if allowed[tool.Name] && !changed[tool.Name] {
 				if entry.stdio != nil {
 					tool = withManagedConfinement(tool, entry.stdio.confinement())
 				}
@@ -401,10 +404,20 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 	if m.eng.engineApprovals != nil && m.eng.sessionHooks != nil && m.eng.sessionHooks.SessionCredentials != nil {
 		gate = managedSessionApprovalGate{m: m, tenant: tenant, principal: p, serverID: row.ID, serverName: row.Name, check: guarded.check}
 	}
+	// Every verifier an edition binds holds a session's tools to their approved pins; one that
+	// could not would leave them unchecked, so the server does not start.
+	var pins mcpc.KeptToolPins
+	if m.eng.pinVerifier != nil {
+		var ok bool
+		if pins, ok = m.eng.pinVerifier.(mcpc.KeptToolPins); !ok {
+			return nil, errors.New("mcp: the tool pins of this build cannot be checked for a session")
+		}
+	}
 	input, _ := json.Marshal(row.MCPGatewayServerInput)
 	digest := sha256.Sum256(input)
 	server, err := mcpc.NewSessionToolServer(mcpc.SessionToolServerConfig{Tenant: tenant.String(), ServerID: row.ID, Descriptor: "managed-session:" + hex.EncodeToString(digest[:]), Toolset: toolset, Upstream: guarded, Gate: gate, Auditor: mcpgateway.GateAuditor{Log: m.eng.log, Store: m.eng.store, Tenant: tenant},
-		DataFlow: m.sessionDataFlow(companion.Context, tenant.String()+"/"+p.SessionRunRef+"/"+companion.LaunchID.String())})
+		DataFlow: m.sessionDataFlow(companion.Context, tenant.String()+"/"+p.SessionRunRef+"/"+companion.LaunchID.String()),
+		Pins:     pins})
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +436,12 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 	})
 	failed = false
 	return entry, nil
+}
+
+// changedTools returns those of the allowed tools that a session's list leaves out: their
+// definition is not the one the organization's pin approves.
+func (s *managedSessionServer) changedTools(ctx context.Context, p auth.Principal, companion sessions.RuntimeCompanion, allowed map[string]bool) map[string]bool {
+	return s.server.ChangedTools(ctx, mcpc.SessionToolIdentity{Subject: p.SessionIdentity, ClientID: companion.LaunchID.String(), Scopes: []string{"tools:call"}}, slices.Sorted(maps.Keys(allowed)))
 }
 
 // sessionDataFlow is the one reversible-token flow of an exact session launch,

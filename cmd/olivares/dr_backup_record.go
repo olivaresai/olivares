@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/readyzprobe"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
@@ -35,6 +37,8 @@ import (
 // directory, the entry is recorded through it (POST /v1/console/dr/backup/cli), as the account
 // the CLI reaches it with; with the engine stopped, the CLI appends the entry to the system
 // ledger itself, through the store and hash chain the engine uses, as the account that runs it.
+// So it does beside an engine that stands by, which records nothing and signs nobody in: a backup
+// on any server of a database is a backup of all of them.
 // A backup whose entry cannot be written is refused, and the refusal names the step that
 // fixes it.
 
@@ -48,7 +52,17 @@ const drBackupRecordRefused = "backup refused, no bundle was published: its ledg
 // prepareDRBackupRecord checks, before anything is read or written, that this backup's entry
 // can be written where it must be, and returns the recorder.
 func prepareDRBackupRecord(cmd *cobra.Command, flags *authClientFlags, dataDir string, sf drFlags) (drBackupRecorder, error) {
-	if origin := engineServingDataDir(cmd.Context(), dataDir); origin != "" {
+	throughEngine := func(cmd *cobra.Command, origin, bundle string, masking dr.Masking) error {
+		err := recordDRBackupThroughEngine(cmd, flags, dataDir, origin, bundle, masking)
+		var refusal *apiRefusal
+		if errors.As(err, &refusal) && refusal.code == "not_leader" {
+			return appendDRBackupEntry(cmd, dataDir, sf, bundle, masking) // it lost the lead meanwhile
+		}
+		return err
+	}
+	origin := engineServingDataDir(cmd.Context(), dataDir)
+	standsBy := origin != "" && engineStandsBy(cmd.Context(), dataDir, origin)
+	if origin != "" && !standsBy {
 		if err := drBackupEngineReachable(cmd, flags, dataDir, origin); err != nil {
 			return nil, err
 		}
@@ -56,28 +70,45 @@ func prepareDRBackupRecord(cmd *cobra.Command, flags *authClientFlags, dataDir s
 			return nil, err
 		}
 		return func(cmd *cobra.Command, bundle string, masking dr.Masking) error {
-			return recordDRBackupThroughEngine(cmd, flags, dataDir, origin, bundle, masking)
+			return throughEngine(cmd, origin, bundle, masking)
 		}, nil
 	}
-	op, err := drBackupLocalOperator()
-	if err != nil {
+	if _, err := drBackupLocalOperator(); err != nil {
 		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
 	}
 	return func(cmd *cobra.Command, bundle string, masking dr.Masking) error {
 		// An engine that started meanwhile holds the store: the entry goes through it.
-		if origin := engineServingDataDir(cmd.Context(), dataDir); origin != "" {
-			return recordDRBackupThroughEngine(cmd, flags, dataDir, origin, bundle, masking)
+		if !standsBy {
+			if origin := engineServingDataDir(cmd.Context(), dataDir); origin != "" {
+				return throughEngine(cmd, origin, bundle, masking)
+			}
 		}
-		st, err := openDRBackupLedger(cmd, dataDir, sf)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = st.Close() }()
-		if err := appendLocalAuditStore(cmd.Context(), st, op, "dr.backup.created", "core.dr_backup", drBackupEntryMeta(bundle, masking, "cli")); err != nil {
-			return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
-		}
-		return nil
+		return appendDRBackupEntry(cmd, dataDir, sf, bundle, masking)
 	}, nil
+}
+
+// engineStandsBy reports whether the engine at origin says that another server of its database leads.
+func engineStandsBy(ctx context.Context, dataDir, origin string) bool {
+	_, caCert, _ := localEngineAt(dataDir, nil)
+	said, err := readyzprobe.Check(ctx, readyzprobe.Config{Origin: origin, CACert: caCert, Timeout: rotateStoreProbeTimeout})
+	return err == nil && said.Standby
+}
+
+// appendDRBackupEntry writes the entry into the store of dataDir, as the account that runs the CLI.
+func appendDRBackupEntry(cmd *cobra.Command, dataDir string, sf drFlags, bundle string, masking dr.Masking) error {
+	op, err := drBackupLocalOperator()
+	if err != nil {
+		return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	st, err := openDRBackupLedger(cmd, dataDir, sf)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	if err := appendLocalAuditStore(cmd.Context(), st, op, "dr.backup.created", "core.dr_backup", drBackupEntryMeta(bundle, masking, "cli")); err != nil {
+		return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	return nil
 }
 
 // drBackupLedgerOpens checks, with the engine stopped and a SQLite store, that this binary can
@@ -103,12 +134,15 @@ var drBackupSchemaRegistrar = bootSchemaRegistrar
 // another edition (a fuller module census) wrote it.
 const drBackupOtherEditionStep = "run the backup with the olivares of the edition that wrote this store, or start its engine so it records the backup"
 
-// openDRBackupLedger opens the store of dataDir for a backup's one entry, with the engine
-// stopped. A backup never changes the server's state: the store is opened with the schema a
+// openDRBackupLedger opens the store of dataDir for a backup's one entry, with no engine of this
+// host that writes to it. A backup never changes the server's state: the store is opened with the schema a
 // boot registers and the engine's own event signer but no boot, so no key is minted and nothing
 // else is written. A store this binary cannot open (another edition wrote it) is refused, with
-// the step.
+// the step, and so is a signing key that store's ledger retired: the entry would never verify.
 func openDRBackupLedger(cmd *cobra.Command, dataDir string, sf drFlags) (store.Store, error) {
+	if err := refuseBusinessCustodyInCommunity(); err != nil {
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
 	cfg, dir, err := offlineStoreConfig(cmd, dataDir, sf.engineKind, sf.dsn, sf.ownerDSN)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
@@ -137,7 +171,16 @@ func openDRBackupLedger(cmd *cobra.Command, dataDir string, sf drFlags) (store.S
 	if err != nil {
 		return nil, fmt.Errorf("%s: the engine's audit signing key could not be loaded to sign it (%w); start the engine and run the backup again, so the engine records it", drBackupRecordRefused, err)
 	}
-	signer, err := audit.NewSigner(key.priv)
+	// The off-box key signs nothing here: it says whether the audit key was retired.
+	var opts []audit.Option
+	offBox, err := buildCheckpointKey(quiet)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	if offBox != nil {
+		opts = append(opts, audit.WithCheckpointKey(offBox))
+	}
+	signer, err := audit.NewSigner(key.priv, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
 	}
@@ -145,6 +188,10 @@ func openDRBackupLedger(cmd *cobra.Command, dataDir string, sf drFlags) (store.S
 	st, err := coreengine.Open(cmd.Context(), cfg, registrar)
 	if err != nil {
 		return nil, fmt.Errorf("%s: the store could not be opened to write it (%w); %s", drBackupRecordRefused, err, drBackupLedgerOpenStep(err))
+	}
+	if err := refuseRetiredAuditKey(cmd.Context(), st, signer, key.mode, dir, slog.Default()); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
 	}
 	return st, nil
 }
@@ -181,8 +228,8 @@ func drBackupEntryMeta(bundle string, masking dr.Masking, via string) map[string
 	return meta
 }
 
-// drBackupLocalOperator is the account that runs the CLI, the operator of a backup taken with
-// the engine stopped: the account that holds the data directory, the store and its keys.
+// drBackupLocalOperator is the account that runs the CLI, the operator of a backup whose entry the
+// CLI writes itself: the account that holds the data directory, the store and its keys.
 func drBackupLocalOperator() (auth.Principal, error) {
 	return localOperator(viaCLIDRBackup, localOperatorOwner(), "disaster-recovery backup")
 }

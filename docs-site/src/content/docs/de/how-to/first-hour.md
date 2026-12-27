@@ -12,7 +12,7 @@ oder ein lokales Modell.
 
 ## 1. Installieren und die Konsole öffnen
 
-Folgen Sie der [README-Installation](https://github.com/olivaresai/olivares#install).
+Folgen Sie [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose).
 Sie wählt das Release-Image ausdrücklich aus, bindet Ihr Host-Projekt unter
 `/project` ein und gibt eine Konsolenadresse sowie ein Ersatz-Setup-Token für die
 einmalige Einrichtung aus. Verwenden Sie dort die AppArmor-Anleitung, wenn sie
@@ -76,7 +76,7 @@ natives Standardmodell verwenden.
 2. Wählen Sie ein bereites Werkzeug. Das Formular zeigt einen Ordner und füllt ihn
    für Sie aus. Lassen Sie ihn für eine Sitzung in einem eigenen Ordner unverändert
    oder wählen Sie **Ordner → Anderer Ordner …** und geben `/project` ein, um den Host-Ordner
-   zu verwenden, der mit der README-Installation eingebunden wird.
+   zu verwenden, der mit der [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose)-Installation eingebunden wird.
 3. Lassen Sie **First message** leer und drücken Sie **Starten**. Ihre Nachricht
    können Sie nach dem Öffnen in der Unterhaltung eingeben. Profil und Home-Pfade
    füllt die Engine aus; für diese erste Sitzung müssen Sie sie nicht registrieren.

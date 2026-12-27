@@ -55,6 +55,12 @@ func (m *Module) sweepRunFiles() {
 		m.warnf("sessions: the data directory could not be held for the start-up sweep of the runs directory; nothing was removed", "err", redactErr(err))
 		return
 	}
+	m.clearRunRoots(roots)
+}
+
+// clearRunRoots removes what the runs of engines that ended left in the runs directories roots; the
+// caller holds their data directory, and no run of its own is alive in it.
+func (m *Module) clearRunRoots(roots []string) {
 	for _, root := range roots {
 		removed, err := sweepRunRoot(root, m.maskLeftToolFiles)
 		if err != nil {

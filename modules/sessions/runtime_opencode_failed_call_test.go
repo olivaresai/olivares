@@ -44,6 +44,12 @@ func TestOpenCodeRuntimeEndsATurnWhoseModelCallFailed(t *testing.T) {
 		t.Fatal("the run is not live")
 	}
 	waitFor(t, "the turn ended", func() bool { return lr.session.ActiveTurn() == "" })
+	// The notice goes out after the cancel, so the tool may end the turn before it is there.
+	waitFor(t, "the failed call's notice", func() bool {
+		return slices.ContainsFunc(lr.ring.readFrom(0).frames, func(f seqFrame) bool {
+			return strings.Contains(string(f.Data), "olivares_notice")
+		})
+	})
 	notices, prompt := 0, -1
 	for i, f := range lr.ring.readFrom(0).frames {
 		if strings.Contains(string(f.Data), "level=ERROR") {

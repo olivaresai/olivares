@@ -32,7 +32,7 @@ Olivares AI を通じてサインインしたアカウントは、別のイン�
 ## 開始と会話
 
 **セッション → 新しいセッション** を開き、準備ができたツールを選びます。エンジンがプロファイルとフォルダーを入力します。
-README の Compose インストールでは、**フォルダー → 別のフォルダー…** を選び、`/project` と入力して、マウントされたホストの
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) の Compose インストールでは、**フォルダー → 別のフォルダー…** を選び、`/project` と入力して、マウントされたホストの
 プロジェクトで作業します。既定のフォルダーのままにする場合、パスを入力する必要はありません。**First message**
 は空のまま開始し、その後会話で入力するか、**開始** を押す前に入力してください。
 
@@ -40,7 +40,7 @@ README の Compose インストールでは、**フォルダー → 別のフォ
 モデルが必要なのにテストがモデルを返していない場合は、先に **プロバイダー** で接続をテストしてください。
 Claude Code はネイティブの既定モデルを使えます。
 
-README の Compose インストールでは、CLI をエンジンのコンテナ内で実行します。CLI はそこでローカルの
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose) の Compose インストールでは、CLI をエンジンのコンテナ内で実行します。CLI はそこでローカルの
 エンジンとその証明書を見つけます。ツールのサブスクリプションではなく、セットアップ中に作成した
 Olivares AI の管理者アカウントでサインインしてください。
 

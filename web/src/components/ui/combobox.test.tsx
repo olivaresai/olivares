@@ -220,6 +220,44 @@ describe('Combobox (APG filterable combobox)', () => {
     expect(onChange).not.toHaveBeenCalledWith(null)
   })
 
+  it('offers what was typed when `typed` says it stands for an option', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Combobox
+        options={OPTIONS}
+        value={null}
+        onChange={onChange}
+        typed={(text) =>
+          text.startsWith('zone-')
+            ? { value: text, label: `Zone ${text.slice(5)}` }
+            : null
+        }
+        placeholder="Select a region"
+        searchPlaceholder="Filter regions"
+        emptyText="No regions match"
+        aria-label="Region"
+      />,
+    )
+    await user.click(trigger())
+    const input = await screen.findByRole('combobox')
+    await user.type(input, 'nowhere')
+    expect(await screen.findByText('No regions match')).toBeInTheDocument()
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+
+    await user.clear(input)
+    await user.paste('zone-9')
+    expect(await screen.findAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option')).toHaveTextContent('Zone 9')
+    expect(screen.queryByText('No regions match')).not.toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledWith('zone-9')
+
+    // The next opening starts from the whole list again.
+    await user.click(trigger())
+    expect(await screen.findAllByRole('option')).toHaveLength(OPTIONS.length)
+  })
+
   it('Escape closes the popover and returns focus to the trigger', async () => {
     const user = userEvent.setup()
     render(<Harness />)

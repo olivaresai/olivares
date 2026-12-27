@@ -16,7 +16,8 @@ import { ApiError } from '@/lib/api/errors'
 import { totpApi, type TOTPEnrolmentDTO } from './api'
 
 /** The honest failure line: a 403 step_up_required names the deployment's extra check for
- *  administrative actions, a 503 names the unwired sealer; other 403 refusals (role/policy
+ *  administrative actions, a 503 names the unwired sealer unless the server could not read
+ *  what decides the act just now; other 403 refusals (role/policy
  *  or edition) preserve the engine's own message or fall back to standard refusal copy. */
 export function totpErrorMessage(
   err: unknown,
@@ -24,6 +25,8 @@ export function totpErrorMessage(
 ): string {
   if (err instanceof ApiError && err.isStepUpRequired)
     return t('identity:totp.stepUpRequired')
+  if (err instanceof ApiError && err.isUnreadDecision && err.message)
+    return err.message
   if (err instanceof ApiError && err.status === 503)
     return t('identity:totp.sealerUnavailable')
   if (err instanceof ApiError && err.isEditionRefusal)

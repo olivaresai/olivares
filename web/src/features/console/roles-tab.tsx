@@ -82,6 +82,13 @@ export function RolesTab() {
   const canAdmin = useConsoleOperation('', 'governance:rbac:admin').current
   const departmentOnly = !!delegation.workspace && !tenantAdmin
   const business = useLicensedCapability('business')
+  const engineer = useLicensedCapability('engineer')
+  // The helpdesk is the one role Engineer gives beside the built-in ones (P5); Business has it
+  // among its ready-made roles.
+  const Helpdesk =
+    engineer.canAuthor && !business.canAuthor
+      ? EDITION_SLOTS.HelpdeskSection
+      : undefined
   const RolePresets = business.canAuthor
     ? PANEL_EXTENSIONS.authorizationForms?.RolePresets
     : undefined
@@ -318,6 +325,8 @@ export function RolesTab() {
             : undefined
         }
       />
+
+      {tenantAdmin && Helpdesk && <Helpdesk canAdmin={canAdmin} />}
 
       {tenantAdmin && business.readsStored && (
         <>

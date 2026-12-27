@@ -35,7 +35,7 @@
     "hint": "Only the loaded templates can be selected for this launch. A template not shown here may exist beyond this page."
   },
   "title": "Claude Code",
-  "subtitle": "Create, attach to and govern Claude Code sessions — no SSH. Every launch is policed; every session is observable.",
+  "subtitle": "Start Claude Code sessions, join them and see what they do. No SSH needed.",
   "untitled": "Untitled session",
   "refresh": "Refresh",
   "search": "Search sessions…",
@@ -109,10 +109,10 @@
     "lastActivity": "Last activity"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "Tool-calls are policed in line by the governed PEP.",
-    "denyClosed": "no PEP",
-    "denyClosedHint": "No PEP provisioned — every tool-call is denied (the session can think, not act).",
+    "governed": "Checked",
+    "governedHint": "Every tool call is checked before it runs.",
+    "denyClosed": "No tools",
+    "denyClosedHint": "This session has no check for its tool calls, so each one is refused.",
     "recording": "REC",
     "recordingHint": "Bridged I/O anchored as signed ledger evidence.",
     "critical": "Critical",
@@ -233,7 +233,7 @@
     "governance": "Governance",
     "events": "Lifecycle",
     "info": "Details",
-    "minimalData": "Minimal-data: no secrets, tokens, env values, prompts or transcripts are stored — only references and flags."
+    "minimalData": "Secrets, environment values, prompts and transcripts are not kept in this record."
   },
   "info": {
     "runRef": "Run ref",
@@ -253,6 +253,7 @@
     "workspaceDirectoryOwn": "its own directory for this session",
     "worktreeBranch": "Worktree branch",
     "sourceItem": "Started from",
+    "startedBySchedule": "Started by schedule",
     "created": "Created",
     "started": "Started",
     "lastActivity": "Last activity",
@@ -301,18 +302,17 @@
     }
   },
   "gov": {
-    "title": "Governance posture",
-    "subtitle": "What applies to this session right now.",
-    "pep": "Inline PEP (tool-calls)",
-    "pepProvisioned": "Governed — every tool-call is policed in line",
-    "pepDenyClosed": "Deny-closed — no PEP provisioned, so every tool-call is denied",
-    "pepRemote": "Not bridged — remote-control I/O is governed by Anthropic",
+    "title": "What applies to this session",
+    "pep": "Tool calls",
+    "pepProvisioned": "Each one is checked before it runs",
+    "pepDenyClosed": "All refused: this session has no check for them",
+    "pepRemote": "Not checked here: this session is driven from claude.ai, and Anthropic's rules apply",
     "budget": "Budget",
     "budgetOk": "Within budget at launch",
     "budgetHint": "Per-inference budget is enforced at the gateway.",
     "killSwitch": "Kill switch",
     "killClear": "Clear — no active stop",
-    "killUnreadable": "Unreadable — treated as not-clear (deny-closed)",
+    "killUnreadable": "Could not be read, so it may be on",
     "killEngaged": "ENGAGED — this session is frozen",
     "killScopeEstate": "estate-wide",
     "killScopeAgent": "agent {{ref}}",
@@ -494,6 +494,9 @@
     "deleteRecursive": "Delete folder and all its contents (recursive)",
     "created": "Created",
     "saved": "Saved",
+    "keptEdit": "You have changes to this file that were not saved.",
+    "keptContinue": "Continue editing",
+    "keptDiscard": "Discard changes",
     "stale": "This file changed on the server since you opened it. Your text is still here: copy it, or reload the server version.",
     "staleReopen": "This file cannot be saved until it is opened again. Your text is still here: copy it, or reload the server version.",
     "staleGone": "This file is no longer on the server. Your text is still here: copy it.",
@@ -537,7 +540,7 @@
   },
   "empty": {
     "title": "No Claude Code sessions",
-    "description": "Create a governed session to run Claude Code from the console — no SSH. Olivares launches the process and polices every tool-call."
+    "description": "Start a session to run Claude Code from the console. Each of its tool calls is checked before it runs."
   },
   "forbidden": {
     "title": "No access",
@@ -621,7 +624,9 @@
       "homesOptionalManaged": "With an API key from Providers, leave both homes empty: this server makes the profile’s own folders.",
       "missingProvider": "Choose the API key this profile uses.",
       "missingHomesOrNone": "Name both folders, or leave both empty.",
-      "missingHomes": "Name both folders. They must already exist on this server."
+      "missingHomes": "Name both folders. They must already exist on this server.",
+      "homesMade": "This server makes the profile’s folders. Only an administrator of the organization can choose others.",
+      "missingSource": "Choose how the tool signs in."
     },
     "rename": {
       "title": "Rename profile",
@@ -1143,7 +1148,10 @@
     "open": "Open {{name}} full size",
     "fullSize": "The attached image at full size",
     "unavailable": "Image not available",
-    "movedOn": "you moved to another session before it was stored"
+    "movedOn": "you moved to another session before it was stored",
+    "addImagesOnly": "Attach an image (document conversion unavailable)",
+    "documentsUnavailable": "Document attachments (PDF, Office, CSV) are unavailable on this host. Images still attach; ask an administrator to install olivares-documents or use the container image or Olivares AI Server.",
+    "documentsUnavailableConfinement": "Document attachments (PDF, Office, CSV) are unavailable on this host because the kernel lacks Landlock confinement. Images still attach; ask an administrator to enable Landlock or use a supported Linux kernel."
   },
   "usage": {
     "fiveHour": "5-hour",

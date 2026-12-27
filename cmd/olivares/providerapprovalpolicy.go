@@ -31,6 +31,7 @@ type sessionProviderPolicy struct {
 	approvals     *governance.EngineApprovals
 	store         store.Store
 	redactSecrets func(model.TenantID, string, []byte) ([]byte, []sessions.SecretMaskSpan, bool)
+	suspended     sessions.TurnSuspended // the circuit breaker's question (nil suspends nobody)
 	evidenceScope *auth.SessionScope
 }
 
@@ -286,6 +287,11 @@ func (g sessionProviderPolicy) verdict(ctx context.Context, tenant model.TenantI
 	}
 	if !sessionRunAdmitted(ctx, g.authz, p, tenant, "sessions:run:write", run, scope.WorkspaceID).Allow {
 		return refuse("launcher's current authority does not permit this provider action")
+	}
+	if g.suspended != nil {
+		if reason := g.suspended(ctx, tenant, p.AgentIdentity, scope.SessionRef); reason != "" {
+			return refuse(reason)
+		}
 	}
 	mode, kind, resource, action := "unknown", "provider.tool", req.Kind, ""
 	switch req.Kind {

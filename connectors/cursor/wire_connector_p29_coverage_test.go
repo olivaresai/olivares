@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 )
@@ -131,7 +132,7 @@ func TestWireClientBasicAuthAndDecodingP29(t *testing.T) {
 func TestWireClientTransportAndEncodeErrorsP29(t *testing.T) {
 	// Default doer when nil.
 	cDefault := newClient("https://api.cursor.com", "k", nil)
-	if cDefault.doer != http.DefaultClient {
+	if cDefault.doer != keyguard.DefaultClient {
 		t.Fatal("newClient with nil doer did not default to http.DefaultClient")
 	}
 

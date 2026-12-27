@@ -71,7 +71,19 @@ func unsupportedSourceKindReason(kind string) string {
 	if businessKindUnavailable(kind) {
 		return errBusinessSourceKind(kind).Error()
 	}
+	if reason, identity := identitySourceKindReason(kind); identity {
+		return reason
+	}
 	return fmt.Sprintf("unknown or unsupported source kind %q", kind)
+}
+
+// identitySourceKindReason says where a kind that only the identity roster reads is written.
+// Ask it for a kind that no source or document builder took: vault and ldap are sources too.
+func identitySourceKindReason(kind string) (string, bool) {
+	if _, _, ok := buildRosterProvider(kind); !ok {
+		return "", false
+	}
+	return fmt.Sprintf("%q is an identity source: write it in the \"identity\" list of the file OLIVARES_SOURCES_CONFIG names", kind), true
 }
 
 // sourceKindEditionRefusal enforces the live edition gate on first-party connector

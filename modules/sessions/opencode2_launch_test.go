@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -35,11 +36,10 @@ func TestOpenCodeLaunchArgsFollowTheRelease(t *testing.T) {
 	}
 }
 
-// A session of OpenCode 2 is held to the same hosts as one of 1.x, and reaches its own
-// loopback directly: its private server takes a port it picks at start, which no pinned
-// port names, and 2.2.0 sends its own calls to that server through the proxy otherwise
-// ("OpenCode server is unavailable", measured behind a refusing proxy).
-func TestOpenCode2SessionsReachTheirOwnLoopback(t *testing.T) {
+// A session of OpenCode 2 is held to the same hosts as one of 1.x. Its private server, on a
+// loopback port it picks at start, is the session's own, which every session reaches without
+// the proxy (egress.TestProxyEnvironmentReplacesTheHostWayOut).
+func TestOpenCode2SessionsAreHeldToTheSameHosts(t *testing.T) {
 	m := New(WithConfinement([]string{"/srv/olivares"}, false), WithProviderDriver(NewOpenCodeDriver()))
 	home := &ProviderHomeSnapshot{Driver: providerDriverOpenCode, AuthSource: AuthSourceAccountHome, ConfigHome: "/homes/p/config", UserHome: "/homes/p/user"}
 	for _, tc := range []struct {
@@ -55,13 +55,12 @@ func TestOpenCode2SessionsReachTheirOwnLoopback(t *testing.T) {
 		if !slices.Equal(spec.Args, []string{"acp"}) {
 			t.Fatalf("%s: argv %q", tc.model, spec.Args)
 		}
-		got := spec.NetworkPolicy
-		if got == nil || !got.Loopback || len(got.LoopbackPorts) != 0 || !slices.Equal(got.Providers, tc.hosts) {
-			t.Fatalf("%s: policy %+v, want its hosts and its own loopback", tc.model, got)
+		if got := spec.NetworkPolicy; got == nil || !slices.Equal(got.Providers, tc.hosts) {
+			t.Fatalf("%s: policy %+v, want its hosts", tc.model, got)
 		}
 		p.resolvedVersion = "1.19.6"
-		if old := m.childSpec(p, childDecision{cred: tc.cred}).NetworkPolicy; old == nil || old.Loopback || !slices.Equal(old.LoopbackPorts, []int{openCodeACPPort}) {
-			t.Fatalf("%s on 1.19.6: policy %+v, want port 4096 alone", tc.model, old)
+		if old := m.childSpec(p, childDecision{cred: tc.cred}).NetworkPolicy; !reflect.DeepEqual(old, spec.NetworkPolicy) {
+			t.Fatalf("%s on 1.19.6: policy %+v, want OpenCode 2's %+v", tc.model, old, spec.NetworkPolicy)
 		}
 	}
 }

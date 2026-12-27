@@ -107,6 +107,7 @@
     "denied": "此浏览器已屏蔽通知。",
     "unavailable": "此处无法使用浏览器通知。",
     "needsYou": "此会话需要您处理。",
+    "asked": "有一个请求需要该组审批。",
     "finished": "本轮已完成。",
     "ended": "会话已结束。",
     "failed": "会话因错误而停止。",
@@ -272,7 +273,13 @@
       "off": "已停用",
       "needsRestart": "需要重启",
       "willTurnOn": "应用后开启",
-      "willTurnOff": "应用后停用"
+      "willTurnOff": "应用后停用",
+      "unavailable": "不可用"
+    },
+    "unavailableReasons": {
+      "converter_missing": "此主机未安装文档转换器。请安装 olivares-documents 软件包，或使用容器镜像或 Olivares AI Server。",
+      "confinement_unavailable": "文档转换需要 Linux Landlock 隔离机制，但此主机内核不支持。请启用 Landlock 或在受支持的 Linux 内核上运行。",
+      "unknown": "此模块无法在此主机上运行。请在服务器上运行 olivares doctor 查看详情。"
     },
     "names": {
       "accessmap": "访问图",
@@ -308,7 +315,9 @@
       "sessions": "会话",
       "siemforward": "SIEM 转发",
       "sourcescope": "来源范围",
-      "voice": "语音"
+      "voice": "语音",
+      "documents": "文档",
+      "ocr": "扫描文档 (OCR)"
     },
     "lines": {
       "accessmap": "谁和什么可以访问哪个资源。",
@@ -344,7 +353,9 @@
       "sessions": "智能体会话、运行与工作。",
       "siemforward": "将审计事件发送到你的 SIEM。",
       "sourcescope": "智能体可以读取哪些来源。",
-      "voice": "语音智能体与通话。"
+      "voice": "语音智能体与通话。",
+      "documents": "在本地将 PDF、Office、CSV 等文档转换为 Markdown。",
+      "ocr": "通过本地 OCR 模型识别扫描版 PDF 页面和图片。"
     },
     "noChanges": "没有可应用的更改。请先启用或停用一个模块。",
     "saving": "正在保存模块选择…",
@@ -535,6 +546,7 @@
     },
     "rollback": "要回退，请在之前的版本上恢复事先做的备份。在 Olivares AI 一体机上，这条命令会完成这一步，恢复上次更新前的数据和软件包：",
     "checkedAt": "检查于 {{time}}",
+    "foundAutomatically": "{{time}} 的自动检查发现了 {{version}}。使用“重新检查”查看更新内容并安装。",
     "precheck": {
       "title": "本次更新之前",
       "clear": "检查未发现安装前需要处理的问题。"

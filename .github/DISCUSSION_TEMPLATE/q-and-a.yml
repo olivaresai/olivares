@@ -4,39 +4,16 @@
 title: ""
 labels: ["question"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Ask anything about deploying, configuring or operating Olivares AI.
-        Check the [documentation](https://olivares.ai/docs) and existing
-        discussions first — your question may already have an answer.
-
   - type: textarea
     id: question
     attributes:
-      label: Question
-      description: What do you need help with?
-      placeholder: "Describe what you're trying to do, what you expected, and what happened instead."
+      label: What are you trying to do, and where does it stop?
+      description: Take passwords and keys out of anything you paste.
     validations:
       required: true
-
-  - type: textarea
+  - type: input
     id: environment
     attributes:
-      label: Environment
-      description: Version, deployment method, and OS (if relevant).
-      placeholder: |
-        - Olivares AI version: (output of `olivares version`)
-        - Deployment: Docker / Kubernetes / binary
-        - OS: (e.g. Ubuntu 24.04, Arch Linux)
-      render: text
-    validations:
-      required: false
-
-  - type: textarea
-    id: context
-    attributes:
-      label: Additional context
-      description: Logs, config snippets (redact secrets), screenshots.
-    validations:
-      required: false
+      label: Version and system
+      description: Optional. What `olivares version` prints, and how you installed it.
+      placeholder: "1.0.5, Ubuntu 26.04, apt repository"

@@ -96,8 +96,8 @@ function useRestartWait(onBack?: () => void) {
   return { phase, start }
 }
 
-/** A change the engine did not apply now (core/api errors.go, both 503): saved for the
- * next start because the engine could not restart, or not saved at all. Each is its own
+/** A change the engine failed to apply (core/api errors.go, both 503): saved for the next
+ * start because a module could not follow it now, or not saved at all. Each is its own
  * sentence. */
 type ChangeRefusal = 'savedForNextStart' | 'notSaved'
 
@@ -123,19 +123,43 @@ function RefusalNotice({ refusal }: { refusal: ChangeRefusal }) {
   )
 }
 
+/** What a change that was taken did: applied, applied by the restart under way, or saved for
+ * the next start because the engine takes it only then. */
+const doneMessage = (status: ModuleSelection) =>
+  status.restarting
+    ? 'modules.applied'
+    : status.restart_required
+      ? 'modules.savedForNextStart'
+      : 'modules.appliedNow'
+
+/** Beside what waits for the next start, once the toast that said it is gone. */
+function WaitingNotice() {
+  const { t } = useTranslation('settings')
+  return <Notice icon={<Info />}>{t('modules.savedForNextStart')}</Notice>
+}
+
 export type ModuleRowState =
-  'alwaysOn' | 'addOn' | 'keptOn' | 'on' | 'off' | 'needsRestart'
+  | 'alwaysOn'
+  | 'addOn'
+  | 'keptOn'
+  | 'unavailable'
+  | 'on'
+  | 'off'
+  | 'needsRestart'
 
 /** Whether an active add-on runs the module: then its switch is locked on. */
 function byAddOn(m: ModuleState): boolean {
   return (m.activated_by?.length ?? 0) > 0
 }
 
-/** What a row says. "Needs restart" when what was chosen is not what runs: the
- * selection is recorded but the engine has not restarted into it. */
+/** What a row says. "Unavailable" when the module is selected but cannot run on this
+ * host (for example, a missing packaged converter). "Needs restart" when what was chosen
+ * is not what runs: the selection is recorded but the engine has not restarted into it. */
 export function moduleRowState(m: ModuleState): ModuleRowState {
   if (m.always_on) return 'alwaysOn'
   if (byAddOn(m)) return 'addOn'
+  if (m.selected && (m.unavailable_code || m.unavailable_reason))
+    return 'unavailable'
   if (!m.selected && m.running && (m.required_by?.length ?? 0) > 0)
     return 'keptOn'
   if (m.selected !== m.running) return 'needsRestart'
@@ -159,6 +183,7 @@ const TONE: Record<RowState, StatusTone> = {
   alwaysOn: 'neutral',
   addOn: 'neutral',
   keptOn: 'neutral',
+  unavailable: 'bad',
   on: 'ok',
   off: 'neutral',
   needsRestart: 'warn',
@@ -178,6 +203,7 @@ export function ModulesSettings() {
   })
   const [draft, setDraft] = useState<Set<string> | null>(null)
   const [refusal, setRefusal] = useState<ChangeRefusal | null>(null)
+  const [waits, setWaits] = useState(false)
   const restart = useRestartWait(() => setDraft(null))
   const restarting = restart.phase === 'waiting'
   const applyReasonId = useId()
@@ -187,13 +213,13 @@ export function ModulesSettings() {
   const communityBuild = info.isSuccess
     ? isCommunityEdition(info.data.edition)
     : undefined
-  // The edition a module needs when this server does not hold it (the route gate's own
-  // placement, module-spec.gen.ts); undefined for a module this server may run.
+  // The edition a module needs when this server does not hold it (every placed module, with
+  // or without a title: the engine refuses each of them); undefined for one it may run.
   const opensAtEdition = useOpensAtEdition()
   const editionOf = (name: string) => {
-    const placed = PLACED_MODULES[name]
-    return placed && !opensAtEdition({ minEdition: placed.edition })
-      ? placed.edition
+    const edition = PLACED_MODULES[name]?.edition
+    return edition && !opensAtEdition({ minEdition: edition })
+      ? edition
       : undefined
   }
   const anyAbove =
@@ -264,14 +290,13 @@ export function ModulesSettings() {
           .filter((m) => !m.always_on && choice.has(m.name))
           .map((m) => m.name),
       ),
-    // Applied at once, no session stopped; a restart says so on its own.
-    successMessage: (status) =>
-      status.restarting ? t('modules.applied') : t('modules.appliedNow'),
+    successMessage: (status) => t(doneMessage(status)),
     stepUpAction: 'modules',
     onDone: (status) => {
       // Show what the engine answered; a read now could reach the stopping process.
       queryClient.setQueryData(modulesKey, { ...status, restarting: false })
       setDraft(null)
+      setWaits(status.restart_required === true)
       if (status.restarting) restart.start()
       else
         void queryClient.invalidateQueries({ queryKey: queryKeys.serverInfo })
@@ -334,6 +359,7 @@ export function ModulesSettings() {
             aria-describedby={applyReason ? applyReasonId : undefined}
             onClick={() => {
               setRefusal(null)
+              setWaits(false)
               apply.mutate()
             }}
           >
@@ -367,6 +393,7 @@ export function ModulesSettings() {
         />
       ) : null}
       {refusal ? <RefusalNotice refusal={refusal} /> : null}
+      {waits ? <WaitingNotice /> : null}
       {query.isLoading ? (
         <StateBlock state="loading" rows={6} />
       ) : readFailed ? (
@@ -450,6 +477,23 @@ export function ModulesSettings() {
                                 defaultValue: '',
                               })}
                             </span>
+                            {m.unavailable_code || m.unavailable_reason ? (
+                              <span
+                                className="text-caption text-danger"
+                                data-slot="module-unavailable"
+                              >
+                                {m.unavailable_code ===
+                                'confinement_unavailable'
+                                  ? t(
+                                      'modules.unavailableReasons.confinement_unavailable',
+                                    )
+                                  : m.unavailable_code === 'converter_missing'
+                                    ? t(
+                                        'modules.unavailableReasons.converter_missing',
+                                      )
+                                    : t('modules.unavailableReasons.unknown')}
+                              </span>
+                            ) : null}
                             {when ? (
                               // Said before Apply: whether this change reaches the
                               // running engine now or waits for its next start.
@@ -559,6 +603,7 @@ export function TurnOnModule({
   const queryClient = useQueryClient()
   const restart = useRestartWait()
   const [refusal, setRefusal] = useState<ChangeRefusal | null>(null)
+  const [waits, setWaits] = useState(false)
   const turnOn = usePrivilegedMutation<void, ModuleSelection>({
     mutationFn: async () => {
       const current = await modulesApi.get()
@@ -567,10 +612,10 @@ export function TurnOnModule({
         .map((m) => m.name)
       return modulesApi.select([...new Set([...selected, module])])
     },
-    successMessage: (status) =>
-      status.restarting ? t('modules.applied') : t('modules.appliedNow'),
+    successMessage: (status) => t(doneMessage(status)),
     stepUpAction: 'modules',
     onDone: (status) => {
+      setWaits(status.restart_required === true)
       if (status.restarting) restart.start()
       else
         void queryClient.invalidateQueries({ queryKey: queryKeys.serverInfo })
@@ -583,20 +628,16 @@ export function TurnOnModule({
   })
   const opens = useOpensAtEdition()
   const info = useServerInfo()
-  const placement = PLACED_MODULES[module]
+  const edition = PLACED_MODULES[module]?.edition
   if (info.isError)
     return (
       <QueryErrorState error={info.error} retry={() => void info.refetch()} />
     )
   if (!info.isSuccess) return null
-  if (placement && !opens({ minEdition: placement.edition }, false))
+  if (edition && !opens({ minEdition: edition }, false))
     return (
       <EditionRefusalNote
-        refusal={{
-          edition: placement.edition,
-          capability: module,
-          message: '',
-        }}
+        refusal={{ edition, capability: module, message: '' }}
       />
     )
   const name = t(`modules.names.${module}`, { defaultValue: readable(module) })
@@ -617,6 +658,7 @@ export function TurnOnModule({
       </p>
     )
   // Saved for the next start: nothing more to press here.
+  if (waits) return <WaitingNotice />
   if (refusal === 'savedForNextStart')
     return <RefusalNotice refusal={refusal} />
   return (

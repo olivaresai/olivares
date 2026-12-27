@@ -9,7 +9,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTenantStore } from '@/stores/tenant'
-import { renderIntel } from '@/test/intel'
+import { createTestQueryClient, renderIntel } from '@/test/intel'
+import { queryKeys } from '@/lib/api'
 
 const auth = vi.hoisted(() => ({
   activeTenant: 'tnt-demo' as string | null,
@@ -592,4 +593,32 @@ it('inserts a session or its linked PR as reviewable context using @', async () 
       'Could not read complete context',
     ),
   )
+})
+
+it('shows localized recovery guidance when document conversion is unavailable and still attaches images', async () => {
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(queryKeys.serverInfo, {
+    edition: 'community',
+    document_conversion_unavailable: true,
+    document_conversion_unavailable_code: 'converter_missing',
+  })
+  renderIntel(<WorkComposer attached={{ run: RUN, group: 'active' }} />, {
+    queryClient,
+  })
+  const notice = await screen.findByTestId('composer-documents-unavailable')
+  expect(notice).toHaveTextContent('olivares-documents')
+  expect(notice).toHaveTextContent('Images still attach')
+
+  const input = screen.getByTestId('attach-input')
+  const csv = new File(['item,amount\nalpha,42\n'], 'report.csv', {
+    type: 'text/csv',
+  })
+  fireEvent.change(input, { target: { files: [csv] } })
+  expect(api.uploadAttachment).not.toHaveBeenCalled()
+  expect(toasts.error).toHaveBeenCalledWith(
+    expect.stringContaining('olivares-documents'),
+  )
+
+  fireEvent.change(input, { target: { files: [pngFile('ok.png')] } })
+  await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledTimes(1))
 })

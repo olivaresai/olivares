@@ -74,7 +74,8 @@ func (s *Server) requestIDMW(next http.Handler) http.Handler {
 			id = uuid.NewString()
 		}
 		w.Header().Set("X-Request-ID", id)
-		next.ServeHTTP(w, r.WithContext(withRequestID(r.Context(), id)))
+		ctx := withRequestLog(withRequestID(r.Context(), id), s.log, r.URL.Path)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -163,7 +164,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			clientKind = model.SessionClientBrowser
 		}
 		r = r.WithContext(auth.WithSessionClientKind(r.Context(), clientKind))
-		token, cookieAuth, err := requestCredential(r)
+		token, cookieAuth, err := s.requestCredential(r)
 		if err != nil {
 			s.writeError(w, r, err)
 			return
@@ -219,7 +220,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		if cookieAuth {
 			w.Header().Set("Cache-Control", "no-store")
 			if !validBrowserCSRF(r, token) {
-				s.writeError(w, r, errForbidden)
+				s.writeError(w, r, s.originRefusal(r))
 				return
 			}
 			r = withBrowserCredential(r, token)
@@ -286,9 +287,9 @@ func passwordChangeAllows(r *http.Request) bool {
 
 // requestCredential is the shared bearer/cookie transport parser. A restore
 // receipt uses the identical origin rules as normal authentication.
-func requestCredential(r *http.Request) (string, bool, error) {
+func (s *Server) requestCredential(r *http.Request) (string, bool, error) {
 	if r.Header.Get("X-Olivares-Session") == "cookie" && !BrowserSameOrigin(r) {
-		return "", false, errForbidden
+		return "", false, s.originRefusal(r)
 	}
 	if h := r.Header.Get("Authorization"); h != "" {
 		token, ok := strings.CutPrefix(h, "Bearer ")
@@ -731,7 +732,7 @@ func writeEditionRouteRefusal(w http.ResponseWriter, err error) {
 		return
 	}
 	// The same body a module route gives its add-on refusal.
-	status, body, _ := StoreErrorBody(err)
+	status, body, _ := StoreErrorBodyForRequest(RequestContext(w), err)
 	WriteJSON(w, status, body)
 }
 
@@ -918,8 +919,9 @@ func (s *Server) authzTenantResourcePolicy(
 }
 
 // requireStepUp is the administrative step-up gate for privileged CONFIGURE
-// actions: SSO config, scoped-admin delegation, custom-role edits, user
-// onboarding, workspace create/archive. It is ORTHOGONAL to RBAC, so a handler
+// actions: SSO config, connectors, secrets, account lifecycle, workspace
+// create/archive. The changes of authority have their own gate, with an unsaved
+// default (requireAdminChangeStepUp). It is ORTHOGONAL to RBAC, so a handler
 // calls it as a SECOND, explicit gate AFTER the RBAC check (authn → RBAC →
 // step-up). What it demands is the deployment's admin_step_up policy
 // (auth.StepUpSatisfied): by default nothing beyond the sign-in; "totp" a TOTP
@@ -938,18 +940,27 @@ func (s *Server) requireStepUp(w http.ResponseWriter, r *http.Request, p auth.Pr
 
 // requireAdminChangeStepUp is requireStepUp for the administrative actions of
 // release gate J2 («Marta changes Ivan's role in the portal (step-up asked)»):
-// a role change, a member's removal, an invitation's creation, regeneration or
-// revocation. With a saved policy it asks exactly what requireStepUp asks. While
-// none is saved, it asks an administrator who holds a passkey usable at the
+// a role change, a person's own or through a group; a member's removal; an
+// invitation's creation, regeneration or revocation; and giving out an API token
+// that administers. With a saved policy it asks exactly what requireStepUp asks.
+// While none is saved, it asks an administrator who holds a passkey usable at the
 // address this request came to for a passkey step-up, and nothing more of anyone
 // else (auth.AdminChangeStepUp); every other gate keeps the deployment's answer.
+// The actions that API tokens may also do ask it of people only (KindUser): a token
+// keeps the role it was issued with, and the person who obtained one that
+// administers met this step-up then (requireTokenStepUp).
 func (s *Server) requireAdminChangeStepUp(w http.ResponseWriter, r *http.Request, p auth.Principal) bool {
-	ctx := s.authr.AdminChangeStepUpContext(r.Context(), p, s.requestRPID(r))
-	if !auth.StepUpSatisfied(ctx, p) {
-		s.writeError(w, r, auth.StepUpRefusal(ctx, p))
+	if err := s.adminChangeStepUp(r, p); err != nil {
+		s.writeError(w, r, err)
 		return false
 	}
 	return true
+}
+
+// adminChangeStepUp is requireAdminChangeStepUp's question without its answer: nil when p
+// meets the step-up, else the refusal, for a surface that answers in its own envelope.
+func (s *Server) adminChangeStepUp(r *http.Request, p auth.Principal) error {
+	return s.authr.AdminChangeRefusal(r.Context(), p, s.requestRPID(r))
 }
 
 // requestRPID is the relying-party id of the address this request came to, ""

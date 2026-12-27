@@ -5,6 +5,7 @@
 package governance
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,6 +59,23 @@ func (a *EngineApprovals) scope(tenant model.TenantID) (approvalTenantData, api.
 	return approvalTenantData{a.module.data, tenant}, api.ModuleContext{Tenant: tenant, Principal: p}, err
 }
 
+type requestPersonKey struct{}
+
+// WithRequestPerson names the person behind a request that no session makes: whose credential
+// a Claude Code hook sent, or whose account a gateway token is of. EngineApprovals.Request
+// records them in launched_by, as it does a session's launcher, so their approval policies
+// govern the request and a policy that wants another person refuses their approval. Pass only
+// a person the engine verified, never a name that the request states.
+func WithRequestPerson(ctx context.Context, person model.ID) context.Context {
+	return context.WithValue(ctx, requestPersonKey{}, person)
+}
+
+// RequestPerson returns the audit actor of the person WithRequestPerson named, or "".
+func RequestPerson(ctx context.Context) string {
+	person, _ := ctx.Value(requestPersonKey{}).(model.ID)
+	return sessionLauncher(auth.Principal{UserID: person})
+}
+
 func (a *EngineApprovals) Request(ctx context.Context, tenant model.TenantID, principal auth.Principal, in ApprovalRequest) (Approval, error) {
 	requester, authenticated := api.RequestPrincipal(ctx)
 	ctx = api.DetachRequestContext(ctx)
@@ -92,7 +110,7 @@ func (a *EngineApprovals) Request(ctx context.Context, tenant model.TenantID, pr
 		// context, and session proposals above remain attributed to the session.
 		actor, actorKind, requesterUser = requester.Actor(), requester.ActorKind(), requester.UserID.String()
 	}
-	capacity, err := a.module.sessionApprovalQuorum(ctx, tenant, maxApprovalCount)
+	bound, err := a.module.approvalBound(ctx, tenant, in.Action, cmp.Or(in.RequestedByUser.String(), requesterUser), "")
 	if err != nil {
 		return Approval{}, err
 	}
@@ -102,7 +120,7 @@ func (a *EngineApprovals) Request(ctx context.Context, tenant model.TenantID, pr
 	var out Approval
 	err = d.Mutate(ctx, func(sc store.Scope) error {
 		var err error
-		out, err = a.module.openApprovalRecord(ctx, sc, actor, actorKind, requesterUser, in, 0, a.module.clock.Now(), capacity)
+		out, err = a.module.openApprovalRecord(ctx, sc, actor, actorKind, requesterUser, in, 0, a.module.clock.Now(), bound)
 		return err
 	})
 	if err == nil {
@@ -197,7 +215,7 @@ func (a *EngineApprovals) Decisions(ctx context.Context, tenant model.TenantID, 
 	if err != nil {
 		return nil, err
 	}
-	return listApprovalDecisions(ctx, d, model.ID(ref))
+	return listApprovalDecisions(ctx, d, model.ID(ref), nil)
 }
 
 func (a *EngineApprovals) List(ctx context.Context, tenant model.TenantID, action, status, cursor string) ([]Approval, model.Page, error) {
@@ -219,7 +237,7 @@ func (a *EngineApprovals) List(ctx context.Context, tenant model.TenantID, actio
 		if err != nil {
 			return err
 		}
-		rows, p, err := listEffectiveApprovals(ctx, repo, q, status, now, a.module.approvalPolicyLookup(ctx, sc, pols))
+		rows, p, err := listEffectiveApprovals(ctx, repo, q, status, now, a.module.approvalPolicyLookup(ctx, sc, pols), nil)
 		if err != nil {
 			return err
 		}
@@ -340,6 +358,14 @@ func (a *EngineApprovals) Wait(ctx context.Context, tenant model.TenantID, ref s
 // identity service. An unwired in-process Decide refuses; REST retains its edge gate.
 func (m *Module) UseApprovalAuthority(authenticator *auth.Authenticator, authorizer *auth.Authorizer) {
 	m.approvalAuthenticator, m.approvalAuthorizer = authenticator, authorizer
+}
+
+// PermissionApprove is the right to decide an approval request.
+const PermissionApprove = permApprovalAdmin
+
+// approvers are the people who may decide an approval, over the bound authority.
+func (m *Module) approvers() auth.Approvers {
+	return auth.Approvers{Authenticator: m.approvalAuthenticator, Authorizer: m.approvalAuthorizer, Permission: PermissionApprove}
 }
 
 func (a *EngineApprovals) Decide(ctx context.Context, tenant model.TenantID, principal auth.Principal, ref string, in ApprovalDecisionRequest) (Approval, error) {
@@ -464,7 +490,28 @@ func (a *EngineApprovals) ReuseSessionAllowance(ctx context.Context, tenant mode
 	if err != nil {
 		return "", err
 	}
-	var ref string
+	// The folder of a decision is read between two transactions, never inside one: checked holds
+	// what each stored state came to, and a state not in it yet ends the transaction to be read.
+	checked := map[string]error{}
+	for {
+		ref, err := a.reuseSessionAllowance(ctx, data, in, consumer, checked)
+		var unread unreadFolderState
+		if !errors.As(err, &unread) {
+			return ref, err
+		}
+		state := string(unread)
+		checked[state] = a.module.workspaceDrift.VerifyBeforeReuse(ctx, tenant, in.WorkspaceDir, []byte(state))
+	}
+}
+
+// unreadFolderState is a recorded folder state that has to be compared before its decision is used.
+type unreadFolderState string
+
+func (unreadFolderState) Error() string { return "the session's folder has to be compared first" }
+
+// reuseSessionAllowance is one attempt of ReuseSessionAllowance. It fails with unreadFolderState,
+// nothing written, for a state that is not in checked.
+func (a *EngineApprovals) reuseSessionAllowance(ctx context.Context, data approvalData, in ApprovalRequest, consumer string, checked map[string]error) (ref string, err error) {
 	err = data.Mutate(ctx, func(sc store.Scope) error {
 		policies, err := a.module.approvalPolicies(ctx, sc, auth.PersonRefFromActor(in.LaunchedBy).User)
 		if err != nil {
@@ -486,13 +533,9 @@ func (a *EngineApprovals) ReuseSessionAllowance(ctx context.Context, tenant mode
 		if err != nil {
 			return err
 		}
+		var declined model.ID
 		for _, row := range rows {
 			if !row.Bool(colSessionScopeAllowed) || row.String(colSubjectKind) != in.SubjectKind {
-				continue
-			}
-			// A workspace-bound approval requires per-execution tree-drift verification
-			// and cannot be silently reused via a cached session allowance.
-			if row.String(colWorkspaceSnapshot) != "" {
 				continue
 			}
 			var review approvalReviewRecord
@@ -512,12 +555,27 @@ func (a *EngineApprovals) ReuseSessionAllowance(ctx context.Context, tenant mode
 			if approvalGrantStatus(row, a.module.clock.Now(), liveRiskTier(policies, row)) != statusApproved {
 				continue
 			}
+			meta := map[string]any{"scope": "session", "consumer_id": consumer, "subject_ref": in.SubjectRef}
+			if state := row.String(colWorkspaceSnapshot); state != "" {
+				if in.WorkspaceDir == "" || a.module.workspaceDrift == nil {
+					continue // the folder cannot be compared: a person is asked
+				}
+				verr, ok := checked[state]
+				if !ok {
+					return unreadFolderState(state)
+				}
+				if verr != nil {
+					declined = model.ID(row.String(model.ColID))
+					continue
+				}
+				meta["workspace_git"] = workspaceDriftOutcomeVerified
+			}
 			// Serialize this use with revocation under the repository's existing
 			// version check. A concurrent cancellation refuses this use.
 			if _, err := repo.Update(ctx, row); err != nil {
 				return err
 			}
-			ev, err := sc.Audit().Append(ctx, model.AuditDraft{Actor: "session:" + in.SessionRef, ActorKind: model.ActorAgent, Action: "governance.approval.session.use", TargetKind: approvalKind, TargetID: model.ID(row.String(model.ColID)), Meta: map[string]any{"scope": "session", "consumer_id": consumer, "subject_ref": in.SubjectRef}})
+			ev, err := sc.Audit().Append(ctx, model.AuditDraft{Actor: "session:" + in.SessionRef, ActorKind: model.ActorAgent, Action: "governance.approval.session.use", TargetKind: approvalKind, TargetID: model.ID(row.String(model.ColID)), Meta: meta})
 			if err != nil {
 				return err
 			}
@@ -526,6 +584,10 @@ func (a *EngineApprovals) ReuseSessionAllowance(ctx context.Context, tenant mode
 			}
 			ref = row.String(model.ColID)
 			return nil
+		}
+		if !declined.IsZero() { // what Git runs in the folder changed since: a person is asked again
+			_, err := sc.Audit().Append(ctx, model.AuditDraft{Actor: "session:" + in.SessionRef, ActorKind: model.ActorAgent, Action: "governance.approval.session.reuse_declined", TargetKind: approvalKind, TargetID: declined, Meta: map[string]any{"scope": "session", "consumer_id": consumer, "subject_ref": in.SubjectRef, "reason": "workspace_git_changed"}})
+			return err
 		}
 		return nil
 	})

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,7 +34,11 @@ func recordGitStarts(t *testing.T) func() []gitStart {
 	startGit = func(ctx context.Context, cmd *exec.Cmd) error {
 		domain, _ := ctx.Value(gitDomainKey{}).(string)
 		mu.Lock()
-		seen = append(seen, gitStart{domain: domain, dir: cmd.Dir, args: append([]string(nil), cmd.Args...)})
+		args := cmd.Args
+		if at := slices.Index(args, "--"); at >= 0 && len(args) > 1 && args[1] == confine.HelperArg {
+			args = args[at+1:] // the git the confinement helper starts
+		}
+		seen = append(seen, gitStart{domain: domain, dir: cmd.Dir, args: append([]string(nil), args...)})
 		mu.Unlock()
 		return was(ctx, cmd)
 	}

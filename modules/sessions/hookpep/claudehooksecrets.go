@@ -175,7 +175,7 @@ func (d *Decider) hookInputContainsSecret(ctx context.Context, in claude.HookDec
 func (d *Decider) hookEvidenceRedactor(ctx context.Context, in claude.HookDecisionInput, projectedRefs ...string) func(string) string {
 	proof, _ := ctx.Value(claudeHookProofKey{}).(*claudeHookProof)
 	if proof == nil || (proof.err == nil && proof.scope.SecretEnv == "") {
-		return redact.Clean
+		return func(text string) string { return redact.Clean(recordedHookText(in, text)) }
 	}
 	matched, err := d.hookInputContainsSecret(ctx, in)
 	var replace *strings.Replacer
@@ -193,9 +193,21 @@ func (d *Decider) hookEvidenceRedactor(ctx context.Context, in claude.HookDecisi
 	return func(text string) string {
 		if replace != nil {
 			text = replace.Replace(text)
+		} else {
+			text = recordedHookText(in, text)
 		}
 		return d.retainedHookText(ctx, text)
 	}
+}
+
+// recordedHookText is text as it is kept in the ledger and the logs: the call's own reference
+// to a shell command names its program alone, since the words a rule compares can hold a
+// piece of a value. The decision and its hashes keep those words.
+func recordedHookText(in claude.HookDecisionInput, text string) string {
+	if in.ResourceKind == ResourceKindShell && text == in.ResourceRef {
+		_, text, _ = in.ObservedResource()
+	}
+	return text
 }
 
 func (d *Decider) retainedHookInput(ctx context.Context, in claude.HookDecisionInput) claude.HookDecisionInput {

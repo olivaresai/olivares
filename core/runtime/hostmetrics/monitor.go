@@ -28,6 +28,7 @@ type Monitor struct {
 	sessionRoot string
 	log         *slog.Logger
 	now         func() time.Time
+	writes      func() bool // WriteWhen; nil is always
 
 	mu      sync.Mutex // prev, history, lines
 	prev    cpuTimes
@@ -52,6 +53,10 @@ func New(historyFile, sessionRoot string, log *slog.Logger) *Monitor {
 	m.history, m.lines = loadHistory(historyFile, m.now())
 	return m
 }
+
+// WriteWhen makes this server write the history file only while ok says so. Servers that share
+// a data directory share the file, and the one that leads keeps its own history there.
+func (m *Monitor) WriteWhen(ok func() bool) { m.writes = ok }
 
 // Run samples every SampleInterval until ctx ends. It returns at once where the
 // host cannot be read.
@@ -149,6 +154,10 @@ func round2(v float64) float64 { return math.Round(v*100) / 100 }
 // persist appends s, and compacts the file once it holds twice the history.
 func (m *Monitor) persist(s Sample) error {
 	if m.file == "" {
+		return nil
+	}
+	if m.writes != nil && !m.writes() {
+		m.lines = 2 * HistoryLen // another server writes the file: this one's first line replaces it
 		return nil
 	}
 	if m.lines+1 > 2*HistoryLen {

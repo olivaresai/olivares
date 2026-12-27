@@ -169,7 +169,7 @@ func drDrillCmd() *cobra.Command {
 				_ = eng.Close()
 				return err
 			}
-			rep, err := dr.RestoreVerify(ctx, eng.store, rm, eng.signer.PublicKey(), cpv)
+			rep, err := dr.RestoreVerify(ctx, eng.store, rm, eng.signer.PublicKey(), cpv, eng.signer.PriorKeys()...)
 			_ = eng.Close()
 			if err != nil {
 				return err

@@ -670,7 +670,7 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	if err := r.mountsHeld(); err != nil {
 		return err
 	}
-	if err := CloseExtraFDsOnExec(); err != nil {
+	if err := CloseExtraFDsOnExec(p.handed()...); err != nil {
 		return fmt.Errorf("mark extra descriptors close-on-exec: %w", err)
 	}
 	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, fd, 0, 0); errno != 0 {
@@ -678,7 +678,7 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	}
 	_ = unix.Close(int(fd))
 	if p.Offline {
-		if err := denyNetwork(); err != nil {
+		if err := denyNetwork(p.changesNothing()); err != nil {
 			return fmt.Errorf("offline confinement: %w", err)
 		}
 	} else if p.NoUnixSockets {
@@ -704,7 +704,7 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 			return fmt.Errorf("signal confined launch: %w", err)
 		}
 	}
-	if err := CloseExtraFDsOnExec(); err != nil {
+	if err := CloseExtraFDsOnExec(p.handed()...); err != nil {
 		return fmt.Errorf("mark extra descriptors close-on-exec before exec: %w", err)
 	}
 	err := ExecResolved(resolved)

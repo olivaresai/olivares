@@ -33,6 +33,8 @@ El motor aplica cuatro reglas deny-closed en cada operación sobre tokens:
 3. **Prevención de oráculos entre tenants**: Intentar rotar o revocar un token fuera de tu autoridad devuelve `404 Not Found` en lugar de `403 Forbidden`, impidiendo descubrir si un ID de token existe en otro tenant.
 4. **Identidad dedicada por carga de trabajo**: Emite un token por servicio o colector en lugar de compartir una misma credencial entre grupos de agentes; las credenciales compartidas degradan la atribución y amplían el impacto de una revocación.
 
+Cuando se aplica el [step-up administrativo](/es/how-to/configure-hardware-passkeys-and-step-up-assurance/), una persona con sesión iniciada lo completa antes de emitir o rotar un token que puede administrar (`admin`, `owner` o superadmin). A un token de API que emite o rota otro token dentro de su propio techo de rol no se le pide.
+
 ## Paso 1: Emitir un token de API de privilegio mínimo
 
 Elige el rol mínimo que requiera el servicio (`viewer` para informes de solo lectura, `editor` para actualizar configuraciones, `admin` para administración del tenant). Genera salida JSON en stdout para que la advertencia de un solo uso en stderr no contamine la captura automatizada del secreto:
@@ -127,6 +129,7 @@ Listar tokens (`GET /v1/tokens`) y consultar registros de auditoría (`GET /v1/a
 |---|---|---|
 | Secreto del token de API perdido | El motor solo guarda selector y hash; los secretos nunca se pueden recuperar | Emite un nuevo token (`olivares tokens issue`), despliégalo y revoca el ID del token perdido |
 | `403 Forbidden` en `tokens issue` | El llamante carece de `token:write`, el rol solicitado supera su techo de rol o está confinado a un workspace | Solicita la emisión desde un `admin`/`owner` del tenant sin confinamiento con rol igual o superior al objetivo |
+| `403 step_up_required` en `tokens issue` o `tokens rotate` | El token puede administrar y tu sesión no ha completado el step-up administrativo | Completa el step-up en la consola y crea allí el token, o solicita un rol inferior |
 | `404 Not Found` en `tokens rotate` o `tokens revoke` | El ID de token no existe o pertenece a un tenant fuera de la autoridad del llamante | Comprueba el ID de token y el contexto de tenant activo con `olivares tokens ls --include-revoked` |
 | `400 Bad Request` (`cannot rotate a revoked token`) | Intento de rotar un ID de token ya revocado | Emite en su lugar un nuevo token con `olivares tokens issue` |
 | Error de uso al combinar `--superadmin` con `--tenant` o `--role` | Los tokens superadmin son entre tenants y no están vinculados | Omite `--tenant` y `--role` con `--superadmin`, u omite `--superadmin` para un token vinculado a tenant |

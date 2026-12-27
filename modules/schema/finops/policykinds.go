@@ -16,6 +16,12 @@ const PolicyKindBudget = "budget"
 // PolicyKindSpendLimit is the core Policy.Kind a spend limit is stored under.
 const PolicyKindSpendLimit = "spend_limit"
 
+// PolicyKindSelfSpendLimit is the core Policy.Kind of the spend limit a person set for
+// themself. It is a kind, not a field of a spend limit, so an engine that does not know it
+// finds no limit there: it would read an unknown field as an administrator's limit, which
+// comes before the group's and the organization's.
+const PolicyKindSelfSpendLimit = "spend_limit_self"
+
 // StoredSpendLimitSpec is a stored spend limit's spec as its declaration reads it.
 type StoredSpendLimitSpec struct {
 	ScopeType      string `json:"scope_type"`
@@ -23,6 +29,9 @@ type StoredSpendLimitSpec struct {
 	AmountMicroUSD int64  `json:"amount_micro_usd"`
 	Unlimited      bool   `json:"unlimited"`
 	Period         string `json:"period"`
+	// SelfSet marks the limit a person set for themself. The kind says it
+	// (PolicyKindSelfSpendLimit), never the stored spec.
+	SelfSet bool `json:"-"`
 }
 
 // MapValue is the spec as the stored policy carries it.
@@ -71,9 +80,11 @@ func init() {
 		// is edited, as it is for a spend limit scoped to the account.
 		model.Leaf("exempt_actors[]", model.Ref(model.EncodeUserRef, model.ClassAuthority)),
 	))
-	model.MustRegisterPolicyKind(PolicyKindSpendLimit, model.Nested(StoredSpendLimitSpec{}, model.ClassAuthority,
-		model.Leaf("scope_type", model.None("a closed scope set: spendlimits.go:147-170")),
-		model.Leaf("scope_key", model.Ref(model.EncodeUserRef, "")),
-		model.Leaf("period", model.None("a closed period set: spendlimits.go:171")),
-	))
+	for _, kind := range []string{PolicyKindSpendLimit, PolicyKindSelfSpendLimit} {
+		model.MustRegisterPolicyKind(kind, model.Nested(StoredSpendLimitSpec{}, model.ClassAuthority,
+			model.Leaf("scope_type", model.None("a closed scope set: spendlimits.go:147-170")),
+			model.Leaf("scope_key", model.Ref(model.EncodeUserRef, "")),
+			model.Leaf("period", model.None("a closed period set: spendlimits.go:171")),
+		))
+	}
 }

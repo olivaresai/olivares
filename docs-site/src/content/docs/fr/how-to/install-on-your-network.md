@@ -53,8 +53,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 Exécutez la commande dans un shell POSIX (`bash`, `sh` ou `zsh` ; pas `fish`).
 
-Pour les autres systèmes, suivez la section Install du
-[README](https://github.com/olivaresai/olivares#install). Une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche démarre le service d’elle-même et affiche l’adresse à ouvrir, le SHA-256 de l’autorité de certification du serveur et la commande ci-dessous ; les autres paquets ne démarrent rien et affichent la commande de démarrage. Le service écoute sur toutes les interfaces : le port 8443 pour la console et l’API, et le port 8444 pour l’écouteur gRPC que les collecteurs utilisent. Les navigateurs n’ont besoin que du 8443.
+Pour les autres systèmes, voir [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md). Une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche démarre le service d’elle-même et affiche l’adresse à ouvrir, le SHA-256 de l’autorité de certification du serveur et la commande ci-dessous ; les autres paquets ne démarrent rien et affichent la commande de démarrage. Le service écoute sur toutes les interfaces : le port 8443 pour la console et l’API, et le port 8444 pour l’écouteur gRPC que les collecteurs utilisent. Les navigateurs n’ont besoin que du 8443.
 
 Sur un hôte avec le paquet, vérifiez que le service tourne (`systemctl status olivares` ; si le paquet ne l’a pas démarré, `sudo systemctl enable --now olivares`), puis créez le jeton d’installation à usage unique en root sur votre terminal (le journal, que d’autres comptes que root peuvent lire, ne l’affiche jamais) :
 
@@ -62,7 +61,7 @@ Sur un hôte avec le paquet, vérifiez que le service tourne (`systemctl status 
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-Avec le conteneur du README, lisez le même panneau avec
+Avec le conteneur du [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker), lisez le même panneau avec
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`.
 
 Le panneau affiche l’adresse de la console, le jeton de configuration à usage

@@ -27,18 +27,26 @@ import (
 // SessionSkillsSource is the composition root's tenant-pinned catalog door. It
 // resolves only a persisted admitted run, never caller-supplied target IDs.
 type SessionSkillsSource interface {
+	// ResolveSessionSkills answers ErrSkillsOff while the skills module does not run.
 	ResolveSessionSkills(context.Context, model.TenantID, string) (skillset.Selection, error)
 	ReadSessionSkillFiles(context.Context, model.TenantID, skillset.Selection) ([]skillset.DeliveryFile, error)
 }
 
+// ErrSkillsOff is what the composition root answers while the skills module does not run:
+// a session starts without assigned skills and a folder is not made a wiki. It is asked at
+// each use, because an administrator turns modules on and off while the engine runs.
+var ErrSkillsOff = errors.New("the skills module does not run")
+
 var pdeclSkillsSelection = func() *model.ColumnDecl {
 	none := model.None("immutable skill pin provenance, not a principal or launch grant: session_skills.go:70, session_skills.go:316")
+	// An assignment to a person names the account whose session received its skill.
+	target := model.KindRef("target_kind", "")
 	text := model.Scan(model.ClassThirdPartyText)
 	return model.Nested(skillset.Selection{}, model.ClassEvidence,
 		model.Leaf("digest", none), model.Leaf("members[].pack_id", none), model.Leaf("members[].pack_revision_id", none), model.Leaf("members[].manifest_digest", none),
 		model.Leaf("members[].kind", none), model.Leaf("members[].name", text), model.Leaf("members[].directory", text), model.Leaf("members[].skill_digest", none), model.Leaf("members[].content_digest", none),
-		model.Leaf("members[].origins[].target_kind", none), model.Leaf("members[].origins[].target_id", none), model.Leaf("members[].origins[].assignment_id", none),
-		model.Leaf("members[].overrides[].target_kind", none), model.Leaf("members[].overrides[].target_id", none), model.Leaf("members[].overrides[].pack_id", none), model.Leaf("members[].overrides[].pack_revision_id", none))
+		model.Leaf("members[].origins[].target_kind", none), model.Leaf("members[].origins[].target_id", target), model.Leaf("members[].origins[].assignment_id", none),
+		model.Leaf("members[].overrides[].target_kind", none), model.Leaf("members[].overrides[].target_id", target), model.Leaf("members[].overrides[].pack_id", none), model.Leaf("members[].overrides[].pack_revision_id", none))
 }()
 
 // UseSessionSkills wires native discovery without writing into account homes or
@@ -265,6 +273,9 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 		return nil
 	}
 	selection, err := m.rt.sessionSkills.ResolveSessionSkills(ctx, tenant, runRef)
+	if errors.Is(err, ErrSkillsOff) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

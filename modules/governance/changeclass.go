@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/redact"
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -271,50 +273,67 @@ func sensitiveGlobs(specs []approvalSpec) []string {
 	return out
 }
 
-// ChangeClassPolicyActive reports whether an enabled approval policy of the
-// tenant governs action by what its change touches: it matches a class, lists
-// sensitive paths or requires someone other than the launcher. Without one a
-// proposal is neither classified nor shown a class, and nothing about its
-// approval changes.
-func (a *EngineApprovals) ChangeClassPolicyActive(ctx context.Context, tenant model.TenantID, action string) (bool, error) {
-	requester, _ := api.RequestPrincipal(ctx)
-	d, _, err := a.scope(tenant)
-	if err != nil {
-		return false, err
-	}
-	active := false
-	err = d.View(ctx, func(sc store.Scope) error {
-		pols, err := a.module.approvalPolicies(ctx, sc, requester.UserID.String())
-		if err != nil {
-			return err
-		}
-		specs, err := changeClassPolicies(pols, action)
-		active = len(specs) > 0
-		return err
-	})
-	return active, err
+// Publication is a publication the approval policies are asked about before any request for it
+// is opened.
+type Publication struct {
+	Action, SubjectKind string
+	// SessionRef and LaunchedBy are the ones the approval request will carry: for a session's
+	// own request they name the person whose policies govern it.
+	SessionRef, LaunchedBy string
+	// Changes lists the paths the publication changes where it goes. It is asked at most once,
+	// and only when a policy that governs the publication decides by what it touches.
+	Changes func(context.Context) ([]string, error)
 }
 
-// ClassifyChange classifies the paths of a proposed change by the tenant's
-// sensitive globs.
-func (a *EngineApprovals) ClassifyChange(ctx context.Context, tenant model.TenantID, action string, paths []string) (ChangeClassification, error) {
-	requester, _ := api.RequestPrincipal(ctx)
+// PublicationReview is what the approval policies ask of a publication: Policy is the one that
+// governs it, "" for none, and Change is its class when a policy decides by what it touches,
+// else empty.
+type PublicationReview struct {
+	Policy string
+	Change ChangeClassification
+}
+
+// ReviewPublication decides which approval policy governs a publication, a person's and an
+// agent's alike. When a policy that governs it decides by what the change touches (it matches a
+// class, lists sensitive paths or requires someone other than the launcher), the changed paths
+// are read and classified first, so the policy of that class is the one that governs. Paths that
+// cannot be read are an error, the reader's own, and never a publication with no class: a weaker
+// policy, or none, could govern that one.
+func (a *EngineApprovals) ReviewPublication(ctx context.Context, tenant model.TenantID, p Publication) (PublicationReview, error) {
+	// The person openApprovalRecord selects the policies by. Outside a session LaunchedBy
+	// says whose change it is, not who asks.
+	person := auth.PersonRefFromActor(p.LaunchedBy).User
+	if p.SessionRef == "" {
+		requester, _ := api.RequestPrincipal(ctx)
+		person = requester.UserID.String()
+	}
 	d, _, err := a.scope(tenant)
 	if err != nil {
-		return ChangeClassification{}, err
+		return PublicationReview{}, err
 	}
-	var out ChangeClassification
-	err = d.View(ctx, func(sc store.Scope) error {
-		pols, err := a.module.approvalPolicies(ctx, sc, requester.UserID.String())
-		if err != nil {
-			return err
+	engine := api.DetachRequestContext(ctx)
+	var policies []model.Policy
+	if err := d.View(engine, func(sc store.Scope) (err error) {
+		policies, err = a.module.approvalPolicies(engine, sc, person)
+		return err
+	}); err != nil {
+		return PublicationReview{}, err
+	}
+	byChange, err := changeClassPolicies(policies, p.Action)
+	if err != nil {
+		return PublicationReview{}, err
+	}
+	var out PublicationReview
+	if slices.ContainsFunc(byChange, func(s approvalSpec) bool { return s.Match.SubjectKind == "" || s.Match.SubjectKind == p.SubjectKind }) {
+		if p.Changes == nil {
+			return PublicationReview{}, errors.New("an approval policy decides by the changed paths, and nothing reads them")
 		}
-		specs, err := changeClassPolicies(pols, action)
+		paths, err := p.Changes(ctx)
 		if err != nil {
-			return err
+			return PublicationReview{}, err
 		}
-		out = classifyChange(paths, sensitiveGlobs(specs))
-		return nil
-	})
-	return out, err
+		out.Change = classifyChange(paths, sensitiveGlobs(byChange))
+	}
+	out.Policy, _, _ = matchApprovalSpec(policies, p.Action, p.SubjectKind, out.Change.Class)
+	return out, nil
 }

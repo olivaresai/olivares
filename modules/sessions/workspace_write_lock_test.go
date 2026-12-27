@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,62 +23,56 @@ import (
 // path never makes a write of another path wait, and two writes of one path still take
 // turns, so the second is refused instead of overwriting the first.
 //
-// Nothing here waits for a duration. A slow write is parked inside its DLP pass, which runs
-// after the version check and before the audit seal: it holds the path lock and no store
-// transaction there, so a write that waits for it can only be waiting for that lock. The
-// tests read the waiting from a goroutine dump (parkedOnPathLock), not from a clock.
-
-// holdClassifier parks the DLP pass of any content that starts with "hold:" until release
-// is closed, and reports each one that arrives on entered.
-type holdClassifier struct {
-	entered chan string
-	release chan struct{}
-}
-
-func (c *holdClassifier) Classify(text string) ([]SensitivityHit, error) {
-	if strings.HasPrefix(text, "hold:") {
-		c.entered <- text
-		<-c.release
-	}
-	return nil, nil
-}
+// Nothing here waits for a duration. A slow write is parked at holdWindow's "destroy", where
+// it holds its path lock and its place in the disposition barrier, and no store transaction.
+// The tests read the waiting from a goroutine dump (parkedOnPathLock), not from a clock.
 
 type writeLockFixture struct {
 	rawPutFixture
-	hold    *holdClassifier
+	entered chan struct{} // one for each write that holds its path lock
 	acme    model.TenantID
 	wg      *sync.WaitGroup
 	release func()
 }
 
-// newWriteLockFixture registers one labeled folder in tenant acme, on a module whose DLP
-// classifier is a holdClassifier. Its cleanup releases every parked write and waits for
-// every write started with go, before the harness closes the store.
+// newWriteLockFixture registers one folder in tenant acme and parks the first write that
+// holds its path lock until release. Its cleanup releases it and waits for every write
+// started with go, before the harness closes the store.
 func newWriteLockFixture(t *testing.T) writeLockFixture {
 	t.Helper()
-	hold := &holdClassifier{entered: make(chan string, 8), release: make(chan struct{})}
-	h := newHarness(t, New(WithClassifier(hold)))
+	h := newHarness(t, New())
 	admin := h.adminLogin()
 	acme := h.createOrg(admin, "acme")
-	var once sync.Once
-	release := func() { once.Do(func() { close(hold.release) }) }
+	entered, released := make(chan struct{}, 8), make(chan struct{})
+	var first atomic.Bool
+	hook := func(op, point string) {
+		if op != "folder-write" || point != "destroy" {
+			return
+		}
+		entered <- struct{}{}
+		if first.CompareAndSwap(false, true) {
+			<-released
+		}
+	}
+	holdWindowTestHook.Store(&hook)
+	release := sync.OnceFunc(func() { close(released) })
 	wg := &sync.WaitGroup{}
 	t.Cleanup(func() {
 		release()
 		wg.Wait()
+		holdWindowTestHook.Store(nil)
 	})
 	return writeLockFixture{
-		rawPutFixture: registerLabeledFolder(t, h, admin, acme, "slow", t.TempDir()),
-		hold:          hold, acme: acme, wg: wg, release: release,
+		rawPutFixture: registerFolder(t, h, admin, acme, "slow", t.TempDir()),
+		entered:       entered, acme: acme, wg: wg, release: release,
 	}
 }
 
-// registerLabeledFolder registers the directory root as a folder of tenant with DLP in label
-// mode, so every write of it passes the classifier.
-func registerLabeledFolder(t *testing.T, h *harness, admin string, tenant model.TenantID, name, root string) rawPutFixture {
+// registerFolder registers the directory root as a folder of tenant.
+func registerFolder(t *testing.T, h *harness, admin string, tenant model.TenantID, name, root string) rawPutFixture {
 	t.Helper()
 	hdr := tenantHdr(tenant)
-	r := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root, "name": name, "dlp_mode": "label"}, hdr)
+	r := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root, "name": name}, hdr)
 	if r.code != http.StatusCreated {
 		t.Fatalf("register %s = %d %s", name, r.code, r.raw)
 	}
@@ -95,18 +90,15 @@ func (f writeLockFixture) goPut(folder rawPutFixture, path, body string, hdr map
 	return done
 }
 
-// parkSlowWrite starts a conditional replace of path whose DLP pass parks, and returns once
-// it is parked: past its version check, holding the path lock.
+// parkSlowWrite starts a conditional replace of path and returns once it is parked, holding
+// the path lock.
 func (f writeLockFixture) parkSlowWrite(t *testing.T, path, etag string) <-chan resp {
 	t.Helper()
-	done := f.goPut(f.rawPutFixture, path, "hold:A\n", map[string]string{"If-Match": etag})
+	done := f.goPut(f.rawPutFixture, path, "A\n", map[string]string{"If-Match": etag})
 	select {
-	case got := <-f.hold.entered:
-		if got != "hold:A\n" {
-			t.Fatalf("the DLP pass that parked holds %q, want the slow write", got)
-		}
+	case <-f.entered:
 	case r := <-done:
-		t.Fatalf("the slow write answered %d %s without reaching its DLP pass", r.code, r.raw)
+		t.Fatalf("the slow write answered %d %s before it held its path lock", r.code, r.raw)
 	}
 	return done
 }
@@ -170,7 +162,7 @@ func sameStripeName(t *testing.T, root, other string) string {
 	return ""
 }
 
-// A slow conditional write of one path, parked inside its DLP pass with its lock held, must
+// A slow conditional write of one path, parked with its lock held, must
 // not make a conditional write of any other path wait: not in another tenant's folder, not
 // in another folder of the same tenant, not in another file of the same folder. Each other
 // path is chosen on the slow path's stripe, the case a lock shared by path hash serializes.
@@ -189,8 +181,8 @@ func TestRawWriteOfOnePathDoesNotWaitForAnother(t *testing.T) {
 		name   string
 		folder rawPutFixture
 	}{
-		{"another tenant's folder", registerLabeledFolder(t, f.h, f.admin, beta, "beta-files", t.TempDir())},
-		{"another folder of the same tenant", registerLabeledFolder(t, f.h, f.admin, f.acme, "acme-other", t.TempDir())},
+		{"another tenant's folder", registerFolder(t, f.h, f.admin, beta, "beta-files", t.TempDir())},
+		{"another folder of the same tenant", registerFolder(t, f.h, f.admin, f.acme, "acme-other", t.TempDir())},
 		{"another file of the same folder", f.rawPutFixture},
 	}
 	for _, c := range cases {
@@ -218,7 +210,7 @@ func TestRawWriteOfOnePathDoesNotWaitForAnother(t *testing.T) {
 			}
 			select {
 			case r := <-slow:
-				t.Fatalf("the slow write answered %d %s while its DLP pass was parked", r.code, r.raw)
+				t.Fatalf("the slow write answered %d %s while it was parked", r.code, r.raw)
 			default:
 			}
 		})
@@ -227,8 +219,8 @@ func TestRawWriteOfOnePathDoesNotWaitForAnother(t *testing.T) {
 
 // Two conditional replaces of one file from the same read still take turns: the second
 // waits for the first's lock, and is then refused (412, with the first's version) instead
-// of overwriting it. Without the lock the second would pass its version check while the
-// first is parked, and reach its own DLP pass, which the test reports.
+// of overwriting it. Without the lock the second would reach its own version check while the
+// first is parked, which the test reports.
 //
 // The second write goes through the same folder, or through a folder of another tenant
 // registered on the same directory: one file, so one lock whatever tenant asks. A lock keyed
@@ -237,7 +229,7 @@ func TestRawWritesOfOnePathStillTakeTurns(t *testing.T) {
 	for name, second := range map[string]func(t *testing.T, f writeLockFixture) rawPutFixture{
 		"through the same folder": func(_ *testing.T, f writeLockFixture) rawPutFixture { return f.rawPutFixture },
 		"through another tenant's folder on the same directory": func(t *testing.T, f writeLockFixture) rawPutFixture {
-			return registerLabeledFolder(t, f.h, f.admin, f.h.createOrg(f.admin, "beta"), "beta-same-dir", f.root)
+			return registerFolder(t, f.h, f.admin, f.h.createOrg(f.admin, "beta"), "beta-same-dir", f.root)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -249,11 +241,11 @@ func TestRawWritesOfOnePathStillTakeTurns(t *testing.T) {
 				t.Fatal("the read returned no ETag")
 			}
 			first := f.parkSlowWrite(t, "shared.txt", etag)
-			late := f.goPut(other, "shared.txt", "hold:B\n", map[string]string{"If-Match": etag})
+			late := f.goPut(other, "shared.txt", "B\n", map[string]string{"If-Match": etag})
 			for !parkedOnPathLock() {
 				select {
-				case got := <-f.hold.entered:
-					t.Fatalf("the second write (%q) passed its version check while the first held the file", got)
+				case <-f.entered:
+					t.Fatal("the second write reached its version check while the first held the file")
 				case r := <-late:
 					t.Fatalf("the second write answered %d %s while the first held the file", r.code, r.raw)
 				default:
@@ -268,7 +260,7 @@ func TestRawWritesOfOnePathStillTakeTurns(t *testing.T) {
 			if lost.code != http.StatusPreconditionFailed || lost.header.Get("ETag") != won.header.Get("ETag") {
 				t.Fatalf("second write = %d %s ETag %q, want 412 with the first's version %q", lost.code, lost.raw, lost.header.Get("ETag"), won.header.Get("ETag"))
 			}
-			if got := f.onDisk(t, "shared.txt"); got != "hold:A\n" {
+			if got := f.onDisk(t, "shared.txt"); got != "A\n" {
 				t.Fatalf("shared.txt holds %q, want the first write", got)
 			}
 			// Every write answered: no lock is left behind.

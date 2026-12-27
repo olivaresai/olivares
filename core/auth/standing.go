@@ -86,8 +86,8 @@ type StandingConsumer interface {
 
 // Standing implements StandingReader. It reads, in one auth-partition view,
 // whether each account exists and is a member of tenant, its retirement record
-// there and its current authority version. The global erasure state stays empty until the erasure
-// operations are introduced.
+// there, its current authority version, and whether an erasure anonymized it. An
+// erasure runs in one transaction, so no account reads as erasing.
 func (a *Authenticator) Standing(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]Standing, error) {
 	out := make(map[model.ID]Standing, len(users))
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
@@ -100,7 +100,8 @@ func (a *Authenticator) Standing(ctx context.Context, tenant model.TenantID, use
 				continue
 			}
 			s := Standing{User: id}
-			if _, err := as.Users().Get(ctx, id); err != nil {
+			u, err := as.Users().Get(ctx, id)
+			if err != nil {
 				if !errors.Is(err, store.ErrNotFound) {
 					return err
 				}
@@ -108,6 +109,9 @@ func (a *Authenticator) Standing(ctx context.Context, tenant model.TenantID, use
 				continue
 			}
 			s.Exists = true
+			if AccountErased(u) {
+				s.ErasureState = "erased"
+			}
 			_, member, err := membershipOf(ctx, as, id, tenant)
 			if err != nil {
 				return err

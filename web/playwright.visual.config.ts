@@ -20,6 +20,12 @@ export default defineConfig({
   // same CI job clear before uploading failure artifacts.
   outputDir: 'test-results-visual',
   timeout: 90_000,
+  // One crash in the shell fails every spec for up to 90 s each. In CI, stop after ten failures, and
+  // before the time limit of the CI step: Playwright then prints the errors and
+  // stops its Vite server. A step killed from outside does neither, and the server left behind stops
+  // the next suite («Found another Vite dev process»).
+  maxFailures: process.env.CI ? 10 : 0,
+  globalTimeout: process.env.CI ? 50 * 60_000 : 0,
   // The visual suite runs against `vite dev` and asserts rendered layout and
   // geometry rather than latency; on a loaded runner, first-visit lazy chunk
   // compilation can exceed Playwright's 5 s default.

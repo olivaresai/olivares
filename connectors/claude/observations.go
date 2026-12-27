@@ -75,7 +75,7 @@ func edgeFromTool(sessionID, toolName string, input map[string]any, at time.Time
 	if sessionID == "" || toolName == "" {
 		return model.EdgeObservation{}, false
 	}
-	kind, ref, mode := resourceFromTool(toolName, input)
+	kind, ref, mode := observedResource(toolName, input)
 	return model.EdgeObservation{
 		OriginKind:   originSession,
 		OriginRef:    sessionID,
@@ -246,11 +246,11 @@ func findingFromToolDecision(ev claudeEvent) (model.FindingReport, bool) {
 	// since 2.1.157 the tool_decision event carries tool_parameters (under
 	// OTEL_LOG_TOOL_DETAILS=1) precisely so a consumer can SEE WHICH COMMAND was
 	// rejected. The same redaction pipeline as the access edges applies
-	// (resourceFromTool sanitizes paths/URLs and reduces a shell command to its
+	// (observedResource sanitizes paths/URLs and reduces a shell command to its
 	// program token), so the title carries a sanitized ref, never raw arguments —
 	// and the hash distinguishes distinct denials of the same tool. Without
 	// detail the finding is byte-identical to the pre-2.1.157 shape.
-	kind, ref, _ := resourceFromTool(ev.toolName, ev.toolInput)
+	kind, ref, _ := observedResource(ev.toolName, ev.toolInput)
 	detail := ev.sessionID + "|" + tool + "|" + ev.decisionSource
 	if kind != resTool && ref != "" {
 		title += " -> " + kind + ":" + ref

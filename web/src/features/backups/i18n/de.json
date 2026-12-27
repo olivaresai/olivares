@@ -54,7 +54,8 @@
     },
     "checked": "Geprüft {{time}}",
     "checkFailed": "Prüfung fehlgeschlagen",
-    "checking": "Wird geprüft…"
+    "checking": "Wird geprüft…",
+    "checkIncomplete": "Geprüft {{time}}, unvollständig"
   },
   "schedule": {
     "updated": "Backup-Zeitplan aktualisiert",
@@ -133,6 +134,8 @@
     },
     "progressAria": "{{phase}} {{progress}} %",
     "complete": "{{progress}} % abgeschlossen",
+    "unknownContent": "Die Sicherung ist geschrieben, enthält aber diesen Inhalt des Datenverzeichnisses nicht, den keine Version des Servers deklariert. Eine Wiederherstellung aus dieser Sicherung bringt ihn nicht zurück:",
+    "unknownContentRemedy": "Wenn er Ihnen gehört, verschieben Sie ihn aus dem Datenverzeichnis, oder setzen Sie `{{variable}}={{value}}` in der Umgebungsdatei des Servers (`{{file}}`) und starten Sie den Server neu: Die nächste Sicherung vermerkt ihn als ausgelassen. Wenn der Server ihn geschrieben hat, bewahren Sie eine Kopie davon mit dieser Sicherung auf und melden Sie es.",
     "phases": {
       "preparing": "Vorbereitung läuft",
       "snapshot": "Schnappschuss wird erstellt",

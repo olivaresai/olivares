@@ -6,7 +6,7 @@
 # The installed-confinement gate: ordinary use of the installed product logs no denial.
 #
 # It boots a clean, digest-pinned cloud image under KVM (AlmaLinux 10, Rocky Linux 10, Fedora 44 or openSUSE Leap 16.0
-# with SELinux Enforcing, Debian 13 or Ubuntu 24.04 with AppArmor), installs the packages of --packages DIR as the install
+# with SELinux Enforcing, Debian 12, Debian 13 or Ubuntu 24.04 with AppArmor), installs the packages of --packages DIR as the install
 # guide says (the rpm with its policy package, by dnf or by zypper, or the deb; with --route repository, the guide's
 # repository route instead: `dnf install olivares` from a repository holding them), checks on rpm that the release's
 # policy package is installed and that SELinux holds the module it ships, and walks the journeys of scripts/confinement-gate/walk.py (or --walk FILE, a paid edition's walk that
@@ -27,7 +27,7 @@
 # then installs the product package again without the policy package and checks the labels again (rpm).
 # The census window then starts at the upgrade.
 #
-# usage: confinement-gate.sh --system almalinux-10|rocky-10|fedora-44|opensuse-leap-16|debian-13|ubuntu-24.04
+# usage: confinement-gate.sh --system almalinux-10|rocky-10|fedora-44|opensuse-leap-16|debian-12|debian-13|ubuntu-24.04
 #                            --packages DIR [--from DIR] [--walk FILE] [--route files|repository]
 #                            [--steps 'STEP ...'] [--from-steps 'STEP ...'] [--upgrade-names 'NAME ...'|all]
 #                            [--rollback] [--no-userns] [--with FILE]... [--evidence DIR]
@@ -179,12 +179,14 @@ if [[ ${1:-} == guest ]]; then
       result "FAIL SELinux does not hold the module the release's policy package ships (sha256:$shipped)"
     say "loaded: the module olivares at priority 200 is the one the release ships (sha256:$shipped)"
   }
-  # rpm: every file of the data directory and of the registered folders has the label the installed policy gives it.
+  # rpm: every file of the data directory, the registered folders, and the packaged document converter has the label
+  # the installed policy gives it.
   labels_check() {
-    local changed
-    changed=$(restorecon -nRv /var/lib/olivares /srv/w-plain /srv/w-git /srv/w-skills 2>&1 | head -50 || true)
+    local changed dirs=(/var/lib/olivares /srv/w-plain /srv/w-git /srv/w-skills)
+    [[ -d /usr/lib/olivares/markitdown ]] && dirs+=(/usr/lib/olivares/markitdown)
+    changed=$(restorecon -nRv "${dirs[@]}" 2>&1 | head -50 || true)
     [[ -z $changed ]] || { printf '%s\n' "$changed"; result "FAIL labels left wrong $1 (restorecon -n would change them)"; }
-    say "labels $1: restorecon -n finds nothing to change under the data directory and the registered folders"
+    say "labels $1: restorecon -n finds nothing to change under the data directory, registered folders, and converter"
   }
   # rpm: erasing the packages after the walk labeled its folders as INSTALL.md says leaves SELinux no module of
   # olivares and no file-context record of its types (a record names the module, and semodule refused to remove it:
@@ -192,9 +194,13 @@ if [[ ${1:-} == guest ]]; then
   # again over the data the erase keeps.
   erase_check() {
     [[ $family == rpm ]] || return 0
-    local out left
-    say "erasing olivares and olivares-selinux, with the walk's folders labeled as INSTALL.md says"
-    out=$(remove olivares olivares-selinux 2>&1) || { printf '%s\n' "$out"; result "FAIL the erase failed"; }
+    local out left pkgs=(olivares olivares-selinux)
+    rpm -q olivares-documents >/dev/null 2>&1 && pkgs+=(olivares-documents)
+    say "erasing ${pkgs[*]}, with the walk's folders labeled as INSTALL.md says"
+    out=$(remove "${pkgs[@]}" 2>&1) || { printf '%s\n' "$out"; result "FAIL the erase failed"; }
+    if [[ " ${pkgs[*]} " == *" olivares-documents "* && -e /usr/lib/olivares/markitdown ]]; then
+      result "FAIL /usr/lib/olivares/markitdown was left behind after erasing olivares-documents"
+    fi
     printf '%s\n' "$out" | grep -E 'olivares-selinux:|varrun' | sed 's/^/  erase: /' || true
     ! printf '%s\n' "$out" | grep -q 'varrun-convert' || result "FAIL the erase printed an error about varrun-convert.sh"
     ! semodule -s targeted -l | awk '$1 == "olivares" { f = 1 } END { exit !f }' ||
@@ -314,6 +320,7 @@ while (($#)); do
 done
 declare -A IMG=(
   [almalinux-10]="0c3261d2b2d6ac47b4786bb4f0e96706b885caad760e653aac11276de283f3e3 https://vault.almalinux.org/10.2/cloud/x86_64/images/AlmaLinux-10-GenericCloud-10.2-20261109.0.x86_64.qcow2"
+  [debian-12]="bb108e06add4bcab69b0a4d2129d5cdb9024c51a996d9b8c0ff83993e07db3cb https://cloud.debian.org/images/cloud/bookworm/20261217-2695/debian-12-genericcloud-amd64-20261217-2695.qcow2"
   [debian-13]="e2d95cfb631bf38e30017c32653c2536b8d95447d4083040faffd147942ab9e9 https://cloud.debian.org/images/cloud/trixie/20261111-2659/debian-13-genericcloud-amd64-20261111-2659.qcow2"
   [ubuntu-24.04]="04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94 https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img"
   [rocky-10]="68eae06d402c8b19e7dca06e85bdc43a3476089afa3ee20d93d0d43cf9871e9e https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-GenericCloud-Base-10.3-20261112.0.x86_64.qcow2"
@@ -437,11 +444,14 @@ qemu_rc=0
    ((hwm > peak)) && { peak=$hwm; echo "$peak" > "$work/peak-mib"; }
  done) &
 pids+=($!)
+# Debian 12 ships cloud-init 22.4, which only fetches an HTTP seed with ds=nocloud-net.
+seed_ds=nocloud
+[[ $system == debian-12 ]] && seed_ds=nocloud-net
 "${run[@]}" timeout -k 30s "${OLV_GATE_MINUTES:-60}m" qemu-system-x86_64 -machine q35,accel=kvm -cpu host \
   -m "$mem" -smp "${OLV_GATE_CPUS:-2}" -display none -monitor none -no-reboot \
   -serial "file:$work/console.log" -serial "file:$work/result.log" \
   -drive "if=virtio,format=qcow2,file=$work/guest.qcow2" \
-  -smbios "type=1,serial=ds=nocloud;s=$kit_url/seed/" \
+  -smbios "type=1,serial=ds=$seed_ds;s=$kit_url/seed/" \
   -nic user,model=virtio-net-pci || qemu_rc=$?
 tr -d '\000\r' < "$work/result.log" | sed 's/^/[guest] /' >&2
 line=$(tr -d '\000\r' < "$work/result.log" | grep -a '^[0-9:]* GUEST-RESULT ' | tail -n 1 || true)

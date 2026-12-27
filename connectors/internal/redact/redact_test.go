@@ -6,7 +6,12 @@ package redact
 import (
 	"strings"
 	"testing"
+	"time"
 )
+
+// openAIHalf is each side of the random part of a current OpenAI key: 58 characters, with
+// hyphens and underscores.
+var openAIHalf = strings.Repeat("aB3_dE6-gH", 5) + "jK9_mN2-"
 
 // secretCorpus pairs a raw value containing a secret with the substring that
 // must NOT survive a scrub. The fingerprint is a slice of the secret long enough
@@ -28,6 +33,9 @@ var secretCorpus = []struct {
 	{"google", "AIza" + "SyA1234567890abcdefghijklmnopqrstuv", "AIza" + "SyA1234567890abcdefghijklmnopqrstuv", true},
 	{"anthropic", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz", true},
 	{"openai", "sk-abcdefghijklmnopqrstuvwxyz0123", "sk-abcdefghijklmnopqrstuvwxyz0123", true},
+	{"openai-project", "use sk-proj-" + openAIHalf + "T3BlbkFJ" + openAIHalf + " here", openAIHalf, true},
+	{"openai-service-account", "use sk-svcacct-" + openAIHalf + "T3BlbkFJ" + openAIHalf + " here", openAIHalf, true},
+	{"openai-admin", "use sk-admin-" + openAIHalf + "T3BlbkFJ" + openAIHalf + " here", openAIHalf, true},
 	{"jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", true},
 	{"private-key", "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbn...", "BEGIN OPENSSH PRIVATE KEY", true},
 	{"bearer", "Authorization: Bearer abcDEF123456_secret.token", "abcDEF123456_secret.token", true},
@@ -50,6 +58,22 @@ func TestScrubRemovesSecrets(t *testing.T) {
 				t.Errorf("Scrub(%q) produced no redaction marker: %q", tc.raw, got)
 			}
 		})
+	}
+}
+
+// One text can hold many keys in a row. A form of the pattern that ended before the characters of a key
+// end would have the rest of the text read again for each of them, which takes minutes here.
+func TestScrubReadsALongTextOnce(t *testing.T) {
+	text := strings.Repeat("sk-"+strings.Repeat("a1", 10)+"-", 1<<15)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Scrub(text)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Minute):
+		t.Fatalf("still reading %d KiB after a minute", len(text)>>10)
 	}
 }
 

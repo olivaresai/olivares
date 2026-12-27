@@ -36,6 +36,13 @@ func (s *Server) scimAuthz(r *http.Request, perm auth.Permission) (auth.Principa
 		e := scim.NewError(http.StatusForbidden, "", "the SCIM token lacks the required permission")
 		return auth.Principal{}, "", &e
 	}
+	// SCIM reads answer the directory of the whole organization and have no department's part,
+	// so a person placed in a department reads none of it: their people are in GET /v1/members.
+	// An identity provider's token is placed in no department. The writes keep their own refusals.
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined && perm == "user:read" {
+		e := scim.NewError(http.StatusForbidden, "", "workspace_confined: a person placed in a department cannot read the organization's directory")
+		return auth.Principal{}, "", &e
+	}
 	return p, tenant, nil
 }
 

@@ -204,7 +204,7 @@ func pluginPolicy(program string, readable []string, scratch string) (confine.Po
 	if err != nil {
 		return confine.Policy{}, err
 	}
-	p := confine.Policy{ReadWrite: []string{scratch}, ReadOnly: append([]string{}, readable...),
+	p := confine.Policy{WithoutRestReadOnly: true, ReadWrite: []string{scratch}, ReadOnly: append([]string{}, readable...),
 		Devices: []confine.Device{{Path: "/dev/null", Write: true}, {Path: "/dev/urandom"}}}
 	// A program started through its /proc link (the engine's own image, confine.SelfImage) is
 	// granted the directory of the file that link leads to, never the process's /proc entry.

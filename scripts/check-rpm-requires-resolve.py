@@ -197,20 +197,56 @@ def build(dist: Path, version: str, mutate: dict[str, str], policy_from: Path | 
                           cwd=ROOT, text=True, capture_output=True)
     if made.returncode != 0 or not target.is_file():
         raise CouldNotLook(f'nFPM did not build the stand-in rpm (exit {made.returncode}): {made.stderr.strip()[-600:]}')
+    docs_placeholder = inputs / 'docs-stand-in'
+    docs_placeholder.write_text('stand-in olivares-documents rpm\n')
+    core, _, rc = version.partition('-rc.')
+    docs_config = {
+        'name': 'olivares-documents',
+        'arch': 'amd64',
+        'platform': 'linux',
+        'version': core if rc else version,
+        'version_schema': 'none',
+        'maintainer': 'Olivares AI <enterprise@olivares.ai>',
+        'description': 'Stand-in olivares-documents rpm for dependency resolution check.',
+        'vendor': 'Olivares AI',
+        'homepage': 'https://olivares.ai',
+        'license': 'AGPL-3.0-only',
+        'contents': [{'src': str(docs_placeholder), 'dst': '/usr/share/doc/olivares-documents/stand-in'}],
+        'overrides': {
+            'rpm': {
+                'depends': ['/bin/sh', '(libstdc++ or libstdc++6)'],
+                'scripts': {'postinstall': 'packaging/documents/postinstall.sh'},
+            }
+        },
+    }
+    if rc:
+        docs_config['prerelease'] = f'rc.{rc}'
+    docs_cfg_file = inputs / 'olivares-documents.json'
+    docs_cfg_file.write_text(json.dumps(docs_config, indent=1) + '\n')
+    docs_target = dist / f'olivares-documents_{version}_linux_amd64.rpm'
+    docs_made = subprocess.run([nfpm.stdout.strip(), 'package', '--config', str(docs_cfg_file), '--packager', 'rpm', '--target', str(docs_target)],
+                               cwd=ROOT, text=True, capture_output=True)
+    if docs_made.returncode != 0 or not docs_target.is_file():
+        raise CouldNotLook(f'nFPM did not build the stand-in olivares-documents rpm (exit {docs_made.returncode}): {docs_made.stderr.strip()[-600:]}')
 
 
-def the_two(assets: Path) -> tuple[str, str]:
-    """The policy package and the product rpm: Community's olivares, or a paid edition's package built from the same
-    recipe (olivares-engineer, olivares-business)."""
+def the_two(assets: Path) -> tuple[str, ...]:
+    """The policy package, the product rpm (Community's olivares, or a paid edition's package built from the same
+    recipe), and olivares-documents when present beside them."""
     found = []
     for pattern in ('olivares-selinux_*_linux_noarch.rpm', 'olivares*_*_linux_amd64.rpm'):
         files = sorted(p.name for p in assets.glob(pattern) if p.is_file()
-                       and (pattern.startswith('olivares-selinux') or not p.name.startswith('olivares-selinux_'))
+                       and (pattern.startswith('olivares-selinux') or (not p.name.startswith('olivares-selinux_') and not p.name.startswith('olivares-documents_')))
                        and re.fullmatch(r'olivares(-selinux|-engineer|-business)?_[^_]+_linux_(amd64|noarch)\.rpm', p.name))
         if len(files) != 1:
             raise CouldNotLook(f'{assets} must hold exactly one {pattern}, not {files}')
         found.append(files[0])
-    return found[0], found[1]
+    docs = sorted(p.name for p in assets.glob('olivares-documents_*_linux_amd64.rpm') if p.is_file())
+    if len(docs) > 1:
+        raise CouldNotLook(f'{assets} holds multiple olivares-documents rpms: {docs}')
+    if docs:
+        found.append(docs[0])
+    return tuple(found)
 
 
 def command_for(system: dict, files: tuple[str, str]) -> str:

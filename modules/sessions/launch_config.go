@@ -26,6 +26,9 @@ import (
 //     rings), which picks the program a launch or a person's terminal runs.
 //
 // The session's own rows (its identity, claim and run) are still written through the
-// request's Scope, in the person's department, and the person's direct reads of profiles,
-// keys and templates stay refused to a confined Scope.
+// request's Scope, in the person's department. A person's direct read of a profile they may use
+// follows the same assignment (readableProfile, handleListProfiles); their direct reads of the
+// organization's keys and templates, and every write of its profiles, stay refused to a
+// confined Scope. What is a person's own (an account, a key) they make and keep: its reservation
+// and its sign-out use this authority too, once the route has established the owner.
 func launchConfig(ctx context.Context) context.Context { return api.DetachRequestContext(ctx) }

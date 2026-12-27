@@ -5,6 +5,7 @@
 package dr
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -106,11 +108,9 @@ func VerifyBundleIntegrity(work string, m *Manifest, _ KDFParams, cipher *KeyCip
 	if m.Authentication.Algorithm != manifestAuthAlgorithm {
 		return fmt.Errorf("dr: unsupported manifest authentication %q", m.Authentication.Algorithm)
 	}
-	want, err := manifestMAC(m, cipher.kek)
-	if err != nil {
+	if is, err := manifestAuthentic(m, cipher.kek); err != nil {
 		return err
-	}
-	if subtle.ConstantTimeCompare([]byte(want), []byte(m.Authentication.Value)) != 1 {
+	} else if !is {
 		return fmt.Errorf("DR manifest authentication mismatch (wrong KEK or altered manifest)")
 	}
 	if m.Store.Compression != "" && (m.Store.Compression != "gzip" || !m.Store.sealed() || m.Store.Method == MethodPITR || m.Store.SizeBytes < 0) {
@@ -295,14 +295,64 @@ func digestBytes(name string, body []byte) FileDigest {
 }
 
 func manifestMAC(m *Manifest, key []byte) (string, error) {
-	copyManifest := *m
-	copyManifest.Authentication.Value = ""
-	body, err := json.Marshal(copyManifest)
+	body, err := manifestBody(m)
 	if err != nil {
 		return "", err
 	}
+	return bodyMAC(body, key), nil
+}
+
+// manifestBody is what the authentication of m covers.
+func manifestBody(m *Manifest) ([]byte, error) {
+	copyManifest := *m
+	copyManifest.Authentication.Value = ""
+	return json.Marshal(copyManifest)
+}
+
+func bodyMAC(body, key []byte) string {
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte("olivares.dr.manifest.auth.v1\x00"))
 	_, _ = mac.Write(body)
-	return hex.EncodeToString(mac.Sum(nil)), nil
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// escapedName is how Go wrote, in JSON, a byte that is not UTF-8 until Go 1.27, which writes the
+// character U+FFFD itself. Read back, both are that character.
+var escapedName = []byte(`\ufffd`)
+
+// manifestAuthentic reports whether m is the manifest its producer authenticated. A server built with
+// Go 1.26 authenticated a file name that is not UTF-8 in its escaped form, which is lost once the
+// manifest is read: its own verify refused the bundle as altered. So such a manifest is authenticated
+// as its bundle holds it (Manifest.written), when that is what m was read from.
+func manifestAuthentic(m *Manifest, key []byte) (bool, error) {
+	body, err := manifestBody(m)
+	if err != nil {
+		return false, err
+	}
+	authentic := func(body []byte) bool {
+		return subtle.ConstantTimeCompare([]byte(bodyMAC(body, key)), []byte(m.Authentication.Value)) == 1
+	}
+	if authentic(body) {
+		return true, nil
+	}
+	if m.written == nil {
+		return false, nil
+	}
+	var read Manifest
+	if err := json.Unmarshal(m.written, &read); err != nil {
+		return false, err
+	}
+	if same, err := manifestBody(&read); err != nil || !bytes.Equal(same, body) {
+		return false, err
+	}
+	var written bytes.Buffer
+	if err := json.Compact(&written, m.written); err != nil {
+		return false, err
+	}
+	value := []byte(`"value":"` + m.Authentication.Value + `"`)
+	at := bytes.LastIndex(written.Bytes(), value) // the authentication is the last field
+	if at < 0 {
+		return false, nil
+	}
+	return authentic(slices.Concat(written.Bytes()[:at], []byte(`"value":""`), written.Bytes()[at+len(value):])), nil
 }

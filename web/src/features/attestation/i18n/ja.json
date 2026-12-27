@@ -12,6 +12,7 @@
     "figures": {
       "components": "コンポーネント",
       "componentsCaption": "エンジン、そのコネクタ、セッションツール、この組織の MCP サーバー",
+      "componentsCaptionDepartment": "エンジン、そのコネクタ、セッションツール",
       "signature": "署名の検証済み",
       "sbom": "SBOM あり",
       "vulnerabilities": "脆弱性",
@@ -128,7 +129,7 @@
     "provenance": "来歴",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "修正 SLA",
+    "remediation": "修正目標",
     "airgap": "エアギャップ"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "CVE 修正 SLA",
-    "description": "出荷済みアーティファクトで到達可能な脆弱性について、上流で修正が利用可能になった時点からの修正目標です。これらは最初のタグ付きリリースで発効します。",
+    "title": "CVE 修正目標",
+    "description": "出荷済みアーティファクトで到達可能な脆弱性について、上流で修正が利用可能になった時点からの修正目標です。最初の署名付きリリースから適用しています。これらは当プロジェクトの開発上の目標であり、SLA ではありません。",
     "cadenceTitle": "パッチ速度のケイデンス",
     "schedule": "スケジュール",
     "columns": {

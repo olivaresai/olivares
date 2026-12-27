@@ -25,8 +25,8 @@ Erststart-Ablauf, den sie steuern, ist derselbe, der im
 das Binary verifiziert wird.
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.5">
-Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.5` vor dem Produktiveinsatz.
+<Aside type="note" title="Olivares AI 1.0.6">
+Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.6` vor dem Produktiveinsatz.
 </Aside>
 {/* /release */}
 
@@ -44,7 +44,7 @@ Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
 
-   Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`, denselben, den die Pakete ausgeben. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
+   Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
 
    Was Sie erhalten, by design:
 
@@ -98,6 +98,9 @@ akzeptiert es sofort, und das vorherige Token funktioniert nicht mehr:
 docker compose -f deploy/compose/docker-compose.yml exec olivares \
   olivares first-boot --new-token
 ```
+
+Sie können das [Setup-Token auch selbst wählen](/de/how-to/docker-deployment/#das-setup-token-wählen),
+und zwar vor dem ersten Start.
 </Aside>
 
 <Aside type="tip" title="Die vier Befehle, und warum jeder das `-f` braucht">
@@ -120,6 +123,10 @@ Server bereits — der Container-Befehl ist `serve` — und `quickstart` würde 
 Engine im Container starten.
 </Aside>
 
+
+Terminiert ein Reverse-Proxy in einem Container TLS, wie auf einer Hosting-Plattform? Dann verwenden
+Sie `docker-compose.proxy.yml` anstelle von `docker-compose.yml`: siehe
+[Der Proxy läuft in einem Container](/de/how-to/docker-deployment/#der-proxy-läuft-in-einem-container).
 
 ## 2. Quellen verdrahten
 

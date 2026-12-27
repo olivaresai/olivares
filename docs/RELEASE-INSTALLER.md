@@ -49,7 +49,11 @@ sh "olivares-install-$ver.sh" --version "$tag" --user
 ```
 
 The second stage itself repeats release-identity and archive-digest verification
-before installing the binary. It has no cosign bypass and never invokes sudo. A
+before installing the binary. It has no cosign bypass. sudo runs only after a yes at the
+terminal, in one case: a host that lets sessions start only from the signed package
+(Ubuntu 24.04 and later). The installer shows the command first and runs exactly that
+command. With no terminal, `CI=1` or `OLIVARES_NONINTERACTIVE=1` it asks nothing, prints
+the command and exits 1. A
 binary-only installation remains the default; `--user` or `--system` explicitly
 adds the service adapter carried inside that same verified archive.
 
@@ -100,9 +104,10 @@ with the production repository OpenPGP key
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`), and APK indexes are signed with the
 production APK RSA public key (`https://packages.olivares.ai/olivares-packages-apk.rsa.pub`).
 Operators install the repository definitions from `https://packages.olivares.ai/olivares.repo`
-(AlmaLinux, RHEL, Rocky Linux, Fedora), `https://packages.olivares.ai/olivares.sources`
-(Debian, Ubuntu), or `https://packages.olivares.ai/stable/apk` (Alpine Linux), with the
-verified GitHub Release assets remaining available as a direct fallback.
+(AlmaLinux, RHEL, Rocky Linux, Fedora, openSUSE Leap 16.0),
+`https://packages.olivares.ai/olivares.sources` (Debian, Ubuntu), or
+`https://packages.olivares.ai/stable/apk` (Alpine Linux), with the verified GitHub Release assets
+remaining available as a direct fallback.
 
 ## Convenience HTTPS bootstrap
 
@@ -117,6 +122,15 @@ status is `live`: `https://olivares.ai/olivares/install.sh` serves `scripts/inst
 (which verifies the release with `cosign` before installing) for Linux and macOS, and
 `https://olivares.ai/olivares/install.ps1` serves `scripts/install.ps1` for Windows
 WSL 2.
+
+As root, on Alpine Linux and on the systems of `packaging/supported-systems.json`, the installer adds
+the signed package repository and installs the package with `apt`, `dnf`, `yum`, `zypper` or `apk`. On
+every other system it installs the binary. `scripts/test-release-installer.sh` compares the installer
+with that list and fails when they differ.
+
+Where a package already installed Olivares AI at `/usr/bin/olivares`, the installer updates that
+package, or, where it cannot, changes nothing, prints the command that does and ends with exit
+status 1. `--bindir`, `--method`, `--user` and `--system` go on and print a warning.
 
 ## Service installation and first boot
 
@@ -137,7 +151,7 @@ The `systemd-*.service` files in `packaging/service/` are frozen
 upgrade-recognition templates, not sources for new units; unedited installs of those releases can
 upgrade and operator-edited units remain protected.
 
-`--system` requires an already privileged process; neither stage invokes `sudo`.
+`--system` requires an already privileged process: neither stage asks for `sudo` there.
 System mode creates a no-login service identity, a 0750 data directory, a create-only
 0640 env file, and a 0644 unit (the OpenRC entry point is 0755). User mode keeps all
 state below the user's XDG/home paths with a 0700 data directory and 0600 env file.
@@ -239,7 +253,7 @@ sh "olivares-install-$ver.sh" --uninstall --plan --data-dir /var/lib/olivares
 Plan lists the service, binary, unit, identity, configuration, data, logs and keys without
 mutation. Preserve stops the service and removes installer-managed software while retaining
 configuration, data, logs, keys and their service identity. Purge requires explicit
-confirmation. The complete manifest is validated before the init manager or filesystem is
+confirmation; where the data directory is a mount point, it empties it and leaves the directory. The complete manifest is validated before the init manager or filesystem is
 touched; any path outside the index returns 2. Package removal applies the preserve policy
 while the package manager remains responsible for its own binary and unit. Its systemd hook
 stops/disables the service; Alpine validates the manifest without inventing a systemd action.

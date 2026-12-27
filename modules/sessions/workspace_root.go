@@ -103,34 +103,12 @@ func openRoot(resolved string) (*os.Root, error) {
 
 // heldRootIs reports whether the directory root holds is the one at real.
 func heldRootIs(root *os.Root, resolved string) error {
-	if fileScopeSupported {
-		dir, err := root.Open(".")
-		if err != nil {
-			return err
-		}
-		at, err := openedPath(dir)
-		_ = dir.Close()
-		if err != nil {
-			return err
-		}
-		if at != resolved {
-			return errRootChanged
-		}
-		return nil
-	}
-	held, err := root.Stat(".")
+	dir, err := root.Open(".")
 	if err != nil {
 		return err
 	}
-	now, err := filepath.EvalSymlinks(resolved)
-	if err != nil || now != resolved {
-		return errRootChanged
-	}
-	info, err := os.Stat(resolved)
-	if err != nil || !os.SameFile(held, info) {
-		return errRootChanged
-	}
-	return nil
+	defer dir.Close()
+	return dirIs(dir, resolved)
 }
 
 // RootResponds reports whether a folder root answers from its file server within the deadline.

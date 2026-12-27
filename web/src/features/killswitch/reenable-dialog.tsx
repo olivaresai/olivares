@@ -36,6 +36,7 @@ import {
   useFailedActionReporter,
 } from '@/lib/hooks/use-privileged-mutation'
 import { useAuth } from '@/lib/auth/context'
+import { useKeptForm } from '@/lib/kept-text'
 import { killswitchApi, killswitchKeys } from './api'
 import './i18n'
 import { isReenablePending } from './types'
@@ -71,6 +72,7 @@ function ReenableBody({
   onClose: () => void
 }) {
   const { t } = useTranslation(['killswitch', 'common', 'errors'])
+  const kept = useKeptForm(`reenable:${stop.id}`)
   const report = useFailedActionReporter('guardian')
   const { activeTenant, principal } = useAuth()
   const queryClient = useQueryClient()
@@ -91,6 +93,7 @@ function ReenableBody({
         { tenant },
       ),
     onSuccess: async (res, { tenant }) => {
+      kept.forget()
       await queryClient.invalidateQueries({
         queryKey: killswitchKeys.all(tenant),
       })
@@ -200,6 +203,7 @@ function ReenableBody({
             description={t('reenable.reasonHint')}
           >
             <Textarea
+              kept={kept.field('reason')}
               id="ks-reenable-reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}

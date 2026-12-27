@@ -304,7 +304,7 @@ func (s *Server) handleWebAuthnSignInOptions(w http.ResponseWriter, r *http.Requ
 // like a wrong password, and names no account.
 func (s *Server) handleWebAuthnSignIn(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if wantsBrowserSession(r) && !BrowserSameOrigin(r) {
-		s.writeError(w, r, errForbidden)
+		s.writeError(w, r, s.originRefusal(r))
 		return
 	}
 	var in credentialEnvelope

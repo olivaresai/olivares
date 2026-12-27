@@ -324,10 +324,10 @@ su comportamiento actual.
 
 Cuando el nuevo worktree existe y antes del primer turno de la sesión, el comando aprobado
 se ejecuta una vez con `/bin/sh -c`, en la carpeta del worktree. Se ejecuta con el
-confinamiento de la carpeta (el worktree y sus metadatos git) y la política de red de la
-sesión. La misma lista de permitidos se aplica a las descargas: una sesión vinculada a una
-clave de proveedor solo alcanza su proveedor y los hosts permitidos explícitamente, así que
-permite el registro de paquetes antes de ejecutar un instalador. No recibe el entorno, las
+confinamiento de la carpeta (el worktree y sus metadatos git) y en la red de la sesión. Llega
+a la red de tu organización y a internet igual que la sesión, así que tu cortafuegos, tu
+router o tu DNS debe permitir el registro de paquetes que necesite un instalador. No recibe
+el entorno, las
 credenciales, los directorios personales de la cuenta del proveedor ni los archivos de
 credenciales de la sesión; su `PATH` es el de la sesión, por lo que encuentra los programas
 de su perfil. Un código de salida distinto de cero o una detención al límite de tiempo detiene el inicio,

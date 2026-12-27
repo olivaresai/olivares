@@ -17,6 +17,7 @@ description: "Пошаговые инструкции по установке, �
 - [Изолированная установка](/ru/how-to/air-gap-install/)
 - [Усиление безопасности развёртывания](/ru/how-to/security-hardening/)
 - [Резервное копирование и восстановление](/ru/how-to/backup-and-restore/)
+- [Высокая доступность](/ru/how-to/high-availability/)
 - [Обновление и откат](/ru/how-to/upgrade-and-rollback/)
 - [Мониторинг с помощью Prometheus](/ru/how-to/monitor-with-prometheus/)
 - [Устранение неполадок](/ru/how-to/troubleshooting/)

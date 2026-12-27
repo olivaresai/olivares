@@ -296,9 +296,9 @@ for repository in repo-stable repo-stable-s3; do
 		"$scratch/$repository/stable/repository-manifest.json")" = "aarch64 x86_64"
 done
 expect_rc s3-delivery-names-both 0 test "$(jq -r '[.packages[].name] | join(" ")' \
-	"$scratch/repo-stable-s3/stable/rpm/aarch64/delivery.json")" = "olivares olivares-selinux"
+	"$scratch/repo-stable-s3/stable/rpm/aarch64/delivery.json")" = "olivares olivares-documents olivares-selinux"
 expect_rc s3-delivery-names-x86-64-server-set 0 test "$(jq -r '[.packages[].name] | join(" ")' \
-	"$scratch/repo-stable-s3/stable/rpm/x86_64/delivery.json")" = "olivares olivares-appliance-base olivares-appliance-selinux olivares-selinux"
+	"$scratch/repo-stable-s3/stable/rpm/x86_64/delivery.json")" = "olivares olivares-appliance-base olivares-appliance-selinux olivares-documents olivares-selinux"
 # SRV-D8 controls: refusing solo olivares-selinux, policy EVR drift, and olivares-logos in a shared release repo.
 expect_rc fixture-without-appliance-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
 	--out "$scratch/assets-no-app-policy" --variant stable --without-appliance-policy
@@ -384,6 +384,100 @@ expect_rc control-paired-without-appliance-policy 1 render \
 	"$short_tmp/key-one" "$scratch/assets-comm-bumped" stable "$scratch/repo-paired-alone" "" --inventory community-paired
 expect_rc control-paired-as-release 1 render \
 	"$short_tmp/key-one" "$scratch/assets-paired-stable" stable "$scratch/repo-paired-as-release" ""
+# The release before this one stays in each index, so that a host can go back to it by version: its olivares and
+# olivares-documents, as the channel already serves them, and neither its policies nor its Server packages.
+keep_previous() {
+	local repository="$1" out="$2"
+	python3 "$repo_root/scripts/package_repository_test_fixtures.py" --previous-of "$repository" --out "$out"
+}
+version=1.8.0
+expect_rc fixture-previous 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-previous" --variant stable --version "$version" \
+	--policy-version 1.0.0 --policy-release 54.el10 --without-appliance-base --appliance-policy-build community
+expect_rc s3-previous 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
+	bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree --inventory community-paired \
+	--assets "$scratch/assets-previous" --version "$version" --key-dir "$short_tmp/key-one" --out "$scratch/rpm-previous"
+expect_rc render-previous 0 render "$short_tmp/key-one" "$scratch/assets-previous" stable \
+	"$scratch/repo-previous" "$scratch/rpm-previous" --inventory community-paired
+version=1.9.0
+previous="$scratch/previous-release"
+expect_rc previous-release 0 keep_previous "$scratch/repo-previous" "$previous"
+for channel in stable security; do
+	expect_rc "s3-keeps-$channel" 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
+		bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree --inventory community-paired \
+		--assets "$scratch/assets-paired-$channel" --version "$version" --key-dir "$short_tmp/key-one" \
+		--out "$scratch/rpm-keeps-$channel" --previous-dir "$previous"
+	expect_rc "render-keeps-$channel" 0 render "$short_tmp/key-one" "$scratch/assets-paired-$channel" "$channel" \
+		"$scratch/repo-keeps-$channel" "$scratch/rpm-keeps-$channel" --inventory community-paired --previous-dir "$previous"
+	expect_rc "verify-keeps-$channel" 0 verify_s3 "$short_tmp/key-one" "$scratch/assets-paired-$channel" "$channel" \
+		"$scratch/repo-keeps-$channel" --inventory community-paired --previous-dir "$previous"
+done
+expect_rc render-keeps-unsigned-rpm 0 render "$short_tmp/key-one" "$scratch/assets-paired-stable" stable \
+	"$scratch/repo-keeps-local" "" --inventory community-paired --previous-dir "$previous"
+expect_rc verify-keeps-unsigned-rpm 0 verify "$short_tmp/key-one" "$scratch/assets-paired-stable" stable \
+	"$scratch/repo-keeps-local" --inventory community-paired --previous-dir "$previous"
+# The rows of the release itself are those of a channel that keeps none, and each kept rpm has its published bytes.
+expect_rc keeps-the-same-release-rows 0 diff \
+	<(jq -r '.packages[].repo_path' "$scratch/repo-paired-stable/stable/repository-manifest.json") \
+	<(jq -r '.packages[].repo_path' "$scratch/repo-keeps-stable/stable/repository-manifest.json")
+for file in "$previous"/*.rpm; do
+	arch=x86_64; [[ "$file" != *_arm64.rpm ]] || arch=aarch64
+	expect_rc "kept-bytes-${file##*/}" 0 cmp "$file" "$scratch/repo-keeps-stable/stable/rpm/$arch/${file##*/}"
+done
+expect_rc keeps-both-in-the-delivery 0 test "$(jq -r '[.packages[] | .name + " " + (.file | split("_")[1])] | join(", ")' \
+	"$scratch/repo-keeps-stable/stable/rpm/aarch64/delivery.json")" = \
+	"olivares 1.8.0, olivares 1.9.0, olivares-documents 1.8.0, olivares-documents 1.9.0, olivares-selinux 1.9.0"
+expect_rc keeps-both-in-apkindex 0 test "$(tar -xzOf "$scratch/repo-keeps-stable/stable/apk/x86_64/APKINDEX.tar.gz" \
+	--ignore-zeros APKINDEX | sed -n 's/^V://p' | LC_ALL=C sort | tr '\n' ' ')" = "1.8.0-r0 1.9.0-r0 "
+
+# refused LABEL TEXT COMMAND...: COMMAND ends 1 and says TEXT.
+refused() {
+	local label="$1" text="$2"
+	expect_rc "$label" 1 "${@:3}"
+	grep -qF -- "$text" "$scratch/$label.stderr" || {
+		printf 'test-package-repositories: FINDING — %s was refused for another reason\n' "$label" >&2
+		sed -n '1,10p' "$scratch/$label.stderr" >&2
+		exit 1
+	}
+}
+# render_keeping DIR: the stable render of this release that keeps DIR.
+render_keeping() {
+	render "$short_tmp/key-one" "$scratch/assets-paired-stable" stable "$scratch/repo-keeps-mutant" \
+		"$scratch/rpm-keeps-stable" --inventory community-paired --previous-dir "$1"
+}
+expect_rc previous-of-this-release 0 keep_previous "$scratch/repo-paired-stable" "$scratch/previous-same"
+refused control-previous-not-older 'the previous release 1.9.0 is not older than 1.9.0' render_keeping "$scratch/previous-same"
+cp -a "$previous" "$scratch/previous-short"
+rm -- "$scratch/previous-short/olivares_1.8.0_linux_arm64.apk"
+refused control-previous-lacks-a-file 'previous release directory is not exact' render_keeping "$scratch/previous-short"
+cp -a "$previous" "$scratch/previous-changed"
+printf 'x' >>"$scratch/previous-changed/olivares_1.8.0_linux_amd64.rpm"
+refused control-previous-changed 'is not the file the signed manifest records for the previous release' \
+	render_keeping "$scratch/previous-changed"
+cp -a "$previous" "$scratch/previous-policy"
+cp -- "$scratch/repo-previous/stable/rpm/x86_64/olivares-selinux_1.8.0_linux_noarch.rpm" "$scratch/previous-policy/"
+jq --slurpfile manifest "$scratch/repo-previous/stable/repository-manifest.json" \
+	'.packages += [$manifest[0].packages[] | select(.asset == "olivares-selinux_1.8.0_linux_noarch.rpm")]' \
+	"$previous/previous-release.json" >"$scratch/previous-policy/previous-release.json"
+refused control-previous-policy-kept 'unexpected or repeated package: olivares-selinux_1.8.0_linux_noarch.rpm' \
+	render_keeping "$scratch/previous-policy"
+refused control-rpm-tree-without-previous 'packages signed by the descriptor key' render \
+	"$short_tmp/key-one" "$scratch/assets-paired-stable" stable "$scratch/repo-keeps-mutant" \
+	"$scratch/rpm-paired-stable" --inventory community-paired --previous-dir "$previous"
+# The verifier is told what the channel keeps: a tree that keeps something it was not told of, or not what it was told, fails.
+expect_rc control-kept-but-not-told 1 verify_s3 "$short_tmp/key-one" "$scratch/assets-paired-stable" stable \
+	"$scratch/repo-keeps-stable" --inventory community-paired
+expect_rc control-told-but-not-kept 1 verify_s3 "$short_tmp/key-one" "$scratch/assets-paired-stable" stable \
+	"$scratch/repo-paired-stable" --inventory community-paired --previous-dir "$previous"
+for kept in apt/pool/main/o/olivares/olivares_1.8.0_linux_amd64.deb apk/x86_64/olivares-1.8.0-r0.apk \
+	rpm/x86_64/olivares_1.8.0_linux_amd64.rpm; do
+	rm -rf -- "$scratch/repo-keeps-changed"
+	cp -a "$scratch/repo-keeps-stable" "$scratch/repo-keeps-changed"
+	expect_rc "kept-${kept%%/*}-is-there" 0 test -f "$scratch/repo-keeps-changed/stable/$kept"
+	printf 'x' >>"$scratch/repo-keeps-changed/stable/$kept"
+	expect_rc "mutant-kept-${kept%%/*}-changed" 1 verify_s3 "$short_tmp/key-one" "$scratch/assets-paired-stable" stable \
+		"$scratch/repo-keeps-changed" --inventory community-paired --previous-dir "$previous"
+done
 # Mutant 10: a release without its policy rpm is not a release inventory.
 expect_rc fixture-without-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
 	--out "$scratch/assets-no-policy" --variant stable --without-policy
@@ -429,6 +523,14 @@ expect_rc assemble-s3-paired 0 python3 "$repo_root/scripts/assemble-package-repo
 	--inventory community-paired \
 	--stable "$scratch/repo-paired-stable" --security "$scratch/repo-paired-security" \
 	--key-dir "$key_view" --out "$scratch/publish-s3-paired"
+expect_rc assemble-keeps 0 python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
+	--inventory community-paired \
+	--stable "$scratch/repo-keeps-stable" --security "$scratch/repo-keeps-security" \
+	--key-dir "$key_view" --out "$scratch/publish-keeps"
+refused control-assemble-one-channel-keeps 'disagree on the previous release: 1.8.0 and None' \
+	python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" --inventory community-paired \
+	--stable "$scratch/repo-keeps-stable" --security "$scratch/repo-paired-security" \
+	--key-dir "$key_view" --out "$scratch/publish-keeps-one"
 for channel in stable security; do
 	for arch in x86_64 aarch64; do
 		for object in delivery.json repodata/repomd.xml.asc; do
@@ -467,6 +569,30 @@ cp -a "$scratch/repo-stable" "$scratch/repo-swapped"
 printf 'swapped\n' >>"$scratch/repo-swapped/stable/apt/pool/main/o/olivares/olivares_${version}_linux_amd64.deb"
 expect_rc mutant-package-without-index 1 verify \
 	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-swapped"
+
+# apt reads each index at the name of its digest, by-hash/SHA256/<digest>, beside the plain one: the signed Release says
+# so and the file is there with the same bytes. A tree without it, or with other bytes at that name, must not pass.
+by_hash_is_whole() {
+	local dists="$scratch/repo-stable/stable/apt/dists/stable" digest size relative count=0
+	grep -qxF 'Acquire-By-Hash: yes' "$dists/Release" || return 1
+	while read -r digest size relative; do
+		cmp -s "$dists/$relative" "$dists/${relative%/*}/by-hash/SHA256/$digest" || return 1
+		[[ "$(sha256sum <"$dists/$relative")" == "$digest  -" && "$(wc -c <"$dists/$relative")" -eq "$size" ]] || return 1
+		count=$((count + 1))
+	done < <(sed '1,/^SHA256:$/d' "$dists/Release")
+	[[ "$count" -eq 4 ]]
+}
+expect_rc apt-indexes-are-served-by-hash 0 by_hash_is_whole
+for state in missing changed; do
+	cp -a "$scratch/repo-stable" "$scratch/repo-by-hash-$state"
+	index="$(find "$scratch/repo-by-hash-$state/stable/apt/dists/stable/main/binary-arm64/by-hash/SHA256" -type f | LC_ALL=C sort | head -n 1)"
+	if [[ "$state" == missing ]]; then want=2; rm -- "$index"; else want=1; printf 'x' >>"$index"; fi
+	expect_rc "mutant-by-hash-index-$state" "$want" verify "$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-by-hash-$state"
+	grep -qF 'by-hash' "$scratch/mutant-by-hash-index-$state.stderr" || {
+		printf '%s\n' "test-package-repositories: FINDING — the by-hash index $state was refused for another reason" >&2
+		exit 1
+	}
+done
 
 # Mutant 3: serving a correctly signed security tree at the stable route must fail
 # on the signed channel identity. verify-security above is its positive control.
@@ -935,13 +1061,54 @@ expect_rc publisher-stages-release-2 0 publish_release_2 --mode stage
 for family in apt rpm apk; do printf 'run-42-attempt-1\n' >"$scratch/r2/evidence/$family.ok"; done
 FAKE_KILL_AFTER='olivares-packages/stable/apt/pool/*' \
 	expect_rc publisher-killed-at-its-first-stable-package 137 publish_release_2 --mode promote --evidence-dir "$scratch/r2/evidence"
-expect_rc publisher-had-written-release-2-packages 0 test -n "$(find "$bucket/stable/apt/pool" -name 'olivares_1.9.1_*.deb' -print -quit)"
+expect_rc publisher-had-written-release-2-packages 0 test -n "$(find "$bucket/stable/apt/pool" -name '*_1.9.1_*.deb' -print -quit)"
 bucket_hosts_get killed 1.9.0
+# In the course of a publication a host can read an InRelease of one release and find the Packages of the other: an object
+# store writes one object at a time. With by-hash each InRelease leads to its own index, so the host gets one whole release.
+# plain_names_fail STATE CHANNEL: in the same state a new host that reads the plain names cannot update; without it the
+# rows beside it would prove nothing.
+plain_names_fail() {
+	local host="$scratch/bucket-plain-$2-$1"
+	apt_host "$host" "$scratch/bucket-$2.sources"
+	expect_rc "apt-bucket-plain-names-$2-$1" 100 apt_in "$host" apt-get -o Acquire::By-Hash=false update
+	grep -q 'Hash Sum mismatch\|unexpected size' "$scratch/apt-bucket-plain-names-$2-$1.stderr" || {
+		printf '%s\n' "test-package-repositories: FINDING — the plain names of $2 failed for another reason ($1)" >&2
+		exit 1
+	}
+}
+# A host read release 1's InRelease; when it asks for the index, release 2's Packages are there.
+for channel in stable security; do
+	for index in Packages Packages.gz; do
+		cp -- "$scratch/r2/release-2/$channel/apt/dists/$channel/main/binary-amd64/$index" "$bucket/$channel/apt/dists/$channel/main/binary-amd64/$index"
+	done
+	plain_names_fail index-first "$channel"
+done
+bucket_hosts_get index-first 1.9.0
+# The publisher is killed right after it wrote the new InRelease of stable, with release 1's Packages still beside it.
+for index in Packages Packages.gz; do
+	cp -- "$scratch/served-release-1/stable/apt/dists/stable/main/binary-amd64/$index" "$bucket/stable/apt/dists/stable/main/binary-amd64/$index"
+done
+FAKE_KILL_AFTER='olivares-packages/stable/apt/dists/stable/InRelease' \
+	expect_rc publisher-killed-after-stable-inrelease 137 publish_release_2 --mode promote --evidence-dir "$scratch/r2/evidence"
+plain_names_fail inrelease-first stable
+bucket_hosts_get inrelease-first 1.9.1
 expect_rc publisher-completes-release-2 0 publish_release_2 --mode promote --evidence-dir "$scratch/r2/evidence"
 bucket_hosts_get complete 1.9.1
+# The indexes of release 1 stay at their digests for a host that read its InRelease before.
+release_1_indexes_stay() {
+	local index count=0
+	while IFS= read -r index; do
+		cmp -s "$scratch/served-release-1/$index" "$bucket/$index" || return 1
+		count=$((count + 1))
+	done < <(cd "$scratch/served-release-1" && find stable/apt security/apt -path '*/by-hash/SHA256/*' -type f)
+	[[ "$count" -eq 8 ]]
+}
+expect_rc apt-bucket-keeps-the-indexes-of-release-1 0 release_1_indexes_stay
 
-# Mutant 14: the signed Packages index changes after signing; apt must refuse the update.
-printf 'x' >>"$served/stable/apt/dists/stable/main/binary-amd64/Packages.gz"
+# Mutant 14: the Packages index the signed Release names changes after signing, under both its names; apt must refuse the update.
+packages_gz="$served/stable/apt/dists/stable/main/binary-amd64/Packages.gz"
+digest="$(sha256sum <"$packages_gz")"
+printf 'x' | tee -a "${packages_gz%/*}/by-hash/SHA256/${digest%% *}" >>"$packages_gz"
 apt_host "$scratch/host-tampered" "$served/olivares.sources"
 expect_rc mutant-apt-tampered-index 100 apt_in "$scratch/host-tampered" apt-get update
 grep -q 'Hash Sum mismatch\|unexpected size' "$scratch/mutant-apt-tampered-index.stderr" || {

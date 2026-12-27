@@ -6,7 +6,13 @@
 
 package sessions
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+)
+
+// hostStopping is false off Linux: there is no systemd to ask.
+func hostStopping(context.Context) bool { return false }
 
 // A transient systemd scope is a Linux feature: off Linux the memory and task
 // ceilings are not applied, and there is no runtime directory to keep from a session.

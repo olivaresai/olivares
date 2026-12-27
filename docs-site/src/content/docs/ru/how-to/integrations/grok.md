@@ -157,8 +157,8 @@ created source "grok-demo" (kind "grok", tenant "11111111-1111-4111-8111-1111111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-С SQLite остановите движок перед офлайн-изменением реестра или используйте активную консоль. С
-PostgreSQL команда может выполняться параллельно с движком. `--actor` и `--reason` атрибутируют
+Остановите движок перед офлайн-изменением реестра, и с SQLite, и с PostgreSQL, или используйте
+активную консоль. `--actor` и `--reason` атрибутируют
 изменение происхождения.
 
 Для нестандартных путей добавьте явные значения конфигурации:
@@ -188,14 +188,14 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "grok-demo" (grok): ANSWERED — the connector opened with this configuration and was closed again
+source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
 Процесс завершился с кодом `0`. На хосте была активная сессия Grok и файл
 `~/.grok/config.toml`; `/etc/grok/requirements.toml` и `~/.grok/disabled-hooks` отсутствовали.
 `sources test` не прочитал ни один из них: `Open` только разрешает конфигурацию, а `test` сразу
-закрывается без вызова `Gather`. Следовательно, `ANSWERED` не доказывает сессию, sandbox или
+закрывается без вызова `Gather`. Следовательно, `SETTINGS COMPLETE` не доказывает сессию, sandbox или
 находки. Чтобы проверить чтение файлов, перезагрузите движок и изучите находки следующего опроса.
 
 ### Проверка fail-closed поведения клиента хука

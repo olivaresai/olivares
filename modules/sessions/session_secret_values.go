@@ -29,8 +29,10 @@ import (
 //
 // Who may: only a principal who may manage the tenant's secrets (tenant:admin,
 // the permission the vault's tenant scope already requires) may give them to a
-// session. The names are stored on the run row, so a resume uses exactly what the
-// run was given; it re-reads the CURRENT value and asks the same question again.
+// session, and with what storing one asks: a signed-in person who meets the
+// deployment's step-up, never an API token, since the session can read the value
+// (secretStepUp). The names are stored on the run row, so a resume uses exactly what
+// the run was given; it re-reads the CURRENT value and asks the same questions again.
 //
 // A secret granted to a person is not given this way: no child's environment holds its
 // value. Its session holds a stand-in and the server adds the value at the secret's
@@ -195,7 +197,7 @@ func (m *Module) refuseSecretEnv(ctx context.Context, tenant model.TenantID, p *
 	}
 	err := refuseSecretEnvFor(p.SecretEnv, p.MayUseSecretEnv)
 	if err == nil {
-		return nil
+		return p.asks.refuseSecretsWithoutStepUp(p.SecretEnv)
 	}
 	if r, ok := m.rt.ProviderVault.(secretUseRefusals); ok {
 		use := launchSecretUse(p, runRef)
@@ -206,6 +208,46 @@ func (m *Module) refuseSecretEnv(ctx context.Context, tenant model.TenantID, p *
 		}
 	}
 	return err
+}
+
+// secretStepUp asks the caller of a launch or a resume that gives a session a secret what
+// storing the secret asks (core/api handlePutSecret): a signed-in person who meets the
+// deployment's administrative step-up, never an API token.
+func secretStepUp(ctx context.Context, p auth.Principal) error {
+	if _, agent := agentLaunchOf(ctx); agent {
+		return unattendedSecretStepUp(p)
+	}
+	return stepUpRunErr(ctx, p)
+}
+
+// unattendedSecretStepUp is secretStepUp with nobody there to ask: an approved launch, the
+// engine's own resume, a schedule's or an agent's request. It goes on for the person who was
+// asked when the secret was given; nobody ever is behind an API token.
+func unattendedSecretStepUp(p auth.Principal) error {
+	if p.Kind == auth.KindUser {
+		return nil
+	}
+	return &codedRunErr{&runErr{http.StatusForbidden,
+		"an API token cannot give a session its secrets; a signed-in administrator can start or resume it"}, "step_up_required"}
+}
+
+// refuseSecretsWithoutStepUp asks the step-up for the secrets an administrator gives a session.
+func (a callerAsks) refuseSecretsWithoutStepUp(refs []SecretEnvRef) error {
+	if len(refs) == 0 || a.secretStepUp == nil {
+		return nil
+	}
+	return a.secretStepUp()
+}
+
+// refuseStoredSecrets asks, before the running session of rec is stopped to be resumed, the
+// step-up its resume asks for the secrets an administrator gave it. The resume answers for
+// everything else.
+func (a callerAsks) refuseStoredSecrets(rec model.Record) error {
+	stored, err := decodeSecretEnv(rec.String(colRunSecretEnv))
+	if refs := ungrantedSecretEnv(stored); err == nil && len(refs) > 0 && a.attachesSecrets != nil && a.attachesSecrets() {
+		return a.refuseSecretsWithoutStepUp(refs)
+	}
+	return nil
 }
 
 // secretEnvWayOut ends each refusal of a named secret, at launch and on resume.

@@ -7,6 +7,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -262,6 +263,16 @@ func (r patchedWorkspaces) Get(ctx context.Context, id model.ID) (model.Workspac
 	return r.patch(ws)
 }
 
+func (r patchedWorkspaces) List(ctx context.Context, q model.Query) ([]model.Workspace, model.Page, error) {
+	rows, page, err := r.WorkspaceRepo.List(ctx, q)
+	for i := range rows {
+		if err == nil {
+			rows[i], err = r.patch(rows[i])
+		}
+	}
+	return rows, page, err
+}
+
 // TestAncestorsFollowARealSubtreeMove walks real rows through SetParent, which rewrites the
 // path of the node and of every descendant: the grandchild's lineage must follow each move
 // and a node moved to the root must have none above it.
@@ -477,6 +488,51 @@ func TestWorkspaceLineageIDsListsTheDepartmentsAboveRootFirst(t *testing.T) {
 		}}
 		if got, err := lineage(broken, d.sre.ID); !errors.Is(err, store.ErrLineageUnavailable) || len(got) != 0 {
 			t.Errorf("a tree whose path disagrees with its parent: lineage = %s, %v; want ErrLineageUnavailable and none", ids(got), err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestWorkspaceDescendantsListsWhatIsBelow reads what is below a department from one listing,
+// and refuses a tree whose rows disagree, as the lineage of one department does.
+func TestWorkspaceDescendantsListsWhatIsBelow(t *testing.T) {
+	st, tenant, d := seedDepartments(t)
+	below := func(sc store.Scope, id model.ID) (string, error) {
+		rows, err := store.WorkspaceDescendants(context.Background(), sc, id, 2, 100)
+		slugs := make([]string, len(rows))
+		for i, ws := range rows {
+			slugs[i] = ws.Slug
+		}
+		slices.Sort(slugs)
+		return strings.Join(slugs, ","), err
+	}
+	if err := st.View(context.Background(), tenant, func(sc store.Scope) error {
+		for name, tc := range map[string]struct {
+			id   model.ID
+			want string
+		}{
+			"a root department":            {d.eng.ID, "eng-platform,eng-sre"},
+			"the middle department":        {d.platform.ID, "eng-sre"},
+			"a department with none below": {d.sre.ID, ""},
+			"a department nobody holds":    {model.NewID(), ""},
+		} {
+			if got, err := below(sc, tc.id); err != nil || got != tc.want {
+				t.Errorf("%s: below = %q, %v; want %q", name, got, err, tc.want)
+			}
+		}
+		if _, err := store.WorkspaceDescendants(context.Background(), sc, d.eng.ID, 2, 2); !errors.Is(err, store.ErrPageCapacity) {
+			t.Errorf("more departments than the bound: %v, want ErrPageCapacity", err)
+		}
+		broken := patchedScope{sc, func(ws model.Workspace) (model.Workspace, error) {
+			if ws.ID == d.platform.ID {
+				ws.Path = "/" + d.sre.ID.String() + "/" + ws.ID.String()
+			}
+			return ws, nil
+		}}
+		if got, err := below(broken, d.eng.ID); !errors.Is(err, store.ErrLineageUnavailable) {
+			t.Errorf("a tree whose path disagrees with its parent: below = %q, %v; want ErrLineageUnavailable", got, err)
 		}
 		return nil
 	}); err != nil {

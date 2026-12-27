@@ -269,7 +269,7 @@ func TestGatherRefreshedAtFallbackAndErrorPropagationP65(t *testing.T) {
 		}
 		return p65JSONResp(http.StatusOK, `{"data":[]}`), nil
 	}}
-	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"api_key": "test-key"}}); err != nil {
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{"api_key": "test-key", "date": "2026-06-20"}}); err != nil {
 		t.Fatalf("re-Open failed: %v", err)
 	}
 	if err := s.Gather(context.Background(), &p65Sink{}); !errors.Is(err, transportErr) {

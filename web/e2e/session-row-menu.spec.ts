@@ -14,7 +14,7 @@ import { expect, test, type Page } from './demo-estate'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { sessionToken } from './live-session'
-import { openWorkingFold } from './open-working-fold'
+import { openWorkingFold, showFinished } from './open-working-fold'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
 const EMAIL = 'demo@olivares.local'
@@ -111,18 +111,6 @@ const linkOf = async (page: Page, runRef: string) =>
   `${new URL(page.url()).origin}/sessions?session=${encodeURIComponent(
     (await rowOf(page, runRef).getAttribute('data-address')) ?? '',
   )}`
-
-/**
- * Finished sessions are hidden until the foot's Show finished is chosen ( V12). A spec
- * that acts on a stopped run chooses it first, as a person would; the choice is kept, so a
- * second call after a reload finds it already on.
- */
-async function showFinished(page: Page) {
-  const box = page.getByTestId('rail-footer').getByRole('checkbox', {
-    name: 'Show finished',
-  })
-  if (!(await box.isChecked())) await box.click()
-}
 
 /** The three ways to a row's menu: a right-click, the row's ⋯, the keyboard. */
 type Opener = 'right-click' | 'more' | 'keyboard'

@@ -6,19 +6,23 @@ package finops
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 
+	"github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// The FinOps retirement step. When a tenant removes an account, this step removes
-// nothing and reports, by id, what the tenant itself must resolve:
+// The FinOps retirement step. When a tenant removes an account, this step removes the
+// spend limits that person set for themself, which nobody else decided and which name
+// nobody else, and reports, by id, what the tenant itself must resolve:
 //   - a policy whose spec names the account through a counted declaration (a
-//     spend limit scoped to the account) blocks the retirement until the tenant
-//     deletes it: the limit is the tenant's own spending decision;
+//     spend limit an administrator scoped to the account) blocks the retirement until
+//     the tenant deletes it: the limit is the tenant's own spending decision;
 //   - an attempt not yet terminal whose binding or target set names the account
 //     blocks it until the attempt settles, is released or expires; a terminal
 //     attempt holds nothing and is kept as the record of what happened;
@@ -60,6 +64,9 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 		if err != nil {
 			return err
 		}
+		if err := removeSelfSetLimits(ctx, sc, req.User); err != nil {
+			return err
+		}
 		policies, unknownPolicy, err := PoliciesNaming(ctx, sc, req.User)
 		if err != nil {
 			return err
@@ -99,6 +106,76 @@ var retirementCovers = []string{
 	string(corePolicyKind) + ".spec",
 	string(AttemptKind) + "." + ColAttemptBinding,
 	string(AttemptKind) + "." + ColAttemptTargets,
+}
+
+// retirementAuditActor is who the spend-limit history names for a limit this step removed:
+// the module, as its own rows in the audit chain name it.
+const retirementAuditActor = "finops"
+
+// removeSelfSetLimits deletes the spend limits user set for themself, each with its row in
+// the spend-limit history, as every other removal of a limit leaves one.
+func removeSelfSetLimits(ctx context.Context, sc store.Scope, user model.ID) error {
+	type limit struct {
+		policy model.Policy
+		spec   StoredSpendLimitSpec
+	}
+	var own []limit
+	q := model.Query{Filters: []model.Filter{{Column: "kind", Op: model.OpEq, Value: PolicyKindSelfSpendLimit}}, Limit: ListCap}
+	for {
+		rows, page, err := sc.Policies().List(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, p := range rows {
+			raw, err := json.Marshal(p.Spec)
+			if err != nil {
+				return err
+			}
+			var spec StoredSpendLimitSpec
+			// A spec that does not decode is not one this step may judge: PoliciesNaming
+			// reads it after, and reports it.
+			if json.Unmarshal(raw, &spec) == nil && spec.ScopeKey == "user:"+user.String() {
+				own = append(own, limit{p, spec})
+			}
+		}
+		if !page.HasMore || page.Cursor == "" {
+			break
+		}
+		q.Cursor = page.Cursor
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	history, err := sc.Ext(SpendLimitAuditKind)
+	if err != nil {
+		return err
+	}
+	for _, l := range own {
+		before := admission.SpendLimit{
+			Type: "spend_limit", ID: "spl_" + l.policy.ID.String(),
+			CreatedAt: l.policy.CreatedAt.String(), UpdatedAt: l.policy.UpdatedAt.String(),
+			Scope:    admission.SpendLimitScope{Type: l.spec.ScopeType, UserID: l.spec.ScopeKey},
+			Currency: "USD", Period: l.spec.Period,
+		}
+		if !l.spec.Unlimited {
+			cents := strconv.FormatInt(l.spec.AmountMicroUSD/10_000, 10)
+			before.Amount = &cents
+		}
+		state, err := json.Marshal(before)
+		if err != nil {
+			return err
+		}
+		if err := sc.Policies().Delete(ctx, l.policy.ID); err != nil {
+			return err
+		}
+		if _, err := history.Create(ctx, model.Record{
+			ColSpendAuditActor: retirementAuditActor, ColSpendAuditAction: "delete",
+			ColSpendAuditLimitID: before.ID, ColSpendAuditBefore: string(state),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // attemptsNaming returns, as blocking references, the attempts not yet terminal

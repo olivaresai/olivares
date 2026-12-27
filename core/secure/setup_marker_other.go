@@ -8,5 +8,8 @@ package secure
 
 import "io/fs"
 
+// openNoFollow is zero off unix: the flag is not portable.
+const openNoFollow = 0
+
 // markerOwner has no owner to read where files carry no Unix owner.
 func markerOwner(fs.FileInfo) (uid, gid int, ok bool) { return 0, 0, false }

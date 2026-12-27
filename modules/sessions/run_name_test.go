@@ -13,6 +13,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -180,7 +181,7 @@ func TestRuntimeAPILaunchRefusesARunNameBeforeItCreatesAProfile(t *testing.T) {
 
 // TestRuntimeAPILaunchRefusesANameASessionHolds pins: a launch whose name a
 // session that is not cleaned already carries is a 409 before anything is started,
-// so two live sessions never share a name and `session stop <name>` cannot reach a
+// so two live sessions of one person never share a name and `session stop <name>` cannot reach a
 // second one. The CLI always refused this (`takenSessionNames`); the engine owns the
 // rule now, so the console and a direct API call get it too.
 func TestRuntimeAPILaunchRefusesANameASessionHolds(t *testing.T) {
@@ -217,6 +218,101 @@ func TestRuntimeAPILaunchRefusesANameASessionHolds(t *testing.T) {
 	}
 }
 
+// A name another person's session holds is free: refusing it told a member of a session
+// they may not see, and of what it is called. Each person's own name still picks one of
+// their sessions, for a launch and for a rename, whoever renames.
+func TestANameAnotherPersonsSessionHoldsIsFree(t *testing.T) {
+	t.Parallel()
+
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(&fakeRunner{initSID: "sess-name-owner"}), WithCredentialSource(staticCred()))
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "run-name-owner")
+	profile := ensureRuntimeTestProfileRef(t, m, tenant)
+	emma := h.userToken(admin, tenant, "emma@run-name-owner.example", auth.RoleAdmin)
+	nora := h.userToken(admin, tenant, "nora@run-name-owner.example", auth.RoleAdmin)
+	launch := func(who, name string) resp {
+		return h.doJSON("POST", "/v1/m/sessions/runs", who, map[string]any{"name": name, "provider_profile_ref": profile}, tenantHdr(tenant))
+	}
+	rename := func(who, ref, name string) resp {
+		return h.doJSON("PUT", "/v1/m/sessions/runs/"+ref+"/name", who, map[string]any{"name": name}, tenantHdr(tenant))
+	}
+	refOf := func(r resp) string {
+		ref, _ := r.body["run_ref"].(string)
+		return ref
+	}
+
+	if r := launch(emma, "payroll"); r.code != http.StatusCreated {
+		t.Fatalf("Emma's launch = %d %s, want 201", r.code, r.raw)
+	}
+	other := launch(emma, "notes")
+	if other.code != http.StatusCreated {
+		t.Fatalf("Emma's second launch = %d %s, want 201", other.code, other.raw)
+	}
+	if r := launch(nora, "payroll"); r.code != http.StatusCreated || r.body["name"] != "payroll" {
+		t.Fatalf("Nora's launch under the name of Emma's session = %d %s, want 201 with that name", r.code, r.raw)
+	}
+	mine := launch(nora, "drafts")
+	if mine.code != http.StatusCreated {
+		t.Fatalf("Nora's second launch = %d %s, want 201", mine.code, mine.raw)
+	}
+	if r := rename(nora, refOf(mine), "notes"); r.code != http.StatusOK {
+		t.Fatalf("Nora's rename to the name of Emma's session = %d %s, want 200", r.code, r.raw)
+	}
+
+	// Each person's own sessions still never share a name.
+	if r := launch(nora, "payroll"); r.code != http.StatusConflict {
+		t.Fatalf("Nora's second launch under her own held name = %d %s, want 409", r.code, r.raw)
+	}
+	if r := rename(emma, refOf(other), "payroll"); r.code != http.StatusConflict {
+		t.Fatalf("Emma's rename onto her own held name = %d %s, want 409", r.code, r.raw)
+	}
+}
+
+// Sessions no person's account is recorded on are told apart by the actor they are claimed
+// under, so a credential of the organization learns nothing of another one's names either.
+func TestANameIsHeldPerCredentialWhenNoPersonLaunched(t *testing.T) {
+	m := New()
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "run-name-credential")
+	ci := "token:" + model.NewID().String()
+	ctx := context.Background()
+	if err := h.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		if _, err := repo.Create(ctx, model.Record{
+			colRunRef: "run-ci", colRunName: "nightly", colState: stateRunning, colClaimHolder: ci,
+			colTransport: string(TransportStreamJSON), colPermissionMode: "default",
+			colIsolation: string(IsolationNative), colLastEventSeq: int64(0),
+		}); err != nil {
+			return err
+		}
+		for _, c := range []struct {
+			owner runNameOwner
+			held  bool
+		}{
+			{runNameOwner{claim: ci}, true},
+			{runNameOwner{claim: "token:" + model.NewID().String()}, false},
+			{runNameOwner{}, false},
+			{runNameOwner{launcher: model.NewID().String(), claim: ci}, false},
+		} {
+			held, err := runNameHeldBy(ctx, repo, c.owner, "nightly", "")
+			if err != nil {
+				return err
+			}
+			if held != c.held {
+				return fmt.Errorf("held for %+v = %v, want %v", c.owner, held, c.held)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // refusalMessage reads the message of a module error envelope.
 func refusalMessage(r resp) string {
 	env, _ := r.body["error"].(map[string]any)
@@ -231,7 +327,7 @@ func TestRefuseHeldRunNameFailsClosedWithoutTheTransactionLock(t *testing.T) {
 	t.Parallel()
 
 	var tenant model.TenantID
-	err := refuseHeldRunNameIn(context.Background(), struct{ store.Scope }{}, tenant, "api", "")
+	err := refuseHeldRunNameIn(context.Background(), struct{ store.Scope }{}, tenant, runNameOwner{}, "api", "")
 	var re *runErr
 	if !errors.As(err, &re) || re.status != http.StatusServiceUnavailable {
 		t.Fatalf("a locker-less scope = %v, want the 503 refusal", err)
@@ -281,13 +377,13 @@ func TestHeldRunNameCheckReadsTheCallersOwnScope(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := refuseHeldRunNameIn(ctx, confined, tenant, "api", ""); refusal(err) || err != nil {
+		if err := refuseHeldRunNameIn(ctx, confined, tenant, runNameOwner{}, "api", ""); refusal(err) || err != nil {
 			return fmt.Errorf("sibling workspace's holder: %v, want nil: the check must not probe the tenant", err)
 		}
-		if err := refuseHeldRunNameIn(ctx, confined, tenant, "web", ""); !refusal(err) {
+		if err := refuseHeldRunNameIn(ctx, confined, tenant, runNameOwner{}, "web", ""); !refusal(err) {
 			return fmt.Errorf("own workspace's holder: %v, want the 409 refusal", err)
 		}
-		if err := refuseHeldRunNameIn(ctx, sc, tenant, "api", ""); !refusal(err) {
+		if err := refuseHeldRunNameIn(ctx, sc, tenant, runNameOwner{}, "api", ""); !refusal(err) {
 			return fmt.Errorf("tenant-wide reader: %v, want the 409 refusal", err)
 		}
 		return nil

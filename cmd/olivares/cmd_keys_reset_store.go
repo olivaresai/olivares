@@ -7,8 +7,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -68,7 +66,7 @@ func keysResetStoreCmd() *cobra.Command {
 			return runKeysResetStore(cmd, f)
 		},
 	}
-	addStoreFlags(cmd, &f.dataDir, &f.engine, &f.dsn)
+	addServiceStoreFlags(cmd, &f.dataDir, &f.engine, &f.dsn)
 	addLocalActorFlags(cmd, &f.actor, &f.reason)
 	cmd.Flags().BoolVar(&f.confirm, resetStoreConfirmFlag, false,
 		"REQUIRED: the store's key is lost; remove every stored secret it sealed, which cannot be undone")
@@ -95,6 +93,10 @@ func runKeysResetStore(cmd *cobra.Command, f resetStoreFlags) error {
 	if abs, aerr := filepath.Abs(dataDir); aerr == nil {
 		dataDir = abs
 	}
+	// The store's key can be named in the service's configuration only.
+	if err := useServerConfigurationToChange(cmd, dataDir); err != nil {
+		return err
+	}
 	if origin := engineServingDataDir(ctx, dataDir); origin != "" {
 		return rotateStoreRefusal("an engine is serving this data directory (it answers at %s). Stop it and run this command again; nothing was changed", origin)
 	}
@@ -108,36 +110,56 @@ func runKeysResetStore(cmd *cobra.Command, f resetStoreFlags) error {
 		return err
 	}
 
-	// The key in effect: the variable, or the key file, which is written when there is
-	// none (as a start writes it), so the store is reset to a key this node holds.
-	from := filepath.Join(dataDir, secretStoreKeyFile)
-	minted := false
+	// The key in effect: the variable, or the key file. A file that holds no whole key is set
+	// aside, never overwritten, and a new key takes its name, so the store is reset to a key
+	// this node holds.
+	from, file := filepath.Join(dataDir, secretStoreKeyFile), true
 	if strings.TrimSpace(osGetenv(secretStoreKeyEnv)) != "" {
-		from = secretStoreKeyEnv
-	} else if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {
-		minted = true
+		from, file = secretStoreKeyEnv, false
+	}
+	whole := func() bool {
+		state := sealerKeyFileState(from)
+		return state == keyFileWhole || state == keyFileUnusable // the sealer below refuses the second
+	}
+	minted := file && !whole()
+
+	eng, err := keysBoot(cmd, dataDir, f.engine, f.dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = eng.Close() }()
+
+	// With nothing stored under the lost key, the boot above made the new one itself
+	// (settleSealerKeys). What is written here belongs to the data directory's account once
+	// the engine closes.
+	aside := ""
+	if file && !whole() {
+		if aside, err = setAsideKeyFile(from); err != nil {
+			return err
+		}
+		if err := sealerKeyReplaced(from); err != nil {
+			return err
+		}
 	}
 	sealer, err := newSecretSealer(dataDir, osGetenv)
 	if err != nil {
 		return err
 	}
+	if aside != "" {
+		if err := say("The store key in %s held no whole key: it was kept as %s.", from, aside); err != nil {
+			return err
+		}
+	}
 	if minted {
-		if err := say("No store key was in %s: a new one was written there (mode 0600).", from); err != nil {
+		if err := say("No usable store key was in %s: a new one was written there (mode 0600), on the disk.", from); err != nil {
 			return err
 		}
 	}
 
-	eng, err := auditBoot(cmd, dataDir, f.engine, f.dsn)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = eng.Close() }()
-	// On PostgreSQL a serving node holds the writer lease, so this boot is a standby.
-	if !eng.store.Leader().Active() {
-		return rotateStoreRefusal("another node is serving this store. Stop every node and run this command again; nothing was changed")
-	}
-
 	res, err := auth.ResetSecretStoreKey(ctx, eng.store, sealer, actor, map[string]any{"key_from": resetKeySource(from)})
+	if errors.Is(err, auth.ErrSecretStoreKeyNotLost) && minted {
+		return say("Nothing was stored under the lost key, so nothing was removed. Next: start the engine, then take a backup.")
+	}
 	if errors.Is(err, auth.ErrSecretStoreKeyNotLost) {
 		return rotateStoreRefusal("the key in %s is the store's key, so nothing is lost and nothing was removed. If the engine refuses to start, `olivares doctor` says which key it reads", from)
 	}

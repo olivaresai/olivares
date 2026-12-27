@@ -155,10 +155,15 @@ func TestCodexSessionObserveActivityPlanValidationAndNormalizationP50(t *testing
 }
 
 func TestManagedStopActionsAndSessionLimitsOptionP50(t *testing.T) {
-	m := New()
-	actions := m.Actions()
-	if !slices.Equal(actions, []auth.CedarAction{actionRunStop, actionLeaseStop}) {
-		t.Fatalf("Actions() = %v, want [%q %q]", actions, actionRunStop, actionLeaseStop)
+	m := New(WithProviderDriver(NewCodexDriver()))
+	// What a tool does is asked under its driver's name, Claude Code's included, which is no
+	// registered driver.
+	if actions, want := m.Actions(), []auth.CedarAction{
+		actionRunStop, actionLeaseStop,
+		"claude.tool.use:read", "claude.tool.use:write", "claude.tool.use:use",
+		"codex.tool.use:read", "codex.tool.use:write", "codex.tool.use:use",
+	}; !slices.Equal(actions, want) {
+		t.Fatalf("Actions() = %q, want %q", actions, want)
 	}
 	if managedRunStopMetadata.MinimumAAL != auth.AAL3 || managedRunStopMetadata.RBACMinimumRole != auth.RoleEditor {
 		t.Errorf("unexpected managedRunStopMetadata: %+v", managedRunStopMetadata)

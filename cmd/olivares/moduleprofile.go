@@ -361,10 +361,10 @@ func (p moduleProfile) requiredBy(name string) []string {
 	return out
 }
 
-// running is the view of set that optional wiring and periodic jobs receive: a
-// module this node does not run is nil there, so nothing hands it work. The
-// modules themselves are still built and registered (dormant), so direct wiring
-// that requires them keeps its value.
+// running is the view of set of what p runs: a module outside it is nil there. Boot takes it
+// once, for the modules wired once (bootBoundModules); it does not follow a module turned on
+// or off in the running engine. The modules themselves are still built and registered
+// (dormant), so direct wiring that requires them keeps its value.
 func (set moduleSet) running(p moduleProfile) moduleSet {
 	r := set
 	r.complianceSet = r.complianceSet.forProfile(p)

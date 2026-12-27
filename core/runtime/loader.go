@@ -14,6 +14,7 @@ import (
 
 	goplugin "github.com/hashicorp/go-plugin"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/core/runtime/plugjail"
 	"github.com/olivaresai/olivares/sdk"
@@ -248,7 +249,9 @@ func (r *Runtime) dispense(path string, plugins goplugin.PluginSet, name string,
 	// re-adding os.Environ() on top of plugjail's scoped env.
 	cmd := exec.Command(path) // #nosec G204 -- operator-admitted, digest-pinned plugin binary (externalplugins.go); confined below
 	pluginPath := cmd.Path    // exec.Command's original PATH resolution, before helper wrapping
-	att, cleanup, jerr := plugjail.Apply(cmd, plugjail.Default(filepath.Base(path)))
+	conf := plugjail.Default(filepath.Base(path))
+	conf.ExtraEnv = airgap.PluginEnv() // the SDK in the plugin keeps the same fence; nil outside air-gap mode
+	att, cleanup, jerr := plugjail.Apply(cmd, conf)
 	if jerr != nil {
 		return nil, nil, fmt.Errorf("runtime: confine plugin %q: %w", path, jerr)
 	}

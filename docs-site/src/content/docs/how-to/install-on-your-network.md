@@ -56,8 +56,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`).
 
-For other systems, follow the Install section of the
-[README](https://github.com/olivaresai/olivares#install). A new
+For other systems, see [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md). A new
 `.deb` or `.rpm` install on a running systemd host starts the service itself and prints the
 address to open, the SHA-256 of the server's certificate authority and the command below;
 the other packages start nothing and print the start command. The service listens on every
@@ -72,7 +71,7 @@ terminal, as root (the journal, which other accounts than root can read, never s
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-For the container from the README, read the same panel with
+For the container from [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker), read the same panel with
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`.
 
 The panel shows the console address, the one-time setup token, and the SHA-256

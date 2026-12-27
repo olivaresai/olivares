@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderIntel, screen, userEvent, within } from '@/test/intel'
+import { renderIntel, screen, userEvent, waitFor, within } from '@/test/intel'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import type {
   RunDTO,
@@ -406,6 +406,40 @@ describe('shipping a session', () => {
     expect(send.mock.calls[1]![1].operation_id).toBe(
       send.mock.calls[0]![1].operation_id,
     )
+  })
+
+  it('says why a push with a credential waits, and how to ship without an approval', async () => {
+    const held = {
+      state: 'awaiting_approval' as const,
+      branch: BRANCH,
+      commit: SHA,
+      committed: true,
+      approval_id: 'appr-1',
+      secret_path: 'config/app.env',
+    }
+    vi.spyOn(gitpublishApi, 'ship')
+      .mockResolvedValueOnce(held)
+      .mockResolvedValueOnce({ ...held, secret_commit: '9f2c1d7e'.repeat(5) })
+    const dialog = await ship()
+    const outcome = await within(dialog).findByRole('status')
+    // The approval says that it sends the credential; the way out comes with it, for a
+    // server where nobody else can approve.
+    expect(outcome).toHaveTextContent(
+      'The push waits because it contains what looks like a credential. An approval sends it as it is.',
+    )
+    expect(outcome).toHaveTextContent('It is in config/app.env.')
+    expect(outcome).toHaveTextContent('git commit --amend')
+
+    // Taken out in a new commit, the earlier one still gives it, and is named.
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Ship again' }),
+    )
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        'git rebase -i 9f2c1d7e9f2c~1',
+      ),
+    )
+    expect(within(dialog).getByRole('status')).not.toHaveTextContent('--amend')
   })
 
   it('says a pull request that was not opened after the push landed', async () => {

@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -44,6 +45,35 @@ type fakeProc struct {
 	waitErr error
 	// sendErr is returned by Send before anything is recorded, as a stdin that refuses.
 	sendErr error
+	// hooks is what the process does with the engine's hook registration: "" confirms it as
+	// Claude Code does, "refuse" answers an error, "silent" does not answer.
+	hooks string
+	// registered is the registration it was sent.
+	registered []byte
+}
+
+// takeRegistration answers the registration of the tool-call hooks (claude_tool_hooks.go),
+// which every launch that carries them sends before any input. It is kept apart from sent.
+// The caller holds p.mu.
+func (p *fakeProc) takeRegistration(line []byte) bool {
+	var req struct {
+		ID      string `json:"request_id"`
+		Request struct {
+			Subtype string          `json:"subtype"`
+			Hooks   json.RawMessage `json:"hooks"`
+		} `json:"request"`
+	}
+	if json.Unmarshal(line, &req) != nil || req.Request.Subtype != "initialize" || req.Request.Hooks == nil {
+		return false
+	}
+	p.registered = append([]byte(nil), line...)
+	switch p.hooks {
+	case "":
+		p.out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"control_response","response":{"subtype":"success","request_id":"` + req.ID + `","response":{"commands":[{"name":"review","description":"Review"}],"agents":[]}}}`)}
+	case "refuse":
+		p.out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"control_response","response":{"subtype":"error","request_id":"` + req.ID + `","error":"Unsupported control request subtype: initialize"}}`)}
+	}
+	return true
 }
 
 func (p *fakeProc) Send(_ context.Context, line []byte) error {
@@ -54,6 +84,9 @@ func (p *fakeProc) Send(_ context.Context, line []byte) error {
 	}
 	if p.sendErr != nil {
 		return p.sendErr
+	}
+	if p.takeRegistration(line) {
+		return nil
 	}
 	p.sent = append(p.sent, append([]byte(nil), line...))
 	return nil
@@ -94,6 +127,23 @@ func (p *fakeProc) finish(code int) {
 	}
 }
 
+// write is the tool writing one line, and reports whether it did: a tool that has exited
+// writes nothing more. finish closes out under the same lock, so a test whose session may be
+// stopped meanwhile writes here, never to a closed channel.
+func (p *fakeProc) write(line []byte) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done {
+		return false
+	}
+	select {
+	case p.out <- OutputFrame{Stream: streamStdout, Data: line}:
+		return true
+	default: // the lines before it are still unread
+		return false
+	}
+}
+
 func (p *fakeProc) sentCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -112,6 +162,8 @@ type fakeRunner struct {
 	// laterSendErr is the Send error of every process launched after the first, as a
 	// resumed child whose stdin refuses what the engine sends it.
 	laterSendErr error
+	// hooks is given to every process (fakeProc.hooks).
+	hooks string
 }
 
 func (r *fakeRunner) Launch(_ context.Context, spec LaunchSpec) (Process, error) {
@@ -122,7 +174,7 @@ func (r *fakeRunner) Launch(_ context.Context, spec LaunchSpec) (Process, error)
 	if lerr != nil {
 		return nil, lerr
 	}
-	p := &fakeProc{out: make(chan OutputFrame, 16), stopped: make(chan struct{})}
+	p := &fakeProc{out: make(chan OutputFrame, 16), stopped: make(chan struct{}), hooks: r.hooks}
 	if r.initSID != "" {
 		p.out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"system","subtype":"init","session_id":"` + r.initSID + `"}`)}
 	}

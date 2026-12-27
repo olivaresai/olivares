@@ -77,6 +77,7 @@ func checkPublishedProviderCreateBody(t *testing.T, name string) {
 		{"an Ollama endpoint without its address", `{"kind":"ollama","display_name":"local"}`, false},
 		{"an Anthropic key", `{"kind":"anthropic","display_name":"work","api_key":"anthropic-test-value"}`, true},
 		{"an organization Anthropic key", `{"kind":"anthropic","display_name":"org","api_key":"anthropic-test-value","organization":true}`, true},
+		{"an organization Anthropic key created closed", `{"kind":"anthropic","display_name":"org-closed","api_key":"anthropic-test-value","organization":true,"shared":false}`, true},
 		{"Anthropic without its key", `{"kind":"anthropic","display_name":"work"}`, false},
 		{"a kind the engine does not know", `{"kind":"mistral","display_name":"x"}`, false},
 	} {

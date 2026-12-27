@@ -61,7 +61,7 @@
     "architectural": "Arquitectónico"
   },
   "hash": {
-    "hint": "Una huella unidireccional — nunca un payload (dato mínimo).",
+    "hint": "Una huella del contenido. El contenido no se puede leer a partir de ella.",
     "copy": "Copiar valor completo"
   },
   "notices": {

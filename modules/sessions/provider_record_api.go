@@ -99,6 +99,10 @@ type providerRecordDTO struct {
 	// server (Olivares AI Engineer). An organization key that is not shared is the
 	// administrators' and its assignees'.
 	Shared bool `json:"shared,omitempty"`
+	// OpenToEveryone is true for an active shared organization provider (shown to provider
+	// administrators) that currently has no allow bindings confining it and is therefore
+	// open to everyone on the server.
+	OpenToEveryone bool `json:"open_to_everyone,omitempty"`
 }
 
 // createProviderRecordRequest registers one provider. APIKey is the only field that
@@ -114,6 +118,10 @@ type createProviderRecordRequest struct {
 	// (Olivares AI Engineer; sessions:provider:admin). Absent or false, the key is the
 	// caller's own.
 	Organization bool `json:"organization,omitempty"`
+	// Shared controls whether a new organization provider is shared with everyone on the
+	// server (default true when Organization is true; set false to create it closed to
+	// non-administrators atomically). Setting Shared=true on a personal provider is refused.
+	Shared *bool `json:"shared,omitempty"`
 }
 
 // patchProviderRecordRequest renames, re-endpoints and/or rotates. Kind is absent
@@ -170,6 +178,29 @@ func toProviderRecordDTO(r ProviderRecord) providerRecordDTO {
 	}
 }
 
+// providerRecordOpenToEveryone reports whether rec is an active shared organization provider
+// that no allow binding limits: someone nobody assigned anything may use it.
+func (m *Module) providerRecordOpenToEveryone(ctx context.Context, tenant model.TenantID, rec ProviderRecord) (bool, error) {
+	if rec.State != ProviderRecordActive || !m.isRecordShared(rec) {
+		return false, nil
+	}
+	if m.rt.ProfileAccess == nil {
+		return true, nil
+	}
+	return m.rt.ProfileAccess.MayUse(api.EngineAuthority(api.DetachRequestContext(ctx)), tenant, auth.Principal{}, rec.Ref, "")
+}
+
+// providerRecordDTOFor is the record as its caller reads it: administrators of providers are
+// also told whether it is open to everyone (left out when its assignments cannot be read).
+func (m *Module) providerRecordDTOFor(ctx context.Context, mc api.ModuleContext, rec ProviderRecord, isAdmin bool) providerRecordDTO {
+	dto := toProviderRecordDTO(rec)
+	if isAdmin {
+		open, err := m.providerRecordOpenToEveryone(ctx, mc.Tenant, rec)
+		dto.OpenToEveryone = err == nil && open
+	}
+	return dto
+}
+
 // handleListProviderPresets lists the vendor endpoints a provider can be registered at by preset; it holds no secret and no tenant data.
 func (m *Module) handleListProviderPresets(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) {
 	writeJSON(w, http.StatusOK, listResponse[modelprovider.Preset]{Items: modelprovider.Presets()})
@@ -183,14 +214,22 @@ func (m *Module) handleListProviderRecords(w http.ResponseWriter, r *http.Reques
 	probeCtx := auth.WithAuthorizationRecording(r.Context(), nil)
 	records, page, err := listVisibleBy(m, listQuery(r), func(q model.Query) ([]ProviderRecord, model.Page, error) {
 		return m.ListProviderRecords(r.Context(), mc.Tenant, state, kind, q)
-	}, func(rec ProviderRecord) error { return m.requireRecordAccess(probeCtx, mc, rec.Ref) })
+	}, func(rec ProviderRecord) error {
+		err := m.requireRecordAccess(probeCtx, mc, rec.Ref)
+		var edition *api.EditionRequiredError
+		if errors.As(err, &edition) {
+			return ErrProfileNotAssigned
+		}
+		return err
+	})
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
+	isAdmin := m.mayAdministerProviders(probeCtx, mc)
 	out := listResponse[providerRecordDTO]{Items: make([]providerRecordDTO, 0, len(records))}
 	for _, rec := range records {
-		out.Items = append(out.Items, toProviderRecordDTO(rec))
+		out.Items = append(out.Items, m.providerRecordDTOFor(r.Context(), mc, rec, isAdmin))
 	}
 	out.Cursor, out.HasMore = page.Cursor, page.HasMore
 	writeJSON(w, http.StatusOK, out)
@@ -211,17 +250,31 @@ func (m *Module) handleCreateProviderRecord(w http.ResponseWriter, r *http.Reque
 		writeRunErr(w, r, err)
 		return
 	}
+	var shared *bool
+	if body.Organization {
+		if body.Shared != nil {
+			shared = body.Shared
+		} else {
+			yes := true
+			shared = &yes
+		}
+	} else if body.Shared != nil && *body.Shared {
+		writeRunErr(w, r, errOwnKeyNotShared)
+		return
+	}
 	rec, err := m.CreateProviderRecord(r.Context(), mc.Tenant, CreateProviderRecordInput{
 		Kind: body.Kind, Service: body.Service, DisplayName: body.DisplayName, BaseURL: body.BaseURL, APIKey: body.APIKey,
 		DefaultModel: body.DefaultModel,
 		Actor:        mc.Principal,
 		ownerPerson:  owner,
+		Shared:       shared,
 	})
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, toProviderRecordDTO(rec))
+	probeCtx := auth.WithAuthorizationRecording(r.Context(), nil)
+	writeJSON(w, http.StatusCreated, m.providerRecordDTOFor(r.Context(), mc, rec, m.mayAdministerProviders(probeCtx, mc)))
 }
 
 // handleGetProviderRecord returns one registered provider by its reference, without its credential.
@@ -236,7 +289,8 @@ func (m *Module) handleGetProviderRecord(w http.ResponseWriter, r *http.Request,
 		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toProviderRecordDTO(rec))
+	probeCtx := auth.WithAuthorizationRecording(r.Context(), nil)
+	writeJSON(w, http.StatusOK, m.providerRecordDTOFor(r.Context(), mc, rec, m.mayAdministerProviders(probeCtx, mc)))
 }
 
 // handlePatchProviderRecord renames a provider, changes its endpoint and/or rotates its credential in place.
@@ -298,16 +352,25 @@ func (m *Module) handlePatchProviderRecord(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	var addressStepUp error
+	if body.BaseURL != nil {
+		addressStepUp = stepUpRunErr(r.Context(), mc.Principal)
+	}
 	rec, err := m.PatchProviderRecord(r.Context(), mc.Tenant, ref, ProviderRecordPatch{
 		DisplayName: body.DisplayName, BaseURL: body.BaseURL, APIKey: body.APIKey,
 		DefaultModel: body.DefaultModel, State: body.State, Shared: body.Shared,
-		Actor: mc.Principal,
+		Actor: mc.Principal, AddressStepUp: addressStepUp,
 	})
 	if err != nil {
+		if errors.Is(err, addressStepUp) {
+			refuse(err)
+			return
+		}
 		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toProviderRecordDTO(rec))
+	probeCtx := auth.WithAuthorizationRecording(r.Context(), nil)
+	writeJSON(w, http.StatusOK, m.providerRecordDTOFor(r.Context(), mc, rec, m.mayAdministerProviders(probeCtx, mc)))
 }
 
 // errChangeNeedsKeyAdmin refuses a change of a key nobody owns to who may only use it.
@@ -344,6 +407,9 @@ func (m *Module) recordChangeRefused(ctx context.Context, mc api.ModuleContext, 
 	if m.Data == nil || !validProviderRecordRef(ref) {
 		return
 	}
+	// Recorded with the engine's authority: a person placed in a department holds no key of the
+	// organization in their Scope, and their refused change of one is on the record too.
+	ctx = launchConfig(ctx)
 	rec, err := m.GetProviderRecord(ctx, mc.Tenant, ref)
 	if err != nil {
 		return
@@ -414,14 +480,27 @@ func (m *Module) handleRevokeProviderRecord(w http.ResponseWriter, r *http.Reque
 // (5ef7ef98); revoking narrows access and does not. The policy is none by
 // default, so nothing changes until an operator turns it on. A token is not a person and passes,
 // as for a deployment (modules/deploy requireStepUp): automation that adds providers through the
-// API keeps working, under its own grant.
+// API keeps working, under its own grant. It does not send a stored key to another address
+// (ProviderRecordPatch.AddressStepUp).
 func providerStepUp(r *http.Request, p auth.Principal) error {
-	if p.Kind != auth.KindUser || auth.StepUpSatisfied(r.Context(), p) {
+	if p.Kind != auth.KindUser {
 		return nil
 	}
-	refusal := auth.StepUpRefusal(r.Context(), p)
+	return stepUpRunErr(r.Context(), p)
+}
+
+// stepUpRunErr is core/api's step-up gate (requireStepUp) as a run error: nil when p meets the
+// deployment's administrative step-up, which an API token never does.
+func stepUpRunErr(ctx context.Context, p auth.Principal) error {
+	if auth.StepUpSatisfied(ctx, p) {
+		return nil
+	}
+	refusal := auth.StepUpRefusal(ctx, p)
 	if errors.Is(refusal, auth.ErrRightsDataStale) {
 		return &codedRunErr{&runErr{http.StatusForbidden, refusal.Error()}, "rights_data_stale"}
+	}
+	if errors.Is(refusal, auth.ErrRightsDataUnavailable) {
+		return &codedRunErr{&runErr{http.StatusServiceUnavailable, auth.RightsDataUnavailableSentence}, "rights_data_unavailable"}
 	}
 	if errors.Is(refusal, auth.ErrStepUpPolicyUnavailable) {
 		return &codedRunErr{&runErr{http.StatusServiceUnavailable, auth.StepUpPolicyUnavailableSentence}, "policy_unavailable"}

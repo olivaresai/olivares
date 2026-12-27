@@ -20,11 +20,32 @@ export function remedyText(err: unknown, t: TFunction): string | undefined {
 
 /**
  * What a role refusal (403 role_ceiling) refused, in the reader's language: a role given above
- * the caller's own, or an act on a person whose role is above theirs. The engine tells the two
- * apart by the remedy it serves (`error.remedy_key`); the code is the same.
+ * the caller's own, an act on a person or on a group whose role is above theirs, or one that
+ * takes an owner because the organization's directory gives the person their role. The engine
+ * tells them apart by the remedy it serves (`error.remedy_key`); the code is the same.
  */
 export function roleCeilingText(err: ApiError, t: TFunction): string {
-  return err.detailString('remedy_key') === 'role_ceiling_person_above'
-    ? t('errors:roleCeiling.personAbove')
-    : t('errors:roleCeiling.grant')
+  switch (err.detailString('remedy_key')) {
+    case 'role_ceiling_person_above':
+      return t('errors:roleCeiling.personAbove')
+    case 'role_ceiling_group_above':
+      return t('errors:roleCeiling.groupAbove')
+    case 'role_ceiling_directory':
+      return t('errors:roleCeiling.directory')
+    default:
+      return t('errors:roleCeiling.grant')
+  }
+}
+
+/**
+ * What refused a request because of the reverse proxy in front of the server, and what that
+ * proxy needs, in the reader's language. Undefined for any other failure, which keeps the
+ * page's own words.
+ */
+export function proxyRefusalText(
+  err: unknown,
+  t: TFunction,
+): string | undefined {
+  if (!(err instanceof ApiError) || !err.isProxyRefusal) return undefined
+  return `${t('errors:proxyRefused')} ${remedyText(err, t)}`
 }

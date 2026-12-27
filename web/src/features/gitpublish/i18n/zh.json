@@ -46,6 +46,7 @@
     "withheld": "仅向目标管理员显示",
     "noMergeBases": "无",
     "bindingHint": "推送只能位于推送前缀之下，拉取请求和合并只能进入合并基础分支。每次发送请求时，引擎都会检查这两个绑定在工作区中是否已获批准。",
+    "networkHint": "如果此仓库使用 HTTP 或 HTTPS，网络受限的此工作区会话可以在该端口访问整个服务器，而不仅是此仓库。",
     "actions": "操作",
     "administration": "目标管理",
     "notHeld": "未持有此权限",
@@ -204,7 +205,7 @@
     "repository_outside_binding": "该仓库不属于凭据绑定所允许的所有者。",
     "runtime_credential_refused": "会话的运行时凭据无法用于发布。请使用您自己的凭据操作。",
     "scoped_grant_required": "此操作需要针对此目标的作用域授权。",
-    "secret_detected": "该提交包含疑似凭据的内容，因此未发送任何内容。请将其从提交中移除，然后重新发起请求。",
+    "secret_detected": "要发送的内容包含疑似凭据，因此未发送任何内容。",
     "secret_scan_unavailable": "无法检查该提交是否包含凭据，因此未发布任何内容。",
     "separation_of_duty": "您启动的会话创建了此更改。请让另一人审查并合并。",
     "session_source_refused": "该会话运行不在此目标的工作区中，或其文件夹不是引擎可从中获取的仓库。",
@@ -230,6 +231,10 @@
     "session_required": "发布到文件夹自己的远程仓库来自会话：请指明其发布的会话运行。",
     "invalid_pull_request_url": "该链接不是已批准仓库中拉取请求的地址。",
     "pull_request_not_found": "主机上没有该拉取请求，或者已批准的凭据无法查看它。"
+  },
+  "secret": {
+    "amend": "它位于 {{path}}。请将其从文件中移除，修改该提交（git commit --amend），然后重试。",
+    "rewrite": "提交 {{commit}} 在 {{path}} 中添加了它。请重写该提交并去掉凭据（git rebase -i {{commit}}~1；如果是第一个提交，则用 git rebase -i --root），然后重试。在之后的提交中移除，它仍会留在历史记录里。如果远程仓库已有该提交，请保持原样：将分支更新到远程仓库的最新状态，然后重试。"
   },
   "commitRefused": {
     "read_only": "会话文件夹是只读的，或您对它的访问受限，因此无法在那里写入提交。",
@@ -357,6 +362,7 @@
     "pullRequestOpen": "打开拉取请求",
     "awaitingTitle": "等待另一位成员批准",
     "awaitingBody": "您的更改已提交。推送发出前需要另一位成员批准（审批 {{id}}）。批准后请再次交付。",
+    "awaitingSecret": "推送正在等待，因为其中包含疑似凭据。批准后会原样发送。",
     "again": "再次交付",
     "incompleteTitle": "交付未完成",
     "incompletePush": "<branch /> 的推送未生效（{{state}}）。请查看此目标的意图，然后再次交付。",
@@ -386,6 +392,8 @@
     "pushTruncated": "分支上已有更多提交，未全部在此列出。"
   },
   "refusalReasons": {
+    "base_not_in_folder": "此更改的目标分支在 Git 主机上有会话文件夹中没有的提交，因此无法比较。请在该文件夹中获取（fetch）并合并该分支（或变基到其上），然后再次发布。",
+    "branch_not_in_folder": "Git 主机上的该分支已包含会话文件夹中没有的提交。没有覆盖任何内容。请在该文件夹中获取（fetch）并合并该分支，或改用其他名称的分支，然后再次发布。",
     "nothing_of_this_session": "此会话更改的内容已没有需要提交的。文件夹中的其他更改并非此会话所做，仍保持未提交。"
   }
 }

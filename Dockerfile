@@ -292,11 +292,14 @@ ENV OLIVARES_DATA_DIR=/var/lib/olivares
 WORKDIR /var/lib/olivares
 # OCI labels for provenance (cosign/SBOM tooling and registries read these).
 LABEL org.opencontainers.image.title="olivares" \
-      org.opencontainers.image.description="Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser." \
+      org.opencontainers.image.description="Olivares AI Community: one AI server for several people. Run Claude Code, Antigravity, OpenCode, Codex and local models on a Linux machine you own, and work with them from the browser." \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       ai.olivares.image.cpu-floor.amd64="x86-64-v2" \
       org.opencontainers.image.source="https://github.com/olivaresai/olivares" \
-      org.opencontainers.image.vendor="Olivares AI"
+      org.opencontainers.image.vendor="Olivares AI" \
+      io.artifacthub.package.license="AGPL-3.0-only" \
+      io.artifacthub.package.category="ai-machine-learning" \
+      io.artifacthub.package.keywords="claude-code,codex,opencode,coding-agents,self-hosted"
 COPY --from=build /out/olivares /usr/local/bin/olivares
 # Seed the named-volume mountpoint with the runtime uid and a private mode. On a
 # fresh Docker volume the engine otherwise receives a root-owned directory and

@@ -86,7 +86,7 @@ func newScaleUpstream(t *testing.T) *scaleUpstream {
 			u.perSession[sid]--
 			u.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`)
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[]}}`, req["id"])
 		}
 	}))
 	t.Cleanup(u.srv.Close)

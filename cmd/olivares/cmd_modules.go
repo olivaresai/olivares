@@ -43,15 +43,24 @@ func newModulesCmd() *cobra.Command {
 				if _, err := fmt.Fprintln(out, "MODULE\tSELECTED\tRUNNING"); err != nil {
 					return err
 				}
+				var unavailable []api.ModuleStateDTO
 				for _, module := range state.Modules {
 					selected, running := "off", "off"
 					if module.Selected {
 						selected = "on"
 					}
-					if module.Running {
+					if module.UnavailableReason != "" {
+						running = "unavailable"
+						unavailable = append(unavailable, module)
+					} else if module.Running {
 						running = "on"
 					}
 					if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", termSafe(module.Name), selected, running); err != nil {
+						return err
+					}
+				}
+				for _, module := range unavailable {
+					if _, err := fmt.Fprintf(out, "\n%s: %s\n", termSafe(module.Name), termSafe(module.UnavailableReason)); err != nil {
 						return err
 					}
 				}
@@ -69,7 +78,7 @@ func newModulesCmd() *cobra.Command {
 				"A change to eventing (or to a module that turns it on or off), or turning the inference\n" +
 				"proxy off while sessions route their model calls through it, applies at the next start:\n" +
 				"with no session running the engine restarts once to apply it; otherwise it is saved,\n" +
-				"the command exits with an error that says so, and no session stops.\n" +
+				"the command says so, and no session stops.\n" +
 				"Data is kept when a module is off. Check the result with olivares modules ls.",
 			Example: "  olivares modules " + verb + " adoption", Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -100,6 +109,8 @@ func newModulesCmd() *cobra.Command {
 					// The engine restarts to apply a change only when no session runs.
 					if state.Restarting {
 						message += " The engine is restarting once to apply it; then run olivares modules ls."
+					} else if state.RestartRequired {
+						message += " It applies the next time the engine starts; no session was stopped."
 					}
 					_, err := fmt.Fprintln(out, message)
 					return err

@@ -56,6 +56,9 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 # 或者从你自己 shell 的环境变量读取：
 OPENAI_KEY=sk-... olivares provider add \
   --kind openai --name "Codex" --key-env OPENAI_KEY
+
+# 本地 Ollama 没有密钥。不加 --base-url 时使用 http://127.0.0.1:11434。
+olivares provider add --kind ollama
 ```
 
 ## 2. 测试连接
@@ -97,6 +100,9 @@ olivares provider test prv_01J8ABCDEF
 执行。
 
 ## 3. 注册配置档案并绑定提供商
+
+省略 `--config-home` 和 `--user-home` 时，服务器会创建该配置档案专用的主目录。
+只有组织管理员可以按路径指定它们。
 
 显式指定的主目录路径必须已经存在于运行服务器的机器上。服务器会在那里校验
 这些路径，不会创建缺失的显式指定目录：一个空的后备主目录会让会话获得无人
@@ -196,10 +202,10 @@ olivares provider rm prv_01J8ABCDEF --yes               # 不可撤销
 在 Olivares AI Server（appliance，SELinux 强制模式）上，绑定到回环地址的会话只能访问策略为本地模型运行时标记的端口：11434（Ollama）、1234（LM Studio）、8000（vLLM）和 8080（llama.cpp 的 `llama-server`）。对于其他端口上的运行时，请以 root 身份执行一次以下命令进行标记：
 
 ```bash
-semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
-# If the base policy already labels that port (semanage port -l | grep -w 11435), modify it instead:
-semanage port -m -t olivares_model_runtime_port_t -p tcp 11435
+sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
 ```
+
+如果命令输出一行内容，说明该端口已有标签，此时不会做任何更改。如果该标签属于其他服务，请改用另一个端口：改动标签可能会让那个服务失去它的端口。
 
 在此之前会话不会启动，其错误会指出该命令。
 

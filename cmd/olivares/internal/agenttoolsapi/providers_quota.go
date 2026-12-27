@@ -725,7 +725,7 @@ func (p *prober) cursor(st SignInStatus) {
 // nonSpawningAccountQuotaSnapshot reads Antigravity or Grok quota windows without
 // spawning a tool subprocess (preserving Grok's no-subprocess AccountUsage contract
 // and Antigravity's no-unpack home inspection).
-func (m *Module) nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef string) (ProviderSnapshot, bool) {
+func (m *Module) nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef string, env []string) (ProviderSnapshot, bool) {
 	now := time.Now().UTC()
 	snap := ProviderSnapshot{
 		Instance:  accountRef,
@@ -737,7 +737,7 @@ func (m *Module) nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef s
 	}
 	switch driver {
 	case "antigravity":
-		st, err := inspectAntigravityHome(SignInStatus{}, configDir)
+		st, err := inspectAntigravityHome(SignInStatus{}, configDir, antigravityNamedHome(driver, accountRef, envValue(env, "HOME")))
 		if err != nil || !st.SignedIn {
 			return snap, false
 		}
@@ -784,11 +784,11 @@ func (m *Module) AccountQuotaReport(ctx context.Context, tenant model.TenantID, 
 	var snap ProviderSnapshot
 	switch driver {
 	case "antigravity":
-		st, serr := inspectAntigravityHome(SignInStatus{}, configDir)
+		st, serr := inspectAntigravityHome(SignInStatus{}, configDir, antigravityNamedHome(driver, accountRef, envValue(env, "HOME")))
 		if serr != nil || !st.SignedIn {
 			return report
 		}
-		s, ok := m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef)
+		s, ok := m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef, env)
 		if !ok {
 			report.Status = QuotaStatusUnreported
 			report.ObservedAt = s.CheckedAt
@@ -799,7 +799,7 @@ func (m *Module) AccountQuotaReport(ctx context.Context, tenant model.TenantID, 
 		if _, lerr := os.Lstat(filepath.Join(configDir, "auth.json")); accountRef != "" && lerr != nil {
 			return report
 		}
-		s, ok := m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef)
+		s, ok := m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef, env)
 		if !ok {
 			report.Status = QuotaStatusUnreported
 			report.ObservedAt = s.CheckedAt

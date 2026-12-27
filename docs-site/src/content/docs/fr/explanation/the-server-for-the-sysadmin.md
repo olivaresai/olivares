@@ -40,6 +40,44 @@ lire ni la base de données, ni `secret-store.key`, ni la configuration du serve
 ni les connexions d’outils de l’utilisateur qui exécute le serveur. Un hôte qui ne
 peut pas confiner les sessions refuse de les démarrer.
 
+## Ce qui s'exécute en root
+
+Le serveur s'exécute sous l'utilisateur `olivares`. Son unité systemd lui donne une
+seule capability, `CAP_NET_BIND_SERVICE`, pour que la console puisse écouter sur un
+port inférieur à 1024, comme 443. Aucune session, aucun terminal et aucune commande
+Git ne la reçoit.
+
+Avec les paquets `.deb` et `.rpm`, `olivares.service` exécute deux commandes
+courtes en root à chaque démarrage, avant le serveur. La première vérifie qu'aucun
+retour arrière interrompu n'a laissé les données à moitié restaurées. La seconde
+rend à `olivares` les fichiers de licence et d'activation quand une commande lancée
+avec `sudo` a laissé root comme propriétaire. Elle travaille sur une liste fixe de
+fichiers de `/var/lib/olivares` et ne change que le propriétaire et les droits.
+
+Ces paquets installent aussi un service qui s'exécute en root,
+`olivares-edition-switch.service`. Il remplace le paquet d'Olivares AI Community
+par le paquet sous licence, pour qu'un administrateur puisse changer d'édition
+depuis la console.
+
+- **Quand il s'exécute.** Le paquet active `olivares-edition-switch.path`, qui
+  surveille le fichier `/var/lib/olivares/public/license.changed`. Le serveur le
+  modifie quand quelqu'un active ou retire une licence, et quand la licence se
+  renouvelle ou se termine. Un serveur qui n'a jamais eu de licence ne démarre pas ce service.
+- **À quoi il se fie.** Il ignore le contenu de ce fichier. Il vérifie la
+  signature de la licence et de l'identifiant de paquets avec la clé contenue dans
+  le programme, et il ne suit aucun lien symbolique.
+- **Ce qu'il change.** Avec une licence valide, il écrit le dépôt de paquets
+  d'Olivares AI et installe `olivares-business` avec `apt-get`, `dnf` ou `zypper`,
+  jamais dans une version plus ancienne que celle qui tourne. Sans licence valide,
+  il désactive ce dépôt et ne retire aucun paquet.
+- **Comment le désactiver.** Exécutez
+  `sudo systemctl disable --now olivares-edition-switch.path`. Une mise à jour
+  conserve votre choix. Pour changer d'édition plus tard, exécutez
+  `sudo olivares edition-switch`.
+
+Le paquet pour Arch Linux contient les mêmes fichiers et ne les active pas.
+Olivares AI Server a son propre service pour cela et n'utilise pas celui-ci.
+
 ## Comment le magasin de secrets est scellé
 
 Chaque secret que le serveur conserve est une ligne du magasin, scellée en
@@ -333,10 +371,14 @@ Pour restaurer sur une autre machine :
    `OLIVARES_EXECUTION_ENVIRONMENT_ID` si l’ancien serveur la définissait.
 5. Arrêtez l’ancien serveur. Le serveur restauré est le même serveur déplacé, avec la
    même identité : les deux ne doivent donc pas fonctionner ensemble.
-6. Démarrez le nouveau serveur (`sudo systemctl start olivares`). Le lot ne contient aucun fichier TLS : le nouveau
-   serveur crée donc sa propre autorité de certification. Chaque appareil doit lui
-   faire confiance à nouveau, comme dans
-   [Installer Olivares AI sur votre réseau](/fr/how-to/install-on-your-network/).
+6. Démarrez le nouveau serveur (`sudo systemctl start olivares`). Le lot contient les
+   fichiers TLS du serveur : le nouveau serveur sert donc le certificat de l'ancien, aux
+   noms pour lesquels son autorité a été créée. Faites pointer ces noms vers la nouvelle
+   machine : les appareils qui faisaient confiance à l'ancien serveur n'ont rien à faire.
+   Un appareil qui a fait confiance à la première autorité de la nouvelle machine doit
+   faire confiance à celle qui est restaurée, comme dans
+   [Installer Olivares AI sur votre réseau](/fr/how-to/install-on-your-network/). Les
+   fichiers propres à la nouvelle machine restent à côté sous `*.pre-restore-<time>`.
 
 ## Surveiller le serveur dans la console
 

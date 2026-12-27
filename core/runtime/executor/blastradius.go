@@ -84,8 +84,8 @@ func (p BlastRadiusPolicy) Decide(d Diff, intent Intent) Decision {
 		dn := destructiveCount(d)
 		if dn > p.MaxApplyDestructive {
 			return Decision{Allowed: false, Reason: fmt.Sprintf(
-				"apply contains %d destructive change(s) (delete/replace) but the blast-radius threshold for an apply is %d; this is a prune/replace that must be an explicit retire or run under a raised threshold",
-				dn, p.MaxApplyDestructive)}
+				"apply contains %d destructive change(s) (delete/replace) but the blast-radius threshold for an apply is %d; retire the deployment first, or set blast_radius.max_apply_destructive to %d or more in the deploy executor configuration",
+				dn, p.MaxApplyDestructive, dn)}
 		}
 		return Decision{Allowed: true, Reason: fmt.Sprintf("apply within blast-radius (%s, %d change(s))", d.BlastRadius.String(), d.Count())}
 	}

@@ -131,7 +131,7 @@ func keysRotateStoreCmd() *cobra.Command {
 			return runKeysRotateStore(cmd, f)
 		},
 	}
-	addStoreFlags(cmd, &f.dataDir, &f.engine, &f.dsn)
+	addServiceStoreFlags(cmd, &f.dataDir, &f.engine, &f.dsn)
 	addKEKFlags(cmd, &f.kek)
 	addLocalActorFlags(cmd, &f.actor, &f.reason)
 	cmd.Flags().StringVar(&f.backup, "backup", "", "the bundle 'olivares dr backup' wrote for this server right before this rotation; checked, stated in the output and named in the record")
@@ -159,6 +159,10 @@ func runKeysRotateStore(cmd *cobra.Command, f rotateStoreFlags) error {
 	}
 	if abs, aerr := filepath.Abs(dataDir); aerr == nil {
 		dataDir = abs
+	}
+	// The store's key can be named in the service's configuration only.
+	if err := useServerConfigurationToChange(cmd, dataDir); err != nil {
+		return err
 	}
 	fromEnv := strings.TrimSpace(osGetenv(secretStoreKeyEnv)) != ""
 	if err := f.validate(fromEnv); err != nil {
@@ -206,10 +210,6 @@ func runKeysRotateStore(cmd *cobra.Command, f rotateStoreFlags) error {
 		return err
 	}
 	defer func() { _ = eng.Close() }()
-	// On PostgreSQL a serving node holds the writer lease, so this boot is a standby.
-	if !eng.store.Leader().Active() {
-		return rotateStoreRefusal("another node is serving this store. Stop every node and run this command again; nothing was changed")
-	}
 	actor, err := requireLocalActor(viaCLIKeys, f.actor, f.reason)
 	if err != nil {
 		return err
@@ -504,7 +504,7 @@ func (r *rotateStoreRun) fromEnvironment(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	again := fmt.Sprintf("olivares keys rotate-store --next-key-file %s --%s --backup <bundle> --passphrase-file <file> --actor <who> --reason <why>", nextFile, rotateStoreConfirmNodesFlag)
+	again := fmt.Sprintf("olivares keys rotate-store --next-key-file %s --%s --backup <bundle> --passphrase-file <file> --actor <who> --reason <why>", shellQuote(nextFile), rotateStoreConfirmNodesFlag)
 	nextKey, err := readSealerKeyFile(nextFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -674,7 +674,7 @@ func (b rotateStoreBackup) recordMeta(keySource string) map[string]any {
 // refuses to go on without one. needsKeyFile is true when the key is the file in
 // the data directory: after the rotation that key is nowhere but in this bundle.
 func (r *rotateStoreRun) backupTakenFirst(ctx context.Context, needsKeyFile bool) (rotateStoreBackup, error) {
-	take := fmt.Sprintf("olivares dr backup --data-dir %s --out <file>.drbundle --passphrase-file <file>", r.dataDir)
+	take := fmt.Sprintf("olivares dr backup --data-dir %s --out <file>.drbundle --passphrase-file <file>", shellQuote(r.dataDir))
 	if r.eng.store.Engine() != store.EngineSQLite {
 		take += " (with the --engine, --dsn and --admin-dsn of this store)"
 	}
@@ -790,7 +790,7 @@ func (r *rotateStoreRun) closing(backup rotateStoreBackup, known, fromEnv bool) 
 	} else if err := r.say("The record could not be read for the backup taken before this rotation: `olivares audit ls` shows it in the entry %s.", auth.SecretStoreRekeyAction); err != nil {
 		return err
 	}
-	take := fmt.Sprintf("olivares dr backup --data-dir %s --out <new file>.drbundle --passphrase-file <file>", r.dataDir)
+	take := fmt.Sprintf("olivares dr backup --data-dir %s --out <new file>.drbundle --passphrase-file <file>", shellQuote(r.dataDir))
 	if r.eng.store.Engine() != store.EngineSQLite {
 		take += " (with the --engine, --dsn and --admin-dsn of this store)"
 	}

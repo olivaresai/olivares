@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/license"
 )
 
 // Business X.Y is cut from the same version as Community X.Y, so the how-to's in-place path
@@ -33,6 +35,44 @@ func editionScript(version, edition string) []byte {
 func editionUpgradeArgs(f *updFixture, dataDir, target string, extra ...string) []string {
 	return append([]string{"--enterprise", "--download-protocol", "legacy", "--token", "tkn", "--endpoint", f.server.URL,
 		"--pubkey", f.pubB64, "--data-dir", dataDir, "--target", target, "--os", "linux", "--arch", "amd64"}, extra...)
+}
+
+// An Engineer buyer whose server keeps its data in a folder of its own read «community -> enterprise»
+// and then «is now olivares X Community, license none»: the plan names the edition of the license, and
+// the line after the swap speaks of the server that was upgraded. The result document keeps its values.
+func TestUpgradeNamesTheEditionBoughtAndTheServerItUpgraded(t *testing.T) {
+	priv := license.DevPrivateKey()
+	if priv == nil || !license.HasDevKey {
+		t.Skip("this build embeds no dev key")
+	}
+	dataDir := t.TempDir()
+	blob := versionTestCredential(t, priv, "self_hosted.engineer", time.Now().Add(365*24*time.Hour))
+	if err := os.WriteFile(licenseDataDirPath(dataDir), []byte(blob+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	says := bytes.Replace(editionScript("0.3", "enterprise"), []byte("enterprise witness"), []byte("server $OLIVARES_DATA_DIR"), 1)
+	f := newUpdFixture(t, "0.3", "", says)
+
+	out, err := runUpgradeCmd(t, editionUpgradeArgs(f, dataDir, writeTarget(t, editionScript("0.3", "community")), "--yes")...)
+	if err != nil {
+		t.Fatalf("upgrade --enterprise: %v", err)
+	}
+	for _, want := range []string{"edition:   Community -> Engineer\n", "server " + dataDir + ")"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the upgrade does not say %q:\n%s", want, out)
+		}
+	}
+
+	out, _, err = runLeafCLI(t, append([]string{"-o", "json", "upgrade"},
+		editionUpgradeArgs(f, dataDir, writeTarget(t, editionScript("0.3", "community")), "--check")...)...)
+	if err != nil {
+		t.Fatalf("upgrade --check -o json: %v", err)
+	}
+	for _, want := range []string{`"edition_current": "community"`, `"edition_available": "enterprise"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the result document changed, no %s:\n%s", want, out)
+		}
+	}
 }
 
 func TestUpgradeEnterpriseMovesACommunityBuildToTheSameVersionOfBusiness(t *testing.T) {
@@ -76,7 +116,7 @@ func TestUpgradeEnterpriseMovesACommunityBuildToTheSameVersionOfBusiness(t *test
 		if err != nil {
 			t.Fatalf("upgrade --enterprise: %v", err)
 		}
-		for _, want := range []string{"current:   0.2", "available: 0.3", "edition:   community -> enterprise", "status:    upgrade available"} {
+		for _, want := range []string{"current:   0.2", "available: 0.3", "edition:   Community -> Enterprise", "status:    upgrade available"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("the plan does not say %q:\n%s", want, out)
 			}
@@ -144,7 +184,7 @@ func TestUpgradeEnterpriseMovesACommunityBuildToTheSameVersionOfBusiness(t *test
 		if err != nil {
 			t.Fatalf("upgrade --enterprise --check: %v", err)
 		}
-		for _, want := range []string{"edition:   community -> enterprise", "status:    upgrade available"} {
+		for _, want := range []string{"edition:   Community -> Enterprise", "status:    upgrade available"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("--check does not say %q:\n%s", want, out)
 			}
@@ -187,7 +227,7 @@ func TestUpgradeEnterpriseMovesACommunityBuildToTheSameVersionOfBusiness(t *test
 			if err != nil {
 				t.Fatalf("upgrade --enterprise: %v", err)
 			}
-			if !strings.Contains(out, "edition:   unknown -> enterprise") || strings.Contains(out, "nothing to do") || strings.Contains(out, "\x1b") {
+			if !strings.Contains(out, "edition:   unknown -> Enterprise") || strings.Contains(out, "nothing to do") || strings.Contains(out, "\x1b") {
 				t.Fatalf("an unread edition must be named, moved, and never echoed:\n%q", out)
 			}
 			if !strings.Contains(out, "did not report its edition") {
@@ -360,7 +400,7 @@ func TestUpgradeConfirmPromptNamesTheEditionMove(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "aborted by operator") {
 		t.Fatalf("answering n must abort, got %v\n%s", err, buf.String())
 	}
-	if !strings.Contains(buf.String(), "(0.3 community -> 0.3 enterprise)?") {
+	if !strings.Contains(buf.String(), "(0.3 Community -> 0.3 Enterprise)?") {
 		t.Fatalf("the question does not name the edition move:\n%s", buf.String())
 	}
 	if got := runsVersion(t, target); !strings.Contains(got, "community witness") {
@@ -372,7 +412,7 @@ func TestUpgradeConfirmPromptNamesTheEditionMove(t *testing.T) {
 func TestInstalledEditionOfTheRunningExecutableIsThisBuild(t *testing.T) {
 	for _, edition := range []string{"community", "enterprise"} {
 		asEdition(t, edition)
-		if got := installedEdition(t.Context(), "", true); got != edition {
+		if got := installedEdition(t.Context(), "", nil, true); got != edition {
 			t.Errorf("installedEdition(self) = %q, want %q", got, edition)
 		}
 	}
@@ -480,7 +520,7 @@ func TestUpgradeRefusesATargetReplacedWhileItsEditionIsRead(t *testing.T) {
 // name, so an image binary does not hand over to an applied release in the data volume and
 // report that release's answer for its own.
 func TestProbeCommandAsksTheTargetUnderTheProbeName(t *testing.T) {
-	cmd := probeCommand(t.Context(), "/usr/local/bin/olivares", "version", "-o", "json")
+	cmd := probeCommand(t.Context(), "/usr/local/bin/olivares", nil, "version", "-o", "json")
 	if cmd.Path != "/usr/local/bin/olivares" || cmd.Args[0] != probeArg0 {
 		t.Fatalf("probe runs %q as argv[0]=%q, want the target as %q", cmd.Path, cmd.Args[0], probeArg0)
 	}
@@ -511,7 +551,7 @@ func TestInstalledEditionIsAskedUnderTheProbeName(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build stub: %v\n%s", err, out)
 	}
-	if got := installedEdition(t.Context(), bin, false); got != "enterprise" {
+	if got := installedEdition(t.Context(), bin, nil, false); got != "enterprise" {
 		t.Fatalf("installedEdition = %q: the target was not asked under %q", got, probeArg0)
 	}
 }

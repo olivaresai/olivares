@@ -16,7 +16,8 @@ import {
 } from '@/test/intel'
 import { withEveryLanguage } from '@/test/languages'
 import { ApiError } from './errors'
-import { remedyText } from './remedy'
+import { PROXY_REFUSED, proxyRefusal } from '@/test/proxy-refusal'
+import { proxyRefusalText, remedyText } from './remedy'
 
 const toast = vi.hoisted(() => ({
   error: vi.fn(),
@@ -82,6 +83,27 @@ describe('the remedy of a refusal', () => {
         'Corrigez ce que le message indique, puis renvoyez la requête.',
       ),
     ).toBeInTheDocument()
+  })
+
+  // The engine answers `forbidden`, the role refusal's code, when the reverse proxy in front of
+  // it hides the address the browser opened. The role is not the cause, and is not named.
+  it('tells the reverse proxy from the role', async () => {
+    const refused = proxyRefusal()
+    expect(refused.isProxyRefusal).toBe(true)
+    expect(refused.isRoleRefusal).toBe(false)
+    expect(proxyRefusalText(refused, i18n.t)).toBe(
+      `${PROXY_REFUSED} ${refused.detailString('remedy')}`,
+    )
+    await act(() => i18n.changeLanguage('es'))
+    expect(proxyRefusalText(refused, i18n.t)).toMatch(
+      /^El servidor .*proxy inverso.* OLIVARES_LOGIN_TRUSTED_PROXIES /,
+    )
+
+    const role = new ApiError(403, 'forbidden', 'forbidden')
+    expect(role.isProxyRefusal).toBe(false)
+    expect(role.isRoleRefusal).toBe(true)
+    expect(proxyRefusalText(role, i18n.t)).toBeUndefined()
+    expect(proxyRefusalText(new Error('offline'), i18n.t)).toBeUndefined()
   })
 
   it("follows a failed action's own words in its notice", async () => {

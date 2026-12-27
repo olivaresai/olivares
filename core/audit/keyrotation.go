@@ -102,12 +102,12 @@ func RecordKeyRotation(ctx context.Context, log store.AuditLog, signer *Signer, 
 	if err := validateKeyRotationEvidence(ev); err != nil {
 		return model.AuditEvent{}, false, err
 	}
-	// Only a marker that VERIFIES suppresses a new one. An unsigned or forged
+	// Only a marker the OFF-BOX key signed suppresses a new one. An unsigned or forged
 	// duplicate must never be able to stop a legitimate boundary from being recorded:
-	// that would let an attacker who can write rows disable the fencing ceremony
-	// itself by planting a decoy.
-	verifier, err := signer.CheckpointVerifier(ctx)
-	if err != nil {
+	// that would let an attacker who can write rows, or who holds the on-box key this
+	// boundary retires, disable the fencing ceremony itself by planting a decoy.
+	verifier := NewCheckpointVerifier()
+	if err := verifier.AddCheckpointKey(ctx, signer.CheckpointKey()); err != nil {
 		return model.AuditEvent{}, false, fmt.Errorf("audit: key rotation: build verifier: %w", err)
 	}
 	existing, found, err := findKeyRotationMarker(ctx, log, verifier, ev.PriorFingerprint, ev.NewFingerprint)
@@ -235,6 +235,80 @@ func LocateKeyFences(ctx context.Context, log store.AuditLog, v *CheckpointVerif
 	return fences, nil
 }
 
+// FenceGenerations returns the retired generations, oldest first, each trusted up to the
+// boundary that fences holds for it (LocateKeyFences), and never past the boundary of a later
+// generation, which was retired after it. So one whose own transition was never recorded, or
+// was recorded late, takes the later one's: held further, or unbounded, it would own what
+// follows that boundary (VerifyEventsFenced), where the entries it did sign fail and one signed
+// with it now would pass. With no boundary of its own or after it, it stays unbounded.
+func FenceGenerations(priors []ed25519.PublicKey, fences map[string]int64) []FencedKey {
+	keys := make([]FencedKey, len(priors))
+	var last int64
+	for i := len(priors) - 1; i >= 0; i-- {
+		if own := fences[KeyFingerprint(priors[i])]; own > 0 && (last == 0 || own < last) {
+			last = own
+		}
+		keys[i] = FencedKey{Key: priors[i], LastSeq: last}
+	}
+	return keys
+}
+
+// KeyRetirement is a key transition that retired a signing key in one ledger, as
+// FindKeyRetirements reads it: nothing has checked its signature yet (SignedBy).
+type KeyRetirement struct {
+	KeyRotationEvidence
+	// MarkerSeq is the marker's own sequence: PriorLastSeq+1.
+	MarkerSeq int64
+	sig       []byte
+}
+
+// SignedBy reports whether one of v's keys signed the marker. A marker the off-box key it
+// names did not sign was planted or damaged, and retires nothing.
+func (r KeyRetirement) SignedBy(v *CheckpointVerifier) bool {
+	return v != nil && v.verify(keyRotationPreimage(r.KeyRotationEvidence), r.sig)
+}
+
+// FindKeyRetirements returns the well-formed key transitions of this ledger that retire
+// key, so that a process can refuse to sign with a key the ledger stopped accepting: what
+// it signed after that boundary would fail verification for good, whatever key follows. As
+// in LocateKeyFences, a key once retired stays retired, also when a later marker names it
+// as the new key.
+//
+// It checks no signature. The off-box key may have to be read from a key service, and a
+// process asks this at every start: only a marker that names its key is worth that call.
+// It reads the markers alone, through store.ActionWalker, where the store has it.
+func FindKeyRetirements(ctx context.Context, log store.AuditLog, key ed25519.PublicKey) ([]KeyRetirement, error) {
+	if log == nil {
+		return nil, fmt.Errorf("audit: nil audit log")
+	}
+	fingerprint := KeyFingerprint(key)
+	var found []KeyRetirement
+	read := func(event model.AuditEvent, metaJSON []byte) error {
+		if event.Action != store.ActionAuditKeyRotation || len(event.Sig) == 0 {
+			return nil
+		}
+		ev, err := decodeKeyRotationEvidence(metaJSON)
+		if err != nil || validateKeyRotationEvidence(ev) != nil || ev.Tenant != event.TenantID.String() ||
+			ev.PriorLastSeq != event.Seq-1 || ev.PriorFingerprint != fingerprint {
+			return nil
+		}
+		found = append(found, KeyRetirement{KeyRotationEvidence: ev, MarkerSeq: event.Seq, sig: event.Sig})
+		return nil
+	}
+	var err error
+	if indexed, ok := log.(store.ActionWalker); ok {
+		err = indexed.WalkAction(ctx, store.ActionAuditKeyRotation, func(event model.AuditEvent, meta string) error {
+			return read(event, []byte(meta))
+		})
+	} else {
+		err = walkKeyRotationEvents(ctx, log, read)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return found, nil
+}
+
 // ReasonConflictingFence is the report Reason when a ledger carries more than one
 // valid boundary for the SAME retired fingerprint. LocateKeyFences resolves that by
 // keeping the smallest, which is safe but silent; this is where it becomes visible.
@@ -299,11 +373,15 @@ func (r *KeyRotationMarkerReport) fail(seq int64, reason string) {
 	}
 }
 
+// ReasonKeyRotationSig is the report Reason of a boundary whose signature no key given
+// verifies: it was changed, or the key of the off-box signer is not among them.
+const ReasonKeyRotationSig = "keyrotation-sig-invalid"
+
 func verifyKeyRotationMarker(event model.AuditEvent, metaJSON []byte, v *CheckpointVerifier) (KeyRotationEvidence, string) {
 	candidate, err := decodeKeyRotationEvidence(metaJSON)
 	if err != nil || validateKeyRotationEvidence(candidate) != nil || candidate.Tenant != event.TenantID.String() ||
 		len(event.Sig) == 0 || !v.verify(keyRotationPreimage(candidate), event.Sig) {
-		return KeyRotationEvidence{}, "keyrotation-sig-invalid"
+		return KeyRotationEvidence{}, ReasonKeyRotationSig
 	}
 	// Subtraction rather than PriorLastSeq+1 so a hostile MaxInt64 boundary cannot
 	// wrap while checking the same signed invariant: the marker sits immediately

@@ -51,6 +51,13 @@ var withheldCommands = map[string]withheldCommandRow{
 	"claude-policy":   {method: "POST", route: "/v1/m/claude-policy"},
 	"codex":           {method: "POST", route: "/v1/m/claude-policy"},
 	"grok":            {method: "POST", route: "/v1/m/claude-policy"},
+	// The policies of an organization's workstations are Business: publishing one, the signed file
+	// a workstation pulls, its check-in and the drift view.
+	"claude-policy publish":      {method: "POST", route: "/v1/m/claude-policy/{surface}/publish"},
+	"claude-policy artifact":     {method: "POST", route: "/v1/m/claude-policy/{surface}/publish"},
+	"claude-policy pull":         {method: "POST", route: "/v1/m/claude-policy/{surface}/publish"},
+	"claude-policy checkin":      {method: "POST", route: "/v1/m/claude-policy/{surface}/checkin"},
+	"claude-policy distribution": {method: "POST", route: "/v1/m/claude-policy/{surface}/publish"},
 	// Governed data and the builders' tools, the wiki skill among them.
 	"knowledge":    {method: "POST", route: "/v1/m/knowledge"},
 	"sourcescope":  {method: "POST", route: "/v1/m/sourcescope"},
@@ -102,6 +109,9 @@ var withheldCommands = map[string]withheldCommandRow{
 	// placement names no title the route gate could read.
 	"compliance": {edition: license.EditionBusiness, title: "Compliance Packs"},
 	"collector":  {},
+	// The way back from a published Cedar policy that refuses everyone: custom policies are
+	// Business; the route gate places no route of turning one off.
+	"admin policy": {edition: license.EditionBusiness, title: "Custom policy authoring"},
 	// The audit observe promotion report: paidCommands places it Business, beside the audit
 	// evidence; no placement names it, so it stays in the higher edition.
 	"audit observe-report": {},
@@ -236,7 +246,7 @@ func withheldCommandRefusal(path string) error {
 		}
 	}
 	if name := withheldEditionNames[row.edition]; row.route == "" && row.title != "" && name != "" {
-		return sentence(exitcode.Edition, "%s is part of Olivares AI %s.", row.title, name)
+		return sentence(exitcode.Edition, "%s.", license.PartOf(row.title, name))
 	}
 	// A withheld command with no placement to read is a mistake of this table, which
 	// TestEveryWithheldCommandRefusesNamingItsEdition catches; it still refuses.

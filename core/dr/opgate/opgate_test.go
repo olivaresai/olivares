@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // helperEnv turns this test binary into the SECOND PROCESS the exclusion cases
@@ -868,10 +870,10 @@ func TestAReleasedLeaseIsNoCapabilityAtAll(t *testing.T) {
 
 // THE DESCRIPTOR MODE, PROVEN RATHER THAN ASSERTED.
 //
-// The read-only rollout decision rests on one fact about the platform: flock(2)
-// places a shared OR an exclusive lock regardless of the mode the descriptor was
-// opened in. This build therefore opens an existing lock O_RDONLY, which is the
-// access a non-writable custody directory can still give.
+// The read-only rollout decision rests on one fact about the platform: on a local
+// file system flock(2) places a shared OR an exclusive lock regardless of the mode
+// the descriptor was opened in. This build therefore opens an existing lock
+// O_RDONLY, which is the access a non-writable custody directory can still give.
 //
 // If that were wrong, a read-only deployment would fail in a way no unit of this
 // package would otherwise notice, so it is measured here on a real read-only
@@ -928,6 +930,41 @@ func TestAnExistingLockIsTakenThroughAReadOnlyDescriptor(t *testing.T) {
 				t.Fatal("taking the lock modified the lock file")
 			}
 		})
+	}
+}
+
+// Servers that share a data directory have it on NFS, which gives an exclusive flock
+// to a descriptor open for writing only. A restore takes the lock there, and a second
+// process finds it held.
+func TestARestoreTakesTheLockOnNFS(t *testing.T) {
+	flock = func(fd, how int) error {
+		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+		if err != nil {
+			return err
+		}
+		if how&syscall.LOCK_EX != 0 && flags&unix.O_ACCMODE == unix.O_RDONLY {
+			return syscall.EBADF
+		}
+		return syscall.Flock(fd, how)
+	}
+	t.Cleanup(func() { flock = syscall.Flock })
+	dir := t.TempDir()
+	a, present, err := AnchorForDataDir(dir)
+	if err != nil || !present {
+		t.Fatalf("anchor: %v (present=%t)", err, present)
+	}
+	lease, ok, err := TryAcquire(ModeExclusive, a)
+	if err != nil || !ok {
+		t.Fatalf("a restore could not take the lock: %v (ok=%t)", err, ok)
+	}
+	if code := runHelperProcess(t, "try-shared", dir); code != exitBusy {
+		t.Errorf("a server that starts during the restore got exit %d, want %d", code, exitBusy)
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if code := runHelperProcess(t, "try-shared", dir); code != exitAcquired {
+		t.Errorf("a server that starts after the restore got exit %d, want %d", code, exitAcquired)
 	}
 }
 

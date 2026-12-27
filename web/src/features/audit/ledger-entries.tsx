@@ -4,8 +4,8 @@
 //
 // THE LEDGER'S ENTRIES, AS SENTENCES. (Every entry is a table instead: time, actor,
 // action, resource, decision, rule, entry.) "Session started by Marc Vidal", grouped by the
-// session they belong to (an entry on a `sessions.run`, or a tool call the session itself
-// made) with the entries of no session in
+// session they belong to (the entries on its `sessions.run` and the tool calls the session
+// itself made, together) with the entries of no session in
 // their own group, and the requests that still need a person first, under their own
 // heading, marked by their "Needs you" label, never by a coloured edge. Selection is
 // the tone step.
@@ -49,14 +49,19 @@ export function LedgerEntries({
   onAdd: (filters: QueryParams) => void
 }) {
   const { t } = useTranslation('audit')
-  const groups = groupEntries(entries, pending, bySession, (key, session) =>
-    key === 'needs'
-      ? t('ledger.needsYou')
-      : key === 'other'
-        ? t('ledger.outside')
-        : key === 'all'
-          ? ''
-          : names.session(session ?? ''),
+  const groups = groupEntries(
+    entries,
+    pending,
+    bySession,
+    (key, session) =>
+      key === 'needs'
+        ? t('ledger.needsYou')
+        : key === 'other'
+          ? t('ledger.outside')
+          : key === 'all'
+            ? ''
+            : names.session(session ?? ''),
+    names.sameSession,
   )
   // The button names the token it adds; its tooltip keeps the ledger's own reference.
   const add = (label: string, filters: QueryParams, reference: string) => (

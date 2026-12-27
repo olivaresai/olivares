@@ -24,6 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/activation"
 	"github.com/olivaresai/olivares/core/release"
@@ -69,6 +70,31 @@ const licensedBuildFetchTimeout = 10 * time.Minute
 // asked for: older (a release day, before the licensed build is published) or newer.
 var errLicensedBuildNotInChannel = errors.New("licensed build not in the channel")
 
+// errLicensedBuildNewer is errLicensedBuildNotInChannel when the channel has moved past this image's
+// version: this image never gets its licensed build from it, and a newer image does.
+var errLicensedBuildNewer = fmt.Errorf("%w (newer)", errLicensedBuildNotInChannel)
+
+// licensedBuildRefusal is a licensed build that is not to be had now: the license service was not
+// reached, or does not offer this image's version (offered is the version it offers, "" when unknown).
+type licensedBuildRefusal struct {
+	kind    error
+	text    string
+	offered string
+}
+
+func (r *licensedBuildRefusal) Error() string { return r.text }
+func (r *licensedBuildRefusal) Unwrap() error { return r.kind }
+
+// licensedBuildNext says what puts the licensed build in the volume after err: a newer image when
+// the paid release is past this one, else nothing: the server takes it by itself.
+func licensedBuildNext(err error) string {
+	var r *licensedBuildRefusal
+	if errors.Is(err, errLicensedBuildNewer) && errors.As(err, &r) {
+		return "Pull the Olivares AI image " + r.offered + " and start this server on it with the same data volume: it takes the licensed build at that start, no key needed."
+	}
+	return "The server takes it by itself as soon as the license service offers it."
+}
+
 // isLicensedEdition reports a paid edition's name.
 func isLicensedEdition(ed string) bool {
 	switch strings.ToLower(strings.TrimSpace(ed)) {
@@ -108,9 +134,13 @@ func keepsLicensedBuild(args []string, dataDir string) bool {
 	return liveActivationEdition(dataDir) != ""
 }
 
-// instanceIDFromEnv is the identity envInstanceIDFile holds; ok is false when the variable is unset.
-func instanceIDFromEnv() (fp string, ok bool, err error) {
+// instanceIDFromEnv is the identity envInstanceIDFile gives the server of dataDir, set in this
+// process's environment or in the packaged service's; ok is false when neither sets it.
+func instanceIDFromEnv(dataDir string) (fp string, ok bool, err error) {
 	path := strings.TrimSpace(osGetenv(envInstanceIDFile))
+	if path == "" {
+		path = packagedServiceSetting(dataDir, envInstanceIDFile)
+	}
 	if path == "" {
 		return "", false, nil
 	}
@@ -158,8 +188,7 @@ func readMountedSecret(path string, limit int64) ([]byte, error) {
 // identity was given in OLIVARES_INSTANCE_ID_FILE: it holds an activation the license service has
 // not refused and the identity it was made under (path).
 func activatedUnderVolumeIdentity(dataDir, path string) bool {
-	st, ok, err := activation.ReadRefreshState(dataDir)
-	if err != nil || !ok || st == nil || st.State == activation.StateRefused {
+	if activationInForce(dataDir) == nil {
 		return false
 	}
 	b, err := os.ReadFile(path)
@@ -221,11 +250,12 @@ func licensedManifest(ctx context.Context, src updateSource, want string) (relea
 		return release.Manifest{}, nil, nil, fmt.Errorf("the licensed build's manifest names version %q: %w", m.Version, err)
 	}
 	if c := release.Compare(got, wantV); c != 0 {
-		rel := "an older"
+		rel, kind := "an older", errLicensedBuildNotInChannel
 		if c > 0 {
-			rel = "a newer"
+			rel, kind = "a newer", errLicensedBuildNewer
 		}
-		return release.Manifest{}, nil, nil, fmt.Errorf("%w: the license service offers %s release (%s) than this image (%s)", errLicensedBuildNotInChannel, rel, m.Version, want)
+		return release.Manifest{}, nil, nil, &licensedBuildRefusal{kind: kind, offered: m.Version,
+			text: fmt.Sprintf("the license service offers %s release (%s) than this image (%s)", rel, m.Version, want)}
 	}
 	return m, mb, sig, nil
 }
@@ -241,6 +271,10 @@ func fetchLicensedBuild(ctx context.Context, dataDir, edition, want string, out 
 	}
 	m, mb, sig, err := licensedManifest(ctx, src, want)
 	if err != nil {
+		var r *licensedBuildRefusal
+		if !errors.As(err, &r) {
+			err = &licensedBuildRefusal{kind: err, text: err.Error()}
+		}
 		return release.Manifest{}, err
 	}
 	stable, nightly := licensedBuildKeys()
@@ -317,7 +351,7 @@ func licensedBuildPendingMessage(edition, image, running string, why error) stri
 	} else {
 		msg += " This server runs Olivares AI Community until it is."
 	}
-	return msg + " It is fetched by itself as soon as the license service offers it."
+	return msg + " " + licensedBuildNext(why)
 }
 
 // prepareLicensedBuild runs at each start of the image's binary as a server, before the hand-over:
@@ -488,10 +522,15 @@ func watchLicensedBuildWithReload(ctx context.Context, dataDir string, restart *
 	// A server given its activation key whose activation at start did not complete (the license
 	// service out of reach for a moment) tries again after a minute, then less often, up to the
 	// recheck interval, not only at its next start.
-	var retryActivation <-chan time.Time
+	// So does one that holds its activation and not yet the licensed build of its image's version.
+	var retry <-chan time.Time
 	retryWait := activationRetryInterval
-	if activationPendingAtStart(dataDir) {
-		retryActivation = time.After(retryWait)
+	again := func() {
+		retryWait = min(2*retryWait, max(licensedBuildRecheck(), activationRetryInterval))
+		retry = time.After(retryWait)
+	}
+	if activationPendingAtStart(dataDir) || (liveActivationEdition(dataDir) != "" && appliedLicensedVersion(dataDir) != image) {
+		retry = time.After(retryWait)
 	}
 	for {
 		fetch := false
@@ -500,20 +539,19 @@ func watchLicensedBuildWithReload(ctx context.Context, dataDir string, restart *
 			return
 		case <-hup:
 			fetch = true
+		case <-licensedBuildWake:
+			fetch = true
 		case <-tick.C:
 			fetch = true
-		case <-retryActivation:
-			if !activationPendingAtStart(dataDir) {
-				retryActivation = nil
-				continue
-			}
-			runActivateAtStart(ctx, dataDir, self, os.Stderr)
+		case <-retry:
+			retry = nil
 			if activationPendingAtStart(dataDir) {
-				retryWait = min(2*retryWait, max(licensedBuildRecheck(), activationRetryInterval))
-				retryActivation = time.After(retryWait)
-				continue
+				runActivateAtStart(ctx, dataDir, self, os.Stderr)
+				if activationPendingAtStart(dataDir) {
+					again()
+					continue
+				}
 			}
-			retryActivation = nil
 			fetch = true
 		}
 		ed := liveActivationEdition(dataDir)
@@ -528,6 +566,7 @@ func watchLicensedBuildWithReload(ctx context.Context, dataDir string, restart *
 				if log != nil {
 					log.Info("licensed build of this image's version not available yet", "edition", ed, "image", image, "err", ferr)
 				}
+				again()
 				continue
 			}
 		}
@@ -644,30 +683,51 @@ func containerActivateSwitch(ctx context.Context, out, errOut io.Writer, dataDir
 func containerSwitchRefusal(dataDir, edition string, err error) error {
 	running := appliedLicensedVersion(dataDir)
 	writeLicensedBuildStatus(dataDir, activation.SwitchPhaseChecking, edition, licensedBuildPendingMessage(edition, version, running, err), "licensed_build_pending")
-	switch {
-	case errors.Is(err, errOTAVolumeNoexec), errors.Is(err, errOTAVolumeUnsafe):
-		return fmt.Errorf("the license is activated, but %w", licensedBuildVolumeRefusal(err))
-	default:
-		return fmt.Errorf("the license is activated, but the licensed build %s could not be put in the data volume: %w; the server fetches it by itself as soon as it can", version, err)
+	// The server running here looks for it again now and, while it is not to be had, after a minute and
+	// then less often (watchLicensedBuildWithReload), not only at its hourly look.
+	if os.Getenv(envActivateAtStart) == "" {
+		signalServer(dataDir)
 	}
+	code := exitcode.Err
+	var r *licensedBuildRefusal
+	if errors.As(err, &r) || errors.Is(err, errOTAVolumeNoexec) || errors.Is(err, errOTAVolumeUnsafe) || errors.Is(err, errOTAVolumeUnchecked) {
+		code = exitcode.Server
+	}
+	return exitcode.New(code, errors.New(licensedBuildKeptMessage(err)))
 }
 
-// containerSwitchPreflight is the check `activate` makes in a container or a pod before it writes
-// anything: the volume can run a program, and the license service offers the licensed build of this
-// image's version. token is the channel credential the activation returned.
-func containerSwitchPreflight(ctx context.Context, dataDir, edition, token string) error {
-	if err := probeVolumeExec(dataDir); err != nil {
-		return licensedBuildVolumeRefusal(err)
+// licensedBuildKeptMessage is what an activation in a container or a pod says when the licensed build
+// is not in the volume: the license is this server's, why the build is not there, what puts it there,
+// and how to free the license.
+func licensedBuildKeptMessage(err error) string {
+	const kept = " To use the license on another server instead, run `olivares deactivate` in this container with the activation key."
+	if errors.Is(err, errOTAVolumeNoexec) || errors.Is(err, errOTAVolumeUnsafe) || errors.Is(err, errOTAVolumeUnchecked) {
+		return "The license is activated for this server, but " + licensedBuildVolumeRefusal(err).Error() + "." + kept
 	}
-	client := newUpgradeClient(2 * time.Minute)
-	client.CheckRedirect = refuseGatedRedirect
-	origin, err := activation.BaseURL(osGetenv)
+	return fmt.Sprintf("The license is activated for this server, but the licensed build %s could not be put in the data volume: %v. %s%s", version, err, licensedBuildNext(err), kept)
+}
+
+// licensedBuildOffered asks, for the console's activation in a container or a pod, whether the license
+// service offers the licensed build of this image's version, with the activation already stored: a
+// build that is not offered is said in the answer, and not only as a switch that failed later.
+func licensedBuildOffered(ctx context.Context, dataDir, edition string) error {
+	src, err := licensedBuildSource(dataDir, edition, version)
 	if err != nil {
 		return err
 	}
-	src := &v2DownloadSource{origin: origin, setSlug: v2DownloadSetSlug(edition, license.Verified{}), token: strings.TrimSpace(token), client: client, pin: version}
 	_, _, _, err = licensedManifest(ctx, src, version)
 	return err
+}
+
+// licensedBuildWake asks the watcher of this server (watchLicensedBuildWithReload) for a look now:
+// the console's activation runs in the server itself, which cannot signal itself as the command does.
+var licensedBuildWake = make(chan struct{}, 1)
+
+func wakeLicensedBuildWatch() {
+	select {
+	case licensedBuildWake <- struct{}{}:
+	default:
+	}
 }
 
 // nameThisContainer writes this container's ID into the `docker exec -it olivares` lines of a

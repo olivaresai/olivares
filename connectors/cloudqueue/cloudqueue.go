@@ -7,12 +7,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/brokerobs"
 	"github.com/olivaresai/olivares/connectors/internal/cloudevents"
+	"github.com/olivaresai/olivares/connectors/internal/content"
+	"github.com/olivaresai/olivares/connectors/internal/signin"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -31,6 +34,7 @@ const maxResponseBytes = 16 << 20 // 16 MiB
 type Source struct {
 	cfg    config
 	client *http.Client
+	google *signin.Session // provider gcp
 	otel   brokerobs.Instrumentation
 }
 
@@ -55,8 +59,11 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	if err := c.validateSource(); err != nil {
 		return err
 	}
+	if s.google, err = c.googleSession(); err != nil {
+		return err
+	}
 	s.cfg = c
-	s.client = &http.Client{Timeout: c.timeout}
+	s.client = content.NewLiveHTTPClient(c.timeout)
 	s.otel = brokerobs.InstrumentationFromConfig(cfg, "cloudqueue/"+c.provider)
 	return nil
 }
@@ -77,6 +84,26 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	}
 }
 
+// eachPage calls fetch until the service returns no token for a next page. A token seen
+// before means the list never ends: that is an error, not a short list.
+func eachPage(ctx context.Context, fetch func(token string) (next string, err error)) error {
+	seen := map[string]bool{}
+	for token := ""; ; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		next, err := fetch(token)
+		if err != nil || next == "" {
+			return err
+		}
+		if seen[next] {
+			return errors.New("cloudqueue: the service returned the same page token twice")
+		}
+		seen[next] = true
+		token = next
+	}
+}
+
 // Close releases the Source's resources. It holds no long-lived resources between
 // passes; it is safe to call even if Open failed.
 func (s *Source) Close(context.Context) error { return nil }
@@ -87,7 +114,7 @@ func (s *Source) httpClient() *http.Client {
 	if s.client != nil {
 		return s.client
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return content.NewLiveHTTPClient(defaultTimeout)
 }
 
 // --- Output ------------------------------------------------------------------
@@ -99,6 +126,7 @@ func (s *Source) httpClient() *http.Client {
 type Output struct {
 	cfg    config
 	client *http.Client
+	google *signin.Session // provider gcp
 }
 
 // Compile-time proof Output satisfies the contract.
@@ -121,8 +149,11 @@ func (o *Output) Open(_ context.Context, cfg sdk.Config) error {
 	if err := c.validateOutput(); err != nil {
 		return err
 	}
+	if o.google, err = c.googleSession(); err != nil {
+		return err
+	}
 	o.cfg = c
-	o.client = &http.Client{Timeout: c.timeout}
+	o.client = content.NewLiveHTTPClient(c.timeout)
 	return nil
 }
 
@@ -163,7 +194,7 @@ func (o *Output) httpClient() *http.Client {
 	if o.client != nil {
 		return o.client
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return content.NewLiveHTTPClient(defaultTimeout)
 }
 
 // newEventID returns a unique CloudEvents id (16 random bytes, hex). A Notification

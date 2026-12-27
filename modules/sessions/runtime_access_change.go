@@ -27,19 +27,19 @@ const (
 // cannot prevent teardown. It starts bounded graceful stop/finalize, whose
 // single terminal event makes the same run resumable.
 func (m *Module) StopForAccessChange(ctx context.Context, scope auth.SessionScope, user string) error {
-	return m.stopForAccessLoss(ctx, scope, "Access changed for "+accessLossUser(user)+"; resume to continue with the new access", accessStopNone)
+	return m.stopForAccessLoss(ctx, scope, "Access changed for "+accessLossUser(user)+"; resume to continue with the new access", accessStopNone, RevokedAccessChanged)
 }
 
 // StopForAccessEnded gracefully stops the exact generation whose owner was
 // offboarded or lost standing. Current launch authorization still refuses resume.
 func (m *Module) StopForAccessEnded(ctx context.Context, scope auth.SessionScope, user string) error {
-	return m.stopForAccessLoss(ctx, scope, "Access ended for "+accessLossUser(user), accessStopOwnerEnded)
+	return m.stopForAccessLoss(ctx, scope, "Access ended for "+accessLossUser(user), accessStopOwnerEnded, RevokedAccessEnded)
 }
 
 // StopForCredentialExpiry retires the exact generation at its original bearer
 // deadline. The operator must explicitly start a successor session.
 func (m *Module) StopForCredentialExpiry(ctx context.Context, scope auth.SessionScope) error {
-	return m.stopForAccessLoss(ctx, scope, auth.SessionCredentialExpiryReason, accessStopCredentialExpired)
+	return m.stopForAccessLoss(ctx, scope, auth.SessionCredentialExpiryReason, accessStopCredentialExpired, "")
 }
 
 func accessLossUser(user string) string {
@@ -50,7 +50,7 @@ func accessLossUser(user string) string {
 	return user
 }
 
-func (m *Module) stopForAccessLoss(ctx context.Context, scope auth.SessionScope, reason string, cause runtimeAccessStopCause) error {
+func (m *Module) stopForAccessLoss(ctx context.Context, scope auth.SessionScope, reason string, cause runtimeAccessStopCause, revoked SessionRevocationCause) error {
 	if scope.TenantID.IsZero() || scope.TenantID.IsSystem() || scope.WorkspaceID.IsZero() || scope.SessionRef == "" || scope.RunRef == "" || scope.Holder == "" || scope.Fence < 1 {
 		return auth.ErrUnauthenticated
 	}
@@ -83,6 +83,7 @@ func (m *Module) stopForAccessLoss(ctx context.Context, scope auth.SessionScope,
 	lr.stopRequested = true
 	lr.stopReason = reason
 	lr.accessStopCause = cause
+	lr.revoked = revoked
 	lr.mu.Unlock()
 	// A tool call can discover this loss inside its own ResolveRun. Draining
 	// that call on its resolver stack would wait on its deferred completion.

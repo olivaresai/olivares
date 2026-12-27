@@ -7,9 +7,12 @@ package dr
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/model"
@@ -29,6 +32,9 @@ type RestoreReport struct {
 	Tenants  []TenantVerify `json:"tenants"`
 	Key      KeyVerify      `json:"audit_key"`
 	Problems []string       `json:"problems,omitempty"`
+	// KeyServiceMissing is true when all that failed is what a key service may have signed and
+	// cpVerifier has no key of one: nobody judged the ledger.
+	KeyServiceMissing bool `json:"-"`
 }
 
 // TenantVerify is one tenant chain's post-restore verification.
@@ -81,23 +87,27 @@ type KeyVerify struct {
 // restored key fingerprint against the manifest, so an omitted or substituted key
 // is caught two ways (signatures fail AND fingerprint mismatches).
 //
+// priors are the audit keys the server knows a rotation retired (audit.Signer.PriorKeys):
+// they verify what they signed, and a ledger whose last key is one of them is this
+// installation's from before the rotation.
+//
 // This is the gate the runbook's restore step blocks on: a non-OK report means
 // the restore is NOT safe (do not resume writes), with Problems listing why.
-func RestoreVerify(ctx context.Context, st store.Store, m *Manifest, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier) (*RestoreReport, error) {
+func RestoreVerify(ctx context.Context, st store.Store, m *Manifest, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier, priors ...ed25519.PublicKey) (*RestoreReport, error) {
 	return restoreVerify(ctx, BuildOptions{}.auditView(st), func() ([]model.TenantID, error) {
 		return enumerateTenants(ctx, st)
-	}, m, auditPub, cpVerifier)
+	}, m, auditPub, cpVerifier, priors)
 }
 
 // RestoreVerifyFromReader applies the same ledger, key, checkpoint, tip and
 // extra-tenant checks to an offline SQLite snapshot, without runtime admission.
-func RestoreVerifyFromReader(ctx context.Context, reader store.DRReader, m *Manifest, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier) (*RestoreReport, error) {
+func RestoreVerifyFromReader(ctx context.Context, reader store.DRReader, m *Manifest, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier, priors ...ed25519.PublicKey) (*RestoreReport, error) {
 	return restoreVerify(ctx, reader.ViewAudit, func() ([]model.TenantID, error) {
 		return enumerateTenantOrgs(ctx, reader.ListOrgs)
-	}, m, auditPub, cpVerifier)
+	}, m, auditPub, cpVerifier, priors)
 }
 
-func restoreVerify(ctx context.Context, view auditViewFunc, enumerate func() ([]model.TenantID, error), m *Manifest, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier) (*RestoreReport, error) {
+func restoreVerify(ctx context.Context, view auditViewFunc, enumerate func() ([]model.TenantID, error), m *Manifest, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier, priors []ed25519.PublicKey) (*RestoreReport, error) {
 	if m == nil {
 		return nil, fmt.Errorf("dr: RestoreVerify nil manifest")
 	}
@@ -105,18 +115,24 @@ func restoreVerify(ctx context.Context, view auditViewFunc, enumerate func() ([]
 
 	// Audit key fingerprint continuity: the restored key must be the SAME key the
 	// ledger was signed with, or every per-event signature is meaningless.
-	rep.Key = verifyAuditKey(m, auditPub)
+	rep.Key = verifyAuditKey(m, auditPub, priors)
 	if !rep.Key.Match {
 		rep.OK = false
 		rep.Problems = append(rep.Problems, "audit signing key fingerprint mismatch: "+rep.Key.Note)
 	}
 
+	carried, err := m.priorAuditKeys(priors)
+	if err != nil {
+		return nil, err
+	}
+	ofKeyService := 0   // the problems of what a key service may have signed
+	unknownKey := false // an event that no key at hand verifies
 	for _, mt := range m.Tenants {
 		t, err := model.ParseTenantID(mt.Tenant)
 		if err != nil {
 			return nil, fmt.Errorf("dr: manifest tenant %q: %w", mt.Tenant, err)
 		}
-		tv, err := verifyTenant(ctx, view, t, mt, auditPub, cpVerifier, m.TipMatch)
+		tv, err := verifyTenant(ctx, view, t, mt, auditPub, priors, carried, cpVerifier, m.TipMatch)
 		if err != nil {
 			return nil, err
 		}
@@ -127,10 +143,16 @@ func restoreVerify(ctx context.Context, view auditViewFunc, enumerate func() ([]
 		}
 		if !tv.EventsOK {
 			rep.OK = false
+			if tv.EventsReason == audit.ReasonKeyRotationSig {
+				ofKeyService++
+			} else {
+				unknownKey = true
+			}
 			rep.Problems = append(rep.Problems, fmt.Sprintf("tenant %s per-event signatures: %s", short(mt.Tenant), tv.EventsReason))
 		}
 		if !tv.CheckpointsOK {
 			rep.OK = false
+			ofKeyService++
 			rep.Problems = append(rep.Problems, fmt.Sprintf("tenant %s checkpoints: %s", short(mt.Tenant), tv.CheckpointReason))
 		}
 		if m.TipMatch == TipExact && !tv.TipOK {
@@ -145,6 +167,15 @@ func restoreVerify(ctx context.Context, view auditViewFunc, enumerate func() ([]
 			rep.OK = false
 			rep.Problems = append(rep.Problems, fmt.Sprintf("tenant %s chain is MISSING from the restored store (manifest tip seq %d)", short(mt.Tenant), mt.HeadSeq))
 		}
+	}
+
+	if unknownKey && len(carried) > 0 {
+		var retired []string
+		for _, k := range carried {
+			retired = append(retired, PubFingerprint(k))
+		}
+		rep.Problems = append(rep.Problems, "part of this ledger is signed with audit keys that a rotation retired (sha256 "+strings.Join(retired, ", ")+
+			"), and this server does not know them: give it the sealed audit key with its rotation history, as the server that took the backup has it")
 	}
 
 	// Detect tenants present in the restored store but ABSENT from the manifest — a
@@ -188,10 +219,14 @@ func restoreVerify(ctx context.Context, view auditViewFunc, enumerate func() ([]
 			}
 		}
 	}
+	if ofKeyService > 0 && cpVerifier.OffBox().Empty() {
+		rep.KeyServiceMissing = ofKeyService == len(rep.Problems)
+		rep.Problems = append(rep.Problems, "checkpoints and key rotations that a key service signed (Olivares AI Business, OLIVARES_LEDGER_SIGNER) verify only with its key, and this restore had none")
+	}
 	return rep, nil
 }
 
-func verifyAuditKey(m *Manifest, auditPub ed25519.PublicKey) KeyVerify {
+func verifyAuditKey(m *Manifest, auditPub ed25519.PublicKey, priors []ed25519.PublicKey) KeyVerify {
 	restored := PubFingerprint(auditPub)
 	kr, ok := m.auditKey()
 	if !ok {
@@ -199,6 +234,12 @@ func verifyAuditKey(m *Manifest, auditPub ed25519.PublicKey) KeyVerify {
 	}
 	kv := KeyVerify{ManifestPub: kr.PubSHA256, RestoredPub: restored}
 	kv.Match = keyMatches(kr.PubSHA256, restored)
+	for _, prior := range priors {
+		if !kv.Match && keyMatches(kr.PubSHA256, PubFingerprint(prior)) {
+			kv.Match = true
+			kv.Note = "the ledger is signed with an audit key this server retired in a rotation; what follows is signed with the one in use"
+		}
+	}
 	if !kv.Match {
 		kv.Note = "restored audit key is not the key the ledger was signed with"
 		if _, carried, _ := m.AuditSigningKey(); !carried {
@@ -209,7 +250,7 @@ func verifyAuditKey(m *Manifest, auditPub ed25519.PublicKey) KeyVerify {
 	return kv
 }
 
-func verifyTenant(ctx context.Context, view auditViewFunc, t model.TenantID, mt TenantTip, auditPub ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier, tipMode string) (TenantVerify, error) {
+func verifyTenant(ctx context.Context, view auditViewFunc, t model.TenantID, mt TenantTip, auditPub ed25519.PublicKey, priors, carried []ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier, tipMode string) (TenantVerify, error) {
 	tv := TenantVerify{Tenant: mt.Tenant, System: mt.System, ManifestSeq: mt.HeadSeq}
 	// Custody, not View: a restore must be provable for EVERY tenant in the bundle,
 	// including one whose service was withdrawn when the backup was taken.
@@ -221,7 +262,7 @@ func verifyTenant(ctx context.Context, view auditViewFunc, t model.TenantID, mt 
 		tv.ChainOK = chain.OK
 		tv.ChainReason = chain.Reason
 
-		events, err := audit.VerifyEvents(ctx, log, auditPub)
+		events, proven, err := verifyEvents(ctx, log, auditPub, priors, carried, cpVerifier)
 		if err != nil {
 			return err
 		}
@@ -232,7 +273,7 @@ func verifyTenant(ctx context.Context, view auditViewFunc, t model.TenantID, mt 
 
 		tv.CheckpointsOK = true
 		if cpVerifier != nil && !cpVerifier.Empty() {
-			cp, err := audit.VerifyCheckpointsWith(ctx, log, cpVerifier)
+			cp, err := audit.VerifyCheckpointsWith(ctx, log, cpVerifier.With(proven...))
 			if err != nil {
 				return err
 			}
@@ -278,6 +319,64 @@ func verifyTenant(ctx context.Context, view auditViewFunc, t model.TenantID, mt 
 		return TenantVerify{}, err
 	}
 	return tv, nil
+}
+
+// verifyEvents verifies one tenant's per-event signatures with the audit keys that may have made
+// them: current, the ones the server knows a rotation retired (priors), and, of those only the
+// bundle names (carried), the ones the ledger proves, returned as proven too.
+//
+// A carried key is proven by the boundary that retired it, signed by the key service. Whoever
+// has the bundle's passphrase can write its manifest, and must not gain a key that signs
+// events: the audit key, held outside the bundle by an installation that rotates it, is what
+// they lack. An on-box signature on the boundary is no proof, as a stolen retired key makes one.
+func verifyEvents(ctx context.Context, log store.AuditLog, current ed25519.PublicKey, priors, carried []ed25519.PublicKey, cpVerifier *audit.CheckpointVerifier) (rep audit.EventSigReport, proven []ed25519.PublicKey, err error) {
+	fences, err := audit.LocateKeyFences(ctx, log, cpVerifier)
+	if err != nil {
+		return rep, nil, err
+	}
+	keys := append(audit.FenceGenerations(priors, fences), audit.FencedKey{Key: current})
+	if len(carried) > 0 && cpVerifier != nil {
+		fences, err := audit.LocateKeyFences(ctx, log, cpVerifier.OffBox())
+		if err != nil {
+			return rep, nil, err
+		}
+		for i, k := range audit.FenceGenerations(carried, fences) {
+			if fences[audit.KeyFingerprint(carried[i])] > 0 { // another key's boundary proves nothing of this one
+				keys, proven = append(keys, k), append(proven, k.Key)
+			}
+		}
+	}
+	rep, err = audit.VerifyEventsFenced(ctx, log, 1, keys)
+	needBoundaries := len(keys) > 1 // a retired key was trusted
+	if !rep.OK {
+		needBoundaries = len(carried) > 0 // one may be missing for want of its boundary
+	}
+	if err != nil || !needBoundaries || cpVerifier == nil || cpVerifier.Empty() {
+		return rep, proven, err
+	}
+	// A boundary that does not verify holds no key back, and the chain does not cover its
+	// signature: damaged, it would give a retired key the rest of the ledger.
+	boundaries, err := audit.VerifyKeyRotationMarkersWith(ctx, log, cpVerifier)
+	if err == nil && boundaries.Valid < boundaries.Markers {
+		rep.OK, rep.Reason, rep.FirstBadSeq = false, boundaries.Reason, boundaries.FirstBadSeq
+	}
+	return rep, proven, err
+}
+
+// priorAuditKeys returns the manifest's PriorAuditKeys that are not in known.
+func (m *Manifest) priorAuditKeys(known []ed25519.PublicKey) ([]ed25519.PublicKey, error) {
+	var out []ed25519.PublicKey
+	for _, k := range m.PriorAuditKeys {
+		raw, err := base64.StdEncoding.DecodeString(k.PublicKey)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("dr: the manifest names a retired audit key (sha256 %s) that is not a base64 Ed25519 public key", k.PubSHA256)
+		}
+		pub := ed25519.PublicKey(raw)
+		if !slices.ContainsFunc(known, func(p ed25519.PublicKey) bool { return p.Equal(pub) }) {
+			out = append(out, pub)
+		}
+	}
+	return out, nil
 }
 
 // tipDelta describes an advisory-mode tip difference (Postgres online backup): a

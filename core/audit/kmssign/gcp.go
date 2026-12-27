@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/olivaresai/olivares/core/audit"
@@ -44,7 +45,7 @@ type GCP struct {
 	base     string // override (tests); default https://cloudkms.googleapis.com/v1/
 	digestFn string // "sha256" | "sha384"
 
-	pubDER []byte
+	pubDER atomic.Pointer[[]byte]
 }
 
 // GCPConfig configures a Cloud KMS checkpoint signer.
@@ -124,8 +125,8 @@ func (g *GCP) SignCheckpoint(ctx context.Context, preimage []byte) ([]byte, erro
 // PublicKey fetches (and caches) the public key, returning DER SubjectPublicKeyInfo
 // parsed from the PEM the API returns.
 func (g *GCP) PublicKey(ctx context.Context) ([]byte, error) {
-	if g.pubDER != nil {
-		return g.pubDER, nil
+	if der := g.pubDER.Load(); der != nil {
+		return *der, nil
 	}
 	var resp struct {
 		PEM string `json:"pem"`
@@ -141,8 +142,8 @@ func (g *GCP) PublicKey(ctx context.Context) ([]byte, error) {
 	if _, err := x509.ParsePKIXPublicKey(block.Bytes); err != nil {
 		return nil, fmt.Errorf("kmssign: GCP public key not parseable: %w", err)
 	}
-	g.pubDER = block.Bytes
-	return g.pubDER, nil
+	g.pubDER.Store(&block.Bytes)
+	return block.Bytes, nil
 }
 
 func (g *GCP) call(ctx context.Context, method, url string, body []byte, out any) error {

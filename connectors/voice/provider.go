@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // Transport is the injectable HTTP doer. Production passes net/http's *http.Client;
@@ -112,6 +114,13 @@ type Provider interface {
 	StreamEvents(ctx context.Context, sessionID string) (<-chan Event, error)
 }
 
+// OfferExchanger is implemented by a provider a browser connects to over WebRTC. It passes the
+// browser's offer on for a client that may reach only the server, with the EPHEMERAL credential
+// of the minted session, and returns the provider's answer. The master key is not used.
+type OfferExchanger interface {
+	ExchangeOffer(ctx context.Context, credential, offer string) (answer string, err error)
+}
+
 // defaultTimeout is the request timeout used when an adapter falls back to a real
 // *http.Client (Transport left nil at construction).
 const defaultTimeout = 30 * time.Second
@@ -127,7 +136,7 @@ func defaultTransport(t Transport) Transport {
 	if t != nil {
 		return t
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return &http.Client{Timeout: defaultTimeout, Transport: keyguard.Transport(nil)}
 }
 
 // httpDo performs one HTTP request through the injectable Transport and returns the

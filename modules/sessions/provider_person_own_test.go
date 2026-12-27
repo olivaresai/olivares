@@ -395,38 +395,48 @@ func (f launchPeople) listsKey(token, ref string) bool {
 	return strings.Contains(f.h.do("GET", "/v1/m/sessions/providers", token, f.hdr).raw, ref)
 }
 
-// From Engineer an administrator adds an organization key, an explicit choice: until it is
-// shared only the administrators reach it; once shared, everyone lists it and launches on it.
-// Only an administrator shares it, and a person's own key is never shared, an
-// administrator's own included.
+// From Engineer an administrator adds an organization key, an explicit choice: on Engineer it
+// is shared with everyone on the server by default, so everyone lists it and launches on it;
+// only an administrator can stop sharing or re-share it, and a person's own key is never
+// shared, an administrator's own included.
 func TestEngineerSharesAnOrganizationKeyAndAMemberLaunchesOnIt(t *testing.T) {
 	f := newLaunchPeople(t)
 	org := f.h.doJSON("POST", "/v1/m/sessions/providers", f.marta, map[string]any{
 		"kind": "anthropic", "display_name": "Org key", "api_key": testProviderKey, "organization": true,
 	}, f.hdr)
-	if org.code != http.StatusCreated || org.body["own"] == true || org.body["shared"] == true {
-		t.Fatalf("Marta adds an organization key = %d %s, want it nobody's own and not shared", org.code, org.raw)
+	if org.code != http.StatusCreated || org.body["own"] == true || org.body["shared"] != true {
+		t.Fatalf("Marta adds an organization key = %d %s, want it nobody's own and shared", org.code, org.raw)
 	}
 	ref := org.body["provider_ref"].(string)
-	if f.listsKey(f.ivan, ref) {
-		t.Error("Ivan is shown the organization key before it is shared")
+	if !f.listsKey(f.ivan, ref) {
+		t.Error("Ivan is not shown the organization key on Engineer")
 	}
 	before := launchCount(f.runner)
-	if got := f.launch(f.ivan, map[string]any{}); got.code == http.StatusCreated || launchCount(f.runner) != before {
-		t.Errorf("Ivan's default start before the key is shared = %d %s, want nothing started on it", got.code, got.raw)
+	if got := f.launch(f.ivan, map[string]any{}); got.code != http.StatusCreated || launchCount(f.runner) != before+1 {
+		t.Fatalf("Ivan's default start on the organization key = %d %s, want it started", got.code, got.raw)
 	}
-	if got := f.h.doJSON("PATCH", "/v1/m/sessions/providers/"+ref, f.ivan, map[string]any{"shared": true}, f.hdr); got.code != http.StatusForbidden {
-		t.Errorf("Ivan sharing the organization key = %d %s, want 403", got.code, got.raw)
+	if got := f.h.doJSON("PATCH", "/v1/m/sessions/providers/"+ref, f.ivan, map[string]any{"shared": false}, f.hdr); got.code != http.StatusForbidden {
+		t.Errorf("Ivan unsharing the organization key = %d %s, want 403", got.code, got.raw)
+	}
+	if got := f.h.doJSON("PATCH", "/v1/m/sessions/providers/"+ref, f.marta, map[string]any{"shared": false}, f.hdr); got.code != http.StatusOK || got.body["shared"] == true {
+		t.Fatalf("Marta stops sharing the organization key = %d %s", got.code, got.raw)
+	}
+	if f.listsKey(f.ivan, ref) {
+		t.Error("Ivan is shown the organization key after sharing stopped")
+	}
+	before = launchCount(f.runner)
+	if got := f.launch(f.ivan, map[string]any{}); got.code == http.StatusCreated || launchCount(f.runner) != before {
+		t.Errorf("Ivan's default start after sharing stopped = %d %s, want nothing started on it", got.code, got.raw)
 	}
 	if got := f.h.doJSON("PATCH", "/v1/m/sessions/providers/"+ref, f.marta, map[string]any{"shared": true}, f.hdr); got.code != http.StatusOK || got.body["shared"] != true {
-		t.Fatalf("Marta shares the organization key = %d %s", got.code, got.raw)
+		t.Fatalf("Marta shares the organization key again = %d %s", got.code, got.raw)
 	}
 	if !f.listsKey(f.ivan, ref) {
-		t.Error("Ivan is not shown the shared organization key")
+		t.Error("Ivan is not shown the re-shared organization key")
 	}
 	before = launchCount(f.runner)
 	if got := f.launch(f.ivan, map[string]any{}); got.code != http.StatusCreated || launchCount(f.runner) != before+1 {
-		t.Fatalf("Ivan's default start on the shared key = %d %s, want it started", got.code, got.raw)
+		t.Fatalf("Ivan's default start on the re-shared key = %d %s, want it started", got.code, got.raw)
 	}
 	// A person's own key is never shared, an administrator's own included.
 	own := f.h.doJSON("POST", "/v1/m/sessions/providers", f.marta, map[string]any{

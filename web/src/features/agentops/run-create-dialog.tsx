@@ -48,6 +48,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { useTemplateLaunch } from './template-slot'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
@@ -108,6 +109,7 @@ import {
   mayWorkIn,
   useDistinctLabel,
 } from '@/features/shared/folder-access'
+import { START_SESSION_TEXT, useKeptForm } from '@/lib/kept-text'
 import '@/features/first-hour/i18n'
 import '@/features/sessions/i18n'
 import '@/features/first-hour/i18n'
@@ -197,6 +199,7 @@ export function RunCreateDialog({
   onCloseAutoFocus?: (event: Event) => void
 }) {
   const { t } = useTranslation('agentops')
+  const kept = useKeptForm(START_SESSION_TEXT)
   const { t: tSession } = useTranslation('sessions')
   const { t: tStart } = useTranslation('firstHour')
   const navigate = useNavigate()
@@ -277,6 +280,7 @@ export function RunCreateDialog({
   const [agentRef, setAgentRef] = useState('')
   const identities = useLaunchIdentities(open && agentRef !== '')
   const captureOwner = useStepUpOwner()
+  const report = useFailedActionReporter('sessions')
 
   // Adjust the draft when the parent opens another template. This is a guarded
   // update of this component during render, so no effect can overwrite a choice.
@@ -888,10 +892,20 @@ export function RunCreateDialog({
       return launchSession({ run, actor, message }, authority)
     },
     retry: false,
+    // A start as an agent obtains a token for it, which may ask the person for the
+    // administrative step-up: offer the ceremony, and start again after it.
+    onError: (err, intent) => {
+      if (!intent.attempt.current()) return
+      if (err instanceof ApiError && err.isStepUpRequired)
+        report(err, () =>
+          create.mutate({ ...intent, attempt: captureOwner().begin() }),
+        )
+    },
     onSuccess: (run, intent) => {
       if (!intent.attempt.current()) return
       void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
       toast.success(t('create.success'))
+      kept.forget()
       reset()
       onOpenChange(false)
       // The conversation in front, as the New session form does.
@@ -1133,6 +1147,7 @@ export function RunCreateDialog({
             ) : null}
             <Field label={t('create.prompt')} htmlFor={promptId}>
               <Textarea
+                kept={kept.field('prompt')}
                 id={promptId}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}

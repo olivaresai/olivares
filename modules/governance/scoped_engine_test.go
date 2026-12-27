@@ -341,14 +341,14 @@ func TestScopedRestrictViewFailsClosedOnHeadFormScopeForbid(t *testing.T) {
 		`forbid(principal, action == Action::"agent:read", resource is Resource in Workspace::"quarantine");`,
 		`forbid(principal in Workspace::"quarantine", action == Action::"agent:read", resource);`,
 	} {
-		h.publishGrant(admin, tenant, policy)
+		h.storeGrant(tenant, policy)
 		if dec, _ := h.gov.Evaluator().Evaluate(context.Background(), targeted); dec.Allow {
 			t.Error("restrict-view must fail closed for an unresolvable head membership")
 		}
 	}
 
 	// The type half of `is in` is resolvable and remains a strict head guard.
-	h.publishGrant(admin, tenant, `forbid(principal, action == Action::"agent:read", resource is Session in Workspace::"quarantine");`)
+	h.storeGrant(tenant, `forbid(principal, action == Action::"agent:read", resource is Session in Workspace::"quarantine");`)
 	if dec, _ := h.gov.Evaluator().Evaluate(context.Background(), targeted); !dec.Allow {
 		t.Error("restrict-view must preserve a non-matching resource type guard on a head-form scope forbid")
 	}

@@ -167,10 +167,27 @@ describe('PathText', () => {
     const code = container.querySelector('code')!
     expect(code.children).toHaveLength(1)
     expect(code.textContent).toBe(FILE)
-    expect(code).toHaveClass('break-all')
+    // It breaks at a separator before it breaks a folder's name.
+    expect(code).toHaveClass('[overflow-wrap:anywhere]')
+    expect(code).not.toHaveClass('break-all')
+    expect(code.querySelectorAll('wbr')).toHaveLength(
+      FILE.split('/').filter(Boolean).length - 1,
+    )
     expect(code.firstElementChild).not.toHaveClass('truncate')
     expect(code).toHaveAttribute('title', FILE)
     expect(screen.getByRole('button', { name: `Copy ${FILE}` })).toBeVisible()
+  })
+
+  it.each([
+    ['C:\\Program Files\\App\\managed.json', 3],
+    ['/etc/', 0],
+    ['main', 0],
+    ['', 0],
+  ])('breaks %j at %i separators and says it whole', (value, breaks) => {
+    const { container } = render(<PathText value={value} wrap copy={false} />)
+    const code = container.querySelector('code')!
+    expect(code.textContent).toBe(value)
+    expect(code.querySelectorAll('wbr')).toHaveLength(breaks)
   })
 
   // Measured in Chromium (real-use run): a selection of a cut path copied as `…/work` + a line

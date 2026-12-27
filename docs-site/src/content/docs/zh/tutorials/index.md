@@ -1,12 +1,14 @@
 ---
 title: "教程"
-description: "从初始安装到首个受治理的智能体会话与访问图谱的分步学习路径。"
+description: "一步步安装 Olivares AI，并启动第一个会话。"
 ---
 
-教程面向学习：按步骤从头到尾部署 Olivares AI，并查看你的第一张实时访问图谱。
+请从头到尾完成一个教程。
 
-- [从零到首个会话](/zh/tutorials/zero-to-graph/) - 完整走通首个会话并查看生成的访问图谱。
-- [单节点安装](/zh/tutorials/getting-started/single-node/) - 使用 SQLite 部署单节点服务端，适合评估或小团队使用。
-- [Docker Compose](/zh/tutorials/getting-started/docker-compose/) - 使用 Docker Compose 运行 Olivares AI 及其依赖服务。
-- [Kubernetes](/zh/tutorials/getting-started/kubernetes/) - 将 Olivares AI 部署到 Kubernetes 集群。
-- [离线隔离安装（Air-gapped）](/zh/tutorials/getting-started/air-gapped/) - 在离线环境中安装并激活 Olivares AI 许可证。
+- [从零到你的第一个会话](/zh/tutorials/zero-to-graph/)：一台 Linux 机器，从源代码到第一个会话和经过验证的记录。
+- [单台服务器](/zh/tutorials/getting-started/single-node/)：一台 Linux 服务器，使用 systemd 和 SQLite。
+- [Docker Compose](/zh/tutorials/getting-started/docker-compose/)：在容器中运行服务器，使用 SQLite 或 PostgreSQL，并带备份。
+- [Kubernetes](/zh/tutorials/getting-started/kubernetes/)：使用 Helm 的集群。Olivares AI Business。
+- [无互联网的站点](/zh/tutorials/getting-started/air-gapped/)：没有互联网访问的网络。Olivares AI Enterprise。
+
+要用几条命令安装服务器，请使用[快速入门](/zh/start/quickstart/)。

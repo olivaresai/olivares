@@ -13,6 +13,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/identitysource"
 	"github.com/olivaresai/olivares/connectors/internal/httpx"
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -297,7 +298,7 @@ func (s *Source) transport() httpx.Doer {
 	if s.doer != nil {
 		return s.doer
 	}
-	return &http.Client{Timeout: s.timeout}
+	return &http.Client{Timeout: s.timeout, Transport: keyguard.Transport(nil)}
 }
 
 func (s *Source) clock() time.Time {

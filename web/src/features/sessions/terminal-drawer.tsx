@@ -10,6 +10,10 @@
 // two acts, each one a person's click: run a code block's command in a terminal, and carry
 // selected terminal output to the message being written.
 //
+// On a phone, and in a window too short for two, an open drawer covers the whole session
+// until it is shut: the conversation keeps its size and its place under it, out of sight and
+// of the keyboard's reach (work-surface.tsx reads `data-covers`).
+//
 // ⛔ A SHUT DRAWER STARTS NOTHING. Opening it (its toggle or Mod+J) is the person asking for
 //    a shell: one starts when the folder has none, and the screen takes the keys. Closing
 //    the last terminal shuts the drawer.
@@ -42,6 +46,7 @@ import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { cn } from '@/lib/utils'
+import { useMaxHeight, useMinWidth } from '@/lib/hooks/use-min-width'
 import {
   readSessionDraft,
   sessionDraftKey,
@@ -71,6 +76,14 @@ export const useTerminalDrawer = create<DrawerState>()((set) => ({
   toggleMaximized: (run) =>
     set((s) => ({ maximized: { ...s.maximized, [run]: !s.maximized[run] } })),
 }))
+
+/** Whether the viewport has no room for the conversation and the terminal together: a phone's
+ * one column, or a window lower than the two need. */
+function useTerminalCovers(): boolean {
+  const wide = useMinWidth(761)
+  const short = useMaxHeight(499)
+  return !wide || short
+}
 
 /** A code fence long enough that the output cannot close it. */
 export function fenced(text: string): string {
@@ -203,6 +216,7 @@ function SessionTerminalDrawer({ run, workspaceRef, root }: TerminalPlace) {
   const groupView = useSyncExternalStore(group.subscribe, group.getView)
   const open = useTerminalDrawer((s) => s.open[run.run_ref] ?? false)
   const maximized = useTerminalDrawer((s) => s.maximized[run.run_ref] ?? false)
+  const covers = useTerminalCovers()
   const { toggle, setOpen, toggleMaximized } = useTerminalDrawer.getState()
   const count = groupView.items.length
 
@@ -271,7 +285,8 @@ function SessionTerminalDrawer({ run, workspaceRef, root }: TerminalPlace) {
       {open ? <ChevronDown aria-hidden /> : <ChevronUp aria-hidden />}
     </Button>
   )
-  const maximizeButton = (
+  // Over the whole session there is nothing left to take.
+  const maximizeButton = covers ? null : (
     <Button
       variant="ghost"
       size="icon"
@@ -290,18 +305,20 @@ function SessionTerminalDrawer({ run, workspaceRef, root }: TerminalPlace) {
       ref={drawerRef}
       aria-label={t('terminal.drawer')}
       data-testid="terminal-drawer"
+      data-covers={(open && covers) || undefined}
       className={cn(
         // On the frame, under the page (CONCEPT §4.4).
         'flex min-h-0 shrink-0 flex-col border-t border-line-strong bg-frame',
         // Maximized, it takes the column; the conversation keeps a sliver.
-        open && maximized && 'shrink flex-[100_1_0%]',
+        open && maximized && !covers && 'shrink flex-[100_1_0%]',
+        open && covers && 'absolute inset-0 z-30 border-t-0',
       )}
     >
       {open ? (
         <div
           className={cn(
             'flex min-h-0 flex-col pb-2',
-            maximized ? 'flex-1' : 'h-[min(24rem,50dvh)]',
+            maximized || covers ? 'flex-1' : 'h-[min(24rem,50dvh)]',
           )}
         >
           <TerminalPanel

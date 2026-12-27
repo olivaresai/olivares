@@ -1,13 +1,13 @@
 # Olivares AI
 
-**Ground truth for enterprise AI.** Integrate, manage and secure AI in your enterprise.
-One ground truth: Claude Code at the deepest level, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI, and any ACP agent alongside. A self-hosted engine that gives your AI the context,
-resource access and managed sessions to work in a real organization, and gives you the
-granular permissions, policies, budgets and tamper-evident audit evidence to run it across
-your infrastructure, shipped as **one static binary** with the web console embedded.
+**Olivares AI is one AI server for several people: a family, a small team or a company.** Install it once on a Linux
+machine, and each person works with Claude Code, Antigravity, OpenCode, Codex or a local model from the browser.
+
+Linux confines every session, and your API keys stay on the server: the agent never receives them. The price is per
+server, for any number of people.
 
 - **Source & docs:** https://github.com/olivaresai/olivares
-- **Documentation:** https://olivares.ai/docs
+- **Documentation:** https://docs.olivares.ai
 - **License & editions:** AGPL-3.0-only (Olivares AI Community) + Apache-2.0 (connector SDK). Commercial licensed editions (Olivares AI Engineer, Olivares AI Business, and Olivares AI Enterprise) add commercial capabilities on top under a commercial exception. See `LICENSING.md` and `docs/editions.md` in the repository.
 
 ---
@@ -19,7 +19,7 @@ version tag or a digest in production; never rely on `latest` for a reproducible
 
 | Tag | Contents | Architectures |
 |-----|----------|---------------|
-| <!-- release -->`1.0.5`<!-- /release -->, `latest` | Base engine + embedded web console | amd64, arm64 |
+| <!-- release -->`1.0.6`<!-- /release -->, `latest` | Base engine + embedded web console | amd64, arm64 |
 
 FIPS and STIG images are available through the Olivares AI Business deployment channel.
 
@@ -36,15 +36,15 @@ setup token and there are no default credentials. Mount a persistent data volume
 
 <!-- release -->
 ```sh
-docker pull olivaresai/olivares:1.0.5 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' olivaresai/olivares:1.0.5) &&
+docker pull olivaresai/olivares:1.0.6 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' olivaresai/olivares:1.0.6) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.5 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.6 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
   test -s olivares-sessions.apparmor &&
   sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
@@ -102,7 +102,7 @@ provenance attestations, all preserved on this registry by digest:
 
 <!-- release -->
 ```sh
-cosign verify olivaresai/olivares:1.0.5 \
+cosign verify olivaresai/olivares:1.0.6 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

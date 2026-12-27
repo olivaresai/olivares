@@ -110,6 +110,12 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		env = append(env, EnvVar{Name: m.configHomeEnvForDriver(home.Driver), Value: home.ConfigHome},
 			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"})
 	}
+	// Only in this server's turn, whose end waits for the tool as for a start's (leaderGate).
+	ctx, left, err := m.rt.leads.enter(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	defer left()
 	// The list (and Claude Code's sign-in read before it) runs the tool in the account home and
 	// opens its state (OpenCode its database): never while a session's start initializes that
 	// home (start_admission.go). The tool's 15 seconds count from when the read holds the home.
@@ -122,6 +128,7 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 	defer cancel()
 	var program string
 	var args []string
+	openCodeLater := false
 	switch home.Driver {
 	case providerDriverCodex:
 		program = m.driverProgram(NewCodexDriver())
@@ -141,9 +148,13 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 	case providerDriverOpenCode:
 		// The tool's own list. `models` loads configured plugins; `--pure`
 		// ("run without external plugins", v1.18.34) does not, so reading the list
-		// runs no user automation.
+		// runs no user automation. OpenCode 2 has no --pure: readOpenCodeWithoutPlugins.
 		program = m.driverProgram(NewOpenCodeDriver())
 		args = []string{"models", "--pure"}
+		path, identity := toolProgramIdentity(program)
+		if openCodeLater = openCode2(m.launchRelease(ctx, home.Driver, path, identity, nil)); openCodeLater {
+			args = []string{"models", "--standalone"}
+		}
 	}
 	// The tool's own binary runs in the person's account home: an engine that requires
 	// confinement refuses the read on a host that cannot confine, as it refuses a session, and an
@@ -156,6 +167,13 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		Confinement:            policy,
 		ConfinementJudgedHomes: judgedHomeDirs(policy, &home),
 		ConfinementRequired:    m.rt.confineRequired || facts.Installer == driverfacts.InstallPackage || facts.Installer == driverfacts.InstallOriginTarball,
+	}
+	if openCodeLater {
+		remove, err := m.readOpenCodeWithoutPlugins(&spec, home.ConfigHome)
+		if err != nil {
+			return nil, errors.New("the tool model catalog could not be started")
+		}
+		defer remove()
 	}
 	proc, err := m.launch(ctx, m.rt.Runner, spec)
 	if err != nil {

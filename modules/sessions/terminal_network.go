@@ -97,7 +97,8 @@ func terminalNetworkName(p *egress.Policy) string {
 	}
 }
 
-// terminalNetworkErr is the refusal of a terminal whose network boundary could not be set up.
+// terminalNetworkErr is the refusal of a terminal whose network boundary could not be set up. The boundary's
+// own reason names no secret and says what to change at its end, so it is shown whole, as a session's is.
 func terminalNetworkErr(err error) error {
-	return &runErr{http.StatusBadGateway, "the terminal was not started because its network boundary could not be set up: " + redactErr(err)}
+	return &runErr{http.StatusBadGateway, "the terminal was not started because its network boundary could not be set up: " + err.Error()}
 }

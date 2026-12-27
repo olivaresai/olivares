@@ -13,13 +13,26 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 )
 
-// DR job states.
+// DR job states. Terminal states are strictly completed and failed.
 const (
 	drJobPending   = "pending"
 	drJobRunning   = "running"
 	drJobCompleted = "completed"
 	drJobFailed    = "failed"
 )
+
+// Machine-readable failure reasons on DR jobs and scheduled runs/verifications.
+const (
+	// drFailureUnknownContent marks a backup or restore test that ended as failed because the
+	// data directory holds undeclared content (UnknownContent). The bundle is still written
+	// and kept on disk (matching `olivares dr backup` exit 7), but is not certified complete.
+	drFailureUnknownContent = "unknown_content"
+)
+
+// drJobDone reports whether status is a job's last state.
+func drJobDone(status string) bool {
+	return status == drJobCompleted || status == drJobFailed
+}
 
 // DR job kinds.
 const (
@@ -29,17 +42,22 @@ const (
 
 // drJob tracks the progress of an async DR operation (backup or restore).
 type drJob struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Status     string `json:"status"`
-	Phase      string `json:"phase"`
-	Progress   int    `json:"progress"`
-	BundlePath string `json:"bundle_path,omitempty"`
-	BundleID   string `json:"bundle_id,omitempty"`
-	Notes      string `json:"notes,omitempty"`
-	Error      string `json:"error,omitempty"`
-	StartedAt  string `json:"started_at"`
-	DoneAt     string `json:"done_at,omitempty"`
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	Status        string `json:"status"`
+	Phase         string `json:"phase"`
+	Progress      int    `json:"progress"`
+	BundlePath    string `json:"bundle_path,omitempty"`
+	BundleID      string `json:"bundle_id,omitempty"`
+	Notes         string `json:"notes,omitempty"`
+	Error         string `json:"error,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
+	StartedAt     string `json:"started_at"`
+	DoneAt        string `json:"done_at,omitempty"`
+	// UnknownContent are the paths of the data directory that no version of the server declares
+	// and the bundle does not carry (dr.Manifest.UnknownContent). Populated when FailureReason
+	// is drFailureUnknownContent.
+	UnknownContent []string `json:"unknown_content,omitempty"`
 	// A short-lived, read-only receipt for the administrator who applied this
 	// restore. Raw credentials are never retained or serialized.
 	receiptHash  [32]byte
@@ -49,6 +67,10 @@ type drJob struct {
 
 	// startedBy is the console account that started a backup, for its ledger entries.
 	startedBy *auth.Principal
+	// notCarried is what a finished backup lacks and an earlier one may hold: the sealer keys
+	// (dr.SealerKeysNotCarried), and the data trees left out while the server cannot use the key
+	// of its secret store (dr.Masking.DataTreesLeftOut).
+	notCarried []string
 }
 
 // drJobTracker manages in-memory DR job state with an SSE broker for

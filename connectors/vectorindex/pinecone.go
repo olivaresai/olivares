@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 )
 
@@ -43,7 +45,7 @@ type pinecone struct {
 func openPinecone(cfg Config) (Backend, error) {
 	doer := cfg.Doer
 	if doer == nil {
-		doer = http.DefaultClient
+		doer = keyguard.DefaultClient
 	}
 	return &pinecone{
 		host:   strings.TrimRight(cfg.DSN, "/"),
@@ -99,6 +101,10 @@ func (p *pinecone) Rank(ctx context.Context, query []float32, candidates []Candi
 	return out, nil
 }
 
+// pineconeFetchBatch is how many ids one fetch asks for: 100 UUIDs make a URL of
+// about 4 KB.
+const pineconeFetchBatch = 100
+
 // syncMissing fetches which candidate IDs already exist in the index, then upserts
 // only the missing ones — so a warm corpus writes nothing.
 func (p *pinecone) syncMissing(ctx context.Context, candidates []Candidate) error {
@@ -108,19 +114,24 @@ func (p *pinecone) syncMissing(ctx context.Context, candidates []Candidate) erro
 	}
 	have := make(map[string]bool, len(candidates))
 
-	// Fetch existing vectors by ID (Pinecone /vectors/fetch).
-	fetchBody := map[string]any{"ids": ids}
-	if p.ns != "" && p.ns != DefaultNamespace {
-		fetchBody["namespace"] = p.ns
-	}
-	var fetchResp struct {
-		Vectors map[string]any `json:"vectors"`
-	}
-	if err := p.call(ctx, http.MethodPost, "/vectors/fetch", fetchBody, &fetchResp); err != nil {
-		return err
-	}
-	for id := range fetchResp.Vectors {
-		have[id] = true
+	// Fetch existing vectors by ID. The operation is a GET with the ids in the URL, so
+	// a batch is bounded by what a URL holds.
+	for len(ids) > 0 {
+		n := min(len(ids), pineconeFetchBatch)
+		q := url.Values{"ids": ids[:n]}
+		ids = ids[n:]
+		if p.ns != "" && p.ns != DefaultNamespace {
+			q.Set("namespace", p.ns)
+		}
+		var fetchResp struct {
+			Vectors map[string]any `json:"vectors"`
+		}
+		if err := p.call(ctx, http.MethodGet, "/vectors/fetch?"+q.Encode(), nil, &fetchResp); err != nil {
+			return err
+		}
+		for id := range fetchResp.Vectors {
+			have[id] = true
+		}
 	}
 
 	var vectors []map[string]any
@@ -146,6 +157,7 @@ func (p *pinecone) syncMissing(ctx context.Context, candidates []Candidate) erro
 
 // call issues one JSON request to the Pinecone data-plane and decodes the response.
 func (p *pinecone) call(ctx context.Context, method, path string, body, out any) error {
+	name, _, _ := strings.Cut(path, "?") // an error names the operation, not every id
 	var rdr io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -170,7 +182,7 @@ func (p *pinecone) call(ctx context.Context, method, path string, body, out any)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		excerpt := redact.ReadHTTPError(resp.Body, 512, req, p.apiKey)
-		return fmt.Errorf("vectorindex: pinecone %s %s: status %d: %s", method, path, resp.StatusCode, excerpt)
+		return fmt.Errorf("vectorindex: pinecone %s %s: status %d: %s", method, name, resp.StatusCode, excerpt)
 	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)

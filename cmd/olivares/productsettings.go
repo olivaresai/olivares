@@ -50,6 +50,11 @@ type productSettingsDoc struct {
 	// Modules is the module selection (moduleprofile.go); absent until the
 	// first start that records one.
 	Modules *moduleSelectionDoc `json:"modules,omitempty"`
+	// ModulesOfferedAt is the highest edition whose own modules the selection has been given
+	// (offerEditionModules). It never goes down, so a module an administrator turned off
+	// stays off through a renewal, a lapse and a restart. Empty in a record written before
+	// it was kept.
+	ModulesOfferedAt string `json:"modules_offered_at,omitempty"`
 	// ReportingSigning is the report-signing switch (Business), kept as
 	// stored: only the licensed build reads and writes it (report_signing_settings.go),
 	// and a Community build carries it across every save unchanged.
@@ -76,6 +81,8 @@ type productSettingsDoc struct {
 	// authenticator writes it; it is declared here for the same reason as Edition: every writer
 	// rewrites the whole document through this struct.
 	Invitations *auth.InvitationPolicy `json:"invitations,omitempty"`
+	// DataDirectory names the data directory of the server that leads (datadirectoryshared.go).
+	DataDirectory *dataDirectoryRecord `json:"data_directory,omitempty"`
 }
 
 // productSettings reads and writes the record and keeps this node's file copy
@@ -248,6 +255,12 @@ func sortedUnion(a, b []string) []string {
 
 // writeModules stores the module selection and appends one audit event.
 func (p *productSettings) writeModules(ctx context.Context, actor auth.Principal, action string, selected []string) error {
+	return p.writeModulesOffered(ctx, actor, action, selected, "")
+}
+
+// writeModulesOffered is writeModules for a selection that was given the modules of the
+// edition offered (offerEditionModules); "" gave it none.
+func (p *productSettings) writeModulesOffered(ctx context.Context, actor auth.Principal, action string, selected []string, offered string) error {
 	sel := moduleSelectionDoc{Version: moduleProfileVersion, Selected: slices.Clone(selected), UpdatedAt: p.now().UTC().Format(time.RFC3339)}
 	if sel.Selected == nil {
 		sel.Selected = []string{}
@@ -255,6 +268,9 @@ func (p *productSettings) writeModules(ctx context.Context, actor auth.Principal
 	meta := map[string]any{"selected": sel.Selected}
 	return p.update(ctx, actor, action, meta, func(doc *productSettingsDoc) {
 		doc.Modules = &sel
+		if offered != "" {
+			doc.ModulesOfferedAt = offered
+		}
 		// An administrator's own selection ends the first run: from the next
 		// start the console lists every page.
 		delete(meta, "previews_hidden")
@@ -401,6 +417,9 @@ func reconcileSettings(ctx context.Context, p *productSettings, mods *moduleReco
 // lists the first job only. An unreadable answer lists every page.
 func reconcileBeforeServing(ctx context.Context, eng *engine, log *slog.Logger) error {
 	mods := &moduleReconcile{booted: eng.moduleProfile, used: func(ctx context.Context) ([]string, error) { return usedModules(ctx, eng.store, eng.census) }, demo: !eng.demoTenant.IsZero()}
+	if eng.licenseService != nil && eng.licenseService.holder != nil {
+		mods.licensed = licensedEditionOf(eng.licenseService.holder.display())
+	}
 	if eng.live != nil {
 		mods.liveApply = func(ctx context.Context) error {
 			if err := eng.live.Apply(ctx); err != nil {

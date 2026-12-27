@@ -30,8 +30,9 @@ type callerAsks struct {
 	// modelAccess asks whether the caller may run a model (provider_model_access.go). A launch
 	// with no caller to ask leaves it nil.
 	modelAccess func(chosen string) error
-	// userGroups are the caller's directory groups, for the budgets and the model grants that
-	// name a group. A launch with no caller to ask leaves it nil.
+	// userGroups are the directory groups that bind the caller, for the budgets and the stops
+	// that name a group: a token's are its person's (auth.Principal.RestrictingGroupsIn). A
+	// launch with no caller to ask leaves it nil.
 	userGroups []string
 	// standing asks the departments of the caller (department_standards.go). A launch with no
 	// caller to ask, or a build with no assignments wired, leaves it nil: no standards.
@@ -40,6 +41,9 @@ type callerAsks struct {
 	// (session_secret_grants.go). A launch with no caller to ask, or a build with no grants
 	// wired, leaves it nil: none.
 	grantedSecrets func(context.Context) ([]GrantedSecret, error)
+	// belowEdition asks which secrets the caller was granted and the running edition does
+	// not give, for the run to say so (askSecretsBelowEdition). nil says nothing.
+	belowEdition func(context.Context) []SecretBelowEdition
 	// person is whom these questions are about: the caller, or the launcher a queued launch
 	// or the engine's own resume restored. A resume compares it with the run's launcher
 	// (launcherGrants). The zero value is nobody in particular.
@@ -52,11 +56,21 @@ type callerAsks struct {
 	// secrets to a session as an administrator. It tells an administrator's own attach
 	// from a binding kept for a grant on them (session_secret_grants.go). nil is no.
 	attachesSecrets func() bool
+	// secretStepUp asks for the step-up of giving a session a secret as an administrator
+	// (session_secret_values.go), once the caller may give one. A launch with no caller to ask
+	// leaves it nil.
+	secretStepUp func() error
 	// workspaceRights asks whether the caller holds, on the registered folder a launch or
 	// resume names, the rights its session will exercise there (workspace_api.go): reading
 	// alone for a session that runs Read only, which the operating system confines to reading.
 	// A launch with no caller to ask leaves it nil.
 	workspaceRights func(ref string, readOnly bool) error
+	// folderHeld is the same question as the live session keeps it, asked for as long as it
+	// runs of who the person is then (session_folder_hold.go), and folderAsOf the changes to
+	// folder rights this node had seen when the launch began. A launch with no caller to ask
+	// leaves both zero.
+	folderHeld func(ctx context.Context, ref string, readOnly bool) error
+	folderAsOf uint64
 	// networkAccess asks the organization's policy rules whether the caller may start a
 	// session with network access (launch_network_policy.go). A launch with no caller to
 	// ask, or a build with no policy rules wired, leaves it nil.

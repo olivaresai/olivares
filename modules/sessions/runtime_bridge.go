@@ -113,7 +113,6 @@ func (m *Module) bridge(lr *liveRun) {
 			frame = f
 		}
 		at := m.now()
-		lr.firstOutput.fire()
 		lr.noteIdleActivity(at)
 		if codex, ok := lr.session.(*codexSession); ok && frame.Stream == streamStdout {
 			// An answer to the engine's own skills/list, well formed or not, goes
@@ -122,6 +121,11 @@ func (m *Module) bridge(lr *liveRun) {
 				continue
 			}
 			frame.Data = codex.projectProfileModelResponse(frame.Data)
+		}
+		// Claude Code's question about a tool call is answered, never published
+		// (claude_tool_hooks.go).
+		if frame.Stream == streamStdout && m.takeClaudeHookFrame(lr, frame.Data) {
+			continue
 		}
 		if frame.Stream == streamStdout {
 			// The person's accepted ACP prompt, ahead of the child's next frame and
@@ -228,6 +232,7 @@ func (m *Module) bridge(lr *liveRun) {
 		}
 	}
 drained:
+	lr.toolHooks.close()
 	// The owned child is gone: fail every in-flight protocol waiter now, so a
 	// handshake or a turn returns an error instead of hanging on a dead process.
 	if err := m.endSessionCalls(lr, ""); err != nil {
@@ -325,8 +330,13 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 		// turn's row, after the correlation and with a bounded write (finishRunTurn):
 		// no handshake or transaction waits on this reader.
 		turn := lr.session.ActiveTurn()
+		self, waiting := lr.driverAtRest()
 		durableTurn := lr.durableTurn(false)
 		lr.session.Deliver(OutputFrame{Stream: streamStdout, Data: data})
+		if self.id = lr.session.ActiveTurn(); waiting && turn == "" && self.id != "" {
+			// Off the bridge: an interrupt's answer arrives through this very loop.
+			go m.admitSelfTurn(lr, self)
+		}
 		if turn != "" && lr.session.ActiveTurn() != turn {
 			lr.setDriverTurnEnded(true)
 			lr.forgetDurableTurn(durableTurn)
@@ -367,7 +377,12 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 			go m.stopTurnOnRefusedCredential(lr, frame.ErrorStatus, turn)
 		}
 	} else if ok && frame.Type == "assistant" {
-		lr.noteClaudeOutput()
+		if turn, byItself := lr.noteClaudeOutput(); byItself {
+			go m.admitSelfTurn(lr, turn) // off the bridge, as above
+		}
+		if lr.toolHooksUnproven(data) {
+			m.terminateForRuntimeCredentialFailure(lr, claudeToolHooksUnproven())
+		}
 	} else if ok && frame.inputReplay() {
 		lr.noteClaudeInputRead()
 	}
@@ -634,14 +649,43 @@ func stopReasonOf(launcher, actor string) string {
 	return "stopped by another person"
 }
 
+// endUnrecordedDetail is the reason of a session whose end the database did not take when it ended
+// (finalize). It is not the engine's own reason (endedByTheEngine): what ended the session may have
+// been a stop, so a person resumes it.
+const endUnrecordedDetail = "the session ended while the server could not write to its database; resume the session to continue"
+
+// ended reports whether this handle is of launch and everything after its process's end is done.
+func (lr *liveRun) ended(launch model.ID) bool {
+	if launch.IsZero() || lr.launchID != launch {
+		return false
+	}
+	select {
+	case <-lr.finalizedCh:
+		return true
+	default:
+		return false
+	}
+}
+
 // finalize records the terminal transition exactly once when the process exits.
 // A process killed by an operator stop (SIGTERM → non-zero exit) is recorded as
 // STOPPED (intentional), not FAILED — the stopRequested flag distinguishes them.
 func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
+	if m.endAbandoned(lr, waitErr) {
+		return
+	}
+	endedAt := m.now()
+	byTheEngine := m.engineEnded(lr, exit)
+	if byTheEngine {
+		m.cutDroppedApprovals(context.Background(), lr, endedAt)
+	}
 	lr.mu.Lock()
 	if lr.finalized {
 		lr.mu.Unlock()
 		return
+	}
+	if byTheEngine {
+		lr.markEngineStop()
 	}
 	lr.finalized = true
 	lr.processReaped = childWasReaped(waitErr)
@@ -651,6 +695,7 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	requestedReason := lr.stopReason
 	ioEvidenceFailure := lr.ioEvidenceFailure
 	accessStopCause := lr.accessStopCause
+	revoked := lr.revoked
 	launchFailed := lr.launchFailed
 	launchErr, failureDetail := lr.launchErr, lr.failureDetail
 	lr.mu.Unlock()
@@ -688,9 +733,10 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	// Releasing first has no such window: while the row is still non-terminal nobody
 	// can resume it, so nobody can be holding a claim for this session that this
 	// release could take away.
-	currentIncarnation := m.assertRuntimeIncarnation(
+	unrecorded := m.assertRuntimeIncarnation(
 		ctx, lr.tenant, lr.runRef, lr.launchID,
-	) == nil
+	)
+	currentIncarnation := unrecorded == nil
 	if currentIncarnation {
 		// Turns still open here got no result: a process that ends on its own leaves
 		// them failed; a requested stop leaves them interrupted, an engine stop cut.
@@ -698,7 +744,7 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 		if requested {
 			turnState = "interrupted"
 		}
-		if requestedReason == engineStoppedReason {
+		if stoppedByTheEngine(requestedReason) {
 			turnState = "cut"
 		}
 		m.finishRunTurn(lr, turnState, "", true)
@@ -804,19 +850,23 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 			m.warnf("sessions: could not settle the runtime row after the process died",
 				"run_ref", lr.runRef, "err", redactErr(err))
 		}
+		unrecorded = err
 		if err == nil {
-			m.agentRunSettled(lr.tenant, settled, requested, requestedReason)
+			m.agentRunSettled(lr.tenant, settled, requested, requestedReason, revoked)
 			m.notifyScheduledRunSettled(ctx, lr.tenant, settled)
 		}
 		// Only the launcher's own stop needs no message. Policies and other
 		// operators can end a session while its launcher is away.
-		if err == nil && stopActor != "user:"+settled.String(colRunLauncherUserID) {
+		// The engine's own stop is no news: the session continues at the next start.
+		if err == nil && !stoppedByTheEngine(requestedReason) && stopActor != "user:"+settled.String(colRunLauncherUserID) {
 			kind := pushFinished
 			if state == stateFailed {
 				kind = pushFailed
 			}
 			m.pushAttention(lr.tenant, settled, kind)
 		}
+		// Told whether or not the row settled: the process and its credentials are gone.
+		m.tellRevoked(lr, revoked)
 	}
 	// The run's GenAI invoke_agent span covers the process lifetime; it ends
 	// here, with the run, and its bearer link goes with it so no later model
@@ -831,6 +881,11 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	}
 	lr.cancel()
 	close(lr.finalizedCh)
+	if m.Data != nil && runtimeSettleWarrantsWarning(unrecorded) {
+		// The database did not take the end, for example because it was away. Its row would go on
+		// saying that the session runs, and nobody could resume it.
+		m.deferSettlement(deferredSettlement{tenant: lr.tenant, runRef: lr.runRef, detail: endUnrecordedDetail, launchID: lr.launchID})
+	}
 	// The handle stays in the registry with its CLOSED ring so a late attach can
 	// replay the buffered tail. reapClosed expires that tail only after confirmed
 	// collection; an unverified wait retains custody for stop/shutdown to report.

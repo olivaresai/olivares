@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	exportPlanHashVersion = "agentcore-export-plan-v1"
+	// v2: the approval of a plan applies it once.
+	exportPlanHashVersion = "agentcore-export-plan-v2"
 
 	exportOpCreate = "create"
 	exportOpUpdate = "update"

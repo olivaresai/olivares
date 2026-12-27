@@ -451,7 +451,13 @@ describe('a row shows at most five pages of its place; More holds the rest (DESI
       registered(['sessions', 'sessionsInWork', 'work', 'communications']),
     )
     expect(moreOf('sessions')).toEqual(
-      registered(['gitPublication', 'sandbox', 'voice', 'sourceDiff']),
+      registered([
+        'gitPublication',
+        'sandbox',
+        'voice',
+        'sourceDiff',
+        'sessionSchedules',
+      ]),
     )
     expect(rowOf('tools')).toEqual(
       registered([
@@ -618,6 +624,7 @@ const PLACE_OF: Readonly<Record<string, PlaceId>> = {
       'sandbox',
       'gitPublication',
       'sourceDiff',
+      'sessionSchedules',
       'session-viewer',
     ].map((id) => [id, 'sessions']),
   ),
@@ -974,6 +981,7 @@ describe('the closed rows of a higher edition', () => {
           'sandbox',
           'voice',
           'sourceDiff',
+          'sessionSchedules',
         ],
       })
       expect(engineerRow('workspaceDashboard')).toMatchObject({

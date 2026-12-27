@@ -110,6 +110,8 @@ func (s *managedStdio) Close() {
 
 // confinement reports what the runner enforces: its process state and the
 // network of the launch, which is the server's egress hosts when it has them.
+// Under any other policy the server has the network of the session beside it,
+// which is open whatever endpoints that policy names.
 func (s *managedStdio) confinement() map[string]any {
 	out := map[string]any{"mode": "unknown", "reason": "the session runner does not report process confinement", "network_egress": "unrestricted"}
 	if process, ok := s.process.(interface{ Confinement() confine.State }); ok {
@@ -120,7 +122,7 @@ func (s *managedStdio) confinement() map[string]any {
 	case s.network == nil:
 	case s.network.Offline:
 		out["network_egress"] = "none"
-	default:
+	case s.network.ListedOnly:
 		hosts := []string{}
 		for _, endpoint := range s.network.Providers {
 			if u, err := url.Parse(endpoint); err == nil {

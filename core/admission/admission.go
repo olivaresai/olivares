@@ -150,9 +150,9 @@ type SpendDims struct {
 	// CheckBudget resolves the CC from the mapping rules when a CC-scoped budget
 	// exists and the seam did not supply it.
 	CostCenterRef string `json:"cost_center_ref,omitempty"`
-	// UserGroupRefs are directory group ids the acting user is a member of in the
-	// tenant (the same identifiers auth.Principal.GroupsIn returns). FinOps cannot
-	// resolve these from SpendDims because the seam deliberately carries no user id.
+	// UserGroupRefs are the ids of the directory groups that bind the caller in the
+	// tenant (auth.Principal.RestrictingGroupsIn). FinOps cannot resolve these from
+	// SpendDims because the seam deliberately carries no user id.
 	UserGroupRefs []string `json:"user_group_refs,omitempty"`
 	// AgentGroupRefs are agent-group slugs the acting agent belongs to. Seams may
 	// supply them, but CheckBudget resolves them from AgentRef only when an enforcing

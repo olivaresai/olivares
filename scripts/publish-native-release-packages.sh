@@ -87,6 +87,7 @@ assets=(dist/checksums.txt dist/checksums.txt.sig)
 [[ -z "$certificate" ]] || assets+=("$certificate")
 for arch in amd64 arm64; do
   for fmt in deb rpm apk; do assets+=("dist/olivares_${version}_linux_${arch}.${fmt}"); done
+  for fmt in deb rpm; do assets+=("dist/olivares-documents_${version}_linux_${arch}.${fmt}"); done
 done
 assets+=("dist/olivares_${version}_linux_amd64.pkg.tar.zst")
 # The product's SELinux policy package, which the rpm requires on a host with the targeted policy.

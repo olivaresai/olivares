@@ -103,9 +103,11 @@ type providerAccountDTO struct {
 	PendingRelease    string `json:"pending_release,omitempty"`
 	AuthSource        string `json:"auth_source"`
 	ProviderRecordRef string `json:"provider_record_ref,omitempty"`
-	// ProviderKind and ProviderName: the provider this account runs on (account_provider.go).
-	ProviderKind string `json:"provider_kind,omitempty"`
-	ProviderName string `json:"provider_name,omitempty"`
+	// ProviderKind, ProviderName and ProviderState: the provider this account runs on and, for a
+	// registered one, whether it is active, disabled or revoked (account_provider.go).
+	ProviderKind  string `json:"provider_kind,omitempty"`
+	ProviderName  string `json:"provider_name,omitempty"`
+	ProviderState string `json:"provider_state,omitempty"`
 	// SessionEgressHosts are the hosts an administrator declared this account's
 	// confined sessions may reach beside their provider.
 	SessionEgressHosts []string `json:"session_egress_hosts,omitempty"`
@@ -133,6 +135,11 @@ type providerAccountDTO struct {
 	// identity is empty rather than guessed.
 	Identity       string `json:"identity"`
 	IdentitySource string `json:"identity_source"`
+	// LoginPresent is whether the account's home holds its tool's own login, by the file the
+	// tool keeps it in: looked for, never opened, and no tool is run, so the vendor may no
+	// longer accept it. Absent when that is not known, and for an account that runs on a
+	// provider key, that is turned off or whose home is on another node.
+	LoginPresent *bool `json:"login_present,omitempty"`
 	// LastLoginAt is when the tool last confirmed this account's sign-in through the
 	// product (RecordAccountSignIn); absent when it never did, never a guessed time.
 	LastLoginAt string `json:"last_login_at,omitempty"`
@@ -218,12 +225,6 @@ func (m *Module) handleListOwnProviderAccounts(w http.ResponseWriter, r *http.Re
 	owner := auth.PersonRefOf(mc.Principal).User
 	if owner == "" {
 		writeRunErr(w, r, forbiddenErr("only a signed-in person has accounts of their own"))
-		return
-	}
-	// A member placed in a department neither makes nor lists an account of their own: an
-	// administrator provides it (CreateProviderAccount refuses the other door the same way).
-	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
-		writeRunErr(w, r, &codedRunErr{forbiddenErr("workspace confined account writer"), accountCodeWriterConfined})
 		return
 	}
 	accounts, page, err := listVisibleBy(m, listQuery(r),

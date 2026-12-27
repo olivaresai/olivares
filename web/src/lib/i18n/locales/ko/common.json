@@ -7,13 +7,17 @@
     "note": {
       "contractName": "Olivares AI Enterprise (계약)",
       "line": "{{capability}}은(는) {{edition}}에 포함됩니다. <0>설정 > 에디션</0>에서 라이선스를 추가하거나 <1>{{destination}}</1>을 확인하세요.",
+      "lineSeveral": "{{capability}}은(는) {{edition}}에 포함됩니다. <0>설정 > 에디션</0>에서 라이선스를 추가하거나 <1>{{destination}}</1>을 확인하세요.",
       "lineUnnamed": "이 기능은 {{edition}}에 포함됩니다. <0>설정 > 에디션</0>에서 라이선스를 추가하거나 <1>{{destination}}</1>을 확인하세요.",
       "lineAsk": "{{capability}}은(는) {{edition}}에 포함됩니다. 관리자에게 문의하세요.",
+      "lineAskSeveral": "{{capability}}은(는) {{edition}}에 포함됩니다. 관리자에게 문의하세요.",
       "lineUnnamedAsk": "이 기능은 {{edition}}에 포함됩니다. 관리자에게 문의하세요.",
       "notActivated": "이 라이선스는 유효하지만 이 서버에서 활성화되지 않았습니다. 이 서버에서 다음 명령으로 활성화하세요:",
       "notActivatedAsk": "이 라이선스는 유효하지만 이 서버에서 활성화되지 않았습니다. 관리자에게 문의하세요.",
       "readsBelow": "이미 저장된 데이터는 계속 읽고 내보낼 수 있습니다.",
-      "tag": "{{edition}}에 포함"
+      "tag": "{{edition}}에 포함",
+      "lineHeld": "{{capability}}: {{edition}}에 포함됩니다. 이 서버의 에디션은 {{held}}입니다. <1>{{destination}}</1>을 확인하세요.",
+      "lineUnnamedHeld": "이 기능은 {{edition}}에 포함됩니다. 이 서버의 에디션은 {{held}}입니다. <1>{{destination}}</1>을 확인하세요."
     },
     "capabilities": {
       "connections": "연결 등록 및 부여",
@@ -84,6 +88,11 @@
     "learnMore": "자세히 알아보기",
     "openMenu": "메뉴 열기",
     "help": "이 화면의 설명서 열기"
+  },
+  "kept": {
+    "unsent": "여기에 작성한 텍스트가 전송되지 않았습니다.",
+    "restore": "되살리기",
+    "discard": "버리기"
   },
   "states": {
     "loading": "불러오는 중…",

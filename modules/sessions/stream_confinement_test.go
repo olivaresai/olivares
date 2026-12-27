@@ -68,6 +68,7 @@ func newStreamConfinementFixtureScoped(t *testing.T, cfg store.Config, govOpts [
 		ss = scopes(gov)
 	}
 	ctx := context.Background()
+	cfg.DirectoryChanged = m.DirectoryChanged // as boot binds it
 	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
 		if err := m.RegisterSchema(reg); err != nil {
 			return err
@@ -115,6 +116,8 @@ func newStreamConfinementFixtureScoped(t *testing.T, cfg store.Config, govOpts [
 	authr := auth.NewAuthenticator(st, nil)
 	authz := auth.NewAuthorizer(gov.RequestEvaluator(), auth.WithScopedGrants(gov.ScopedGrants()))
 	m.WorkAuthorizer = authz // the engine's authorizer, as boot.go wires it
+	m.LauncherStanding = authr
+	gov.UseFolderRightsChanged(func(ctx context.Context, tenant model.TenantID) { m.StopForLostFolders(ctx, tenant) })
 	opts := api.Options{
 		Store: st, Authenticator: authr, Authorizer: authz, Signer: signer,
 		SetupToken: setup, Version: "test", Modules: []api.Module{m, gov},

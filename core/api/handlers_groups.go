@@ -76,7 +76,9 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request, mc Mod
 // answers 403 edition_required naming Business before anything is written, and
 // an empty role still clears a stored mapping through the same clear the
 // licensed build uses (auth.ClearGroupRole), because removing a stored mapping
-// only narrows access (docs/editions.md).
+// only narrows access (docs/editions.md). The group's role is its members' role,
+// so changing it asks a signed-in administrator what changing a person's role
+// asks (requireAdminChangeStepUp); an API token keeps the role it was issued with.
 func (s *Server) handleSetGroupRole(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	tenant := mc.Tenant
@@ -87,16 +89,21 @@ func (s *Server) handleSetGroupRole(w http.ResponseWriter, r *http.Request, mc M
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
 		return
 	}
+	mapper, maps := s.departments.(GroupRoleMapper)
+	if !maps && in.Role != "" {
+		writeEditionRouteRefusal(w, groupRoleMappingRequired)
+		return
+	}
+	if p.Kind == auth.KindUser && !s.requireAdminChangeStepUp(w, r, p) {
+		return
+	}
 	id := model.ID(chi.URLParam(r, "id"))
 	var (
 		g   model.UserGroup
 		err error
 	)
-	if mapper, ok := s.departments.(GroupRoleMapper); ok {
+	if maps {
 		g, err = mapper.ConfigureGroupRole(r.Context(), p, tenant, id, in.Role)
-	} else if in.Role != "" {
-		writeEditionRouteRefusal(w, groupRoleMappingRequired)
-		return
 	} else {
 		g, err = s.authr.ClearGroupRole(r.Context(), p, tenant, id)
 	}
@@ -130,7 +137,9 @@ var groupRoleMappingRequired = NewEditionRequired(license.EditionBusiness, "grou
 // departments_unavailable once the route's own authentication and
 // membership:write check pass, and a nesting already stored keeps applying to
 // authorization and stays listed. The Business service gates and then calls
-// ConfigureGroupParent.
+// ConfigureGroupParent. Nesting gives the child's people every grant made to the
+// parent, so it asks a signed-in administrator what adding them to the parent asks
+// (requireAdminChangeStepUp); un-nesting gives no grant and asks nothing.
 func (s *Server) handleSetGroupParent(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if s.departments == nil {
 		s.writeError(w, r, ErrDepartmentsUnavailable)
@@ -143,6 +152,9 @@ func (s *Server) handleSetGroupParent(w http.ResponseWriter, r *http.Request, mc
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
+		return
+	}
+	if in.ParentID != "" && p.Kind == auth.KindUser && !s.requireAdminChangeStepUp(w, r, p) {
 		return
 	}
 	g, err := s.departments.SetGroupParent(r.Context(), p, tenant, model.ID(chi.URLParam(r, "id")), model.ID(in.ParentID))
@@ -159,7 +171,10 @@ func (s *Server) handleSetGroupParent(w http.ResponseWriter, r *http.Request, mc
 // group in a workspace of its tenant, so the workspace's contents list it. It is
 // the Business department surface (DepartmentService): the Community build
 // answers 501 departments_unavailable, and a place already stored stays listed.
-// Like the role mapping, this is operator-only — never SCIM.
+// Like the role mapping, this is operator-only — never SCIM. A group filed in a
+// department makes its people subjects of the grants made to that department, and the
+// department's people subjects of the group's, so filing asks a signed-in
+// administrator what nesting asks; taking the group out asks nothing.
 func (s *Server) handleSetGroupWorkspace(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if s.departments == nil {
 		s.writeError(w, r, ErrDepartmentsUnavailable)
@@ -174,6 +189,9 @@ func (s *Server) handleSetGroupWorkspace(w http.ResponseWriter, r *http.Request,
 	}
 	if in.WorkspaceID == nil {
 		s.badRequest(w, r, "workspace_id is required; use an empty string to clear the group placement")
+		return
+	}
+	if *in.WorkspaceID != "" && mc.Principal.Kind == auth.KindUser && !s.requireAdminChangeStepUp(w, r, mc.Principal) {
 		return
 	}
 	g, err := s.departments.SetGroupWorkspace(r.Context(), mc.Principal, mc.Tenant, model.ID(chi.URLParam(r, "id")), model.ID(*in.WorkspaceID))
@@ -265,11 +283,18 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, mc Mo
 // handleSetGroupMember adds (PUT) or takes out (DELETE) one person of the tenant in
 // a group of the operator's own. Both are idempotent, and the engine refuses a
 // person who is not a member of the tenant and a role the caller cannot confer.
+// Adding a person gives them the group's role and every grant made to the group, or
+// to one it sits under, so it asks a signed-in administrator what changing the
+// person's role asks (requireAdminChangeStepUp). Taking a person out gives none of
+// that and asks nothing; an API token keeps the role it was issued with.
 func (s *Server) handleSetGroupMember(member bool) func(http.ResponseWriter, *http.Request, ModuleContext) {
 	return func(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 		admin, ok := s.departments.(GroupAdministrator)
 		if !ok {
 			s.writeError(w, r, ErrDepartmentsUnavailable)
+			return
+		}
+		if member && mc.Principal.Kind == auth.KindUser && !s.requireAdminChangeStepUp(w, r, mc.Principal) {
 			return
 		}
 		err := admin.SetGroupMember(r.Context(), mc.Principal, mc.Tenant,

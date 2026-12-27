@@ -46,7 +46,8 @@ type Module interface {
 // "<resource>:<verb>" — `session:stop`, `agent:read` — and a mandatory namespace prefix would
 // rename every one of them and break the Cedar policies that already cite them by name.
 type ActionDeclarer interface {
-	// Actions declares the Cedar Action IDs this module's governed routes may name.
+	// Actions declares the Cedar Action IDs this module's governed routes may name, and those
+	// it asks about itself: a policy may name every one of them (auth.PolicyActions).
 	Actions() []auth.CedarAction
 }
 
@@ -474,6 +475,14 @@ func DepartmentAuthority(ctx context.Context, mc ModuleContext) context.Context 
 // the caller.
 func EngineAuthority(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxKeyModuleBoundary, nil)
+}
+
+// CallerAuthority returns ctx reading tenant's data as a request of p reads it: without the
+// mark ctx carried, and with p's own workspace confinement. It is for a question about a
+// person asked away from a request of theirs (whether the person of a running session still
+// holds its folder), so the answer comes from the rows their request would see.
+func CallerAuthority(ctx context.Context, tenant model.TenantID, p auth.Principal) context.Context {
+	return withModuleRequestBoundary(EngineAuthority(ctx), tenant, p)
 }
 
 // reservedAPISegments are top-level path/namespace segments a module may not use.

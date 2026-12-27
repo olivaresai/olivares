@@ -79,6 +79,7 @@ pr_ci=.github/workflows/pr-ci.yml
 cache_action=.github/actions/olivares-tool-cache/action.yml
 no_ports=deploy/compose/docker-compose.ready-no-ports.ci.yml
 compose=deploy/compose/docker-compose.yml
+proxy=deploy/compose/docker-compose.proxy.yml
 agentops=deploy/compose/docker-compose.agentops.yml
 postgres=deploy/compose/docker-compose.postgres.yml
 standby=deploy/compose/docker-compose.standby-not-ready.ci.yml
@@ -105,7 +106,7 @@ view() (
 	link_except .github/actions olivares-tool-cache
 	link_except .github/actions/olivares-tool-cache action.yml
 	link_except deploy compose seccomp apparmor
-	link_except deploy/compose docker-compose.ready-no-ports.ci.yml docker-compose.yml docker-compose.agentops.yml docker-compose.postgres.yml docker-compose.standby-not-ready.ci.yml README.md
+	link_except deploy/compose docker-compose.ready-no-ports.ci.yml docker-compose.yml docker-compose.proxy.yml docker-compose.agentops.yml docker-compose.postgres.yml docker-compose.standby-not-ready.ci.yml README.md
 	link_except packaging container
 	link_except packaging/container Dockerfile.release
 	cp "$root/$workflow" "$dest/$workflow"
@@ -113,6 +114,7 @@ view() (
 	cp "$root/$cache_action" "$dest/$cache_action"
 	cp "$root/$no_ports" "$dest/$no_ports"
 	cp "$root/$compose" "$dest/$compose"
+	cp "$root/$proxy" "$dest/$proxy"
 	cp "$root/$agentops" "$dest/$agentops"
 	cp "$root/$postgres" "$dest/$postgres"
 	cp "$root/$standby" "$dest/$standby"
@@ -233,7 +235,7 @@ wiring 17i base-cpu-limit-interpolated 1 "docker-compose.yml sets cpus '\${OLIVA
 	sed -e '/^        limits:$/a\          cpus: "${OLIVARES_CPUS:-2.0}"'
 wiring 17j agentops-cpu-limit-above-one 1 "docker-compose.agentops.yml sets cpus '2.0'" "$agentops" \
 	sed -e '/^        limits:$/a\          cpus: "2.0"'
-wiring 17k base-cpu-limit-one 0 'compose-ready contract: OK' "$compose" \
+wiring 17k agentops-cpu-limit-one 0 'compose-ready contract: OK' "$agentops" \
 	sed -e '/^        limits:$/a\          cpus: "1.0"'
 wiring 17l base-cpu-limit-quoted-key 1 "docker-compose.yml sets cpus '2.0'" "$compose" \
 	sed -e '/^        limits:$/a\          "cpus": "2.0"'
@@ -393,6 +395,17 @@ wiring 29q negative-step-log-unredacted 1 'must pipe through redact' "$workflow"
 	sed -e 's/ 2>&1 | redact >&2/ >\&2/'
 wiring 29r negative-step-redaction-dropped 1 'must keep redact()' "$workflow" \
 	sed -e '/^          redact() {/d'
+
+# The file for a server behind a proxy that terminates TLS is the base file with only the proxy's
+# lines changed. It serves plain HTTP, so a published port is the mutant that matters most.
+anchor "$proxy" 1 '^    volumes:$'
+anchor "$proxy" 1 '^      OLIVARES_PLAIN_HTTP_BEHIND_PROXY: "true"$'
+wiring 29v proxy-file-publishes-a-port 1 'and publish no port' "$proxy" \
+	sed -e '/^    volumes:$/i\    ports: ["8443:8443"]'
+wiring 29w proxy-file-serves-tls 1 'must be docker-compose.yml with only the lines of a server behind a proxy' "$proxy" \
+	sed -e '/^      OLIVARES_PLAIN_HTTP_BEHIND_PROXY: "true"$/d'
+wiring 29x base-file-changed-alone 1 'change both files together' "$compose" \
+	sed -e 's/^    restart: unless-stopped$/    restart: always/'
 
 # The runtime refusals the workflow runs before touching Docker and before `up`, on JSON and
 # environment fixtures shaped like `docker compose config --format json`. They are not a Docker

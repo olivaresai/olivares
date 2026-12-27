@@ -43,7 +43,12 @@ var providerKindChoices = []string{
 	"openai\tCodex; injects OPENAI_API_KEY",
 	"xai\tOpenCode; injects XAI_API_KEY",
 	"openai_compatible\tany OpenAI-shaped endpoint; injects OPENAI_API_KEY and OPENAI_BASE_URL (--base-url required)",
+	"ollama\tOpenCode, Codex or Qwen Code on a local model; no key",
 }
+
+// ollamaBaseURL is where Ollama listens unless it is told otherwise; the console's form
+// starts with the same address (web/src/features/providers/provider-create-dialog.tsx).
+const ollamaBaseURL = "http://127.0.0.1:11434"
 
 func newProviderCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -137,6 +142,8 @@ func newProviderAddCmd() *cobra.Command {
 			"with --base-url, OpenAI-compatible); without --name the name is the kind's, as in the\n" +
 			"console. The new key is then tested like `olivares provider test` (one model-list call,\n" +
 			"nothing spent) and the result shown; --no-test skips that.\n\n" +
+			"A local Ollama has no key: --kind ollama reads none, and uses\n" +
+			ollamaBaseURL + " unless --base-url names another address.\n\n" +
 			"With --profile the new provider is bound to that provider profile in the same run, so\n" +
 			"the next session launched under it uses this credential. Without it, bind later with\n" +
 			"`olivares provider bind`.",
@@ -144,7 +151,8 @@ func newProviderAddCmd() *cobra.Command {
 			"  olivares provider add --preset deepseek-anthropic < key.txt\n" +
 			"  olivares provider add --kind anthropic --name \"Anthropic (prod)\" < key.txt\n" +
 			"  OPENAI_KEY=sk-... olivares provider add --kind openai --name Codex --key-env OPENAI_KEY\n" +
-			"  olivares provider add --kind openai_compatible --name Local --base-url https://llm.example.com < key.txt",
+			"  olivares provider add --kind openai_compatible --name Local --base-url https://llm.example.com < key.txt\n" +
+			"  olivares provider add --kind ollama",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var row modelprovider.Preset
@@ -172,13 +180,24 @@ func newProviderAddCmd() *cobra.Command {
 			if err := cfg.resolve(); err != nil {
 				return err
 			}
-			key, err := readProviderKey(cmd, keyEnv)
-			if err != nil {
-				return err
+			kind = strings.TrimSpace(kind)
+			var key string
+			if kind == "ollama" {
+				if keyEnv != "" {
+					return exitcode.New(exitcode.Usage, fmt.Errorf("an Ollama has no key: leave out --key-env"))
+				}
+				if strings.TrimSpace(baseURL) == "" {
+					baseURL = ollamaBaseURL
+				}
+			} else {
+				var err error
+				if key, err = readProviderKey(cmd, keyEnv); err != nil {
+					return err
+				}
 			}
 			// The console needs neither; the kind is the key's, the name the kind's.
 			// A preset's row says its kind, so it decides before the key's prefix.
-			if kind = strings.TrimSpace(kind); kind == "" && preset != "" {
+			if kind == "" && preset != "" {
 				kind = row.Kind
 			} else if kind == "" {
 				if kind = providerKindFromKey(key, baseURL); kind == "" {
@@ -222,7 +241,7 @@ func newProviderAddCmd() *cobra.Command {
 		},
 	}
 	cfg.addFlags(cmd)
-	cmd.Flags().StringVar(&kind, "kind", "", "anthropic | openai | xai | gemini | openai_compatible (default: the preset's, else openai_compatible with --base-url, else from the key)")
+	cmd.Flags().StringVar(&kind, "kind", "", "anthropic | openai | xai | gemini | openai_compatible | ollama (default: the preset's, else openai_compatible with --base-url, else from the key)")
 	cmd.Flags().StringVar(&name, "name", "", "your own name for this credential; it is what a picker shows (default: the kind's name)")
 	cmd.Flags().BoolVar(&noTest, "no-test", false, "add the key without testing it")
 	cmd.Flags().StringVar(&defaultModel, "default-model", "", "model for new sessions (empty clears; omission lets the first successful test choose)")
@@ -794,6 +813,19 @@ func probeExit(rec map[string]any) error {
 // probeSentence turns the stored probe columns into one line an operator can act
 // on. "never tested" is its own answer and never reads as a failure.
 func probeSentence(rec map[string]any) string {
+	if str(rec, "kind") == "ollama" {
+		// It holds no credential, so its test is never about one.
+		switch {
+		case ollamaHasNoModel(rec):
+			return "tested: Ollama answered, but it has no model yet"
+		case str(rec, "probe_state") == "ok":
+			return "tested: Ollama answered and listed its models"
+		case str(rec, "probe_state") == "refused":
+			return "tested: the endpoint REFUSED the request — check its access settings"
+		case str(rec, "probe_state") == "unreachable":
+			return "tested: Ollama did not answer — check that it runs, and its address"
+		}
+	}
 	switch str(rec, "probe_state") {
 	case "ok":
 		return "tested: the provider answered and accepted this credential"
@@ -804,6 +836,13 @@ func probeSentence(rec map[string]any) string {
 	default:
 		return "not tested yet: run `olivares provider test <provider-ref>`"
 	}
+}
+
+// ollamaHasNoModel is an Ollama that answers with no model downloaded: no session can
+// start on it yet.
+func ollamaHasNoModel(rec map[string]any) bool {
+	models, _ := rec["models"].([]any)
+	return str(rec, "kind") == "ollama" && str(rec, "probe_state") == "ok" && len(models) == 0
 }
 
 // probeRole colors a provider's connection cell by what the probe measured.
@@ -900,6 +939,18 @@ func printProviderRecord(w io.Writer, rec map[string]any, boundProfile string) e
 	// help. The next command is now chosen by the probe's outcome.
 	ref := str(rec, "provider_ref")
 	if str(rec, "state") != "active" {
+		return nil
+	}
+	if str(rec, "kind") == "ollama" && str(rec, "probe_state") != "" {
+		r.Blank()
+		switch {
+		case ollamaHasNoModel(rec):
+			r.Next("olivares provider test " + ref + "   (first download a model where Ollama runs: ollama pull <model>)")
+		case str(rec, "probe_state") == "ok":
+			r.Next("olivares agent deploy opencode --provider " + ref)
+		default:
+			r.Next("olivares provider test " + ref + "   (again, once Ollama answers)")
+		}
 		return nil
 	}
 	switch str(rec, "probe_state") {

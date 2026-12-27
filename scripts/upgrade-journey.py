@@ -24,6 +24,8 @@ speaks stream-json) and the provider (an HTTP server that accepts exactly one be
 Two backends carry the same flow:
   process   two engine binaries over a data directory (any host with python3).
   compose   two images through deploy/compose/docker-compose.yml, one named volume (needs docker).
+            Where the kernel mediates userns_create it uses the AppArmor profile olivares-sessions, as
+            README.md does: load it first with README.md's two commands.
 
   scripts/upgrade-journey.py process --old OLD_BIN --new NEW_BIN --new-version 0.4
   scripts/upgrade-journey.py compose --old IMAGE --new IMAGE --new-version 0.4
@@ -49,11 +51,13 @@ import urllib.request
 PASSWORD = "upgrade-journey-pw-1"
 ADMIN = "admin@upgrade.invalid"
 MEMBER = "member@upgrade.invalid"
+OWN_PASSWORD = {MEMBER: "upgrade-journey-own-pw-2"}  # chosen by the person at the first sign-in
 LATE = "after-backup@upgrade.invalid"
 PROVIDER_KEY = "sk-upgrade-journey-0123456789"
 REPLY = "journey-reply"
 SESSIONS = 3
 PROVIDER_PORT = 18080  # the compose backend's provider double, in the engine's network namespace
+USERNS_MASK = pathlib.Path("/sys/kernel/security/apparmor/features/namespaces/mask")
 
 # The agent CLI double: signed in, then an init frame and one reply per prompt line.
 CLAUDE_STUB = f"""#!/bin/sh
@@ -65,6 +69,12 @@ fi
 sid="journey-$$"
 printf '{{"type":"system","subtype":"init","session_id":"%s","cwd":"%s"}}\\n' "$sid" "$PWD"
 while IFS= read -r line; do
+	case $line in # the start's registration (modules/sessions/claude_tool_hooks.go)
+	*'"subtype":"initialize"'*)
+		id=${{line#*'"request_id":"'}}
+		printf '{{"type":"control_response","response":{{"subtype":"success","request_id":"%s","response":{{"commands":[]}}}}}}\\n' "${{id%%'"'*}}"
+		continue ;;
+	esac
 	printf '{{"type":"assistant","session_id":"%s","message":{{"role":"assistant","content":[{{"type":"text","text":"{REPLY}"}}]}}}}\\n' "$sid"
 	printf '{{"type":"result","subtype":"success","is_error":false,"result":"{REPLY}","session_id":"%s"}}\\n' "$sid"
 done
@@ -158,8 +168,9 @@ class Api:
                     raise Fail(f"engine start: no /healthz answer within {deadline} s")
                 time.sleep(1)
 
-    def sign_in(self, email):
-        out = self.call("POST", "/v1/auth/login", {"email": email, "password": PASSWORD})
+    def sign_in(self, email, password=None):
+        self.token = ""  # a sign-in, not one more request of whoever was signed in
+        out = self.call("POST", "/v1/auth/login", {"email": email, "password": password or OWN_PASSWORD.get(email, PASSWORD)})
         self.token = out.get("token", "")
         if not self.token:
             raise Fail(f"sign in as {email}: no token in the answer")
@@ -315,7 +326,8 @@ class ComposeBackend:
         # neither (the layer the first-hour gate uses), puts the agent CLI double first on the
         # engine's PATH, and keeps the data in the named volume the upgrade reuses. The provider
         # double is a service in the engine's own network namespace, so it is recreated with the
-        # engine and the engine of either image reaches it on its loopback.
+        # engine and the engine of either image reaches it on its loopback. The image's own health check
+        # asks for the engine's certificate, which is not in this service: `up --wait` would wait for it in vain.
         self.override.write_text(f"""services:
   olivares:
     container_name: !reset null
@@ -329,6 +341,8 @@ class ComposeBackend:
     image: ${{OLIVARES_IMAGE}}
     network_mode: service:olivares
     entrypoint: [python3, /provider.py, "{PROVIDER_PORT}", "{PROVIDER_KEY}"]
+    healthcheck:
+      disable: true
     volumes:
       - {self.work}/provider.py:/provider.py:ro
     read_only: true
@@ -343,6 +357,8 @@ class ComposeBackend:
         env = dict(os.environ, OLIVARES_IMAGE=image, OLIVARES_BIND="127.0.0.1", OLIVARES_PROJECT_DIR=str(self.project_dir))
         for var in ("COMPOSE_FILE", "COMPOSE_PROFILES"):
             env.pop(var, None)
+        if USERNS_MASK.is_file() and "userns_create" in USERNS_MASK.read_text().split():
+            env.setdefault("OLIVARES_APPARMOR_PROFILE", "olivares-sessions")
         cmd = ["docker", "compose", "-p", self.project, "-f", "deploy/compose/docker-compose.yml", "-f", str(self.override), *args]
         r = subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True, env=env, timeout=900)
         if check and r.returncode != 0:
@@ -432,16 +448,19 @@ def seed(backend, state, version=None, commit=None):
     api.sign_in(ADMIN)
     api.call("POST", "/v1/users", {"email": MEMBER, "display_name": "Journey member", "password": PASSWORD,
                                    "tenant": api.tenant, "role": "editor"})
+    # The member's first sign-in: a password someone else typed must be changed before anything else is answered.
+    api.sign_in(MEMBER, PASSWORD)
+    api.call("POST", "/v1/account/password", {"current_password": PASSWORD, "new_password": OWN_PASSWORD[MEMBER]})
+    api.sign_in(ADMIN)
     base_url = backend.where_provider(PROVIDER_KEY)
     prov = api.call("POST", "/v1/m/sessions/providers", {"kind": "openai_compatible", "display_name": "journey key",
                                                          "base_url": base_url, "api_key": PROVIDER_KEY})
     if not prov.get("key_hint"):
         raise Fail(f"seed: the provider record has no key_hint to compare after the upgrade: {prov}")
     state["provider"] = {"ref": prov["provider_ref"], "key_hint": prov["key_hint"]}
-    acct = api.call("POST", "/v1/m/sessions/provider-profiles",
-                    {"driver": "claude", "config_home": "", "user_home": "", "display_name": "journey",
-                     "auth_source": "provider_account_home"})
-    profile = acct.get("ref") or acct.get("profile_ref") or acct.get("id")
+    # The administrator's own Claude Code account. A tool's own sign-in is one person's: on a server of two people the
+    # engine refuses a session on one that has no owner.
+    profile = api.call("POST", "/v1/m/sessions/provider-accounts/mine", {"driver": "claude"})["account_ref"]
     ws = api.call("POST", "/v1/m/sessions/workspaces", {"name": "project", "root_path": backend.workspace_path(),
                                                         "mount_mode": "rw", "dlp_mode": "off"})
     ws_ref = ws.get("ref") or ws.get("workspace_ref") or ws.get("id")
@@ -489,6 +508,7 @@ def check_data(api, state, who):
     if roles.get(ADMIN) != "owner" or roles.get(MEMBER) != "editor":
         raise Fail(f"{who}: roles changed: {roles}")
     api.sign_in(MEMBER)
+    api.call("GET", "/v1/m/sessions/runs")
     api.sign_in(ADMIN)
     spaces = {w.get("workspace_ref"): w for w in api.call("GET", "/v1/m/sessions/workspaces").get("items", [])}
     if spaces.get(state["workspace"], {}).get("state") != "active":

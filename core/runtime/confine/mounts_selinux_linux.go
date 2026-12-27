@@ -7,8 +7,10 @@
 package confine
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -18,6 +20,10 @@ import (
 // /etc/ssh/ssh_config.d. Using a dedicated type lets olivares_terminal_t and olivares_cmd_t read
 // those drop-ins without gaining read access on generic tmpfs_t:file (/dev/shm, tmp.mount, memfd).
 const SSHCoverSELinuxType = "olivares_ssh_cover_t"
+
+// toolHomeSELinuxType is the type of a folder where a tool the engine runs keeps its own files. In one
+// of the data directory's own type, which it would have otherwise, no tool may write.
+const toolHomeSELinuxType = "olivares_tool_home_t"
 
 var (
 	selinuxThreadCurrentPath  = "/proc/thread-self/attr/current"
@@ -39,11 +45,26 @@ func fscreateContext(current, fileType string) (string, bool) {
 	return fields[0] + ":object_r:" + fileType + ":" + fields[3], true
 }
 
-// setCoverFileCreateLabel sets /proc/thread-self/attr/fscreate to fileType on the locked OS thread
+// MkdirToolHome makes the directory dir for a tool that keeps its own files there, as os.MkdirAll
+// does. Under the Olivares policy dir gets the tools' type the moment it exists; the folders above it
+// stay the engine's. The host's file contexts give dir the same type (contexts.tsv), but only a
+// relabel applies those.
+func MkdirToolHome(dir string, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(dir), mode); err != nil {
+		return err
+	}
+	restore, err := setFileCreateLabel(toolHomeSELinuxType)
+	if err != nil {
+		return err
+	}
+	return errors.Join(os.MkdirAll(dir, mode), restore())
+}
+
+// setFileCreateLabel sets /proc/thread-self/attr/fscreate to fileType on the locked OS thread
 // when running in olivares_t, and returns a cleanup function that clears fscreate and unlocks the
 // thread. If resetting fscreate fails, the thread stays locked so Go retires it rather than letting
 // subsequent creations on that thread inherit the label.
-func setCoverFileCreateLabel(fileType string) (func() error, error) {
+func setFileCreateLabel(fileType string) (func() error, error) {
 	runtime.LockOSThread()
 	current, err := os.ReadFile(selinuxThreadCurrentPath)
 	if err != nil {

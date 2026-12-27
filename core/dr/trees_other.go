@@ -17,7 +17,7 @@ const aclRecordPrefix = "SCHILY.xattr."
 func readACLs(*os.File) map[string]string { return nil }
 
 // writeACL cannot set an ACL off Linux; the caller counts it as skipped.
-func writeACL(string, string, []byte) error {
+func writeACL(*os.File, string, []byte) error {
 	return errors.New("dr: POSIX ACLs are restored on Linux only")
 }
 

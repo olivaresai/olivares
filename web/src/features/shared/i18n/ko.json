@@ -32,7 +32,6 @@
     "thisSavedView": "이 저장된 보기"
   },
   "workspaceRequired": {
-    "use": "{{name}} 사용",
     "choose": "Workspace 선택"
   },
   "names": {

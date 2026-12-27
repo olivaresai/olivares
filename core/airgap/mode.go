@@ -11,15 +11,17 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 const (
 	// EnvAirgap enables fail-closed zero-egress air-gap mode when set to a truthy boolean (e.g. "1" or "true").
-	EnvAirgap = "OLIVARES_AIRGAP"
+	EnvAirgap = netbind.EnvAirgap
 	// EnvAirgapAllowCIDRs lists comma- or whitespace-separated CIDR prefixes or IPs
 	// permitted for local/LAN infrastructure (e.g., local inference endpoints, LDAP/OIDC IdPs)
 	// while air-gap mode is active. Loopback is always permitted.
-	EnvAirgapAllowCIDRs = "OLIVARES_AIRGAP_ALLOW_CIDRS"
+	EnvAirgapAllowCIDRs = netbind.EnvAirgapAllowCIDRs
 	// EnvToolMirrorDir points to the verified local AI tool mirror directory.
 	EnvToolMirrorDir = "OLIVARES_TOOL_MIRROR_DIR"
 	// EnvTPMNvIndex configures the TPM 2.0 NV monotonic counter index for hardware-anchored offline leases.

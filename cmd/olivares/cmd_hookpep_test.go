@@ -254,7 +254,7 @@ func TestHookPEPRequestShapeIsShownWhereOperatorsLook(t *testing.T) {
 			"--argjson request '" + governance.PDPExampleRequestJSON + "'",
 			`{engine:"cedar",$source,$request}`,
 			`{engine:"cedar",$source}`,
-			`endswith(input.permission, ":read")`,
+			`input.permission == "models:keys:read"`,
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s does not contain %s", doc, want)

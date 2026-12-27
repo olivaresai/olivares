@@ -309,7 +309,7 @@ test('first use: setup, choose model and folder, work, change model, stop', asyn
     const choice = details.getByRole('radio', { name, exact: true })
     if (await choice.isVisible()) await choice.click()
     else {
-      await details.locator('[data-slot="pane-tabs-more"]').click()
+      await details.getByRole('button', { name: 'More panels' }).click()
       await page.getByRole('menuitemradio', { name, exact: true }).click()
     }
   }
@@ -432,6 +432,61 @@ test('first use: setup, choose model and folder, work, change model, stop', asyn
   )
   expect(front.width, 'tab in front at 390 px').toBeGreaterThan(40)
   expect(front.right, 'tab in front inside 390 px').toBeLessThanOrEqual(390)
+  // On a phone there is no room for the session and the terminal together: open, the
+  // terminal covers the session; shut, the session is whole again. In both, every button
+  // on the screen is the element a press in its middle reaches.
+  const covered = () =>
+    page.getByTestId('work-surface').evaluate((surface) =>
+      [...surface.querySelectorAll('button, a[href], textarea')]
+        .filter((el) => {
+          const r = el.getBoundingClientRect()
+          const x = r.x + r.width / 2
+          const y = r.y + r.height / 2
+          if (!el.checkVisibility({ visibilityProperty: true })) return false
+          // The terminal's own input is a one-character box behind its screen.
+          if (el.matches('.xterm-helper-textarea, :disabled')) return false
+          if (r.width < 2 || r.height < 2) return false
+          if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false
+          // Scrolled out of its own list, it is not on the screen.
+          for (let p = el.parentElement; p; p = p.parentElement) {
+            const box = p.getBoundingClientRect()
+            if (
+              getComputedStyle(p).overflowY !== 'visible' &&
+              (y < box.top || y > box.bottom || x < box.left || x > box.right)
+            )
+              return false
+          }
+          const hit = document.elementFromPoint(x, y)
+          return !hit || !(el.contains(hit) || hit.contains(el))
+        })
+        .map((el) => el.getAttribute('aria-label') || el.textContent?.trim()),
+    )
+  for (const [w, h] of [
+    [390, 664],
+    [360, 740],
+    [390, 844],
+    [412, 915],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h })
+    await expect(drawer).toHaveAttribute('data-covers')
+    await expect(composer).toBeHidden()
+    await expect.poll(covered, `covered at ${w} x ${h}, open`).toEqual([])
+    const sizes = await drawer.evaluate((el) => ({
+      drawer: el.getBoundingClientRect().height,
+      surface: el
+        .closest('[data-testid="work-surface"]')!
+        .getBoundingClientRect().height,
+    }))
+    console.log(
+      `At ${w} x ${h}: the terminal takes ${Math.round(sizes.drawer)} px of ${Math.round(sizes.surface)} px`,
+    )
+    await toggle.click()
+    await expect(composer).toBeVisible()
+    await expect.poll(covered, `covered at ${w} x ${h}, shut`).toEqual([])
+    await toggle.click()
+    await expect(terminal).toBeVisible()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
   // Mod+J from the shell shuts the drawer and gives the keyboard to its toggle.
   await page.locator('.xterm-helper-textarea').focus()
   await page.keyboard.press('Control+j')

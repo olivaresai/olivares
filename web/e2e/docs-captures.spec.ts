@@ -780,20 +780,15 @@ const A_MANO: {
     id: 'communications-new',
     path: '/communications/new',
     heading: /^New channel$/,
-    // The form is photographed as a person fills it in: through its own controls, ready to create. The slug, the
-    // name and one grant are what the form requires; the harness submits nothing.
+    // The form is photographed as a person fills it in: through its own controls, ready to create. A name is what
+    // the form requires, and the person who creates the channel is in it already; the harness submits nothing.
     limpia: sueltaElWorkspaceElegido,
     despues: async (page) => {
-      // The estate has one workspace, so the switcher is not mounted and the page offers its own door to it.
-      await page.getByRole('button', { name: 'Use Default' }).click()
-      await page.getByLabel(/^Slug/).fill('release-announcements')
+      // The estate has one workspace, and the page takes it without asking.
       await page.getByLabel(/^Name/).fill('Release announcements')
       await page
         .getByLabel(/^Description/)
         .fill('Where a release is announced before it reaches the whole team.')
-      await page
-        .getByRole('button', { name: 'Add my account as a subject' })
-        .click()
       await expect(
         page.locator('[data-slot="grant-row"]'),
         'docs-captures: communications-new has no grant to show',
@@ -1078,7 +1073,7 @@ const A_MANO: {
       // Align the section heading explicitly; partial visibility does not trigger
       // scrollIntoViewIfNeeded.
       const anclaObs = page.getByRole('heading', {
-        name: 'Live counters by bus source',
+        name: 'Records by source',
       })
       await anclaObs.evaluate((el) => el.scrollIntoView(true))
       // At the scroll limit, the last section cannot always align with the top of the
@@ -1094,15 +1089,15 @@ const A_MANO: {
     settle: 800,
     despues: async (page) => {
       await page
-        .getByRole('heading', { name: 'Live counters by bus source' })
+        .getByRole('heading', { name: 'Records by source' })
         .evaluate((el) => el.scrollIntoView(true))
     },
     recorte: async (page) => {
       const titulo = await page
-        .getByRole('heading', { name: 'Live counters by bus source' })
+        .getByRole('heading', { name: 'Records by source' })
         .boundingBox()
       const nota = await page
-        .getByText(/Counters are process-global/)
+        .getByText(/^Counted since the server started/)
         .boundingBox()
       if (!titulo || !nota) {
         throw new Error(
@@ -1264,6 +1259,14 @@ const A_MANO: {
     // Olivares AI Engineer: on a Community engine the page keeps its heading and says the
     // edition line; with an Engineer licence it is the grid of the person's sessions.
     heading: /^Cockpit$/,
+  },
+  {
+    id: 'session-schedules',
+    path: '/sessions/schedules',
+    settle: 1000,
+    // Olivares AI Engineer: a person's recurring session schedules, each with the reason its
+    // last start was refused on its row.
+    heading: /^Session schedules$/,
   },
   // Capture the clean-install AI tools state and its next action.
   {
@@ -1805,7 +1808,6 @@ const PUBLICATIONS: {
   id: string
   vista?: (typeof VIEWS)[number]
 }[] = [
-  { id: 'readme-overview', vista: VIEWS.find((v) => v.id === 'home') },
   { id: 'gallery-01-hero-now', vista: VIEWS.find((v) => v.id === 'home') },
   {
     id: 'gallery-02-cockpit',
@@ -2521,7 +2523,7 @@ test.describe('Docs captures — las patas sin autenticar', () => {
 const VISTA_SETUP = {
   id: 'setup',
   path: '/setup',
-  heading: /^First-boot setup$/,
+  heading: /^Create the administrator$/,
 }
 
 test.describe('Docs captures — el asistente de primer arranque', () => {

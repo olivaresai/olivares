@@ -24,7 +24,10 @@ import (
 // console and the SDKs use, with the same permission and the same refusal.
 const sessionSecretsPath = "/v1/m/governance/session-secrets"
 
-const secretGrantExitCodes = "Exit codes: 0 done, 2 wrong use, 3 refused (not an administrator of these secrets), 4 no such secret or grant, 5 a conflict (the secret has no address or no value yet, or a secret with the same variable is already granted to that subject), 6 the engine is down or answered badly, 9 the edition does not hold it, 1 any other failure."
+// organizationSecretsPath is the organization's own store, where env/ and mcp/ secrets live.
+const organizationSecretsPath = "/v1/console/secrets?scope=tenant"
+
+const secretGrantExitCodes = "Exit codes: 0 done, 2 wrong use, 3 refused (not an administrator of these secrets; for register and add also no step-up, or an API token), 4 no such secret or grant, 5 a conflict (the secret has no address or no value yet, or a secret with the same variable is already granted to that subject), 6 the engine is down or answered badly, 9 the edition does not hold it, 1 any other failure."
 
 type secretGrantRow struct {
 	SubjectKind string `json:"subject_kind"`
@@ -57,8 +60,10 @@ func newSecretsGrantsCmd() *cobra.Command {
 			"enters one. A session of that person says that the secret is not in it; the grant takes\n" +
 			"effect when the server can add the secret at its address. Removing a grant stops the\n" +
 			"sessions that were started under it.\n\n" +
-			"These commands talk to the running engine with your sign-in. No command takes or prints a\n" +
-			"value.\n" + secretGrantExitCodes,
+			"These commands talk to the running engine with your sign-in. register and add need a\n" +
+			"signed-in session with the sign-in step-up this deployment asks for, as storing the value\n" +
+			"does: an API token is refused there, and still lists and removes. No command prints a\n" +
+			"value; register reads a new one from a file.\n" + secretGrantExitCodes,
 		Example: "  olivares secrets grants register env/facturas --env FACTURAS_TOKEN --host https://facturas.example\n" +
 			"  olivares secrets grants add env/facturas --user 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b11\n" +
 			"  olivares secrets grants ls",
@@ -159,18 +164,19 @@ func secretsGrantsListCmd(flags *authClientFlags) *cobra.Command {
 }
 
 func secretsGrantsRegisterCmd(flags *authClientFlags) *cobra.Command {
-	var env, host, label string
+	var env, host, label, valueFile string
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "register <env/name>",
 		Short:       "Make a stored secret something that can be granted, with its variable and the address where it is used",
 		Long: "register names the variable the secret declares and the one HTTPS address where it is used\n" +
 			"(https://<host> or https://<host>:<port>, with no path, query or user). A secret with no\n" +
-			"address cannot be registered or granted. It stores no value: enter the value in the\n" +
-			"organization's store first (the console's session secrets, or\n" +
-			"PUT /v1/console/secrets?scope=tenant). Registering again changes the variable and the\n" +
-			"address and keeps the grants.\n" + secretGrantExitCodes,
-		Example: "  olivares secrets grants register env/facturas --env FACTURAS_TOKEN --host https://facturas.example",
+			"address cannot be registered or granted. The value comes from --value-file, which enters\n" +
+			"it in the organization's store first; without it, the value must be there already (the\n" +
+			"console's Administration › Secrets enters it too). Registering again changes the variable\n" +
+			"and the address and keeps the grants. It needs a signed-in session with the sign-in\n" +
+			"step-up this deployment asks for; an API token is refused.\n" + secretGrantExitCodes,
+		Example: "  olivares secrets grants register env/facturas --env FACTURAS_TOKEN --host https://facturas.example --value-file ./facturas-token",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(env) == "" {
@@ -179,9 +185,26 @@ func secretsGrantsRegisterCmd(flags *authClientFlags) *cobra.Command {
 			if strings.TrimSpace(host) == "" {
 				return sentence(exitcode.Usage, "Name the address where the secret is used: --host https://<host>. A secret with no address cannot be granted.")
 			}
+			var value string
+			if cmd.Flags().Changed("value-file") {
+				var err error
+				if value, err = readSecretValue(cmd, "", valueFile); err != nil {
+					return err
+				}
+				if value == "" {
+					return sentence(exitcode.Usage, "The value is empty. Give it in a file: --value-file <file>.")
+				}
+			}
 			cfg, err := mcpClient(cmd, flags)
 			if err != nil {
 				return err
+			}
+			if value != "" {
+				if _, _, err := cfg.do(cmd.Context(), http.MethodPut, organizationSecretsPath,
+					map[string]string{"name": args[0], "value": value}); err != nil {
+					// A proxy in front of the engine may echo the request body in its error.
+					return redactCoded(redactCoded(err, value), cfg.token)
+				}
 			}
 			registration := map[string]string{"secret": args[0], "env": env, "host": host}
 			// Without --label the stored label is kept; --label "" removes it.
@@ -204,6 +227,7 @@ func secretsGrantsRegisterCmd(flags *authClientFlags) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&env, "env", "", "the environment variable the secret declares")
 	cmd.Flags().StringVar(&host, "host", "", "the one HTTPS address where the secret is used: https://<host> or https://<host>:<port>")
+	cmd.Flags().StringVar(&valueFile, "value-file", "", "enter the secret's value first, read from a file, or - for stdin; omit to keep the stored one")
 	cmd.Flags().StringVar(&label, "label", "", "what the secret is for, in words a person reads wherever it is listed (never the value); omit to keep the stored one")
 	return cmd
 }
@@ -245,7 +269,8 @@ func secretsGrantsAddCmd(flags *authClientFlags) *cobra.Command {
 			"The grant is stored and listed. It hands no value to a session: it takes effect when the\n" +
 			"server can add the secret at its address. A secret with no address is refused. Granting\n" +
 			"to a person is Olivares AI Engineer; to a group or a department, Olivares AI Business.\n" +
-			"Granting what is granted changes nothing.\n" + secretGrantExitCodes,
+			"Granting what is granted changes nothing. It needs a signed-in session with the sign-in\n" +
+			"step-up this deployment asks for; an API token is refused.\n" + secretGrantExitCodes,
 		Example: "  olivares secrets grants add env/facturas --user 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b11\n" +
 			"  olivares secrets grants add env/facturas --group 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b12\n" +
 			"  olivares secrets grants add env/facturas --department 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b13",

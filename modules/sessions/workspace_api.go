@@ -684,7 +684,23 @@ func (m *Module) folderLaunchRefusal(ctx context.Context, tenant model.TenantID,
 	return nil
 }
 
+// refuseSessionFolderChange refuses a session that would add, change or remove a
+// folder. A session acts with its person's rights, and the folder it was started in is
+// what keeps it from the rest of the host: a session that could register a path, or
+// loosen a folder's rules, would choose its own confinement. An API token bound to an
+// agent is not a session and keeps the rights it was issued with.
+func refuseSessionFolderChange(mc api.ModuleContext) error {
+	if mc.Principal.SessionIdentity != "" {
+		return forbiddenErr("a person adds, changes and removes folders, not a session")
+	}
+	return nil
+}
+
 func (m *Module) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if m.Data == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("workspace registry not available"))
 		return
@@ -760,6 +776,10 @@ func (m *Module) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, m
 // Requires workspace administrator permission; a setting left out is not changed
 // and an empty folder array removes access.
 func (m *Module) handlePatchWorkspace(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeModify) {
 		return
 	}
@@ -1037,6 +1057,10 @@ func (m *Module) managedFolder(ctx context.Context, mc api.ModuleContext, ref st
 }
 
 func (m *Module) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if err := refuseSessionFolderChange(mc); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeModify) {
 		return
 	}

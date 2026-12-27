@@ -174,7 +174,7 @@ func TestMilvusDefaultAndInjectedClientHardening(t *testing.T) {
 	if hc.Transport == nil || hc.Transport == http.DefaultTransport {
 		t.Fatal("milvus default client must use a dedicated hardened transport")
 	}
-	if tr, ok := hc.Transport.(*http.Transport); !ok || tr.ResponseHeaderTimeout != 0 {
+	if defaultMilvusHTTPTransport.ResponseHeaderTimeout != 0 {
 		t.Fatalf("milvus transport = %+v, want no wait shorter than the operator's OLIVARES_VECTOR_TIMEOUT", hc.Transport)
 	}
 

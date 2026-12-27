@@ -123,6 +123,9 @@ func (m *Module) expireGrants(ctx context.Context, tenant model.TenantID) (Grant
 			}
 		}
 	}
+	if report.Expired > 0 {
+		m.afterFolderRightsChanged(ctx, tenant)
+	}
 	for _, finding := range expiryFindings {
 		if err := m.emitGrantExpiryFinding(ctx, tenant, finding); err != nil {
 			errs = append(errs, fmt.Errorf("governance: publish grant expiry: %w", err))

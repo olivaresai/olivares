@@ -70,7 +70,8 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 - **许可证与服务器配置**：许可证激活（`POST /v1/console/license/activate`）、SSO 配置（Olivares AI Business）、服务器证书、模块选择与 OS 账号绑定。
 - **密钥与连接器**：保管库密钥操作以及含密钥连接器的连通性测试（需要 `AAL3` 步进验证）。
-- **人员与组织**：邀请人员（`POST /v1/invites`、`DELETE /v1/invites/{id}`）、角色变更、重置成员密码（`POST /v1/members/{id}/password`）、停用或重新激活成员（`POST /v1/members/{id}/suspend`、`reactivate`）、移除成员（`DELETE /v1/members/{id}`），以及创建或调整工作区/部门（部门为 Olivares AI Business）父级（`POST /v1/workspaces`、`PUT /v1/workspaces/{id}/parent`）。
+- **人员与组织**：邀请人员（`POST /v1/onboard`、`DELETE /v1/invites/{id}`）、角色变更、重置成员密码（`POST /v1/members/{id}/password`）、停用或重新激活成员（`POST /v1/members/{id}/suspend`、`reactivate`）、移除成员（`DELETE /v1/members/{id}`），以及创建或调整工作区/部门（部门为 Olivares AI Business）父级（`POST /v1/workspaces`、`PUT /v1/workspaces/{id}/parent`）。
+- **API 令牌、组与授权**：签发或轮换具有管理权限的 API 令牌（`POST /v1/tokens`、`POST /v1/tokens/{id}/rotate`），或用自己的会话交换此类令牌（`POST /v1/auth/token-exchange`）；在 Olivares AI Business 中还包括为组指定角色或添加成员（`PUT /v1/groups/{id}/role`、`PUT /v1/groups/{id}/members/{user_id}`）、创建可执行管理操作的授权、编辑自定义角色或权限组、共享保管库、通过 SCIM 创建、更改或移除人员，以及发布、回滚或禁用 Cedar 策略。已签发的 API 令牌在其角色范围内执行。
 - **Human-in-the-loop 审批**：关键操作与重新启用紧急停止需要双人审批，且服务器端强制执行职责分离（发起请求者不能裁决该请求）与超时失效；请参阅[治理与审批](/zh/how-to/govern-and-approve/)。
 
 ### 为步进验证提升会话

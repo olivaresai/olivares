@@ -1,62 +1,88 @@
 ---
 title: Unterstützte Werkzeuge und Integrationstiefe
-description: Was jedes Werkzeug in Olivares AI kann, seine Grenzen und Anleitungen für parallele Arbeit und Review vor der Auslieferung.
+description: Was jedes KI-Werkzeug in Olivares AI kann, welche Konten und Schlüssel es annimmt, und zwei Anleitungen für mehrere Werkzeuge an einer Aufgabe.
 ---
 
-Wählen Sie ein Werkzeug nach der Integration, die Sie brauchen. Dass ein Werkzeug im Inventar
-sichtbar ist, heißt nicht, dass es eine verwaltete Unterhaltung hat. Diese Tabellen beschreiben
-die Olivares-AI-Adapter über die Editionen hinweg (die Spaltenbeschreibungen unten zeigen, welche
-Funktionen zu Olivares AI Community oder Olivares AI Engineer gehören); ein installiertes Release
-kann älter sein als ein aufgeführter Adapter. Beginnen Sie mit [Ihre erste Stunde](/de/how-to/first-hour/) und lesen Sie dann
-[eine Anbietersitzung betreiben](/de/how-to/operate-provider-sessions/).
+Olivares AI führt zwölf KI-Werkzeuge aus. Jedes ist das unveränderte Programm seines
+Herstellers. Diese Seite vergleicht, was Sie mit jedem Werkzeug in einer Sitzung tun
+können und welche Konten und Schlüssel es annimmt. Für eine erste Sitzung lesen Sie
+[Ihre erste Stunde](/de/how-to/first-hour/).
 
-## Verwaltete Unterhaltungen
+## Was jedes Werkzeug kann
 
-**Ja** bedeutet, dass ein Olivares-AI-Adapter existiert; das Werkzeug muss trotzdem installiert,
-angemeldet oder an einen Anbieter gebunden und auf dem Engine-Host bereit sein.
-**Hooks** bedeutet Richtlinien-Hooks von Olivares AI für Werkzeugaufrufe innerhalb des Werkzeugs.
-**Genehmigungen** bedeutet, dass der verwaltete Treiber einen Werkzeugaufruf für eine Entscheidung
-anhalten kann; es bedeutet nicht, dass jede Aktion unter jeder Berechtigungsvoreinstellung um
-Erlaubnis fragt.
-**MCP** bedeutet die Bereitstellung des gesteuerten **Sitzungs-MCP-Servers** von Olivares AI
-(Community), abhängig von seinen Freigaben und, bei ACP-Werkzeugen, von der angebotenen
-Unterstützung für HTTP-MCP; **vom Administrator verwaltete MCP-Server** gehören zu **Engineer**.
-**Skills** (**Engineer**) bedeutet die Bereitstellung angehefteter Katalog-Skills im Auffindungsordner
-des Werkzeugs für eine neue Unterhaltung. Die Bereitstellung erfordert native Dateisystem-Begrenzung;
-Container-Starts können keine zugewiesenen Skills erhalten. Sie verspricht nicht, dass ein Skill
-ausgeführt wird.
-**Nutzungsfenster des Kontos** bedeutet, dass die 5-Stunden- und Wochenlimit-Fenster Ihrer eigenen
-Konten in **Community** angezeigt werden; die vollständige **Nutzungsseite**, Kontingente und
-Limits für geteilte Konten gehören zu **Engineer**.
+Mit jedem dieser Werkzeuge schreiben Sie in der Konsole oder in der Befehlszeile und
+sehen, was es ändert. Jedes kann Sie fragen, bevor es handelt. Die
+[Berechtigung der Sitzung](/de/reference/permission-modes/) bestimmt, wann es fragt.
 
-| Werkzeug (`--tool`) | Tiefe | Verwaltete Sitzung | Hooks | Genehmigungen | MCP | Skills | Fortsetzen | Übergabe der Unterhaltung | Nutzungsfenster des Kontos |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code (`claude`) | Nativer Stream + Hooks | Ja | Ja | Ja | Ja | Ja | Ja | Ja | Ja, wenn gemeldet |
-| Codex (`codex`) | Nativer App-Server | Ja | Nein | Ja | Ja | Ja | Ja | Ja | Ja, wenn gemeldet |
-| Grok Build (`grok`) | ACP | Ja | Nein | Ja | Ja | Ja | Ausgehandelt | Nein | Nein |
-| OpenCode (`opencode`) | ACP | Ja | Nein | Ja | Ja | Ja | Ausgehandelt | Ja | Nein |
-| Cursor CLI (`cursor`) | ACP | Ja | Nein | Ja | Nein | Nein | Ausgehandelt | Nein | Nein |
-| Antigravity (`antigravity`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Ja | Ja | Ausgehandelt | Nein | Nein |
-| Mistral Vibe (`mistral-vibe`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Nein | Nein | Ausgehandelt | Nein | Nein |
-| Muse Code (`muse-code`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Ja | Nein | Ausgehandelt | Nein | Nein |
-| Qwen Code (`qwen-code`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Ja | Nein | Ausgehandelt | Nein | Nein |
-| Kimi Code (`kimi-code`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Ja | Nein | Ausgehandelt | Nein | Nein |
-| GLM Agent (`glm-agent`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Ja | Nein | Ausgehandelt | Nein | Nein |
-| GitHub Copilot (`github-copilot`) | ACP (ACP-Registry, generischer Treiber) | Ja | Nein | Ja | Ja | Nein | Ausgehandelt | Nein | Nein |
+| Werkzeug (`--tool`) | Werkzeuge von Olivares AI | Skills | Übergabe | Kontolimits |
+| --- | --- | --- | --- | --- |
+| Claude Code (`claude`) | Ja | Ja | Ja | Ja |
+| Antigravity (`antigravity`) | Ja | Ja | Nein | Wenn gemeldet |
+| OpenCode (`opencode`) | Ja | Ja | Ja | Nein |
+| Kimi Code (`kimi-code`) | Ja | Nein | Nein | Nein |
+| Codex (`codex`) | Ja | Ja | Ja | Ja |
+| Grok Build (`grok`) | Ja | Ja | Nein | Wenn gemeldet |
+| Qwen Code (`qwen-code`) | Ja | Ja | Nein | Nein |
+| Mistral Vibe (`mistral-vibe`) | Ja | Nein | Nein | Nein |
+| Cursor CLI (`cursor`) | Nein | Nein | Nein | Wenn gemeldet |
+| Muse Code (`muse-code`) | Ja | Nein | Nein | Nein |
+| GLM Agent (`glm-agent`) | Ja | Nein | Nein | Nein |
+| GitHub Copilot (`github-copilot`) | Ja | Nein | Nein | Nein |
 
-Qwen Code, Kimi Code, GLM Agent und GitHub Copilot sind npm-Pakete in der ACP-Registry: Sie laufen mit dem Node.js des Hosts, im Bereich, den jedes Paket in seiner package.json angibt (`engines`); ein Node.js außerhalb davon wird mit diesem Bereich abgelehnt. Muse Code, Antigravity und Mistral Vibe sind eigenständige Programme. Qwen Code, Mistral Vibe, Kimi Code und GLM Agent können mit einem in Olivares AI gebundenen Anbieter laufen (**Werkzeuge → API-Schlüssel**): Qwen Code mit einem OpenAI-Schlüssel, einem OpenAI-kompatiblen Endpunkt oder einem lokalen Modell (Ollama); Mistral Vibe mit einem Mistral- oder OpenAI-kompatiblen Schlüssel; Kimi Code mit einem Kimi-Code-, Anthropic- oder OpenAI-kompatiblen Schlüssel; GLM Agent mit einem Z.ai-, OpenAI-kompatiblen oder Anthropic-kompatiblen Schlüssel. GitHub Copilot meldet sich über Olivares AI mit einem Gerätecode von github.com an. Muse Code läuft nur mit der Anmeldung, die das Home-Verzeichnis seines Profils bereits enthält: Es über Olivares AI anzumelden, ist in diesem Build noch nicht enthalten. Ohne gebundenen Anbieter, ohne Anmeldung über Olivares AI und ohne Anmeldung im Home-Verzeichnis öffnen Muse Code, Qwen Code, Mistral Vibe, Kimi Code und GitHub Copilot keine Sitzung und verlangen eine Anmeldung. GLM Agent öffnet eine Sitzung auch ohne: Sein Schlüssel ist dann der, den `glm-acp-agent --setup` in diesem Home-Verzeichnis ablegt.
+- **Werkzeuge von Olivares AI.** Die Sitzung kann die MCP-Werkzeuge von Olivares AI
+  verwenden: Sie kann Ihre anderen Sitzungen lesen, neue starten und ihnen Nachrichten
+  senden, einen Pull-Request beobachten und Sie um ein Geheimnis bitten. Sie erhält nicht
+  mehr Rechte, als Sie haben. Bevor sie eine Sitzung in einem anderen Ordner startet oder
+  eine Sitzung liest, unterbricht oder stoppt, die sie nicht gestartet hat, wartet sie auf
+  Ihre Freigabe. Cursor CLI erhält diese Werkzeuge nicht. MCP-Server, die ein
+  Administrator für alle Sitzungen verwaltet, gehören zu Olivares AI Engineer.
+- **Skills** gehören zu Olivares AI Engineer. Die Skills, die Sie zuweisen, erreichen das
+  Werkzeug, wenn eine neue Unterhaltung direkt auf dem Server beginnt, nicht in einem
+  Container.
+- **Übergabe.** Sie können eine Unterhaltung dieses Werkzeugs in einer neuen Sitzung eines
+  beliebigen Werkzeugs fortsetzen: `olivares session handoff <Sitzung> --account <Konto>`.
+  Die neue Sitzung erhält eine Zusammenfassung und das Transkript. Die Zusammenfassung
+  können Sie vorher lesen und bearbeiten.
+- **Kontolimits.** Olivares AI zeigt, wie viel Sie von den Limits Ihres Kontos verbraucht
+  haben, zum Beispiel vom 5-Stunden- und vom Wochenlimit von Claude Code und Codex. Ein
+  Limit, das das Werkzeug nicht meldet, erscheint als nicht gemeldet, nie als null.
 
-ACP ist das Agent Client Protocol. Das Fortsetzen nutzt die angebotene Resume-/Load-Fähigkeit des
-Werkzeugs; ein Werkzeug ohne die nötige Fähigkeit lehnt ab, statt stillschweigend eine neue
-Unterhaltung zu beginnen. Claude Code und Codex verwenden ihre nativen Sitzungs- bzw.
-Thread-Kennungen. Eine Übergabe exportiert die gespeicherte Unterhaltung als Kontext für eine neue
-Sitzung; sie überträgt weder das private Schlussfolgern des ursprünglichen Werkzeugs noch dessen
-Zugangsdaten. Die Quellunterhaltung muss im autorisierten Werkzeug-Home verfügbar sein.
+Sie können eine Sitzung stoppen und später fortsetzen, wenn die installierte Version des
+Werkzeugs eine Unterhaltung laden kann. Wenn sie das nicht kann, sagt Olivares AI es Ihnen.
+Es beginnt nie stattdessen eine leere Unterhaltung.
 
-Nutzungsfenster sind Kontolimits, getrennt von den Beobachtungen zu Token und Kosten je Sitzung. Ein
-fehlender Wert ist unbekannt, nie null. Die Skill-Bereitstellung für Cursor wird nicht unterstützt,
-weil sich der Auffindungsvertrag der CLI und ihr Anmelde-Home mit dem aktuellen Adapter nicht sicher
-kombinieren lassen. Cursor hat außerdem keine gesteuerte Bereitstellung eines Sitzungs-MCP.
+Claude Code und Codex verbinden sich über ihre eigenen Protokolle, und Claude Code fragt
+Olivares AI zusätzlich über seine Hooks. Die anderen Werkzeuge verwenden das Agent Client
+Protocol (ACP).
+
+## Konten und Schlüssel
+
+Eine Sitzung läuft mit Ihrem eigenen Konto des Werkzeugs oder mit einem Schlüssel oder einem
+lokalen Modell, die unter **Werkzeuge > API-Schlüssel** gespeichert sind. Melden Sie sich
+bei einem Werkzeug unter **Werkzeuge > KI-Werkzeuge** oder mit `olivares tool login <Werkzeug>`
+an.
+
+| Werkzeug | Ihr eigenes Konto | Ein Schlüssel oder ein lokales Modell |
+| --- | --- | --- |
+| Claude Code | Claude | Anthropic |
+| Antigravity | Google, Gemini Enterprise oder Vertex AI | Gemini API |
+| OpenCode | OpenCode (Zen, Go oder die kostenlosen Modelle) oder ChatGPT | Anthropic, OpenAI, xAI, OpenRouter, DeepSeek, Mistral, Moonshot, Z.ai, Ollama oder ein lokaler Server mit OpenAI-kompatibler API |
+| Kimi Code | Kimi | Kimi Code, Anthropic oder OpenAI-kompatibel |
+| Codex | ChatGPT | OpenAI, OpenAI-kompatibel oder Ollama |
+| Grok Build | xAI | Nein |
+| Qwen Code | Nein | OpenAI, OpenAI-kompatibel oder Ollama |
+| Mistral Vibe | Nein | Mistral oder OpenAI-kompatibel |
+| Cursor CLI | Cursor | Nein |
+| Muse Code | Meta | Nein |
+| GLM Agent | Nein | Z.ai, OpenAI-kompatibel oder Anthropic-kompatibel |
+| GitHub Copilot | GitHub | Nein |
+
+- **Nein** bedeutet, dass Olivares AI für dieses Werkzeug keine Anmeldung hat oder ihm keinen
+  Schlüssel gibt. Eine Anmeldung, die das Werkzeug in seinem Ordner auf dem Server schon hat,
+  funktioniert ebenfalls.
+- GLM Agent kann auch den Schlüssel verwenden, den `glm-acp-agent --setup` gespeichert hat.
+- Kimi Code, Qwen Code, GLM Agent und GitHub Copilot laufen auf Node.js. Olivares AI
+  installiert es mit dem Werkzeug. Unter Alpine Linux installiert es das Paket `olivares`.
 
 ## Die Begrenzung hängt von der Verbindung ab
 
@@ -75,15 +101,15 @@ eigene Option, mit dem eigenen Netzwerk der Container-Laufzeit.
 | Werkzeug | Sitzung mit Anbieterschlüssel | Sitzung mit Werkzeugkonto |
 | --- | --- | --- |
 | Claude Code | Ja, gebundener Endpunkt | Ja, die vom Hersteller dokumentierten Hosts; eine Remote-Control-Sitzung und eine, deren Inferenz über das Gateway dieses Servers läuft, deklarieren keinen Hersteller-Host |
+| Antigravity | Ja, Endpunkt von Google mit vom Server gehaltenem Schlüssel | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
+| OpenCode | Ja, gebundener Endpunkt; nur Inventarnachweis | Ja, Anmelde-Hosts des erkannten Modellanbieters |
+| Kimi Code | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 | Codex | Ja, gebundener Endpunkt | Ja, die vom Hersteller dokumentierten Hosts |
 | Grok Build | Keine Bindung eines Anbieterschlüssels | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
-| OpenCode | Ja, gebundener Endpunkt; nur Inventarnachweis | Ja, Anmelde-Hosts des erkannten Modellanbieters |
-| Cursor CLI | Keine Bindung eines Anbieterschlüssels | Ja, vom Hersteller deklarierte Hosts; hinter dem Proxy wurde noch keine angemeldete Runde gemessen |
-| Antigravity | Ja, Endpunkt von Google mit vom Server gehaltenem Schlüssel | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
-| Mistral Vibe | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
-| Muse Code | Keine Bindung eines Anbieterschlüssels | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 | Qwen Code | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
-| Kimi Code | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
+| Mistral Vibe | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
+| Cursor CLI | Keine Bindung eines Anbieterschlüssels | Ja, vom Hersteller deklarierte Hosts; hinter dem Proxy wurde noch keine angemeldete Runde gemessen |
+| Muse Code | Keine Bindung eines Anbieterschlüssels | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 | GLM Agent | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 | GitHub Copilot | Keine Bindung eines Anbieterschlüssels | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 
@@ -94,123 +120,107 @@ Veröffentlichen im Forge der Organisation mit deren Credential läuft über den
 Veröffentlichungspfad. Ein Git-Worktree trennt Änderungen, teilt aber die Repository-Metadaten; er
 ist keine Sicherheits-Sandbox.
 
-## Modelldienste und leichtere Integrationen
+## Lokale Modelle und andere Werkzeuge
 
-Die übrigen im README genannten Werkzeuge liefern nicht alle einen verwalteten Agenten. In dieser
-Tabelle gilt **Nein** für von Olivares AI verwaltete Funktionen, nicht für Funktionen, die ein
-eigenständiges Werkzeug selbst bieten kann.
+- **Ollama** führt Modelle auf dem Server aus und braucht keinen Schlüssel. Olivares AI
+  installiert es, startet es und lädt Modelle herunter: `olivares tool install ollama`,
+  `olivares tool start ollama` und `olivares tool pull <Modell>`. Codex, OpenCode und Qwen
+  Code können es verwenden.
+- **llama.cpp** und **vLLM** führen ebenfalls Modelle auf dem Server aus. Sie installieren sie
+  selbst, und `olivares tool start llama-cpp --model <Modell>` oder
+  `olivares tool start vllm --model <Modell>` startet sie. Das Modell ist ein Pfad auf dem
+  Server oder ein Repository bei Hugging Face. OpenCode kann sie verwenden.
+- **OpenHands** hat keine Sitzung in Olivares AI. Ein Connector liest seine Konfiguration für
+  den Bestand, der zu Olivares AI Engineer gehört.
+- Andere KI-Werkzeuge haben keine Sitzung in Olivares AI.
 
-| Werkzeug | Tiefe | Verwaltete Sitzung | Hooks / Genehmigungen | Sitzungs-MCP | Skills | Fortsetzen | Übergabe | Nutzungsfenster | Sitzungsbegrenzung |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Ollama | Installierbarer lokaler Modelldienst; Nutzung über Codex oder OpenCode | Nein | Nein | Nein | Nein | Nein | Nein | Nein | Nein |
-| llama.cpp (`llama-cpp`) | Einen installierten Modellserver starten/stoppen | Nein | Nein | Nein | Nein | Nein | Nein | Nein | Nein |
-| vLLM (`vllm`) | Einen installierten Modellserver starten/stoppen | Nein | Nein | Nein | Nein | Nein | Nein | Nein | Nein |
-| OpenHands | Connector / Inventar | Nein | Nein | Nein | Nein | Nein | Nein | Nein | Nein |
-| Andere CLI-Agenten | Kein generischer Adapter für verwaltete Sitzungen | Nein | Nein | Nein | Nein | Nein | Nein | Nein | Nein |
+Wie Sie einen Schlüssel oder ein lokales Modell speichern, steht unter
+[Einen Anbieter hinzufügen](/de/how-to/add-a-provider/).
 
-Eine Verbindung zu einem lokalen Modell erbt die Fähigkeiten des Agenten, der es ansteuert. Wählen
-Sie den erreichbaren Endpunkt und das getestete Modell unter **Werkzeuge → API-Schlüssel**; Ollama
-braucht keinen Schlüssel. Siehe [Einen Anbieter hinzufügen](/de/how-to/add-a-provider/).
+## Anleitung: mehrere Werkzeuge an derselben Aufgabe
 
-## Anleitung: Drei Agenten bei einer Aufgabe um die Wette laufen lassen
+`olivares session race` gibt eine Aufgabe an mehrere Werkzeuge. Jedes arbeitet in seinem
+eigenen Git-Worktree, und alle beginnen beim selben Commit. Sie vergleichen die Ergebnisse
+und behalten eines. Jedes Werkzeug nutzt sein eigenes Konto oder seinen eigenen Schlüssel:
+Drei Werkzeuge kosten drei Läufe.
 
-Verwenden Sie das, wenn Sie drei voneinander unabhängige Lösungen wollen. Sie bezahlen drei Läufe.
-Melden Sie sich auf dem Engine-Host mit `olivares login` an und prüfen Sie dann `olivares tool ls`
-und `olivares tool providers`. Installieren Sie Claude Code, Codex und OpenCode unter
-**KI-Werkzeuge** und melden Sie sie an, oder konfigurieren Sie deren Anbieter. Bei mehreren Konten
-hängen Sie an jeden Start `--account <account-name>` an. Starts mit Anbieterschlüssel, die ein
-Modell brauchen, benötigen außerdem einen gespeicherten Standard oder `--model <tested-model-id>`.
+1. Schreiben Sie die Aufgabe in eine Datei und sagen Sie, wie das Ergebnis geprüft werden
+   soll:
 
-Verwenden Sie den obersten Ordner eines sauberen Git-Repositorys mit mindestens einem Commit. Ersetzen
-Sie `/path/to/project` unten durch seinen Pfad **auf dem Engine-Host**. Alle Worktrees müssen beim
-selben Commit beginnen; diese Starts haben keinen Prompt, sodass noch nichts bearbeitet wird, bevor
-die drei Worktrees existieren. Genehmigen Sie zuerst den Einrichtungsbefehl eines Ordners, falls er
-einen hat. Führen Sie bei Compose die Befehle im Engine-Container aus, wie unter
-[Eine Anbietersitzung betreiben](/de/how-to/operate-provider-sessions/) beschrieben.
+   ```sh
+   cat > task.md <<'EOF'
+   Fix the failing parser case. Reproduce it first, make the smallest fix, run the
+   affected tests, and report the commands and the results. Do not commit or push.
+   EOF
+   ```
 
-```sh
-olivares session start /path/to/project --tool claude --name race-claude --worktree --permission supervised
-olivares session start /path/to/project --tool codex --name race-codex --worktree --permission supervised
-olivares session start /path/to/project --tool opencode --name race-opencode --worktree --permission supervised
-```
+2. Melden Sie sich auf dem Server mit `olivares login` an und starten Sie den Vergleich. Der
+   Ordner ist der oberste Ordner eines Git-Repositorys mit mindestens einem Commit, und jedes
+   Werkzeug ist installiert und angemeldet:
 
-Wählen Sie unbenutzte Namen. Legen Sie eine Aufgabe mit einer beobachtbaren Abnahmeprüfung fest und
-senden Sie sie an jede Sitzung. `--detach` kehrt nach der Annahme zurück, sodass sich die Runden
-überlappen können.
+   ```sh
+   olivares session race /path/to/project --tools claude,antigravity,opencode --prompt task.md
+   ```
 
-```sh
-prompt='Fix the failing parser case. Reproduce it first, make the smallest fix, run the affected tests, and report the commands and results. Do not commit or push.'
-olivares session send race-claude "$prompt" --detach
-olivares session send race-codex "$prompt" --detach
-olivares session send race-opencode "$prompt" --detach
-```
+   Die Sitzungen heißen `race-claude`, `race-antigravity` und `race-opencode`. Damit Sie vor
+   jeder Änderung gefragt werden, ergänzen Sie `--permission supervised`. Mit Docker Compose
+   schreiben Sie `docker compose exec -T olivares` vor den Befehl und
+   `--prompt - < task.md` statt `--prompt task.md`.
 
-Öffnen Sie **Sitzungen** und dessen Parallelansicht, um den Unterhaltungen zu folgen und
-Genehmigungen zu beantworten. Oder verwenden Sie `olivares session follow <name>` in getrennten
-Terminals. Wenn jede Runde endet, vergleichen Sie `olivares session diff <name>`, die
-Testnachweise und die Sitzungskosten. Wählen Sie eine Lösung nach Korrektheit und Wartbarkeit.
-Stoppen Sie die anderen mit `olivares session stop <name>`; beim Stoppen bleibt ihre Arbeit für
-das Review erhalten. Verwerfen Sie einen unterlegenen Worktree erst, wenn Sie ihn auf nützliche
-nicht committete Arbeit geprüft haben. Diese Anleitung verwendet getrennte Starts; sie erfordert
-keinen Fan-out-Befehl und führt den ersten fertigen Agenten nicht automatisch zusammen.
+3. Öffnen Sie den Link, den der Befehl ausgibt. Die Seite **Sitzungen vergleichen** zeigt die
+   Commits und die Kosten jeder Sitzung. Lesen Sie unter **Nicht committete Änderungen und
+   Git**, was noch nicht committet ist, und committen Sie, was Sie behalten möchten.
 
-## Anleitung: Die gewählte Lösung prüfen und ausliefern
+4. Ein Administrator kann dann **Diese behalten** wählen. Olivares AI stoppt die Sitzungen,
+   führt diesen Branch in den Ordner zusammen und löscht die anderen Worktrees. Wenn sich der
+   Ordner geändert hat und Git ihn nicht vorspulen kann (Fast-Forward), wird nichts
+   zusammengeführt und nichts gelöscht.
 
-Beispiel: Wenn `race-codex` gewinnt:
+Wenn ein Werkzeug nicht startet, bleiben die gestarteten Sitzungen bestehen, und der Befehl
+gibt ihren Link aus. Um für jedes Werkzeug ein Konto oder ein Modell zu wählen, starten Sie
+jede Sitzung mit `olivares session start <Ordner> --tool <Werkzeug> --worktree` und ergänzen
+`--account` oder `--model`.
 
-1. Prüfen Sie `olivares session diff race-codex`. Öffnen Sie in der Konsole die geänderte Datei und
-   senden Sie einen Zeilenkommentar zurück an diese Unterhaltung, oder senden Sie eine konkrete
-   Anfrage mit `olivares session send race-codex "Handle empty input and rerun the parser test."`.
-2. Lassen Sie eine zweite Person den entstandenen Diff und die tatsächliche Testausgabe prüfen. Für
-   ein Agent-Review starten Sie eine eigene schreibgeschützte Sitzung auf dem Ordner des
-   Gewinner-Worktrees, der im Sitzungsdetail steht. Geben Sie ihr die Abnahmekriterien; lassen Sie
-   sie die Dateien des Gewinners nicht bearbeiten. Beheben Sie Befunde in der ursprünglichen Sitzung
-   und wiederholen Sie dann die betroffenen Prüfungen.
-3. Konfigurieren Sie ein Veröffentlichungsziel für den Arbeitsbereich der Sitzung, mit einem
-   Repository-Credential, das zum Pushen und Öffnen eines PR berechtigt ist. Der Server braucht
-   `git`; Ihr Olivares-AI-Benutzerprofil braucht für den Commit einen Namen und eine E-Mail-Adresse.
-   Das Modell-Abonnement des Werkzeugs ist kein Repository-Credential. Wählen Sie das Ziel mit
-   `--target <target-id>`, wenn mehrere existieren.
-4. Stoppen Sie die gewinnende Sitzung mit `olivares session stop race-codex`, damit während des
-   Commits keine Runde mehr bearbeiten kann. Ship committet nur die Änderungen dieser Sitzung
-   (direkt aus dem geprüften Snapshot) und lässt alle übrigen Änderungen im Ordner uncommittet,
-   mit einer Liste der ausgelassenen Dateien und dem Grund; manuelle Korrekturen im Ordner werden
-   über den Git-Bereich committet. Eine Bearbeitung außerhalb von Olivares (z. B. in einem externen
-   Editor oder Ihrem eigenen Terminal) während einer Runde oder kurz vor Abschluss des Snapshots am
-   Rundenende zählt als Änderung dieser Runde. Vor dem Push zeigt Ship diesen Commit sowie alle
-   bereits auf dem Branch vorhandenen Commits an, die nicht von dieser Sitzung stammen. Führen Sie den Ship-Befehl aus. Verlangt die
-   Richtlinie eine Veröffentlichungsgenehmigung, endet er mit dem Exit-Code 11; eine zweite Person
-   genehmigt unter **Genehmigungen**, danach führen Sie denselben Ship-Befehl erneut aus. Ein
-   fehlendes Repository, ein fehlender Branch, ein fehlendes Credential oder Ziel ist eine zu
-   behebende Ablehnung, keine Erlaubnis, die Richtlinie zu umgehen.
+## Anleitung: das Ergebnis prüfen und einen Pull-Request öffnen
 
-```sh
-olivares session ship race-codex --title "Fix parser empty input" --body "Reproduces the empty-input failure, fixes it, and passes the parser tests."
-```
+Dieses Beispiel macht mit `race-claude` weiter.
 
-Verwenden Sie einen Titel und Text, die zu Ihrer tatsächlichen Änderung und Ihren Nachweisen passen.
-Ship committet, pusht und öffnet einen PR; es führt ihn nicht zusammen. Öffnen Sie den
-zurückgegebenen PR, schließen Sie Review und Prüfungen des Repositorys ab und mergen Sie dann über
-dessen normalen Prozess. Räumen Sie erst danach die Sitzungs-Worktrees auf. Das Aufräumen weigert sich,
-nicht committete oder nicht gemergte Arbeit zu verwerfen, es sei denn, Sie genehmigen diesen Verlust
-ausdrücklich.
+1. Lesen Sie die Änderungen in der Sitzung unter **Änderungen**. Ein Kommentar zu einer Zeile
+   geht an die Sitzung. Sie können auch in der Befehlszeile mehr verlangen:
 
-## Quellen und Pflege
+   ```sh
+   olivares session send race-claude "Handle empty input and run the parser test again."
+   ```
 
-Diese Seite ist maßgeblich für den Vergleich der Integrationstiefe. Das README und die
-Dokumentations-Startseite verlinken hierher. Prüfen Sie die Tabellen erneut, wann immer sich
-Treiberregistrierung, Skill-Auffindung, Übergabe-Leser, Nutzungssonden oder die Richtlinie für
-Netzwerk-Starts ändern:
+2. Für eine zweite Meinung starten Sie ein anderes Werkzeug auf demselben Branch mit der
+   Berechtigung **Nur lesen**. Es sieht nur, was committet ist. `olivares session show race-claude`
+   gibt den Branch aus:
 
-- `core/driverfacts/facts.go`: Werkzeuge, Installer, Bindungen und Skill-Verzeichnisse.
-- `cmd/olivares/sessionruntime.go` und `modules/sessions/driver_*.go`: registrierte Treiber,
-  Genehmigungen und Aushandlung der Fortsetzung.
-- `modules/sessions/child_launch.go` und `session_mcp_launch.go`: Hooks, Netzwerkrichtlinie und
-  gesteuerte MCP-Bereitstellung.
-- `modules/sessions/session_skills.go` und `session_handoff.go`: Skill-Bereitstellung und die
-  ausdrückliche Menge der Exporter für Unterhaltungen.
-- `cmd/olivares/internal/agenttoolsapi/providers_probe.go`: Sonden für Kontonutzung.
-- [CLI-Referenz](/de/reference/cli/#command-olivares-session-start) und
-  [Session-Runtime-API](/de/reference/session-runtime-api/): Befehlsoptionen, Berechtigungen und
-  Lebenszyklusverträge. Zu Veröffentlichungszielen siehe
-  [Gesteuerte Git-Veröffentlichung](/de/reference/modules/gitpublish/).
+   ```sh
+   olivares session start /path/to/project "Review the last commit: is it correct, and is it tested?" \
+     --tool antigravity --name review-claude --worktree-from <Branch> --permission read-only
+   ```
+
+3. Legen Sie fest, wohin der Ordner veröffentlicht. Das ist einmal nötig: Öffnen Sie den Ordner
+   unter **Dateien**, wählen Sie **Remote-Repository** und geben Sie das Repository und ein Token
+   ein, das dorthin pushen darf. Bei einem gemeinsamen Ordner macht das ein Administrator. Das
+   Konto eines KI-Werkzeugs gibt keinen Zugriff auf ein Repository.
+
+4. Wenn die Sitzung ihre Arbeit beendet hat, veröffentlichen Sie sie:
+
+   ```sh
+   olivares session ship race-claude --title "Fix parser on empty input" \
+     --body "Reproduces the failure on empty input, fixes it and passes the parser tests."
+   ```
+
+   Der Befehl committet, was diese Sitzung geändert hat, mit dem Namen und der E-Mail-Adresse
+   Ihres Profils. Was er auslässt, listet er auf. Danach wartet der Push auf eine Genehmigung,
+   und der Befehl endet mit dem Exit-Code 11. Genehmigen Sie ihn unter
+   **Regeln > Genehmigungen** und führen Sie denselben Befehl noch einmal aus: Er pusht den
+   Branch und öffnet den Pull-Request. Er führt ihn nicht zusammen. Wenn eine
+   [Genehmigungsrichtlinie](/de/how-to/cookbook/hitl-approvals/) für den Push gilt, muss ihn ein
+   Administrator genehmigen.
+
+5. Nach dem Zusammenführen löscht `olivares session rm race-claude` die Sitzung, ihren Worktree
+   und ihren Branch. Um ein Ergebnis zu löschen, das Sie nicht behalten haben, ergänzen Sie
+   `--discard-worktree`.

@@ -123,6 +123,9 @@ type Decision struct {
 	// arriving after it. It is what keeps /sessions from painting an observed Codex
 	// session identically to an enforced one.
 	Enforced bool
+	// AgentRef is the agent a refusal counts for: the one the caller's credential proved,
+	// set only when a written policy refused. It never reaches the wire.
+	AgentRef string
 }
 
 // blocking reports whether this verdict must impede. ASK counts as blocking because Codex

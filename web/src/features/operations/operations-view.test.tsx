@@ -276,6 +276,30 @@ describe('Operations: the components', () => {
     expect(within(list).getByText('Degraded')).toBeInTheDocument()
   })
 
+  it('says what is wrong with the data directory that several servers share', async () => {
+    state.perms = new Set(['health:read'])
+    for (const [status, sentence] of [
+      ['not_configured', /do not share one data directory/],
+      ['degraded', /Another server still uses the data directory/],
+      ['outage', /This server cannot lock the data directory/],
+    ] as const) {
+      statusMock.mockResolvedValue(
+        statusOf({ api: 'operational', data_directory: status }),
+      )
+      const { unmount } = renderIntel(<OperationsView />)
+      const row = (await screen.findByText(sentence)).closest(
+        '[role="listitem"]',
+      )
+      expect(row).toHaveTextContent(/Shared data directory/)
+      expect(
+        within(row as HTMLElement).getByRole('link', {
+          name: 'How to share it',
+        }),
+      ).toHaveAttribute('href', expect.stringContaining('#the-data-directory'))
+      unmount()
+    }
+  })
+
   it('names a component in a state this build cannot name, rather than calling it fine', async () => {
     state.perms = new Set(['health:read'])
     statusMock.mockResolvedValue(
@@ -587,6 +611,51 @@ describe('Operations: the installation figures', () => {
     expect(await within(strip).findByText('Requests per minute')).toBeVisible()
     expect(within(strip).queryByText('Availability')).toBeNull()
     expect(within(strip).queryByText('Job queue')).toBeNull()
+  })
+})
+
+// A damaged database answers every read, so only the check of its file says it.
+describe('Operations: the database figure', () => {
+  const strip = () =>
+    waitFor(() => {
+      const found = document.querySelector('[data-slot="figures"]')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+
+  it('says the database is damaged, with when it was checked', async () => {
+    state.perms = new Set(['health:status:read', 'system:admin'])
+    healthSummaryMock.mockResolvedValue({
+      database: {
+        state: 'damaged',
+        checked_at: new Date(Date.now() - 3_600_000).toISOString(),
+        damage: 'database disk image is malformed',
+      },
+    })
+    renderIntel(<OperationsView />)
+    const word = await within(await strip()).findByText('Damaged')
+    expect(word).toHaveClass('text-danger')
+    const cell = word.closest('[data-slot="figure"]') as HTMLElement
+    expect(within(cell).getByText('Database')).toBeVisible()
+    expect(within(cell).getByText(/^Checked /)).toBeVisible()
+  })
+
+  it('claims no health for a file nobody read yet, and draws nothing where the engine keeps no file', async () => {
+    state.perms = new Set(['health:status:read', 'system:admin'])
+    healthSummaryMock.mockResolvedValue({ database: { state: 'unchecked' } })
+    const first = renderIntel(<OperationsView />)
+    expect(
+      await within(await strip()).findByText('Not checked yet'),
+    ).toBeVisible()
+    first.unmount()
+
+    healthSummaryMock.mockResolvedValue({
+      installation: { requests_per_minute: 0, window_minutes: 2 },
+    })
+    renderIntel(<OperationsView />)
+    const figures = await strip()
+    await within(figures).findByText('Requests per minute')
+    expect(within(figures).queryByText('Database')).toBeNull()
   })
 })
 

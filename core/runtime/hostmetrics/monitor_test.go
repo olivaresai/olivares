@@ -88,6 +88,48 @@ func TestHistoryIsCappedAndSurvivesRestart(t *testing.T) {
 	}
 }
 
+// Servers that share a data directory share the history file: only the one that leads writes there,
+// and what it writes is its own host's history.
+func TestOnlyTheServerThatLeadsWritesTheHistory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "host-metrics.jsonl")
+	at := time.Now().Add(-time.Hour)
+	server := func(leads *bool) *Monitor {
+		m := New(file, "", nil)
+		m.now = func() time.Time { return at }
+		m.WriteWhen(func() bool { return *leads })
+		return m
+	}
+	one, two := true, false
+	first, second := server(&one), server(&two)
+	sample := func(m *Monitor) {
+		t.Helper()
+		at = at.Add(time.Minute)
+		if err := m.tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		sample(first)
+		sample(second)
+	}
+	if got, _ := loadHistory(file, at); len(got) != 3 {
+		t.Fatalf("the file holds %d samples, want the 3 of the server that leads", len(got))
+	}
+	one, two = false, true
+	sample(first)
+	sample(second)
+	sample(second)
+	got, lines := loadHistory(file, at)
+	if len(got) != 5 || lines != 5 {
+		t.Fatalf("after a failover the file holds %d samples in %d lines, want the 5 of the server that leads", len(got), lines)
+	}
+	for i, s := range got {
+		if s != second.history[i] {
+			t.Fatalf("sample %d is %+v, want %+v", i, s, second.history[i])
+		}
+	}
+}
+
 func BenchmarkSample(b *testing.B) {
 	m := New("", "", nil)
 	for b.Loop() {

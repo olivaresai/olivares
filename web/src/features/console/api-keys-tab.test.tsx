@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -24,7 +25,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { api, authState } = vi.hoisted(() => ({
   api: {
     listTokens: vi.fn(),
-    createToken: vi.fn(),
+    issueToken: vi.fn(),
     revokeToken: vi.fn(),
     rotateToken: vi.fn(),
   },
@@ -51,6 +52,9 @@ vi.mock('./api', async (importOriginal) => {
   return { ...actual, consoleApi: { ...actual.consoleApi, ...api } }
 })
 
+import { toast } from '@/components/ui/toaster'
+import { ApiError } from '@/lib/api/errors'
+import { useStepUpStore } from '@/stores/step-up'
 import { consoleKeys } from './api'
 import { ApiKeysTab } from './api-keys-tab'
 import './i18n'
@@ -71,6 +75,7 @@ function wrap(ui: ReactElement) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  useStepUpStore.getState().clear()
   api.listTokens.mockResolvedValue({ items: [token], has_more: false })
 })
 
@@ -151,4 +156,74 @@ it('clears a copied one-time API key when leaving the page', async () => {
   window.dispatchEvent(new Event('pagehide'))
   // The clear reads the clipboard before it writes: wait for it to land.
   await waitFor(() => expect(write).toHaveBeenLastCalledWith(''))
+})
+
+// The engine gives out a key that administers after the administrative step-up. Both screens
+// that receive one offer the ceremony and finish the same request after it, instead of
+// showing the refusal as an error.
+describe('a key that needs the administrative step-up', () => {
+  const refusal = () =>
+    new ApiError(403, 'step_up_required', 'a step-up is required')
+
+  /** The demand is for this act and says nothing as an error; confirming it goes on. */
+  async function stepUp() {
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request?.action).toBe('apiKeys'),
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+    act(() => useStepUpStore.getState().request?.retry?.())
+  }
+
+  it('is created after it, as it was asked for', async () => {
+    api.issueToken
+      .mockRejectedValueOnce(refusal())
+      .mockResolvedValueOnce({ token: 'synthetic-api-key' })
+    const user = userEvent.setup()
+    wrap(<ApiKeysTab />)
+    await user.click(await screen.findByRole('button', { name: 'Create key' }))
+    const form = within(await screen.findByRole('dialog'))
+    await user.type(form.getByLabelText(/key name/i), 'ci-deploy')
+    await user.click(form.getByRole('button', { name: 'Create key' }))
+
+    await stepUp()
+    expect(await screen.findByText('synthetic-api-key')).toBeVisible()
+    expect(api.issueToken).toHaveBeenCalledTimes(2)
+    expect(api.issueToken.mock.calls[1]).toEqual(api.issueToken.mock.calls[0])
+  })
+
+  it('is rotated after it, once', async () => {
+    api.rotateToken
+      .mockRejectedValueOnce(refusal())
+      .mockResolvedValueOnce({ token: 'synthetic-api-key' })
+    const user = userEvent.setup()
+    wrap(<ApiKeysTab />)
+    await user.click(await screen.findByRole('button', { name: 'Rotate' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Rotate',
+      }),
+    )
+
+    await stepUp()
+    expect(await screen.findByText('synthetic-api-key')).toBeVisible()
+    expect(api.rotateToken.mock.calls).toEqual([['tok-1'], ['tok-1']])
+  })
+
+  it('says any other refusal as the error it is', async () => {
+    api.rotateToken.mockRejectedValue(
+      new ApiError(400, 'bad_request', 'cannot rotate a revoked token'),
+    )
+    const user = userEvent.setup()
+    wrap(<ApiKeysTab />)
+    await user.click(await screen.findByRole('button', { name: 'Rotate' }))
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Rotate',
+      }),
+    )
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('cannot rotate a revoked token'),
+    )
+    expect(useStepUpStore.getState().request).toBeNull()
+  })
 })

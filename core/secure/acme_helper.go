@@ -23,6 +23,8 @@ import (
 	"github.com/go-acme/lego/v4/providers/dns/lightsail"
 	"github.com/go-acme/lego/v4/providers/dns/plesk"
 	"github.com/go-acme/lego/v4/providers/dns/transip"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // Some DNS providers of the pinned lego module read their credentials only from the process
@@ -37,7 +39,8 @@ import (
 //   - for each credential file, the path /proc/self/fd/<N> of an anonymous memory file, which
 //     the provider's own file-based authentication reads (lego's <NAME>_FILE, OpenStack's
 //     clouds file, the AWS shared credentials file);
-//   - the system's CA bundle paths and a proxy without credentials in its URL.
+//   - the system's CA bundle paths, a proxy without credentials in its URL, and air-gap mode with
+//     its list of addresses, so the fence holds in the helper too.
 //
 // Never a credential, a shell, PATH, HOME or a named credential file. The credentials travel
 // on one end of a Unix socket pair handed only to the helper (ExtraFiles, close-on-exec in the
@@ -79,9 +82,13 @@ var dns01OpTimeout = 2 * time.Minute
 var dns01HelperExecutable = "/proc/self/exe"
 
 // dns01HelperPassThrough are the engine's own variables the helper may see: certificate bundle
-// paths (never a credential) and proxies whose URL holds no credentials (dns01HelperEnv drops a
-// proxy URL with user information). Nothing else of the engine's environment reaches it.
-var dns01HelperPassThrough = []string{"SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"}
+// paths (never a credential), proxies whose URL holds no credentials (dns01HelperEnv drops a
+// proxy URL with user information), and air-gap mode with the addresses it allows. Nothing else of
+// the engine's environment reaches it.
+var dns01HelperPassThrough = []string{
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy",
+	airgap.EnvAirgap, airgap.EnvAirgapAllowCIDRs,
+}
 
 // acmeHelperFile is one anonymous memory file the helper fills: the variables that name its
 // path and how its content is made from the fields.

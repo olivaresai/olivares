@@ -113,15 +113,15 @@ func visitFolderRegistrations(ctx context.Context, tenants []model.TenantID, vie
 }
 
 // nameRefusedFolders writes to the log, when the serving engine starts, each registered folder
-// the folder rule refuses, with the sentence its uses get. It reads the tenants the serving
-// composition names (Dependencies.ApprovalRecoveryTenants, set only when the engine serves), so
-// an offline command logs nothing. Best effort: what cannot be read is logged, and the folders
-// are refused at use all the same.
-func (m *Module) nameRefusedFolders(ctx context.Context) {
-	if m.Dependencies == nil || m.ApprovalRecoveryTenants == nil || m.Data == nil {
+// the folder rule refuses, with the sentence its uses get. list names the tenants of the serving
+// composition (Dependencies.ApprovalRecoveryTenants, set only when the engine serves), so an
+// offline command logs nothing; Start hands it over because this runs beside what follows it.
+// Best effort: what cannot be read is logged, and the folders are refused at use all the same.
+func (m *Module) nameRefusedFolders(ctx context.Context, list func(context.Context) ([]model.TenantID, error)) {
+	if list == nil || m.Data == nil {
 		return
 	}
-	tenants, err := m.ApprovalRecoveryTenants(ctx)
+	tenants, err := list(ctx)
 	if err == nil {
 		var refused []RefusedFolder
 		refused, err = m.RefusedFolders(ctx, tenants)
@@ -134,7 +134,7 @@ func (m *Module) nameRefusedFolders(ctx context.Context) {
 				"tenant", f.Tenant.String(), "folder", f.Ref, "name", f.Name, "path", f.Path, "reason", f.Reason)
 		}
 	}
-	if err != nil {
+	if err != nil && ctx.Err() == nil { // an engine that stops ends ctx: that is no failure to read
 		m.warnf("sessions: cannot read the registered folders at start to name the ones refused; they are refused at use all the same",
 			"err", redactErr(err))
 	}

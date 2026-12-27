@@ -212,8 +212,8 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-使用 SQLite 时，请在 engine 停止后 offline 执行 roster mutation；使用 PostgreSQL 时，可以与 engine
-并行运行。SQLite 的在线变更建议通过控制台完成。
+无论 SQLite 还是 PostgreSQL，都请在 engine 停止后 offline 执行 roster mutation。
+在线变更建议通过控制台完成。
 
 ### 连接测试及其限制
 
@@ -228,7 +228,7 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "codex-demo" (codex): ANSWERED — the connector opened with this configuration and was closed again
+source "codex-demo" (codex): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
@@ -312,4 +312,4 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 | Codex OTLP 接收端 | **此版本中仅部分接收。** 统计并排空 event，但尚未转换为 session 或 finding。 |
 
 完成条件是累积的：source 必须重新加载，第一个 `Gather` 必须返回企业数据，system policy 必须验证，
-trusted hook 必须被观测，而且 `PreToolUse` 必须经实证被 veto。`ANSWERED` 只覆盖 `Open` 的第一部分。
+trusted hook 必须被观测，而且 `PreToolUse` 必须经实证被 veto。`SETTINGS COMPLETE` 只覆盖 `Open` 的第一部分。

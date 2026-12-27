@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/olivaresai/olivares/connectors/contentsource"
 	gp "github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -154,6 +155,9 @@ func requireKnownOnboardKind(kind string) error {
 	if businessKindUnavailable(kind) {
 		return errBusinessSourceKind(kind)
 	}
+	if reason, identity := identitySourceKindReason(kind); identity {
+		return auth.ClientErrorf(auth.ErrBadSourceDef, "%s", reason)
+	}
 	return auth.ClientErrorf(auth.ErrBadSourceDef, "unknown connector kind %q (not offered by this build)", strings.TrimSpace(kind))
 }
 
@@ -225,14 +229,25 @@ func (sr *sourceReconciler) previewDocumentConnector(ctx context.Context, in api
 	defer func() { _ = src.Close(ctx) }()
 	if err := src.Open(ctx, resolved); err != nil {
 		sr.log.Debug("connector onboarding: document source test open failed", "kind", in.Kind, "source", in.Name, "err", err)
-		return nil, api.ErrConnectorTestFailed
+		return nil, connectorTestFailure(err)
 	}
 	docs, err := previewDocuments(ctx, src)
 	if err != nil {
 		sr.log.Debug("connector onboarding: document source test list failed", "kind", in.Kind, "source", in.Name, "err", err)
-		return nil, api.ErrConnectorTestFailed
+		return nil, connectorTestFailure(err)
 	}
 	return docs, nil
+}
+
+// connectorTestFailure is what a failed test answers. A connector's error ran with the live
+// credential, so only the text it wrote for the person who set it up is shown: a setting that
+// is missing, or what the vendor answered when it refused the sign-in.
+func connectorTestFailure(err error) error {
+	var public *contentsource.PublicError
+	if errors.As(err, &public) {
+		return auth.ClientErrorf(api.ErrConnectorTestFailed, "%s", public.Text)
+	}
+	return api.ErrConnectorTestFailed
 }
 
 func (sr *sourceReconciler) testObservationConnector(ctx context.Context, in api.ConnectorOnboardInput) error {

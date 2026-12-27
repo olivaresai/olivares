@@ -5,6 +5,7 @@ package sharepoint
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,7 +64,7 @@ func TestDeltaListParsesGraphResponse(t *testing.T) {
 		t.Fatalf("expected 2 changes, got %d", len(page.Changes))
 	}
 
-	// item-1: has permissions + sensitivityLabel → ChangeACL
+	// item-1: a change of any kind is read again whole
 	c0 := page.Changes[0]
 	if c0.DocRef.DocID != "item-1" {
 		t.Errorf("Changes[0].DocID = %q, want item-1", c0.DocRef.DocID)
@@ -71,8 +72,8 @@ func TestDeltaListParsesGraphResponse(t *testing.T) {
 	if c0.DocRef.Title != "doc.docx" {
 		t.Errorf("Changes[0].Title = %q, want doc.docx", c0.DocRef.Title)
 	}
-	if c0.ChangeKind != contentsource.ChangeACL {
-		t.Errorf("Changes[0].ChangeKind = %q, want %q", c0.ChangeKind, contentsource.ChangeACL)
+	if c0.ChangeKind != contentsource.ChangeContent {
+		t.Errorf("Changes[0].ChangeKind = %q, want %q", c0.ChangeKind, contentsource.ChangeContent)
 	}
 
 	// item-2: deleted facet → ChangeDeleted
@@ -85,7 +86,7 @@ func TestDeltaListParsesGraphResponse(t *testing.T) {
 	}
 
 	// The fixture is a final Graph delta page: deltaLink is the resume token.
-	want := "https://graph.microsoft.com/v1.0/sites/site1/drive/root/delta?token=new-token"
+	want := "drive1 https://graph.microsoft.com/v1.0/sites/site1/drive/root/delta?token=new-token"
 	if page.NextToken != "" {
 		t.Errorf("NextToken = %q, want empty final-page pagination token", page.NextToken)
 	}
@@ -128,7 +129,7 @@ func TestDeltaListSplitsNextAndResumeTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeltaList page1: %v", err)
 	}
-	if page1.NextToken != srv.URL+"/delta?page=2" {
+	if page1.NextToken != "drive1 "+srv.URL+"/delta?page=2" {
 		t.Fatalf("page1 NextToken = %q", page1.NextToken)
 	}
 	if page1.ResumeToken != "" {
@@ -142,7 +143,7 @@ func TestDeltaListSplitsNextAndResumeTokens(t *testing.T) {
 	if page2.NextToken != "" {
 		t.Fatalf("page2 NextToken = %q, want empty", page2.NextToken)
 	}
-	if page2.ResumeToken != srv.URL+"/delta?token=resume" {
+	if page2.ResumeToken != "drive1 "+srv.URL+"/delta?token=resume" {
 		t.Fatalf("page2 ResumeToken = %q", page2.ResumeToken)
 	}
 }
@@ -200,7 +201,7 @@ func TestLiveListPaginatesAndSkipsDeleted(t *testing.T) {
 			}`))
 			return
 		}
-		if r.URL.Path != "/sites/site1/drive/root/delta" {
+		if r.URL.Path != "/drives/drive1/root/delta" {
 			http.Error(w, "unexpected start path "+r.URL.Path, http.StatusNotFound)
 			return
 		}
@@ -241,6 +242,10 @@ func TestLiveListPaginatesAndSkipsDeleted(t *testing.T) {
 
 func TestDeltaListExpiredToken(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("token") == "latest" {
+			_, _ = w.Write([]byte(`{"@odata.deltaLink":"http://` + r.Host + `/today","value":[]}`))
+			return
+		}
 		http.Error(w, "gone", http.StatusGone)
 	})
 	s, cleanup := openLiveSource(t, handler)
@@ -250,24 +255,20 @@ func TestDeltaListExpiredToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeltaList: %v", err)
 	}
-	if !page.Expired {
-		t.Error("expected Expired=true on HTTP 410")
+	if !page.Expired || !strings.HasPrefix(page.ResumeToken, "drive1 http://") || !strings.HasSuffix(page.ResumeToken, "/today") {
+		t.Errorf("page = %+v, want Expired with today's link", page)
 	}
 }
 
-func TestDeltaListNotFoundExpired(t *testing.T) {
+func TestDeltaListSaysThatTheLibraryIsNotThere(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 	})
 	s, cleanup := openLiveSource(t, handler)
 	defer cleanup()
 
-	page, err := s.DeltaList(context.Background(), "")
-	if err != nil {
-		t.Fatalf("DeltaList: %v", err)
-	}
-	if !page.Expired {
-		t.Error("expected Expired=true on HTTP 404")
+	if page, err := s.DeltaList(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Errorf("DeltaList = %+v, %v; want HTTP 404", page, err)
 	}
 }
 
@@ -290,12 +291,6 @@ func TestFetchACLParsesPermissions(t *testing.T) {
 
 	if got := strings.Join(result.ACL, ","); got != "group:Members" {
 		t.Errorf("ACL = %q, want group:Members", got)
-	}
-	if got := strings.Join(result.ExternalLabels, ","); got != "purview:confidential" {
-		t.Errorf("ExternalLabels = %q, want purview:confidential", got)
-	}
-	if result.Classification != "confidential" {
-		t.Errorf("Classification = %q, want confidential", result.Classification)
 	}
 }
 
@@ -328,7 +323,7 @@ func TestFetchACLUsesDefaultDriveWhenDriveIDEmpty(t *testing.T) {
 		t.Fatalf("FetchACL: %v", err)
 	}
 	// Should use sites/{siteId}/drive/items/{itemId} path
-	if !strings.Contains(calledPath, "/sites/site1/drive/items/item-3") {
+	if !strings.Contains(calledPath, "/sites/site1/drive/items/item-3/permissions") {
 		t.Errorf("expected sites/*/drive path, got %q", calledPath)
 	}
 }
@@ -382,6 +377,37 @@ func TestLiveFetchReturnsHTTPError(t *testing.T) {
 	_, err := s.Fetch(context.Background(), "missing")
 	if err == nil || !strings.Contains(err.Error(), "HTTP 404") {
 		t.Fatalf("Fetch error = %v, want HTTP 404", err)
+	}
+}
+
+// The delta names the folders and the root of the drive, which have no content.
+func TestLiveFetchSkipsAnItemThatIsNotAFile(t *testing.T) {
+	items := map[string]string{
+		"/drives/drive1/items/folder": `{"id":"folder"}`,
+		"/drives/drive1/items/file":   `{"id":"file","file":{"mimeType":"text/plain"}}`,
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		item, ok := items[r.URL.Path]
+		if !ok {
+			http.Error(w, "no content", http.StatusBadRequest)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			http.Error(w, "missing auth", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(item))
+	})
+	s, cleanup := openLiveSource(t, handler)
+	defer cleanup()
+
+	if _, err := s.Fetch(context.Background(), "folder"); !errors.Is(err, contentsource.ErrSkipDocument) {
+		t.Errorf("folder: %v, want a skip", err)
+	}
+	for _, id := range []string{"file", "unknown"} {
+		if _, err := s.Fetch(context.Background(), id); err == nil || errors.Is(err, contentsource.ErrSkipDocument) {
+			t.Errorf("%s: %v, want an error that is asked for again", id, err)
+		}
 	}
 }
 
@@ -488,7 +514,7 @@ func TestSharePointRejectsCrossOriginLinksAndPathTraversal(t *testing.T) {
 	sACL, cleanupACL := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rawPath = r.URL.EscapedPath()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"x","permissions":[]}`))
+		_, _ = w.Write([]byte(`{"value":[]}`))
 	}))
 	defer cleanupACL()
 

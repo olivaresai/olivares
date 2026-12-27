@@ -53,10 +53,24 @@ func TestANamedHomeOfAnotherTypeThanAnAccountHomesIsNamedWithItsCommand(t *testi
 			}
 		})
 	}
-	if got, want := SharedHomeLabelCommand("/srv/named oc"), `sudo semanage fcontext -a -e /var/lib/olivares/named-homes '/srv/named oc' && sudo restorecon -RF '/srv/named oc'`; got != want {
+	for typ, taken := range map[string]bool{"var_t": false, NamedHomeSELinuxType: false, SharedNamedHomeSELinuxType: false,
+		"user_home_dir_t": true, "httpd_sys_content_t": true} {
+		if got := namedHomeLabel("t", own, typ, false); got.Taken != taken || (got.Command == "") != taken || got.Type != typ {
+			t.Fatalf("namedHomeLabel of a HOME of type %s = %+v, want taken %v", typ, got, taken)
+		}
+	}
+	for _, isShared := range []bool{false, true} {
+		if got := namedHomeLabel("t", ProviderProfile{Ref: "ppf_s", UserHome: "/srv"}, "var_t", isShared); !got.Taken || got.Command != "" {
+			t.Fatalf("namedHomeLabel of /srv itself = %+v, want no command", got)
+		}
+	}
+	if got, want := SharedHomeLabelCommand("/srv/named-oc"), `sudo semanage fcontext -a -e /var/lib/olivares/named-homes '/srv/named-oc' && sudo restorecon -RF '/srv/named-oc'`; got != want {
 		t.Fatalf("SharedHomeLabelCommand = %s, want %s", got, want)
 	}
-	if got, want := HomeLabelCommand("/srv/named oc"), `sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named oc(/.*)?' && sudo restorecon -RF '/srv/named oc'`; got != want {
+	if got := SharedHomeLabelCommand("/srv/named oc"); got != "" {
+		t.Fatalf("SharedHomeLabelCommand = %s for a path with a space, which no equivalence rule can name", got)
+	}
+	if got, want := HomeLabelCommand("/srv/named oc"), `sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named[[:space:]]oc(/.*)?' && sudo restorecon -RF '/srv/named oc'`; got != want {
 		t.Fatalf("HomeLabelCommand = %s, want %s", got, want)
 	}
 }

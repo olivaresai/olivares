@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/core/hostcmd"
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
@@ -138,7 +139,7 @@ func homeRefusal(who, what, home, blocked string, cause error) string {
 	return fmt.Sprintf("%s could not reach %s %s, because SELinux keeps it out of %s (%v). "+
 		"An administrator brings the labels back with restorecon -RF %s as root on this server, "+
 		"and updates the package olivares-selinux if that does not help.",
-		who, what, home, blocked, cause, blocked)
+		who, what, home, blocked, cause, hostcmd.Word(blocked))
 }
 
 // The states of the start check on this server (ToolHomeCheck.State).
@@ -165,6 +166,8 @@ type ToolHomeCheck struct {
 	State     string    `json:"state"`
 	Reason    string    `json:"reason,omitempty"`
 	Remedy    string    `json:"remedy,omitempty"`
+	// Server is the host whose engine checked: servers that share a data directory share the record.
+	Server string `json:"server,omitempty"`
 }
 
 // ReadToolHomeCheck decodes the record an engine left in its data directory.
@@ -249,7 +252,7 @@ func selinuxPolicyPackageInstalled() bool {
 // directory for doctor when it changed. A check that cannot look is logged once per reason
 // since the engine started, at warning level, with its remedy. It returns the record.
 func noteToolHomeCheck(state, reason, remedy string) ToolHomeCheck {
-	c := ToolHomeCheck{CheckedAt: time.Now().UTC(), State: state, Reason: reason, Remedy: remedy}
+	c := ToolHomeCheck{CheckedAt: time.Now().UTC(), State: state, Reason: reason, Remedy: remedy, Server: engineNode()}
 	toolHomeCheckMu.Lock()
 	defer toolHomeCheckMu.Unlock()
 	if state == ToolHomeCheckCannotLook && !toolHomeCheckLogged[reason] {

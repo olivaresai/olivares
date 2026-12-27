@@ -224,6 +224,27 @@ func TestInspectProseClockDefaultAndMarkdownHelpersP55(t *testing.T) {
 	if !linkable("olivares audit ls") || linkable("olivares __extract") {
 		t.Error("linkable mismatch")
 	}
+	// The enterprise commands have ids of their own, in an HTML heading, and the index links
+	// them like every other command; no other command's id changes.
+	for path, id := range map[string]string{"olivares enterprise": "command-enterprise", "olivares enterprise disable": "command-enterprise-disable"} {
+		if got := slug(path); got != id || !linkable(path) {
+			t.Errorf("slug(%q) = %q linkable %v, want %q and linked", path, got, linkable(path), id)
+		}
+		if got, want := heading(path), `<h4 id="`+id+`">Command: `+path+`</h4>`; got != want {
+			t.Errorf("heading(%q) = %q, want %q", path, got, want)
+		}
+		if got := indexEntry(path); got != "[`"+path+"`](#"+id+")" {
+			t.Errorf("indexEntry(%q) = %q", path, got)
+		}
+		if got, ok := headingPath(heading(path)); !ok || got != path {
+			t.Errorf("headingPath(heading(%q)) = %q, %v", path, got, ok)
+		}
+	}
+	for path, id := range map[string]string{"olivares enterprises": "command-olivares-enterprises", "olivares reporting enterprise": "command-olivares-reporting-enterprise", "olivares audit ls": "command-olivares-audit-ls"} {
+		if got := slug(path); got != id || heading(path) != "#### Command: "+path {
+			t.Errorf("slug(%q) = %q, heading %q: an existing command's id changed", path, got, heading(path))
+		}
+	}
 	if got := indexEntry("olivares __extract"); got != "`olivares __extract`" {
 		t.Errorf("unlinked indexEntry = %q", got)
 	}

@@ -9,6 +9,7 @@ package gitpublish
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -242,7 +243,9 @@ func TestReleaseFailureWithoutIntentIsLogged(t *testing.T) {
 	if _, err := h.push(h.user(), "op-rl", "refs/heads/olivares/stale", shaBase); codeOf(err) != "stale_lease" {
 		t.Fatalf("preflight = %v", err)
 	}
-	if h.host.mints != 1 || len(logged) != 1 || logged[0] != h.target.ID.String()+" server_error" {
+	// The read of what is published and the push each give back a capability of their own.
+	want := h.target.ID.String() + " server_error"
+	if h.host.mints != 2 || !slices.Equal(logged, []string{want, want}) {
 		t.Fatalf("mints = %d logged = %v", h.host.mints, logged)
 	}
 	_ = store.ErrConflict

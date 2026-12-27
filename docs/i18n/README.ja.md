@@ -1,66 +1,93 @@
 <div align="center">
-<a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
-# Olivares AI
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/olivares-mark-dark.svg"><img src="../../.github/assets/olivares-mark-light.svg" height="34" align="absmiddle" alt=""></picture> Olivares AI</h1>
 
-**あらゆる AI ツールを、1 台のサーバーで、どのブラウザーからでも。**
+**Olivares AI は、家族、小さなチーム、会社など、複数の人で使う 1 台の AI サーバーです。** Linux マシンに一度インストールすれば、一人ひとりがブラウザーから Claude Code、Antigravity、OpenCode、Codex、ローカルモデルを使えます。
 
-[インストール](#インストール) · [ドキュメント](https://docs.olivares.ai) · [リリース](https://github.com/olivaresai/olivares/releases) · [アーキテクチャ](../ARCHITECTURE.md)
+ログイン、アカウント、セッションは一人ひとり別です。ノート PC を閉じても作業は続き、続きはスマートフォンからでも操作できます。
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
+[![リリース](https://img.shields.io/github/v/release/olivaresai/olivares?color=f08000&label=%E3%83%AA%E3%83%AA%E3%83%BC%E3%82%B9)](https://github.com/olivaresai/olivares/releases/latest)
+[![ライセンス: AGPL-3.0](https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-AGPL--3.0-28282B)](../../LICENSING.md)
+[![質問: Discussions](https://img.shields.io/badge/%E8%B3%AA%E5%95%8F-Discussions-28282B?logo=github)](https://github.com/olivaresai/olivares/discussions)
 
 [English](../../README.md) · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · **日本語** · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · [한국어](./README.ko.md) · [Português](./README.pt.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-overview-dark.webp">
-  <img src="../../.github/assets/readme-overview-light.webp" width="840" alt="Larkspur Freight 組織の Olivares AI Community コンソールの概要画面: 今日のセッションと承認、あなたの対応が必要なリクエスト、公式の AI ツールで作業中のセッション">
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-session-dark.webp">
+  <img src="../../.github/assets/readme-session-light.webp" width="880" alt="Olivares AI コンソールの Claude Code セッション。証明書の警告が遅れて届く問題を修正し、Go ファイルを 2 つ編集して、テストを実行しました。右のパネルに 2 つのサブエージェント、サイドバーにほかの 3 つのセッションが表示されています。">
 </picture>
+
+<sub>Olivares AI 上の Claude Code セッション。ツール、編集、テストは本物です。モデルの言葉は台本によるものです。</sub>
 
 </div>
 
-Olivares AI は、公式の AI コーディングエージェントとローカルモデルを自分の Linux サーバーで動かし、誰もがブラウザーから使えるようにします。Claude Code、Codex、Antigravity、Grok Build、OpenCode、Cursor CLI、ACP Registry のツールをベンダーが提供するままの形で起動し、Ollama、vLLM、llama.cpp 上のモデルと並べて使えます。各セッションは Linux カーネルで隔離され、実行内容は署名付きの台帳に記録されます。このリポジトリは Olivares AI Community、つまりオープンソースのサーバー、エンジン、Web コンソールです。
-
-## できること
-
-- **ブラウザーでのセッション。** 公式ツールのセッションを開始、追跡、誘導、停止、再開し、すべてのツール呼び出しとサブエージェントを実行中にそのまま追えます。ノート PC を閉じてもセッションは動き続けます。
-- **独自のプロバイダーとローカルモデル。** ベンダーのサインイン、API キー、OpenAI 互換のエンドポイント、または Ollama、vLLM、llama.cpp を使えます。保存したキーはサーバーに残り、各セッションが受け取るのは専用のトークンで、キー自体は渡されません。
-- **ターミナル、ファイル、Git。** エージェントと同じ Linux ホスト上のターミナル、ファイルブラウザー、すべての変更の diff、そしてプルリクエストまで進められる Git。
-- **カーネルによって隔離されたセッション。** Linux では各セッションが隔離されて動作し、各人のセッション、トランスクリプト、アカウントは管理者を含め本人のものです。隔離の範囲はツールによって異なります: [対応ツール](https://docs.olivares.ai/ja/reference/supported-tools/)。
-- **承認、緊急停止、署名付き記録。** エージェントの質問には自分で答え、スイッチ 1 つで全セッションを停止できます。実行内容をハッシュチェーンでつなぎ Ed25519 で署名した記録は、[`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) で検証できます。
-- **Deny-closed のチェック。** Olivares AI には、実行前に動作を確認する 4つの deny-closed エンフォースメントポイントがあります。Olivares AI Community に含まれるのは、Claude Code のフックと MCP のツール呼び出しゲートの 2 つです。
-- **人数の上限なし。** ローカルユーザーの席数は数えません。すべてのインストールは毎日自動でバックアップし、毎週リストアをテストします。
-- **1 つの Go バイナリ。** REST API、gRPC のサブセット、CLI の背後に 33 のモジュールと 136 件の統合があり、SQLite または行レベルセキュリティ付きの PostgreSQL で動きます。
-
 ## インストール
 
-サーバーは Linux（または macOS・Windows 上の Docker Desktop）で動作し、利用者はどのシステムのブラウザーからでもコンソールを使えます。すべてのリリースは Sigstore で署名されています。
+Linux サーバーで実行します。
 
-**AlmaLinux 10、Rocky Linux 10、RHEL 10 (UBI)、Fedora 44、Fedora 45。** `.rpm` パッケージは SELinux ポリシー付きの堅牢化された `olivares` サービスを追加し、`git` もインストールします。稼働中の systemd ホストではサービスを自動で起動します。
+```sh
+curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+```
 
-**openSUSE Leap 16.0。** 同じ `.rpm` を SELinux ポリシーとともに `zypper` でインストールすると、同じ堅牢化された `olivares` サービスが追加され、稼働中の systemd ホストではサービスが起動します。
+1 つ目のコマンドは署名付きパッケージをインストールし、サービスを起動します。2 つ目のコマンドは一度だけ使えるセットアップトークンを表示します。
 
-**Debian 12、Debian 13、Ubuntu 24.04 LTS、Ubuntu 26.04 LTS。** `.deb` パッケージは堅牢化された `olivares` サービスを追加し、稼働中の systemd ホストではサービスを自動で起動します。Ubuntu 24.04 以降では、セッションに必要な AppArmor プロファイルも読み込みます。
+1. 任意のコンピューターで `https://<サーバー>:8443` を開きます。サーバーが自分の証明書に署名しているため、ブラウザーが一度だけ警告を出します。信頼する手順は `https://<サーバー>:8443/trust` にあります。サーバーにファイアウォールがある場合は、ポート 8443 を開けてください。
+2. トークンを貼り付け、管理者を作成します。
+3. **AI ツール** でツールをインストールし、サインインします。API キーやローカルモデルは **プロバイダー** で追加します。
+4. **セッション** でフォルダーを選び、開始します。
 
-`INSTALL.md` のパッケージの手順では、インストールの前に署名付きチェックサムを `cosign` で、パッケージを `sha256sum` で検証し、ファイアウォールの開け方も示します。リリースのすべてのファイル: [リリースページ](https://github.com/olivaresai/olivares/releases/latest)。
+AlmaLinux、Rocky Linux、RHEL 10、Fedora 44 と 45、Debian 12 と 13、Ubuntu 24.04 と 26.04、openSUSE Leap 16（[専用の手順](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)）で動作を確認しています。
 
-**Docker。** AlmaLinux 10 をベースにしたマルチアーキテクチャのイメージで、非 root ユーザーで動作します。[Docker の手順](../../INSTALL.md#docker)では、イメージの署名を `cosign` で検証し、セッションのプロファイルを読み込み、検証済みのダイジェストで実行します。Windows では、`OlivaresAI-Setup-<version>-x64.exe` インストーラー、`install.ps1`（WSL 2）、Docker Desktop が使えます: [Windows へのインストール](https://docs.olivares.ai/how-to/install-on-windows/)。
+**ほかの方法：** [Docker](../../INSTALL.md#docker) · [Windows](https://docs.olivares.ai/ja/how-to/install-on-windows/) · [macOS](../INSTALL-OTHER-WAYS.md#macos-and-homebrew) · [apt、dnf、apk のリポジトリ](../INSTALL-OTHER-WAYS.md#the-signed-package-repository) · [すぐに使えるサーバーイメージ](../INSTALL-OTHER-WAYS.md#olivares-ai-server) · [ソースからビルド](../INSTALL-OTHER-WAYS.md#from-source) · [すべての方法](../INSTALL-OTHER-WAYS.md)
 
-初回起動、1 回限りのセットアップトークン、サーバーの証明書については [`INSTALL.md`](../../INSTALL.md) と[ネットワークへのインストール](https://docs.olivares.ai/ja/how-to/install-on-your-network/)を参照してください。
+## `npx` で起動するツールとの違い
 
-## ドキュメント
+- **セッションはすべて Linux が隔離します。** セッションごとに専用のユーザー、ネットワーク、プロセスの名前空間があり、その上に Landlock と seccomp が加わります。サーバーがこれを用意できない場合、セッションは起動しません。
+- **API キーがエージェントに渡ることはありません。** キーはサーバーに残ります。エージェントが受け取るのは、自分のセッションでだけ使えるトークンです。
+- **1 台のサーバーを複数の人で、複数のベンダーのツールで。** 人数の制限はありません。Claude Code で始めて、OpenCode や Codex で続けられます。最初のセッションの要約から新しいセッションが始まり、要約は編集できます。
 
-すべて [docs.olivares.ai](https://docs.olivares.ai) にあります: [Quickstart](https://docs.olivares.ai/ja/start/quickstart/) · [最初の1時間](https://docs.olivares.ai/ja/how-to/first-hour/) · [バックアップとリストア](https://docs.olivares.ai/ja/how-to/backup-and-restore/) · [アップグレードとロールバック](https://docs.olivares.ai/ja/how-to/upgrade-and-rollback/) · [ネットワーク接続先](https://docs.olivares.ai/reference/network-destinations/) · [すべてのモジュール](https://docs.olivares.ai/ja/reference/modules/overview/)。
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/claude-code-dark.png"><img src="../../.github/assets/tools/claude-code-light.png" height="34" alt="Claude Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/antigravity-dark.png"><img src="../../.github/assets/tools/antigravity-light.png" height="34" alt="Antigravity"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/opencode-dark.png"><img src="../../.github/assets/tools/opencode-light.png" height="34" alt="OpenCode"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/kimi-code-dark.png"><img src="../../.github/assets/tools/kimi-code-light.png" height="34" alt="Kimi Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/codex-dark.png"><img src="../../.github/assets/tools/codex-light.png" height="34" alt="Codex"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/grok-build-dark.png"><img src="../../.github/assets/tools/grok-build-light.png" height="34" alt="Grok Build"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/qwen-code-dark.png"><img src="../../.github/assets/tools/qwen-code-light.png" height="34" alt="Qwen Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/mistral-vibe-dark.png"><img src="../../.github/assets/tools/mistral-vibe-light.png" height="34" alt="Mistral Vibe"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/cursor-cli-dark.png"><img src="../../.github/assets/tools/cursor-cli-light.png" height="34" alt="Cursor CLI"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/github-copilot-dark.png"><img src="../../.github/assets/tools/github-copilot-light.png" height="34" alt="GitHub Copilot"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/muse-code-dark.png"><img src="../../.github/assets/tools/muse-code-light.png" height="34" alt="Muse Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/glm-agent-dark.png"><img src="../../.github/assets/tools/glm-agent-light.png" height="34" alt="GLM Agent"></picture>
+</p>
 
-全体の構成: [`ARCHITECTURE.md`](../ARCHITECTURE.md)。すべてのコネクター: [`connectors/README.md`](../../connectors/README.md)。変更内容: [`CHANGELOG.md`](../../CHANGELOG.md)。
+どのツールも、提供元または ACP Registry から変更を加えずにインストールします。GLM Agent はコミュニティのプロジェクトで、Z.ai の製品ではありません。ローカルモデルは Ollama、vLLM、llama.cpp、LM Studio で動きます。エージェントの横には、サーバー上のターミナル、ファイル、変更ごとの差分、プルリクエストまでの Git があります。エージェントの質問にはブラウザーから答えます。1 つのスイッチですべてのセッションを止められ、実行された内容は署名付きの記録に残ります。[各ツールでできること](https://docs.olivares.ai/ja/reference/supported-tools/)。
 
-## セキュリティ
+## しないこと
 
-脆弱性を見つけた場合は、[`SECURITY.md`](../../SECURITY.md) の手順で非公開で報告してください。Olivares AI に必須のテレメトリーはありません。Olivares AI Community が Olivares AI に通信することはありません。セルフサービスの Olivares AI Engineer または Olivares AI Business ライセンスは、ライセンスサービス（`licenses.olivares.ai`）でのオンラインアクティベーションが1回必要で、到達可能な間は72時間のリースを12時間ごとに更新します。更新コマンドおよびパッケージチャネルコマンドも実行時に同サービスへ通信します。Olivares AI への外部通信なしで運用するには、Olivares AI Community またはオフライン契約の Olivares AI Enterprise ライセンスをご利用ください。4つの deny-closed エンフォースメントポイントのいずれかでチェックが判断できないときは、その動作は実行されません。[セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)。
+- **独自の AI は付いていません。** お持ちのサブスクリプション、API キー、自前のモデルを使い、料金は各ベンダーに直接支払います。
+- **macOS や Windows だけではセッションを実行できません。** Docker Desktop または WSL 2 が必要です。
+- **ファイアウォールではありません。** セッションは、サーバー自身を除き、ネットワークが許す範囲に接続できます。
+- **個人のサインイン情報を、そのツール自身から隠すことはしません。** サブスクリプションで Claude Code にサインインすると、その情報はノート PC の場合と同じように、サーバー上のあなた専用のフォルダーに保存されます。
+- **1 人が 1 台のノート PC で使うなら、最短の方法ではありません。** その場合はベンダーのツールを直接使ってください。
 
-## コントリビュート
+## エディション
 
-貢献を歓迎します。[`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) で、環境の準備、サインオフ、コネクターの構成を説明しています。[行動規範](../../.github/CODE_OF_CONDUCT.md) · [ガバナンス](../../.github/GOVERNANCE.md) · 質問とバグの送り先は [`SUPPORT.md`](../../.github/SUPPORT.md) にあります。
+- **Olivares AI Community**、無料のオープンソース：このページにあるすべて。
+- **Olivares AI Engineer**、月額 19 米ドル：1 画面に多数のセッション、プロバイダーとフォルダーの共有、ルール、skills、ナレッジ、使用量の上限。
+- **Olivares AI Business**、月額 99 米ドル：会社の ID でのサインイン、部門、1 人あたりのコスト、監査のための証跡。
 
-## ライセンス
+価格はサーバー単位で、人数では変わりません。[比較する](https://olivares.ai/ja/pricing)。複数の組織やインターネットのない拠点には、契約による Olivares AI Enterprise があります。
 
-エンジン、モジュール、コンソールは **AGPL-3.0-only**、SDK、コネクター、クライアントは **Apache-2.0** です: [`LICENSING.md`](../../LICENSING.md)。コントリビューションには DCO の sign-off（`git commit -s`）と [CLA](../../.github/CLA.md) が必要です。**現状のまま**提供され、いかなる保証もなく、データ損失、業務中断、逸失利益について責任を負いません: [`DISCLAIMER.md`](../../DISCLAIMER.md)。
+## 質問する、どこで止まったかを知らせる
+
+- 質問、または途中で止まったインストール：[Discussions](https://github.com/olivaresai/olivares/discussions)
+- 不具合：[issue を開く](https://github.com/olivaresai/olivares/issues/new/choose)
+- 脆弱性：非公開で報告してください。方法はこちら：[`SECURITY.md`](../../SECURITY.md)
+
+## その他
+
+[クイックスタート](https://docs.olivares.ai/ja/start/quickstart/) · [ドキュメント](https://docs.olivares.ai/ja/) · [セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [アーキテクチャ](../ARCHITECTURE.md) · [ロードマップ](../ROADMAP.md) · [変更履歴](../../CHANGELOG.md) · [貢献する](../../.github/CONTRIBUTING.md) · [スポンサー](https://github.com/sponsors/olivaresai)
+
+Olivares AI Community にライセンスキーは不要で、テレメトリも送信しません。サーバーとコンソールは AGPL-3.0、SDK、コネクター、クライアントは Apache-2.0 です（[ライセンス](../../LICENSING.md)）。無保証で提供されます（[免責事項](../../DISCLAIMER.md)）。

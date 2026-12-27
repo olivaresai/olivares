@@ -11,8 +11,9 @@ import {
   QueryClientProvider,
   onlineManager,
 } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from '@codemirror/view'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import type { RunDTO, RunGitStatusDTO } from '@/lib/api/sessions/types'
@@ -86,6 +87,18 @@ function wrap() {
   )
   return { ...view, client }
 }
+
+/** The editor of the resolved text, as its label finds it. */
+const editor = (dialog: HTMLElement) =>
+  EditorView.findFromDOM(
+    within(dialog).getByRole('textbox', { name: 'Result' }),
+  )!
+const write = (view: EditorView, text: string) =>
+  act(() =>
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+    }),
+  )
 
 async function openConflict(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
@@ -163,14 +176,16 @@ describe('Git panel: resolve conflicts', () => {
     expect(
       within(dialog).getByRole('region', { name: 'Theirs (incoming)' }),
     ).toHaveTextContent('theirs line')
-    const result = within(dialog).getByLabelText('Result')
-    expect(result).toHaveValue(working)
+    const result = editor(dialog)
+    expect(result.state.doc.toString()).toBe(working)
     // Markers left: nothing is marked resolved yet.
     const mark = within(dialog).getByRole('button', { name: 'Mark resolved' })
     expect(mark).toHaveAttribute('aria-disabled', 'true')
     const region = within(dialog).getByRole('group', { name: 'Conflict 1' })
     await user.click(within(region).getByRole('radio', { name: 'Both' }))
-    expect(result).toHaveValue('top\nours line\ntheirs line\nbottom\n')
+    expect(result.state.doc.toString()).toBe(
+      'top\nours line\ntheirs line\nbottom\n',
+    )
     await user.click(mark)
     await waitFor(() =>
       expect(agentOpsApi.gitAction).toHaveBeenCalledWith(
@@ -194,9 +209,7 @@ describe('Git panel: resolve conflicts', () => {
     resolve.focus()
     await user.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog', { name: 'README.md' })
-    const result = within(dialog).getByLabelText('Result')
-    await user.clear(result)
-    await user.type(result, 'written by hand')
+    write(editor(dialog), 'written by hand')
     within(dialog).getByRole('button', { name: 'Mark resolved' }).focus()
     await user.keyboard('{Enter}')
     await waitFor(() =>
@@ -204,6 +217,34 @@ describe('Git panel: resolve conflicts', () => {
         'run_1',
         'resolve',
         { path: 'README.md', content: 'written by hand' },
+        expect.anything(),
+      ),
+    )
+  })
+
+  it('keeps the line endings of the file, in the lines chosen and in the ones edited', async () => {
+    const crlf = working.replaceAll('\n', '\r\n')
+    vi.mocked(agentOpsApi.gitHunks).mockResolvedValue({
+      ...withConflict,
+      conflict: { ...withConflict.conflict!, working: crlf },
+    })
+    const user = userEvent.setup()
+    wrap()
+    const dialog = await openConflict(user)
+    await user.click(within(dialog).getByRole('radio', { name: 'Both' }))
+    const view = editor(dialog)
+    act(() => view.dispatch({ changes: { from: 0, insert: 'first\n' } }))
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Mark resolved' }),
+    )
+    await waitFor(() =>
+      expect(agentOpsApi.gitAction).toHaveBeenCalledWith(
+        'run_1',
+        'resolve',
+        {
+          path: 'README.md',
+          content: 'first\r\ntop\r\nours line\r\ntheirs line\r\nbottom\r\n',
+        },
         expect.anything(),
       ),
     )

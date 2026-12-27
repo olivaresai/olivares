@@ -153,9 +153,8 @@ created source "grok-demo" (kind "grok", tenant "11111111-1111-4111-8111-1111111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-With SQLite, stop the engine before an offline roster mutation or use the live console. With
-PostgreSQL, the command can run alongside the engine. `--actor` and `--reason` attribute the
-provenance change.
+Stop the engine before an offline roster mutation, on SQLite and on PostgreSQL, or use the live
+console. `--actor` and `--reason` attribute the provenance change.
 
 For non-default paths, add explicit configuration values:
 
@@ -184,14 +183,14 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "grok-demo" (grok): ANSWERED — the connector opened with this configuration and was closed again
+source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
 The process exited with code `0`. That host had an active Grok session and a present
 `~/.grok/config.toml`; `/etc/grok/requirements.toml` and `~/.grok/disabled-hooks` were absent.
 `sources test` read none of them: `Open` only resolves configuration, and `test` closes immediately
-without calling `Gather`. Therefore, `ANSWERED` does not prove the session, sandbox, or findings.
+without calling `Gather`. Therefore, `SETTINGS COMPLETE` does not prove the session, sandbox, or findings.
 To test file reading, reload the engine and inspect the findings emitted by the next poll.
 
 ### Verify fail-closed hook client behavior

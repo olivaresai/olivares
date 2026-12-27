@@ -41,12 +41,12 @@ import { ApprovalQueue, flaggedApprovalId } from './approval-queue'
 import { DecidedToday } from './decided-today'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { EditionNote } from '@/components/ui/edition-note'
-import { useLicensedCapability } from '@/features/console/commercial-edition'
 import { useOfferedPanels } from '@/features/panels'
 import { NewRequestDialog } from './new-request-dialog'
 import { PoliciesView } from './policies-view'
 import './i18n'
-import { APPROVAL_STATUSES, canDecideOnRequest } from './types'
+import { APPROVAL_STATUSES } from './types'
+import { useDecides, useMemberApprovals } from './use-pending-approvals'
 import type { ApprovalDTO, SweepReport } from './types'
 import { PageSecondaryActions } from '@/components/ui/page-actions'
 
@@ -79,14 +79,10 @@ const APPROVALS_POLL_MS = 12_000
 export default function GovernanceView() {
   const { t } = useTranslation(['governance', 'common'])
   const { can, isSuperadmin } = useAuth()
-  const canReadApprovals = can('governance:approval:read')
-  const { canAuthor: canSyncDirectory, readsStored } =
-    useLicensedCapability('business')
-  const panels = useOfferedPanels(PANEL_EXTENSIONS.governanceTabs ?? []).filter(
-    (panel) =>
-      (panel.id !== 'directory' || canSyncDirectory) &&
-      (panel.id !== 'break-glass' || readsStored),
-  )
+  // A person of role `member` has the queue alone here: no policies, no other panel.
+  const member = useMemberApprovals()
+  const canReadApprovals = can('governance:approval:read') || member
+  const panels = useOfferedPanels(PANEL_EXTENSIONS.governanceTabs ?? [])
   //the AgentCore Cedar export is NOT a tab here. It has its own route
   // (registry.tsx, id `agentcoreExport`) because governance:agentcore-export:admin
   // is independently grantable (governance.go:397), and behind this identity-gated
@@ -98,8 +94,12 @@ export default function GovernanceView() {
   // anything else falls back to the first section on offer.
   const [tab, setTab] = useTabParam([
     ...(canReadApprovals ? ['approvals'] : []),
-    ...TAB_KEYS.filter((k) => k !== 'approvals'),
-    ...panels.map((p) => p.id),
+    ...(member
+      ? []
+      : [
+          ...TAB_KEYS.filter((k) => k !== 'approvals'),
+          ...panels.map((p) => p.id),
+        ]),
   ])
   const [{ tab: asked }] = useUrlState(['tab'])
   const navigate = useNavigate()
@@ -186,8 +186,10 @@ function searchText(a: ApprovalDTO): string {
 
 function ApprovalsTab() {
   const { t } = useTranslation(['governance', 'common'])
-  const { activeTenant, can, principal } = useAuth()
-  const canRead = can('governance:approval:read')
+  const { activeTenant, can } = useAuth()
+  const decides = useDecides()
+  const member = useMemberApprovals()
+  const canRead = can('governance:approval:read') || member
   const canDecide = can('governance:approval:admin')
   const canWrite = can('governance:approval:write')
   // The panel sits beside the queue from `lg`; below it, under the queue, so picking a
@@ -246,11 +248,7 @@ function ApprovalsTab() {
   // The engine answers who may decide each request (`may_decide`), and the flag reads it
   // by the rule the open request's buttons use (useMayDecide): it never points at a
   // request the engine refuses this person, nor passes one it offers them.
-  const mayDecide = (a: ApprovalDTO) =>
-    a.may_decide ??
-    (canDecide &&
-      canDecideOnRequest(a.requested_by, principal?.actor, principal?.kind))
-  const flaggedId = flaggedApprovalId(items, mayDecide)
+  const flaggedId = flaggedApprovalId(items, decides)
   // THE REQUEST ON SCREEN STAYS ON SCREEN. The first one shown is the flagged one (or the
   // first row), and from then on the panel shows what the person picked: a decision, a
   // poll or another approver never swaps a different request in under their hand, where
@@ -360,7 +358,7 @@ function ApprovalsTab() {
         emptyNode
       ) : (
         <div
-          className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start"
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start"
           {...{ [APPROVAL_QUEUE_REGION]: '' }}
         >
           {items.length > 0 ? (

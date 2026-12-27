@@ -15,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/sdk/event"
 )
@@ -52,14 +53,14 @@ func (*bootState) bindEventPublishers() {}
 func (b *bootState) bindEventing(context.Context) error {
 	b.eventingSealerPresent = false
 	if _, serr := newEventingSealer(b.cfg.DataDir, osGetenv); serr != nil {
-		b.log.Error("eventing: secret sealer unavailable; subscriptions are disabled until fixed", "err", serr)
+		b.sealerUnavailable("eventing: secret sealer unavailable; subscriptions are disabled until fixed", serr)
 	} else {
 		b.eventingSealerPresent = true
 	}
 	return nil
 }
 
-func (eventingWiring) bindHarness(string, store.Store, *auth.Authorizer, *sessions.Module) error {
+func (eventingWiring) bindHarness(string, store.Store, *auth.Authorizer, *sessions.Module, *governance.Module) error {
 	return nil
 }
 

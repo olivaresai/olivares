@@ -18,6 +18,7 @@ import type { StepUpAttempt } from '@/stores/step-up'
 import type { PaidEdition } from '@/components/ui/edition-note'
 import { useAuth } from '@/lib/auth/context'
 import { useOpensAtEdition } from './console/commercial-edition'
+import { PANEL_EXTENSIONS } from './extensions'
 import type { FeatureCapability, FeatureView } from './registry'
 import type { CapabilityAccess } from '@/lib/auth/capabilities'
 import type { RequestOptions, TenantRequestOptions } from '@/lib/api/client'
@@ -52,8 +53,12 @@ export interface ConsoleAccessExtension {
 export interface PanelExtension {
   readonly id: string
   readonly permission?: string
-  /** The lowest edition that holds the panel: below it the page does not offer it. */
+  /** The lowest edition that holds the panel: below it the page offers it only while it
+   * holds something stored (`PanelExtensions.useStoredPanels`). */
   readonly minEdition?: PaidEdition
+  /** A panel of a page that itself opens below its edition for what it stored: it opens
+   * with that page (`FeatureView.readsBelow`). */
+  readonly readsBelow?: boolean
   readonly Component: ComponentType
 }
 
@@ -298,6 +303,16 @@ export interface PanelExtensions {
   readonly sessionPanels?: readonly SessionPanelExtension[]
   /** Governance: edition-provided tabs after agent risk. */
   readonly governanceTabs?: readonly TabExtension[]
+  /**
+   * Which of the panels `closed` here (their edition is not held) are offered all the same,
+   * because what the organization stored there still holds: it stays readable, and can be
+   * turned off or removed. The panel itself offers nothing else below its edition. The
+   * default console has none.
+   */
+  readonly useStoredPanels?: (closed: readonly string[]) => readonly string[]
+  /** Governance: the ids of tabs offered below their edition, because what the organization
+   * stored there still holds and can be turned off. The default console has none. */
+  readonly useStoredGovernanceTabs?: () => readonly string[]
   readonly useDashboardRedteam?: () => DashboardRedteamPanels
   /** `models` is the model catalog page the dashboard read (typed by executive/dashboard-panels.ts). */
   readonly useDashboardCost?: (
@@ -366,16 +381,31 @@ export interface WorkItemCostColumn {
   readonly Status: ComponentType<{ tenant: string; pageIds: readonly string[] }>
 }
 
+const NOTHING_STORED: readonly string[] = []
+const useNothingStored = () => NOTHING_STORED
+
 /** The panels of one place that the signed-in user is offered: those whose permission
- * they hold, at an edition the licence holds (useOpensAtEdition, the rule a page follows). */
+ * they hold, at an edition the licence holds (useOpensAtEdition, the rule a page follows),
+ * and below it those that still hold something stored (`useStoredPanels`). */
 export function useOfferedPanels<
-  P extends { readonly permission?: string; readonly minEdition?: PaidEdition },
+  P extends {
+    readonly id: string
+    readonly permission?: string
+    readonly minEdition?: PaidEdition
+    readonly readsBelow?: boolean
+  },
 >(panels: readonly P[]): readonly P[] {
   const { can } = useAuth()
   const opens = useOpensAtEdition()
-  return panels.filter(
-    (p) => (p.permission === undefined || can(p.permission)) && opens(p),
+  // Resolve at render: a paid build's panels import this module while extensions compose.
+  const useStoredPanels = PANEL_EXTENSIONS.useStoredPanels ?? useNothingStored
+  const permitted = panels.filter(
+    (p) => p.permission === undefined || can(p.permission),
   )
+  const stored = useStoredPanels(
+    permitted.filter((p) => !opens(p)).map((p) => p.id),
+  )
+  return permitted.filter((p) => opens(p) || stored.includes(p.id))
 }
 
 /** A column a licensed build adds to Models › Available (extensions.ts MODEL_FOR_EXTENSION):

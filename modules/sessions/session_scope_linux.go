@@ -22,6 +22,25 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
+// hostStopping reports whether this host is going down, as its system manager says it: from the
+// moment a reboot or a power off is queued, before any unit is stopped. False when there is no
+// systemd to ask or it does not answer.
+func hostStopping(ctx context.Context) bool {
+	systemctl, err := exec.LookPath("systemctl")
+	if err != nil || !systemdBooted() {
+		return false
+	}
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, systemctl, "is-system-running") // #nosec G204 -- a fixed tool found on PATH, no shell
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.Stdout = &out
+	if err := startInDomain(cmd, confine.EngineDomain); err != nil {
+		return false
+	}
+	_ = cmd.Wait() // it exits 1 for every state but running
+	return strings.TrimSpace(out.String()) == "stopping"
+}
+
 // scopeProbeTimeout bounds the one-shot scope that checks the ceilings are accepted.
 const scopeProbeTimeout = 10 * time.Second
 

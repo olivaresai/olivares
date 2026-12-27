@@ -367,7 +367,7 @@ func Locate(ctx context.Context, git, dir string, globals, env []string) (repo R
 	cmd.Env = append(slices.Clone(env), "LC_ALL=C")
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	if err := runGit(ctx, cmd); err != nil {
 		msg := errb.String()
 		if strings.Contains(msg, "not a git repository") || strings.Contains(msg, "dubious ownership") {
 			// No repository, or one Git itself refuses: the git that runs next says so.
@@ -388,13 +388,32 @@ func Locate(ctx context.Context, git, dir string, globals, env []string) (repo R
 		topCmd.Env = append(slices.Clone(env), "LC_ALL=C")
 		var topOut bytes.Buffer
 		topCmd.Stdout = &topOut
-		if topCmd.Run() == nil {
+		if runGit(ctx, topCmd) == nil {
 			if top := strings.TrimSpace(topOut.String()); filepath.IsAbs(top) {
 				repo.TopLevel = realOr(top)
 			}
 		}
 	}
 	return repo, true, nil
+}
+
+type confinedKey struct{}
+
+// Confined makes every git this package starts under ctx pass through confine before it starts.
+// The engine uses it when it asks about a repository a session wrote; the guard itself (Main)
+// already runs in the domain of the process it serves.
+func Confined(ctx context.Context, confine func(*exec.Cmd) error) context.Context {
+	return context.WithValue(ctx, confinedKey{}, confine)
+}
+
+// runGit runs a git of this package, confined where ctx says how (Confined).
+func runGit(ctx context.Context, cmd *exec.Cmd) error {
+	if confine, ok := ctx.Value(confinedKey{}).(func(*exec.Cmd) error); ok {
+		if err := confine(cmd); err != nil {
+			return err
+		}
+	}
+	return cmd.Run()
 }
 
 func withinDir(path, dir string) bool {
@@ -805,7 +824,7 @@ func parseConfig(ctx context.Context, git string, data []byte) ([]keyValue, erro
 	cmd.Stdin = bytes.NewReader(data)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	if err := runGit(ctx, cmd); err != nil {
 		return nil, fmt.Errorf("%s", strings.TrimSpace(firstLine(errb.String(), err.Error())))
 	}
 	var kvs []keyValue

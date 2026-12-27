@@ -65,6 +65,7 @@ func TestRegisterDeclaresAllEighteenEntitiesP48(t *testing.T) {
 		{DataContractKind, DataContractTable},
 		{DPEventKind, DPEventTable},
 		{MemoryProposalKind, MemoryProposalTable},
+		{AccessHistoryKind, AccessHistoryTable},
 	}
 
 	if len(reg.descriptors) != len(want) {
@@ -204,8 +205,8 @@ func TestHoldRefAndContextPolicyContractsAndConcurrentRegisterP48(t *testing.T) 
 			if err := Register(reg); err != nil {
 				t.Errorf("concurrent Register() error = %v", err)
 			}
-			if len(reg.descriptors) != 19 {
-				t.Errorf("concurrent Register() registered %d descriptors, want 19", len(reg.descriptors))
+			if len(reg.descriptors) != 20 {
+				t.Errorf("concurrent Register() registered %d descriptors, want 20", len(reg.descriptors))
 			}
 		}()
 	}

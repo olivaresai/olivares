@@ -56,6 +56,10 @@ func SELinuxEnforcingConfined() bool {
 	return domain == engineDomain || domain == containerRelayDomain
 }
 
+// InEngineDomain reports whether this process runs in the engine's domain of the Olivares SELinux
+// policy, whether the host enforces it or only logs.
+func InEngineDomain() bool { return currentSELinuxDomain() == engineDomain }
+
 func currentSELinuxDomain() string {
 	current, err := os.ReadFile(selinuxThreadCurrentPath)
 	if err != nil {
@@ -171,6 +175,9 @@ func ResolveManagedLauncher(program string, argv, env []string, opts ManagedLaun
 			outArgv := make([]string, len(argv))
 			outArgv[0] = targetPath
 			copy(outArgv[1:], argv[1:])
+			if base == "agy_acp_server.par" && rel == base {
+				env = withAntigravityHarness(env, libFD, libPath)
+			}
 			return ManagedLauncherResult{Program: targetPath, Argv: outArgv, Env: env, ExecFD: targetFD}, nil
 		}
 		// Cursor CLI's lib/agent/cursor-agent is a #!/usr/bin/env bash script around
@@ -228,6 +235,24 @@ func ResolveManagedLauncher(program string, argv, env []string, opts ManagedLaun
 	}
 
 	return unchanged, nil
+}
+
+// antigravityHarness is the second program of Antigravity's archive, which its ACP server
+// starts for every session.
+const antigravityHarness = "localharness_external"
+
+// withAntigravityHarness names Antigravity's second program to its ACP server. The server
+// looks for it beside its own name, and started through a descriptor that name is
+// /dev/fd/<n> (ExecResolved): it finds nothing there and refuses every session.
+// ANTIGRAVITY_HARNESS_PATH is its own variable for that path. The path is the release the
+// server itself was judged in, never one the environment brought.
+func withAntigravityHarness(env []string, libFD int, libPath string) []string {
+	fd, _, err := openRelRegularAt(libFD, antigravityHarness, true)
+	if err != nil {
+		return env // the server's own error says what it does not find
+	}
+	_ = unix.Close(fd)
+	return setEnv(env, "ANTIGRAVITY_HARNESS_PATH", filepath.Join(libPath, antigravityHarness))
 }
 
 func mismatchResult(unchanged ManagedLauncherResult, opts ManagedLauncherOptions, mismatch *ManagedLauncherMismatchError) (ManagedLauncherResult, error) {

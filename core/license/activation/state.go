@@ -35,7 +35,7 @@ const (
 	RequestLockFile = "activation.request.lock"
 
 	PublicSubdir             = "public"
-	EditionSwitchRequestFile = "edition-switch.request"
+	EditionSwitchRequestFile = "edition-switch.request" // written by 1.0.2 to 1.0.5; nothing watches it now
 	EditionSwitchStatusFile  = "edition-switch.status"
 	LicenseChangedFile       = "license.changed"
 )
@@ -79,8 +79,9 @@ const (
 	SwitchErrPackageSwapFailed           = "package_swap_failed"
 	SwitchErrReadinessTimeout            = "readiness_timeout"
 	// SwitchErrPaidPackageOlder: the newest paid package the entitled channel offers is older than the Olivares AI
-	// Community package this server runs. The switch refused before any package changed; it completes once the paid
-	// release of the same version is published (edition-switch, Settings, or the next license renewal).
+	// Community package this server runs, or, on Olivares AI Server, the channel offers none yet. The switch refused
+	// before any package changed; it completes once the paid release of the same version is published (edition-switch,
+	// Settings, or the next license renewal).
 	SwitchErrPaidPackageOlder = "paid_package_older_than_engine"
 	// SwitchErrPackageManagerBusy: another package operation held the package manager's lock (apt's dpkg lock, the
 	// RPM transaction lock, zypper's system management lock). Nothing was changed; the switch completes once it ends.
@@ -98,10 +99,14 @@ type RefreshState struct {
 	Edition      string    `json:"edition"`
 	State        string    `json:"state"`
 	Reason       string    `json:"reason,omitempty"`
-	Install      string    `json:"install,omitempty"`
-	ActivatedAt  time.Time `json:"activated_at"`
-	LastRefresh  time.Time `json:"last_refresh,omitzero"`
-	LastError    string    `json:"last_error,omitempty"`
+	// Server is the server the activation was made on, as ServerID names it ("" until the first
+	// renewal of an activation that Olivares AI 1.0.5 or earlier stored). The license service renews
+	// the activation for that server only, and several servers of one deployment may keep this file.
+	Server      string    `json:"server,omitempty"`
+	Install     string    `json:"install,omitempty"`
+	ActivatedAt time.Time `json:"activated_at"`
+	LastRefresh time.Time `json:"last_refresh,omitzero"`
+	LastError   string    `json:"last_error,omitempty"`
 	// LastErrorDetail says in a sentence what the last renewal that did not complete met (what the
 	// service or what answered for it said); the license stays in place.
 	LastErrorDetail string `json:"last_error_detail,omitempty"`
@@ -129,7 +134,7 @@ type HeldRenewal struct {
 	ReceivedAt time.Time `json:"received_at"`
 }
 
-// EditionSwitchStatus is written atomically by the root switcher at
+// EditionSwitchStatus is written atomically by the root switcher (on Olivares AI Server, by its edition step) at
 // `/var/lib/olivares/public/edition-switch.status` (0644) and read by `GET /v1/console/license`.
 type EditionSwitchStatus struct {
 	Phase     string    `json:"phase"`
@@ -438,24 +443,25 @@ func WriteEditionSwitchStatus(dataDir string, st EditionSwitchStatus) error {
 	return atomicWriteInRoot(pubRoot, EditionSwitchStatusFile, b, 0o644)
 }
 
-// TouchEditionSwitchRequest rings `/var/lib/olivares/public/edition-switch.request` with an
-// empty/timestamp doorbell (the root switcher ignores all bytes of this file).
-func TouchEditionSwitchRequest(dataDir string, now time.Time) error {
-	pubDir := filepath.Join(dataDir, PublicSubdir)
-	if err := os.MkdirAll(pubDir, 0o755); err != nil {
-		return err
-	}
-	return atomicWriteFile(filepath.Join(pubDir, EditionSwitchRequestFile), []byte(now.UTC().Format(time.RFC3339Nano)+"\n"), 0o644)
-}
-
 // TouchLicenseChanged rings `/var/lib/olivares/public/license.changed` so root path units
 // (`olivares-edition-switch.path` or `olivares-entitled-repo.path`) sync or clean channel auth.
+// Uses mode 0600 (matching notifyLicenseChanged) so alternating CLI and engine rings never need
+// fchmod and therefore never emit IN_ATTRIB on the parent directory.
 func TouchLicenseChanged(dataDir string, now time.Time) error {
 	pubDir := filepath.Join(dataDir, PublicSubdir)
 	if err := os.MkdirAll(pubDir, 0o755); err != nil {
 		return err
 	}
-	return atomicWriteFile(filepath.Join(pubDir, LicenseChangedFile), []byte(now.UTC().Format(time.RFC3339Nano)+"\n"), 0o644)
+	return ringDoorbell(filepath.Join(pubDir, LicenseChangedFile), []byte(now.UTC().Format(time.RFC3339Nano)+"\n"), 0o600)
+}
+
+// ringDoorbell rewrites an existing doorbell in place (RingInPlace says why) and creates it
+// atomically when it is absent or is not a file it may write through.
+func ringDoorbell(path string, data []byte, mode os.FileMode) error {
+	if RingInPlace(path, data, mode) {
+		return nil
+	}
+	return atomicWriteFile(path, data, mode)
 }
 
 func atomicWriteInRoot(root *os.Root, name string, data []byte, mode os.FileMode) error {

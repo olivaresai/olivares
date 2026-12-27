@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/olivaresai/olivares/core/api/scim"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -227,6 +228,27 @@ func (s *Server) scimRoute(perm auth.Permission) coreAdmission {
 		}
 		return ModuleContext{Principal: p, Tenant: tenant}, err == nil
 	}
+}
+
+// scimRosterRoute admits a SCIM request that writes who is in the organization or in a group of
+// it. The core routes for the same acts (/v1/members, /v1/onboard, /v1/groups) ask a signed-in
+// administrator for the step-up of a role change, and so does this one; the identity provider's
+// token is not asked. The refusal is a SCIM error, as this surface answers.
+func (s *Server) scimRosterRoute(w http.ResponseWriter, r *http.Request) (ModuleContext, bool) {
+	mc, ok := s.scimRoute("user:write")(w, r)
+	if !ok || mc.Principal.Kind != auth.KindUser {
+		return mc, ok
+	}
+	refusal := s.adminChangeStepUp(r, mc.Principal)
+	if refusal == nil {
+		return mc, true
+	}
+	status, _, message := stepUpAnswer(r.Context(), refusal)
+	if status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "5")
+	}
+	writeSCIMError(w, scim.NewError(status, "", message))
+	return ModuleContext{}, false
 }
 
 func (s *Server) secretRoute(w http.ResponseWriter, r *http.Request) (ModuleContext, bool) {

@@ -232,6 +232,45 @@ func WorkspaceLineageIDs(ctx context.Context, sc Scope, wsID model.ID) ([]model.
 	return append(ids, ws.ID), nil
 }
 
+// WorkspaceDescendants returns every workspace below wsID in the organization tree. It lists
+// the workspaces once, at most maxRows of them in pages of pageSize, and walks the parents over
+// that listing with the checks WorkspaceLineage makes on each step, so its reads do not grow
+// with each department. As for WorkspaceLineage, a tree the store would never write is an
+// error, and callers pass the tenant scope.
+func WorkspaceDescendants(ctx context.Context, sc Scope, wsID model.ID, pageSize, maxRows int) ([]model.Workspace, error) {
+	var rows []model.Workspace
+	if err := WalkPages(ctx, sc.Workspaces().List, model.Query{Limit: pageSize}, maxRows, func(page []model.Workspace) error {
+		rows = append(rows, page...)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	byID := make(map[model.ID]model.Workspace, len(rows))
+	for _, ws := range rows {
+		byID[ws.ID] = ws
+	}
+	parentOf := func(id model.ID) (model.Workspace, error) {
+		if ws, ok := byID[id]; ok {
+			return ws, nil
+		}
+		return model.Workspace{}, ErrNotFound
+	}
+	var below []model.Workspace
+	for _, ws := range rows {
+		if ws.ParentID.IsZero() {
+			continue
+		}
+		above, err := walkWorkspaceAncestors(ws, parentOf)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(above, func(a model.Workspace) bool { return a.ID == wsID }) {
+			below = append(below, ws)
+		}
+	}
+	return below, nil
+}
+
 // workspaceAncestors is the slugs of the workspaces above ws, root first.
 func workspaceAncestors(ctx context.Context, sc Scope, ws model.Workspace) ([]string, error) {
 	rows, err := workspaceAncestorRows(ctx, sc, ws)
@@ -250,6 +289,11 @@ func workspaceAncestors(ctx context.Context, sc Scope, ws model.Workspace) ([]st
 // id, where a root with no path (the default workspace, or a row written before core v25)
 // stands for "/" + id. Each accepted step shortens the path, so the walk ends.
 func workspaceAncestorRows(ctx context.Context, sc Scope, ws model.Workspace) ([]model.Workspace, error) {
+	return walkWorkspaceAncestors(ws, func(id model.ID) (model.Workspace, error) { return sc.Workspaces().Get(ctx, id) })
+}
+
+// walkWorkspaceAncestors is the walk of workspaceAncestorRows over the rows parentOf answers.
+func walkWorkspaceAncestors(ws model.Workspace, parentOf func(model.ID) (model.Workspace, error)) ([]model.Workspace, error) {
 	var above []model.Workspace
 	for cur := ws; ; {
 		if cur.ParentID.IsZero() {
@@ -258,7 +302,7 @@ func workspaceAncestorRows(ctx context.Context, sc Scope, ws model.Workspace) ([
 			}
 			break
 		}
-		parent, err := sc.Workspaces().Get(ctx, cur.ParentID)
+		parent, err := parentOf(cur.ParentID)
 		if errors.Is(err, ErrNotFound) {
 			return nil, workspaceTreeBroken(cur, "its parent has no row")
 		}

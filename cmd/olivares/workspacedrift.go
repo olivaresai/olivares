@@ -6,8 +6,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -48,36 +46,9 @@ func (g *workspaceDriftGuardAdapter) CaptureBaseline(
 	callCtx, cancel := context.WithTimeout(ctx, g.callTimeout())
 	defer cancel()
 
-	snap, err := sessions.SnapshotWorkspaceTree(callCtx, dir)
-	if err != nil {
-		rec := governance.WorkspaceDriftReceipt{
-			Drifted:         true,
-			Outcome:         sessions.DriftOutcomeBlockedDrifted,
-			SnapshotVersion: 2,
-			Coverage:        sessions.DriftCoverageNone,
-			ErrorClass:      sessions.ClassifyWorkspaceDriftError(err),
-		}
-		return nil, true, &rec, err
-	}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		rec := governance.WorkspaceDriftReceipt{
-			Drifted:         true,
-			Outcome:         sessions.DriftOutcomeBlockedDrifted,
-			SnapshotVersion: snap.Version,
-			Coverage:        sessions.DriftCoverageNone,
-			ErrorClass:      sessions.DriftErrorClassSnapshotInvalid,
-		}
-		return nil, true, &rec, errors.Join(sessions.ErrWorkspaceSnapshotInvalid, err)
-	}
-	rec := governance.WorkspaceDriftReceipt{
-		Drifted:         false,
-		Outcome:         sessions.DriftOutcomeVerifiedUnchanged,
-		BaselineDigest:  snap.Digest,
-		SnapshotVersion: snap.Version,
-		Coverage:        snap.Coverage,
-	}
-	return raw, true, &rec, nil
+	raw, drift, err := sessions.CaptureWorkspaceDriftBaseline(callCtx, dir)
+	rec := toGovernanceWorkspaceDriftReceipt(drift, err)
+	return raw, true, &rec, err
 }
 
 func (g *workspaceDriftGuardAdapter) VerifyBeforeConsume(
@@ -92,16 +63,21 @@ func (g *workspaceDriftGuardAdapter) VerifyBeforeConsume(
 	dir := strings.TrimSpace(workspaceDir)
 	if dir == "" {
 		return governance.WorkspaceDriftReceipt{
-			Drifted:         true, //verifier-truth:allow fail-closed drift refusal when workspace dir is missing
-			Outcome:         sessions.DriftOutcomeBlockedDrifted,
-			SnapshotVersion: 2,
-			Coverage:        sessions.DriftCoverageNone,
-			ErrorClass:      sessions.DriftErrorClassSnapshotInvalid,
+			Drifted:    true, //verifier-truth:allow fail-closed drift refusal when workspace dir is missing
+			Outcome:    sessions.DriftOutcomeBlockedDrifted,
+			Coverage:   sessions.DriftCoverageNone,
+			ErrorClass: sessions.DriftErrorClassSnapshotInvalid,
 		}, sessions.ErrWorkspaceSnapshotInvalid
 	}
 
 	drift, err := sessions.VerifyWorkspaceDriftBeforeConsume(callCtx, approvalID, dir, baselineJSON)
 	return toGovernanceWorkspaceDriftReceipt(drift, err), err
+}
+
+func (g *workspaceDriftGuardAdapter) VerifyBeforeReuse(ctx context.Context, _ model.TenantID, workspaceDir string, baselineJSON []byte) error {
+	callCtx, cancel := context.WithTimeout(ctx, g.callTimeout())
+	defer cancel()
+	return sessions.VerifyWorkspaceGitRuns(callCtx, strings.TrimSpace(workspaceDir), baselineJSON)
 }
 
 func toGovernanceWorkspaceDriftReceipt(d sessions.WorkspaceTreeDrift, err error) governance.WorkspaceDriftReceipt {

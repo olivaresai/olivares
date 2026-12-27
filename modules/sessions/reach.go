@@ -191,7 +191,7 @@ func (m *Module) SharedProfilesUsableBy(ctx context.Context, tenant model.Tenant
 			switch err := ask(profile); {
 			case err == nil:
 				out = append(out, profile)
-			case errors.Is(err, ErrProfileNotAssigned):
+			case notTheirs(err):
 			default:
 				return nil, err
 			}
@@ -230,18 +230,26 @@ func (m *Module) SharedProviderRecordsUsableBy(ctx context.Context, tenant model
 		if rec.State != ProviderRecordActive || rec.OwnerAccountRef != "" || rec.OwnerRef != "" {
 			continue
 		}
-		if m.providersGranted(read, tenant) {
-			if !m.mayAdministerProfiles(read, mc) {
-				err := m.grantedKey(read, mc, rec.Ref, false)
-				if errors.Is(err, ErrProfileNotAssigned) {
-					continue
-				}
-				if err != nil {
-					return nil, err
-				}
+		if m.rt.ProfileAccess != nil {
+			keyOK, kerr := m.rt.ProfileAccess.MayUse(read, tenant, person, rec.Ref, "")
+			if kerr != nil {
+				return nil, kerr
 			}
-		} else if !rec.Shared && !m.mayAdministerProviders(read, mc) {
-			continue
+			if !keyOK {
+				continue
+			}
+		}
+		if !m.isRecordShared(rec) && !m.mayAdministerProviders(read, mc) {
+			if m.rt.ProfileAccess == nil {
+				continue
+			}
+			err := m.grantedKey(read, mc, rec.Ref)
+			if errors.Is(err, ErrProfileNotAssigned) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 		var drivers []string
 		for _, f := range driverfacts.All() {

@@ -50,10 +50,10 @@ const (
 // (risktier.go): nhi.rotate and nhi.offboard.finalize are in the default CRITICAL
 // set (two-person floor); nhi.offboard (the reversible soft-delete) defaults HIGH.
 const (
-	actionNHIRotate        = "nhi.rotate"            //nolint:unused // used by enterprise overlay source-overlay/modules/governance/nhilifecycle_handlers.go
-	actionNHIOffboard      = "nhi.offboard"          //nolint:unused // used by enterprise overlay source-overlay/modules/governance/nhilifecycle_handlers.go
-	actionNHIOffboardFinal = "nhi.offboard.finalize" //nolint:unused // used by enterprise overlay source-overlay/modules/governance/nhilifecycle_handlers.go
-	nhiSubjectKind         = "nhi"                   //nolint:unused // used by enterprise overlay source-overlay/modules/governance/nhilifecycle_handlers.go
+	actionNHIRotate        = "nhi.rotate"
+	actionNHIOffboard      = "nhi.offboard" //nolint:unused // used by enterprise overlay source-overlay/modules/governance/nhilifecycle_handlers.go
+	actionNHIOffboardFinal = "nhi.offboard.finalize"
+	nhiSubjectKind         = "nhi" //nolint:unused // used by enterprise overlay source-overlay/modules/governance/nhilifecycle_handlers.go
 )
 
 // Agent identity kind. A lifecycle row with kind=agent is subject to
@@ -86,8 +86,10 @@ const (
 // zero decision denies, and the default denyLifecycleGate denies everything until
 // the bridge is wired.
 type LifecycleGate interface {
-	// Authorize opens (or idempotently reuses) a governed approval bound to the exact
-	// plan hash and reports its effective status. AllowBreakGlass selects whether the
+	// Authorize opens (or finds) a governed approval bound to the exact plan hash and
+	// reports its effective status. An approved decision releases ONE act: the gate
+	// spends the approval before it answers, so ask only when the act can run now, and
+	// run it at most once per allowed decision. AllowBreakGlass selects whether the
 	// Emergency path may satisfy it: true for rotation (an emergency key rotation
 	// is legitimate), false for an irreversible finalize (no emergency justifies
 	// skipping the second human — the erase-gate precedent).
@@ -160,6 +162,23 @@ func (m *Module) UseLifecycleGate(g LifecycleGate) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.lifecycleGate = g
+}
+
+// UseOtherApprovers wires the count of the people who may decide an approval (PermissionApprove)
+// besides the one who asks. With it, an action two people carry out waits for no more approvals than those
+// people can give (twoPersonActions), and the only administrator of an organization can still
+// remediate a stored identity: nobody else could approve it. Without it the floor of two
+// approvals and the lifecycle gate always hold. Wire it before serving requests.
+func (m *Module) UseOtherApprovers(count func(ctx context.Context, tenant model.TenantID, person model.ID) (int64, error)) {
+	m.otherApprovers = count
+}
+
+// UseAssignmentApprovers wires the count of the people who may approve an assignment of a
+// provider or a tool, which is another permission than PermissionApprove. An approval policy
+// that asks more of them than there are is not saved. Without it every such policy is saved.
+// Wire it before serving requests.
+func (m *Module) UseAssignmentApprovers(count func(ctx context.Context, tenant model.TenantID) (int64, error)) {
+	m.assignmentApprovers = count
 }
 
 // LifecycleActuatorBinding pairs a write-capable LifecycleActuator (an opt-in
@@ -278,7 +297,7 @@ func (m *Module) recordLifecycleEvent(ctx context.Context, sc store.Scope, ident
 		return err
 	}
 	if len(detail) > maxMatchLen*4 {
-		detail = detail[:maxMatchLen*4]
+		detail = strings.ToValidUTF8(detail[:maxMatchLen*4], "") // a cut inside a character drops the character
 	}
 	_, err = repo.Create(ctx, model.Record{
 		colNHIEvtIdentity: identityRef,

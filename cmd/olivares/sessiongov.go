@@ -22,8 +22,10 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/pepkit"
+	"github.com/olivaresai/olivares/connectors/redact"
 	coreadmission "github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -45,7 +47,8 @@ import (
 //     orch/voice/deploy adapters in killswitchgate.go). Checked FIRST in the module's
 //     preflight (stop > break-glass) and again, continuously, by the module's active
 //     termination sweep so a stop also PARA running sessions, not only IMPEDE new ones.
-//   - LaunchGate → the budget admission (deny 402/429 at the cap) + the
+//   - LaunchGate → the circuit breaker (a suspended agent or session does not start) +
+//     the budget admission (deny 402/429 at the cap) + the
 //     CRITICAL-launch HITL (privileged launches need two-person approval) + the
 //     PEP env provisioning (so the launched session's managed PreToolUse hook reaches
 //     the governed PEP) + the per-run I/O-recording decision.
@@ -64,7 +67,7 @@ import (
 const (
 	// sessionLaunchAction is the governed action a privileged launch opens an approval
 	// for — pre-classified CRITICAL in governance/risktier.go so the two-person
-	// floor + AAL3 step-up apply. An approval is opened ONLY for a privileged launch.
+	// floor + AAL3 step-up apply. launchApproval says which launches open one.
 	sessionLaunchAction      = approvalcore.SessionLaunchAction
 	sessionLaunchSubjectKind = "sessions.run"
 
@@ -249,8 +252,8 @@ type sessionContextPolicyResolver interface {
 }
 
 // sessionLaunchGate composes the launch-time governance for an operated session.
-// Order: budget → CRITICAL determination → CRITICAL HITL (deny-closed) → PEP env
-// provisioning → context policy → record decision. A CRITICAL launch that starts or
+// Order: circuit breaker → budget → CRITICAL determination → CRITICAL HITL (deny-closed) →
+// PEP env provisioning → context policy → record decision. A CRITICAL launch that starts or
 // waits for approval is flagged for recording, and wireSessionGovernance wires the
 // recorder with this gate. Budget and
 // context-policy read errors follow their explicit availability posture; definitive
@@ -263,13 +266,22 @@ type sessionLaunchGate struct {
 	pep            *sessionPEPProvisioner       // default engine session credential environment
 	contextPolicy  sessionContextPolicyResolver // context/compaction launch policy (nil ⇒ no context policy)
 	stopDeny       *stopDenyRecorder            // shared stop-denial audit recorder
+	suspended      sessions.TurnSuspended       // the circuit breaker's question (nil ⇒ it suspends nobody)
 	budgetPosture  availabilityPosture          // read-error posture for the budget control
 	contextPosture availabilityPosture          // read-error posture for the context-policy control
 	// active says whether the module behind a control runs now (nil ⇒ every module runs),
 	// so a module turned on or off after boot governs the next launch.
 	active func(module string) bool
-	clock  func() time.Time
-	log    *slog.Logger
+	// groupsOf answers the groups a session's person is in now, which the budgets of a turn
+	// scope on, and whether their account is still active in the tenant: when it is not, the
+	// session takes no turn (nil ⇒ their own limit and the organization's only).
+	groupsOf func(ctx context.Context, tenant model.TenantID, user model.ID) (groups []string, active bool, err error)
+	// personOf names who launched or last resumed a running session, whom its spend is
+	// recorded for, so its turns are asked for them; not ok ⇒ the person its run row names
+	// (nil ⇒ always).
+	personOf func(tenant model.TenantID, runRef string) (person auth.PersonRef, ok bool)
+	clock    func() time.Time
+	log      *slog.Logger
 }
 
 // runs reports whether module runs on this node now.
@@ -288,7 +300,7 @@ const launchAdmissionFailed = "admission failed"
 // interesting half is the quiet one: a fail-open launch starts a session with no cap
 // enforcing anything, and nothing else in the engine says so.
 //
-// outcome is what the gate DID (launched / refused); without it the two postures are
+// outcome is what the gate DID (launched / turn sent / refused); without it the two postures are
 // indistinguishable in a log search, which is exactly the question an operator arrives
 // with. cause is nil when admission answered with a refusal rather than an error: there is
 // no error to report, and an empty err field would suggest one was lost.
@@ -339,7 +351,7 @@ func (g *sessionLaunchGate) budgetAdmissionEngaged(ctx context.Context, tenant m
 	return has
 }
 
-func (g *sessionLaunchGate) budgetUnavailable(cause error) (sessions.LaunchDecision, bool) {
+func (g *sessionLaunchGate) budgetUnavailable(admitted string, cause error) (sessions.LaunchDecision, bool) {
 	if g.budgetPosture == availabilityFailClosed {
 		g.recordBudgetFailure("refused", coreadmission.ReasonStoreUnreachable, cause)
 		return sessions.LaunchDecision{
@@ -348,8 +360,106 @@ func (g *sessionLaunchGate) budgetUnavailable(cause error) (sessions.LaunchDecis
 			DeniedStatus: http.StatusServiceUnavailable,
 		}, false
 	}
-	g.recordBudgetFailure("launched", coreadmission.ReasonStoreUnreachable, cause)
+	g.recordBudgetFailure(admitted, coreadmission.ReasonStoreUnreachable, cause)
 	return sessions.LaunchDecision{}, true
+}
+
+// admitBudget asks budget admission for intent. ok is false when it refuses, with the
+// refusal; admitted is what the record of an unreachable ledger says a fail-open posture did.
+func (g *sessionLaunchGate) admitBudget(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent, admitted string) (sessions.LaunchDecision, bool) {
+	chk, err := g.fin.Reserve(ctx, tenant, launchAdmission(intent))
+	switch {
+	case admissionUnreachable(chk, err):
+		// Admission could not reach the ledger. It answers that with a refusal and a
+		// nil error, so the record is written here; the outcome field tells the two
+		// postures apart.
+		return g.budgetUnavailable(admitted, err)
+	case err != nil:
+		// Admission could not answer the request at all. That is not a ledger it
+		// could not reach, so the posture does not apply: it is refused.
+		g.recordBudgetFailure("refused", launchAdmissionFailed, err)
+		return sessions.LaunchDecision{
+			Allowed:      false,
+			Reason:       "session budget admission failed (deny-closed)",
+			DeniedStatus: http.StatusServiceUnavailable,
+		}, false
+	case !chk.Allowed && chk.Reason == coreadmission.ReasonAdmissionIntegrity:
+		// Admission refuses a key whose row failed its integrity check in every
+		// posture: the ledger answered, so the posture has nothing to decide, and the
+		// refusal is not a budget cap.
+		return sessions.LaunchDecision{
+			Allowed:      false,
+			Reason:       coreadmission.ReasonAdmissionIntegrity,
+			DeniedStatus: http.StatusServiceUnavailable,
+		}, false
+	case !chk.Allowed:
+		return sessions.LaunchDecision{
+			Allowed:      false,
+			Reason:       launchBudgetRefusal(chk), // money-free (docs/SECURITY-HARDENING.md)
+			DeniedStatus: budgetStatus(chk.Action),
+		}, false
+	}
+	return sessions.LaunchDecision{}, true
+}
+
+// groupsOfPerson answers sessionLaunchGate.groupsOf from the stored account. The account is
+// active in the tenant while its person can sign in and is a member there, which a suspension
+// and a removal end. An administrator of the installation needs no membership: an API token of
+// theirs starts sessions in every tenant, one that removed them included.
+func groupsOfPerson(authr *auth.Authenticator) func(context.Context, model.TenantID, model.ID) ([]string, bool, error) {
+	return func(ctx context.Context, tenant model.TenantID, user model.ID) ([]string, bool, error) {
+		p, found, err := authr.PrincipalForUser(ctx, user.String(), auth.AAL1)
+		return p.GroupsIn(tenant), found && (p.Superadmin || p.IsMember(tenant)), err
+	}
+}
+
+// authorizeTurn is the budget step of Authorize for one more turn of a running session
+// (sessions.TurnBudget): the question its launch or last resume asked, on the person who
+// made it as they stand now and on the API token they made it with, whoever sends the turn.
+// That person is the one its spend is recorded for: an administrator who resumed somebody
+// else's session under Business oversight spends from their own limits, not from those of
+// whoever started it.
+func (g *sessionLaunchGate) authorizeTurn(ctx context.Context, tenant model.TenantID, turn sessions.TurnIntent) (sessions.LaunchDecision, error) {
+	allowed := sessions.LaunchDecision{Allowed: true}
+	if g.fin == nil || !admissionInForce(g.runs) || !g.budgetAdmissionEngaged(ctx, tenant) {
+		return allowed, nil
+	}
+	const sent = "turn sent"
+	intent := sessions.LaunchIntent{RunRef: turn.RunRef, ClaimSID: turn.SessionRef, ProviderRef: turn.ProviderRef,
+		AgentRef: turn.AgentRef, Model: turn.Model, WorkspaceRef: turn.WorkspaceRef}
+	person := turn.Launcher
+	if g.personOf != nil {
+		if ref, ok := g.personOf(tenant, turn.RunRef); ok {
+			person = model.ID(ref.User)
+		}
+	}
+	if !person.IsZero() {
+		intent.Actor = "user:" + person.String()
+		if g.groupsOf != nil {
+			groups, active, err := g.groupsOf(ctx, tenant, person)
+			if err != nil {
+				if dec, ok := g.budgetUnavailable(sent, err); !ok {
+					return dec, nil
+				}
+				return allowed, nil
+			}
+			if !active {
+				// The runtime stops this session in its next pass over the owners' access. A turn
+				// that comes before it, from a queue or from the tool itself, is refused in every
+				// posture: an ended account has no groups, so their budgets would let it through.
+				return denyLaunch("the person who started or resumed this session no longer has an active account in the organization"), nil
+			}
+			intent.UserGroupRefs = groups
+		}
+	}
+	if turn.Token != "" {
+		// Asked for a token, the ledger asks the limits set for it and those of its person.
+		intent.Actor = turn.Token
+	}
+	if dec, ok := g.admitBudget(ctx, tenant, intent, sent); !ok {
+		return dec, nil
+	}
+	return allowed, nil
 }
 
 // launchAdmissionDomain separates the digest of a launch's dimensions from every other
@@ -366,7 +476,9 @@ func launchAdmission(intent sessions.LaunchIntent) coreadmission.AdmissionReques
 	groups := append([]string(nil), intent.UserGroupRefs...)
 	sort.Strings(groups) // the admission payload and its key must not depend on the order
 	dims := coreadmission.SpendDims{
-		AgentRef: intent.AgentRef, SessionRef: intent.RunRef, ModelRef: intent.Model,
+		// The session and the provider as the ledger records their spend: a budget on either
+		// matches nothing under the run's reference or none.
+		AgentRef: intent.AgentRef, SessionRef: intent.ClaimSID, ProviderRef: intent.ProviderRef, ModelRef: intent.Model,
 		UserGroupRefs: groups,
 		// The session's workspace is its FinOps WorkspaceRef dimension, so a
 		// workspace-scoped enforcing budget also caps the launch. Admission resolves the
@@ -399,7 +511,7 @@ func launchAdmission(intent sessions.LaunchIntent) coreadmission.AdmissionReques
 func launchDimsDigest(dims coreadmission.SpendDims, actor string) string {
 	h := sha256.New()
 	writeLenPrefixed(h, []byte(launchAdmissionDomain))
-	for _, v := range []string{dims.AgentRef, dims.SessionRef, dims.ModelRef, dims.WorkspaceRef} {
+	for _, v := range []string{dims.AgentRef, dims.SessionRef, dims.ProviderRef, dims.ModelRef, dims.WorkspaceRef} {
 		writeLenPrefixed(h, []byte(v))
 	}
 	if actor != "" || len(dims.UserGroupRefs) > 0 {
@@ -411,11 +523,29 @@ func launchDimsDigest(dims coreadmission.SpendDims, actor string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// suspendedBy is the question every session gate asks the circuit breaker: why it holds the agent
+// that runs a session or, when no agent runs it, the session itself. Empty lets the session go
+// on, which is always the answer without a breaker.
+func suspendedBy(breaker circuitBreakerEngine) sessions.TurnSuspended {
+	return func(ctx context.Context, tenant model.TenantID, agentRef, sessionRef string) string {
+		_, reason := pepkit.CircuitBreakerGateCheck(ctx, breaker, tenant, auth.SuspensionSubject(agentRef, sessionRef))
+		return reason
+	}
+}
+
 func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent) (sessions.LaunchDecision, error) {
 	// 0. A scheduled run has no launcher: only the approval a second administrator
 	//    granted for its period lets it start, so that approval is verified first.
 	if intent.Schedule != nil && !g.scheduledLaunchApproved(ctx, tenant, intent) {
 		return denyLaunch("a scheduled launch needs its approved period (deny-closed)"), nil
+	}
+
+	// 0b. The circuit breaker: an agent it suspended starts no session, and a session it
+	//     suspended does not resume. It is asked before any money is held.
+	if g.suspended != nil {
+		if reason := g.suspended(ctx, tenant, intent.AgentRef, intent.ClaimSID); reason != "" {
+			return denyLaunch(reason), nil
+		}
 	}
 
 	// 1. Budget admission. A definitive cap always denies with 402 (block) / 429
@@ -436,51 +566,27 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	//    budgets) and wherever the edition holds the limits per person, whether FinOps
 	//    runs or not (admissionInForce).
 	if g.fin != nil && admissionInForce(g.runs) && g.budgetAdmissionEngaged(ctx, tenant) {
-		chk, err := g.fin.Reserve(ctx, tenant, launchAdmission(intent))
-		switch {
-		case admissionUnreachable(chk, err):
-			// Admission could not reach the ledger. It answers that with a refusal and a
-			// nil error, so the record is written here; the outcome field tells the two
-			// postures apart.
-			if dec, ok := g.budgetUnavailable(err); !ok {
-				return dec, nil
-			}
-		case err != nil:
-			// Admission could not answer the request at all. That is not a ledger it
-			// could not reach, so the posture does not apply: the launch is refused.
-			g.recordBudgetFailure("refused", launchAdmissionFailed, err)
-			return sessions.LaunchDecision{
-				Allowed:      false,
-				Reason:       "session budget admission failed (deny-closed)",
-				DeniedStatus: http.StatusServiceUnavailable,
-			}, nil
-		case !chk.Allowed && chk.Reason == coreadmission.ReasonAdmissionIntegrity:
-			// Admission refuses a key whose row failed its integrity check in every
-			// posture: the ledger answered, so the posture has nothing to decide, and the
-			// refusal is not a budget cap.
-			return sessions.LaunchDecision{
-				Allowed:      false,
-				Reason:       coreadmission.ReasonAdmissionIntegrity,
-				DeniedStatus: http.StatusServiceUnavailable,
-			}, nil
-		case !chk.Allowed:
-			return sessions.LaunchDecision{
-				Allowed:      false,
-				Reason:       launchBudgetRefusal(chk), // money-free (docs/SECURITY-HARDENING.md)
-				DeniedStatus: budgetStatus(chk.Action),
-			}, nil
+		if dec, ok := g.admitBudget(ctx, tenant, intent, "launched"); !ok {
+			return dec, nil
 		}
 	}
 
 	// 2. CRITICAL determination: dontAsk without a built-in allowlist, or
-	//    a read-write mount of a classified workspace (see isCriticalLaunch).
+	//    a read-write mount of a classified workspace (see isCriticalLaunch). A session
+	//    another session starts outside its own folder waits for a person too.
 	critical, why := isCriticalLaunch(intent)
+	if intent.StartedOutside != "" {
+		if critical {
+			why += ", and "
+		}
+		why += "that another session starts in " + intent.StartedOutside + ", outside its own folder"
+	}
 
-	// 3. A classified/privileged launch requires a time-boxed human approval.
+	// 3. Such a launch requires a time-boxed human approval.
 	// The run waits durably while pending. Governance applies the configured quorum
-	// and the deployment's shared administrative step-up policy.
+	// and, for a privileged launch, the deployment's shared administrative step-up policy.
 	var approvalRef string
-	if critical {
+	if why != "" {
 		ref, dec, ok := g.gateCriticalLaunch(ctx, tenant, intent, why)
 		if !ok {
 			return dec, nil
@@ -551,25 +657,38 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	}, nil
 }
 
-// gateCriticalLaunch opens (or idempotently finds/reuses) the governed approval for a
-// privileged launch and maps its status. ok=true ⇒ approved/break-glass (proceed);
+// launchApproval is the approval a launch waits for: its governed action and subject kind,
+// how a refusal names the launch, and whether it is privileged (recorded, and signed off by
+// someone with approval rights). A start another session makes in a folder that is not its
+// own, and that nothing else makes privileged, is the launching person's to answer, as they
+// answer that session's tool calls.
+func launchApproval(intent sessions.LaunchIntent) (action, subjectKind, launch string, privileged bool) {
+	if critical, _ := isCriticalLaunch(intent); intent.StartedOutside != "" && !critical {
+		return governance.ActionSessionStartElsewhere, governance.SubjectKindSessionStart, "start in another folder", false
+	}
+	return sessionLaunchAction, sessionLaunchSubjectKind, "privileged launch", true
+}
+
+// gateCriticalLaunch opens (or idempotently finds/reuses) the governed approval of a launch
+// a person approves first and maps its status. ok=true ⇒ approved/break-glass (proceed);
 // ok=false ⇒ the returned decision is the denial/pending verdict. Deny-closed: no
 // bridge, an error, or any non-approved status denies.
 // It returns the approval ref alongside the verdict so the gate can surface it on the
 // LaunchDecision (the run persists it for the portal's HITL deep-link) — on approve,
 // pending and reject alike (the ref is a non-sensitive reference, useful in every case).
 func (g *sessionLaunchGate) gateCriticalLaunch(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent, why string) (string, sessions.LaunchDecision, bool) {
+	action, subjectKind, launch, privileged := launchApproval(intent)
 	if g.bridge == nil {
-		return "", denyLaunch("privileged session launch requires human approval but the HITL bridge is not wired (deny-closed)"), false
+		return "", denyLaunch(launch + " requires human approval but the HITL bridge is not wired (deny-closed)"), false
 	}
-	// A human approval of a CRITICAL launch authorizes ONE launch. A launch has no
+	// A human approval of a launch authorizes ONE launch. A launch has no
 	// non-forgeable correlation id (unlike a tool_use_id), so it is strictly single
 	// use: a re-launch within the window, a genuine retry included, needs a fresh
 	// approval. A launch that names its approval reads that one, scope-checked.
 	a, err := gateEffect(ctx, g.bridge, gatedEffect{
-		Tenant: tenant, Action: sessionLaunchAction, SubjectKind: sessionLaunchSubjectKind, SubjectRef: launchSubjectRef(intent),
+		Tenant: tenant, Action: action, SubjectKind: subjectKind, SubjectRef: launchSubjectRef(intent),
 		PlanHash: sessionLaunchPlanHash(intent), Reason: "A new session " + why + ": " + describeLaunch(intent),
-		RequestedBy: intent.Actor, SessionRef: intent.ClaimSID, Ref: intent.ApprovalRef,
+		Review: startReview(ctx, intent), RequestedBy: launchRequester(intent), SessionRef: intent.ClaimSID, Ref: intent.ApprovalRef,
 	})
 	switch {
 	case a.Failed == stepSpend:
@@ -577,20 +696,53 @@ func (g *sessionLaunchGate) gateCriticalLaunch(ctx context.Context, tenant model
 	case err != nil:
 		// The bridge broke; it did not decide. Still denied — but as an outage the
 		// caller may retry, not as a verdict about this launch.
-		return "", denyUnavailable("could not open a governed approval for the privileged launch (deny-closed)"), false
+		return "", denyUnavailable("could not open a governed approval for the " + launch + " (deny-closed)"), false
 	}
 	switch a.Outcome {
 	case effectAllowed:
 		return a.Ref, sessions.LaunchDecision{}, true
 	case effectPending:
-		return a.Ref, sessions.LaunchDecision{DeniedStatus: http.StatusAccepted, Reason: "waiting for human approval", ApprovalRef: a.Ref, Critical: true, RecordIO: true}, false
+		return a.Ref, sessions.LaunchDecision{DeniedStatus: http.StatusAccepted, Reason: "waiting for human approval", ApprovalRef: a.Ref, Critical: privileged, RecordIO: privileged}, false
 	case effectReplay:
-		return a.Ref, denyLaunch("privileged launch approval already consumed; a fresh human approval is required (" + a.Ref + ")"), false
+		return a.Ref, denyLaunch(launch + " approval already consumed; a fresh human approval is required (" + a.Ref + ")"), false
 	case effectUnspendable:
 		return a.Ref, denyLaunch("governed launch approval is no longer valid to spend (deny-closed)"), false
 	default:
-		return a.Ref, denyLaunch("human review did not approve the privileged launch (status=" + a.Status + ")"), false
+		return a.Ref, denyLaunch("human review did not approve the " + launch + " (status=" + a.Status + ")"), false
 	}
+}
+
+// startPromptShown is how much of a prompt the approval of a start shows, in bytes: all of a
+// usual one, within what an approval keeps.
+const startPromptShown = 48 << 10
+
+// startReview is what the person reads of a session another session starts in a folder that is
+// not its own: which session asks, where the new one works and the prompt it gets. Nil for any
+// other launch.
+func startReview(ctx context.Context, intent sessions.LaunchIntent) *governance.ApprovalReview {
+	ask, ok := sessions.AgentStartAsked(ctx)
+	if !ok || intent.StartedOutside == "" {
+		return nil
+	}
+	// The prompt comes last, so none of its lines passes for one of these, and masked before it
+	// is cut, so no part of a secret is left at the end.
+	says, prompt := "prompt: ", redact.Clean(ask.Prompt)
+	if cut := approvalcore.ClampStr(prompt, startPromptShown); cut != prompt {
+		says, prompt = "prompt (its first part; all of it is in the new session's queue): ", cut
+	}
+	return &governance.ApprovalReview{Tool: ask.Tool, Text: strings.ToValidUTF8(
+		"requested by session: "+firstNonEmptyStr(oneLineCut(ask.Title, 80), "untitled")+" ("+ask.RunRef+")\nfolder: "+oneLine(intent.StartedOutside)+"\n"+says+prompt, "\uFFFD")}
+}
+
+// launchRequester is who a launch's approval names. Governance selects the approval policy
+// of that person and tells them from an approver by «user:<id>» alone, so a launch made with
+// a person's API token, or by a session of theirs, names the person, not the credential
+// (managedMCPLauncher does the same for a tool call). A launch no person is behind keeps its actor.
+func launchRequester(intent sessions.LaunchIntent) string {
+	if person := intent.LauncherPrincipal.UserID; !person.IsZero() {
+		return "user:" + person.String()
+	}
+	return intent.Actor
 }
 
 // denyLaunch is a 403 launch denial (DeniedStatus 0 ⇒ the module maps it to Forbidden).
@@ -707,6 +859,9 @@ func sessionLaunchPlanHash(intent sessions.LaunchIntent) string {
 	if intent.RunDeadlineAt != "" {
 		fields = append(fields, "run-deadline", intent.RunDeadlineAt)
 	}
+	if intent.StartedOutside != "" {
+		fields = append(fields, "started-outside", intent.StartedOutside)
+	}
 	for _, s := range fields {
 		_, _ = h.Write([]byte(s))
 		_, _ = h.Write([]byte{0})
@@ -777,14 +932,14 @@ func secretEnvNames(refs []sessions.SecretEnvRef) []string {
 	return out
 }
 
-// launchBudgetRefusal is what the person launching reads when a budget stops them:
+// launchBudgetRefusal is what a person reads when a budget stops their session or its next turn:
 // what stopped it and what to do next, without amounts. A throttle keeps its label.
 func launchBudgetRefusal(chk coreadmission.Reservation) string {
 	if chk.Action != "block" {
 		return "session budget " + budgetActionLabel(chk.Action)
 	}
 	if chk.SpendLimit {
-		return "your spend limit for this period is used up: ask an admin to raise it"
+		return "the spend limit for this period is used up: raise it in Usage if you set it yourself, or ask an admin to raise it"
 	}
 	subject := "the budget"
 	if name := strings.TrimSpace(chk.BudgetName); name != "" {
@@ -1066,6 +1221,7 @@ func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyReco
 	if set.gov != nil {
 		set.sessionDependencies.CancelSessionApprovals = set.gov.CancelSessionApprovals
 		set.sessionDependencies.CutSessionApprovals = set.gov.CutSessionApprovals
+		set.sessionDependencies.CutApproval = set.gov.CutApproval
 	}
 	// Kill-switch pre-flight (fail-closed) + the active-termination sweep.
 	set.sessionDependencies.StopGate = sessionStopGate{guard: set.gov, rec: stopDeny}
@@ -1104,13 +1260,18 @@ func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyReco
 		pep:            pep,
 		contextPolicy:  contextPolicy,
 		stopDeny:       stopDeny,
+		suspended:      suspendedBy(set.circuitBreaker),
 		budgetPosture:  resolveAvailabilityPosture(getenv(envSessionBudgetAvailability), log),
 		contextPosture: resolveAvailabilityPosture(getenv(envSessionContextAvailability), log),
 		active:         set.active,
+		groupsOf:       set.groupsOf,
+		personOf:       set.personOf,
 		clock:          time.Now,
 		log:            log,
 	}
 	set.sessionDependencies.LaunchGate = buildSessionLaunchGate(set, gate)
+	set.sessionDependencies.Suspended = gate.suspended
+	set.sessionDependencies.TurnBudget = gate.authorizeTurn
 	budgetOn, contextOn := fin != nil && admissionInForce(gate.runs), contextPolicy != nil && gate.runs("knowledge")
 	if log != nil {
 		log.Info("session governance wired",
@@ -1251,7 +1412,8 @@ func (g *sessionLaunchGate) ApprovalStatus(ctx context.Context, tenant model.Ten
 	if !ok {
 		return "", errors.New("approval observer unavailable")
 	}
-	status, _, err := reader.ObserveScoped(ctx, tenant, ref, sessionLaunchPlanHash(intent), sessionLaunchAction, sessionLaunchSubjectKind, launchSubjectRef(intent))
+	action, subjectKind, _, _ := launchApproval(intent)
+	status, _, err := reader.ObserveScoped(ctx, tenant, ref, sessionLaunchPlanHash(intent), action, subjectKind, launchSubjectRef(intent))
 	return status, err
 }
 
@@ -1350,12 +1512,12 @@ func providerInferenceEdition() error {
 func preparedAccountsEdition() error {
 	if grant := thisEdition.grantEdition; grant != nil {
 		if !license.EditionCovers(grant(), license.EditionBusiness) {
-			return api.NewEditionRequired(license.EditionBusiness, "prepared-providers", "Preparing a provider account for another person is part of Olivares AI Business.")
+			return api.NewEditionRequired(license.EditionBusiness, "prepared-providers", "Preparing a provider account for another person")
 		}
 		return nil
 	}
 	if thisEdition.routeGate != nil {
-		return api.NewEditionRequired(license.EditionBusiness, "prepared-providers", "Preparing a provider account for another person is part of Olivares AI Business.")
+		return api.NewEditionRequired(license.EditionBusiness, "prepared-providers", "Preparing a provider account for another person")
 	}
 	return nil
 }

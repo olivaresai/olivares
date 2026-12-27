@@ -152,12 +152,15 @@ else:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(built and signed)
         self.assertEqual(upload[:6], ['release', 'upload', '1.11.0', '--repo', 'example/fixture', '--clobber'])
-        self.assertEqual(len(upload[6:]), 12)
+        self.assertEqual(len(upload[6:]), 16)
         self.assertIn('dist/checksums.txt.pem', upload)
         self.assertIn('dist/OlivaresAI-Setup-1.11.0-x64.exe', upload)
         self.assertIn('dist/olivares_1.11.0_linux_amd64.pkg.tar.zst', upload)
         # The policy package the rpm requires on a host with SELinux's targeted policy goes up with the release.
         self.assertIn('dist/olivares-selinux_1.11.0_linux_noarch.rpm', upload)
+        for arch in ('amd64', 'arm64'):
+            for fmt in ('deb', 'rpm'):
+                self.assertIn(f'dist/olivares-documents_1.11.0_linux_{arch}.{fmt}', upload)
 
     def test_published_release_refuses_before_build(self):
         result, built, signed, upload = self.run_publication('published')

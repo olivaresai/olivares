@@ -401,7 +401,7 @@ urllib.request.urlopen = urlopen
         count = 0
         for path in paths:
             source = path.read_text()
-            guards = re.findall(r'\[\[\s*"\$(?:\{)?(?:version|VERSION|pkgver|RELEASE_TAG|RELEASE_VERSION)(?:\})?"\s*=~\s*(\^\S+\$)\s*\]\]', source)
+            guards = re.findall(r'\[\[\s*"\$(?:\{)?(?:version|previous|VERSION|pkgver|RELEASE_TAG|RELEASE_VERSION)(?:\})?"\s*=~\s*(\^\S+\$)\s*\]\]', source)
             if path.name == 'release-preflight.sh':
                 guards += [re.search(r"PROD_TAG_RE='([^']+)'", source)[1]]
             self.assertTrue(guards, 'no version guard found in ' + str(path))

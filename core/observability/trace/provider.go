@@ -16,6 +16,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // instrumentationName is the OTel instrumentation scope for this package's spans
@@ -36,10 +37,14 @@ type Provider struct {
 	propagator    propagation.TextMapPropagator
 	tracer        oteltrace.Tracer
 	enabled       bool
+	allowed       func() bool // whether an enabled exporter may deliver now; nil delivers
 	genAICompat   bool
 	genAILatest   bool
 	genai         *genAIInstruments // nil when disabled
 	baggagePolicy providerBaggagePolicy
+	// ownContext gives the work of a request that came without a trace a span context of its
+	// own while nothing is exported; nil leaves the request without one.
+	ownContext func(context.Context) context.Context
 
 	tp          *sdktrace.TracerProvider // nil when disabled
 	mp          *sdkmetric.MeterProvider // nil when disabled
@@ -75,14 +80,32 @@ func New(ctx context.Context, cfg Config) (*Provider, error) {
 // ingress/internal use. Provider egress uses AnthropicHTTPClient's baggage policy.
 func (p *Provider) Propagator() propagation.TextMapPropagator { return p.propagator }
 
-// Enabled reports whether spans are recorded and exported (a collector is wired).
-func (p *Provider) Enabled() bool { return p.active().enabled }
+// Enabled reports whether spans are recorded and exported (a collector is wired, and the
+// edition delivers to it).
+func (p *Provider) Enabled() bool { return p.active().exporting() }
+
+// Withheld reports whether a configured exporter delivers nothing because the edition does not.
+func (p *Provider) Withheld() bool {
+	active := p.active()
+	return active.enabled && !active.exporting()
+}
+
+// exporting is asked of the active provider, for each span.
+func (p *Provider) exporting() bool { return p.enabled && (p.allowed == nil || p.allowed()) }
+
+// spans is the tracer to start a span with now: a no-op one while nothing is exported.
+func (p *Provider) spans() oteltrace.Tracer {
+	if p.enabled && !p.exporting() {
+		return noop.NewTracerProvider().Tracer(instrumentationName)
+	}
+	return p.tracer
+}
 
 // Settings reports this provider's applied configuration, with credentials redacted.
 func (p *Provider) Settings() Settings {
 	active := p.active()
 	settings := active.settings
-	settings.Enabled = active.enabled
+	settings.Enabled = active.exporting()
 	return settings
 }
 

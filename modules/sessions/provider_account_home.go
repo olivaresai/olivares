@@ -57,7 +57,8 @@ func (m *Module) UseAccountsRoot(root string) {
 func (m *Module) AccountsRoot() string { return m.accountsRoot }
 
 // accountCodeWriterConfined is the stable code of a create refused because the caller
-// is confined to one workspace: an account belongs to the tenant, not to a workspace.
+// is confined to one workspace: an account the organization keeps, or one for another
+// person, belongs to the tenant, not to a workspace. Their own account is not refused.
 const accountCodeWriterConfined = "workspace_confined_account_writer"
 
 // CreateProviderAccountInput names an intention. A retry key is not authority.
@@ -81,7 +82,14 @@ type CreateProviderAccountInput struct {
 // of rollback: neither this path nor a later retry deletes any home.
 func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal, tenant model.TenantID, in CreateProviderAccountInput) (ProviderAccount, error) {
 	if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
-		return ProviderAccount{}, &codedRunErr{forbiddenErr("workspace confined account writer"), accountCodeWriterConfined}
+		if !in.ownAccountInternal || in.Owner.IsZero() || in.Owner != actor.UserID {
+			return ProviderAccount{}, &codedRunErr{forbiddenErr("workspace confined account writer"), accountCodeWriterConfined}
+		}
+		// A person placed in a department makes their own account as anyone does. The
+		// reservation reads the journal and the names of the whole organization, which their
+		// Scope holds none of, so it runs with the engine's authority: everything it writes
+		// names this one person as the owner.
+		ctx = launchConfig(ctx)
 	}
 	if m.Data == nil {
 		return ProviderAccount{}, errNoData
@@ -135,8 +143,8 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 			}
 		}
 	}
-	// This transaction's scope refuses confined callers before root resolution,
-	// directory creation, mode changes, staging, or any other filesystem effect.
+	// This transaction precedes root resolution, directory creation, mode changes, staging
+	// and any other filesystem effect.
 	reserve := func(sc store.Scope) error {
 		profiles, ops, err := accountHomeAdmission(ctx, sc, tenant)
 		if err != nil {
@@ -335,13 +343,13 @@ func (m *Module) CreateOwnProviderAccount(ctx context.Context, actor auth.Princi
 		return ProviderAccount{}, false, err
 	}
 	for _, a := range accounts {
-		if a.State != ProfileRetired {
+		if liveOwnAccount(a.State, a.AuthSource) {
 			return a, false, nil
 		}
 	}
-	// Every own account of this tool is retired: the next one is a new account, with a new
-	// reference and home. Its retry key counts the retired ones, so a replay of the first
-	// creation never answers a retired account, and two asks at once still meet on one key.
+	// Every account listed is retired or runs on a key: the next one is a new account, with a
+	// new reference and home. Its retry key counts them, so a replay of the first creation
+	// never answers one of them, and two asks at once still meet on one key.
 	account, err := m.CreateProviderAccount(ctx, actor, tenant, CreateProviderAccountInput{
 		Driver: driver, EnvironmentRef: env, IdempotencyKey: ownAccountKey(tenant, env, driver, owner, len(accounts)), Owner: owner, ownAccountInternal: true,
 	})
@@ -436,12 +444,13 @@ func accountHomeRelative(a ProviderAccount) string {
 	return rel
 }
 
-// ownAccountKey is the retry key of a person's own account of a tool after retired earlier
-// ones were retired; the first account's key (retired 0) is the one it always was.
-func ownAccountKey(tenant model.TenantID, env, driver string, owner model.ID, retired int) string {
+// ownAccountKey is the retry key of a person's own account of a tool beside others: how many
+// accounts of it they have that are retired or run on a key. The first key (others 0) is the
+// one it always was.
+func ownAccountKey(tenant model.TenantID, env, driver string, owner model.ID, others int) string {
 	seed := tenant.String() + "\x00" + env + "\x00" + driver + "\x00" + owner.String()
-	if retired > 0 {
-		seed += "\x00" + strconv.Itoa(retired)
+	if others > 0 {
+		seed += "\x00" + strconv.Itoa(others)
 	}
 	sum := sha256.Sum256([]byte(seed))
 	return ownAccountKeyPrefix + hex.EncodeToString(sum[:20])

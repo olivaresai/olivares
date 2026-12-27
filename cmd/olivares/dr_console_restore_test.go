@@ -22,6 +22,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/dr/opgate"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -220,6 +221,54 @@ func consoleLogin(t *testing.T, handler http.Handler) string {
 // snapshot records and the restore is refused for every real install.
 func TestConsoleRestoreOfOwnBackupPassesScratchVerification(t *testing.T) {
 	restoreOwnBackup(t)
+}
+
+// A bundle that carries its audit key is not restored where a variable gives the server
+// another one: after the restart that key would take the place of the restored one, and the
+// restored ledger would not verify. `olivares dr restore` refuses it in the same words.
+func TestConsoleRestoreRefusesAnAuditKeyThatAVariableReplaces(t *testing.T) {
+	ctx := context.Background()
+	const passphrase = "console restore passphrase"
+	cfg := bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Logger: quietLog(), Version: "1.10.1"}
+	prepareCompositionTestBoot(t)
+	eng, err := boot(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+	if _, err := eng.authr.BootstrapSuperadmin(ctx, demoEmail, demoPassword); err != nil {
+		t.Fatal(err)
+	}
+	handler := eng.api.Handler()
+	token := consoleLogin(t, handler)
+	bundle := consoleBackupBundle(t, handler, token, passphrase)
+
+	other := filepath.Join(t.TempDir(), "operator.key")
+	if _, _, err := secure.LoadOrCreateSigningKey(other); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAuditKeyFile, other)
+	upload := httptest.NewRequest(http.MethodPost, "/v1/console/dr/restore/upload", bytes.NewReader(bundle))
+	upload.RemoteAddr = "10.0.0.1:1234"
+	upload.Header.Set("Authorization", "Bearer "+token)
+	upload.Header.Set("Content-Type", "application/octet-stream")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, upload)
+	var uploaded struct {
+		UploadID string `json:"upload_id"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &uploaded) != nil || uploaded.UploadID == "" {
+		t.Fatalf("restore upload = %d: %s", rec.Code, rec.Body.String())
+	}
+	code, apply, raw := doDemoViewJSON(t, handler, http.MethodPost, "/v1/console/dr/restore/"+uploaded.UploadID+"/apply", token, "", map[string]any{"passphrase": passphrase})
+	jobID, _ := apply["job_id"].(string)
+	if code != http.StatusAccepted || jobID == "" {
+		t.Fatalf("restore apply = %d: %s", code, raw)
+	}
+	job := waitConsoleDRJobResult(t, handler, token, jobID, "failed")
+	if msg, _ := job["error"].(string); !strings.Contains(msg, "run it without "+envAuditKeyFile) || !strings.Contains(msg, "nothing was restored") {
+		t.Fatalf("the refusal does not name the variable: %s", msg)
+	}
 }
 
 // The restore promotes the snapshot while the engine keeps running, and the operator

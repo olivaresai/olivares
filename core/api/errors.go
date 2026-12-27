@@ -69,6 +69,12 @@ type permissionDenied struct {
 	// refused them (another forbid, a confinement to one department, a policy): the
 	// sentence then names the role they hold instead of sending them to ask for it.
 	heldBy string
+	// placed marks a heldBy refusal that the caller's placement in a department made
+	// (auth.Authorizer.RefusedByConfinement): the sentence then names that rule.
+	placed bool
+	// rule is the name an administrator gave the authored rule that made a heldBy refusal
+	// (auth.Authorizer.RefusingRule), "" when no rule did or it has no name.
+	rule string
 }
 
 func (e permissionDenied) Unwrap() error { return errForbidden }
@@ -88,6 +94,15 @@ func (e permissionDenied) Error() string {
 		return fmt.Sprintf("This needs the %q permission, which a role you hold in this organization denies you; an administrator of this organization can remove the deny or the grant that carries it.", e.perm)
 	case e.scopedGrant:
 		return fmt.Sprintf("This needs the %q permission granted on this resource in this organization: no built-in role reaches it by itself.", e.perm)
+	case e.heldBy != "" && e.placed:
+		why := "a person placed in a department changes only what belongs to that department"
+		if e.perm.Verb() == auth.VerbRead {
+			// The only reads the placement refuses cover the whole organization.
+			why = "this reads the whole organization"
+		}
+		return fmt.Sprintf("This needs the %q permission in this organization. Your role (%s) includes it, but you are placed in a department, and %s. An administrator of this organization can do it for you or change your placement.", e.perm, e.heldBy, why)
+	case e.heldBy != "" && e.rule != "":
+		return fmt.Sprintf("This needs the %q permission in this organization. Your role (%s) includes it, but the rule %q of this organization refuses it to you here; an administrator of this organization can change that rule.", e.perm, e.heldBy, e.rule)
 	case e.heldBy != "":
 		return fmt.Sprintf("This needs the %q permission in this organization. Your role (%s) includes it, but a rule of this organization refuses it to you here; an administrator of this organization can say which rule and change it.", e.perm, e.heldBy)
 	}
@@ -112,8 +127,9 @@ func (e permissionDenied) Error() string {
 // the caller holds denies the permission, the sentence names the deny; when the caller's
 // own role already includes the permission and the route asks no more of it, the sentence
 // names that role, since telling its holder the permission comes with it is the wrong
-// remedy. Any other error, a concealing route's store.ErrNotFound included, is returned
-// exactly as it is.
+// remedy, and what refused them when that can be told: the caller's placement in a
+// department, or the rule an administrator wrote. Any other error, a concealing route's
+// store.ErrNotFound included, is returned exactly as it is.
 func (s *Server) namedRefusal(ctx context.Context, req auth.Request, err error) error {
 	pd, ok := err.(permissionDenied)
 	if !ok || pd.perm == "" || pd.serverWide {
@@ -126,6 +142,9 @@ func (s *Server) namedRefusal(ctx context.Context, req auth.Request, err error) 
 	if role, held := req.Principal.RoleIn(req.Tenant); held && !pd.scopedGrant && auth.RoleGrants(role, pd.perm) &&
 		(pd.floor == "" || auth.RoleRank(role) >= auth.RoleRank(pd.floor)) {
 		pd.heldBy = role
+		if pd.placed = s.authz.RefusedByConfinement(ctx, req); !pd.placed {
+			pd.rule = s.authz.RefusingRule(ctx, req)
+		}
 	}
 	return pd
 }
@@ -376,6 +395,10 @@ func statusForRequest(ctx context.Context, err error) (int, string) {
 		return http.StatusConflict, "domain_claimed"
 	case errors.Is(err, auth.ErrLockedOut):
 		return http.StatusTooManyRequests, "locked_out"
+	case errors.Is(err, auth.ErrAuthBusy):
+		// The server's own load and not the caller's doing: nothing was read about the
+		// account, so it is a 503 to retry, never a 401 or a 429.
+		return http.StatusServiceUnavailable, "auth_busy"
 	case errors.Is(err, errRateLimited):
 		return http.StatusTooManyRequests, "rate_limited"
 	case errors.Is(err, auth.ErrRoleCeiling):
@@ -546,6 +569,10 @@ func statusForRequest(ctx context.Context, err error) (int, string) {
 		return http.StatusConflict, "exposure_requires_step_up"
 	case errors.Is(err, auth.ErrAddressStrandsPasskeys):
 		return http.StatusConflict, "address_strands_passkeys"
+	case errors.Is(err, auth.ErrRightsDataUnavailable):
+		// The freshness port did not answer: nobody said the data is stale. Asked before the
+		// policy's own answer, which this one also matches.
+		return http.StatusServiceUnavailable, "rights_data_unavailable"
 	case errors.Is(err, auth.ErrStepUpPolicyUnavailable):
 		// The step-up gate could not read the deployment's policy: it failed closed, and it
 		// says why. Not step_up_required, whose remedy (a passkey or an authenticator code)
@@ -748,6 +775,11 @@ func statusForRequest(ctx context.Context, err error) (int, string) {
 		// that expired would silently leave the error budget. It keeps the 500 it has
 		// always had, through the default below.
 		return http.StatusRequestTimeout, "request_abandoned"
+	case errors.Is(err, audit.ErrCheckpointKeyUnavailable):
+		// The ledger was read and its checkpoints were not: the key service did not give the
+		// public half of the key that signs them. 503 and never a verdict: a healthy ledger
+		// must not read as a corrupt one for as long as that service is away.
+		return http.StatusServiceUnavailable, "checkpoint_key_unavailable"
 	case errors.Is(err, store.ErrNoTenant), errors.Is(err, store.ErrReadOnly),
 		errors.Is(err, store.ErrAppendOnly), errors.Is(err, store.ErrTenantViolation):
 		// These are internal invariant violations, never a client's fault.
@@ -793,8 +825,10 @@ func statusForRequest(ctx context.Context, err error) (int, string) {
 // tomorrow must not silently reintroduce it.
 var honestSeamMessage = map[string]string{
 	"policy_unavailable":               auth.StepUpPolicyUnavailableSentence,
+	"rights_data_unavailable":          auth.RightsDataUnavailableSentence,
 	"audit_export_unavailable":         "Audit export and external archive verification require Olivares AI Business. The signed ledger and dr backup remain available.",
 	"audit_filter_unavailable":         "The tool and folder filters cannot be answered on this deployment: they need the sessions module and a store that can read its sessions.",
+	"checkpoint_key_unavailable":       "The ledger's signed checkpoints could not be verified: the public half of the key that signs them (OLIVARES_LEDGER_SIGNER) could not be read from its key service. This is not a fault of the ledger. Check that the engine reaches the key service and is allowed to read the public key, then try again.",
 	"activation_not_recorded":          "The change reached this server but could not be saved for the deployment, so the engine did not restart. Apply it again; if it fails again, check the engine log.",
 	"activation_restart_unavailable":   "The change is saved, but this engine cannot restart itself. Restart the engine with its service manager to apply it.",
 	"updates_unavailable":              "Updates from the console are not available on this engine. Run `olivares upgrade` on the server.",
@@ -806,7 +840,7 @@ var honestSeamMessage = map[string]string{
 	"sso_unavailable":                  "SSO is unavailable: no secret sealer is wired, so an SSO secret cannot be sealed or opened.",
 	"login_enforcement_unavailable":    "Sign-in is open only to administrators: this server stores a login posture (single sign-on or a network allow-list) that this build cannot enforce. Install Olivares AI Business, or an administrator lifts the stored posture (olivares governance restrictions lift login-posture).",
 	"secret_store_key_mismatch":        "This server's secret store key does not match the key in effect for this store, so nothing was sealed. Restart it with the key the store's other servers use; `olivares doctor` says which key it reads.",
-	"secret_store_unavailable":         "The runtime secret store is not wired on this deployment.",
+	"secret_store_unavailable":         "The runtime secret store cannot seal or open secrets on this server.",
 	"source_roster_unavailable":        "The durable source roster is not wired on this deployment.",
 	"connector_onboarding_unavailable": "Connector onboarding is not wired on this deployment.",
 	"connector_unavailable":            "This connector is in the Olivares AI Business edition.",
@@ -836,6 +870,7 @@ var honestSeamMessage = map[string]string{
 	"webauthn_relying_party_unusable": "Passkeys cannot be used at the address this console was reached on. A passkey relying party has to be a domain name that the verifier this build ships accepts: an IP address is not one, and neither is a single-label name. Reach the console by a dotted host name, or by localhost, and start the engine with that address declared in --public-url (or OLIVARES_PUBLIC_URL).",
 	"not_leader":                      "This node is not the leader; retry against the leader.",
 	"store_unavailable":               "The database is unreachable right now; the request can be retried.",
+	"auth_busy":                       "This server is already checking as many passwords as it can at once. Try again in a moment.",
 	// No promise that a retry is safe — that is the whole difference from
 	// store_unavailable. The sentence says what is known (nothing was learned),
 	// what may be true (the change may be durable) and what not to do.
@@ -1059,10 +1094,13 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		// 503 entity_authorization_unavailable refusal before the 408 leaves the wire.
 		status, code = http.StatusRequestTimeout, "request_abandoned"
 	}
-	if code == "policy_unavailable" {
+	if code == "policy_unavailable" || code == "rights_data_unavailable" {
 		// The read is bounded at a few seconds and the policy is cached for five, so a retry
 		// after that much time reads it again.
 		w.Header().Set("Retry-After", "5")
+	}
+	if code == "auth_busy" {
+		w.Header().Set("Retry-After", "2")
 	}
 	if code == "license_not_activated" {
 		// The module mapper's body (StoreErrorBody): the sentence and the activation command,
@@ -1130,6 +1168,9 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 			// alert on Error (where an outage logged "api: request failed" before
 			// it had its own code) would go quiet during one.
 			level, message = slog.LevelError, "api: store unavailable"
+		}
+		if code == "checkpoint_key_unavailable" {
+			level, message = slog.LevelWarn, "api: checkpoint key unavailable"
 		}
 		s.log.Log(r.Context(), level, message, "code", code, "status", status,
 			"path", logPath(r.URL.Path), "request_id", requestID(r.Context()), "err", err)

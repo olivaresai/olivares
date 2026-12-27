@@ -30,6 +30,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/gitpublish"
 	"github.com/olivaresai/olivares/modules/sessions"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // J10-S3 custody: the approved host credentials and server repositories the
@@ -561,16 +562,47 @@ func gitpublishContainsFold(list []string, v string) bool {
 	return false
 }
 
-// startGitPublish starts gitpublish's git in its own SELinux domain on the Olivares Server: its repositories, a
-// session repository read only, https and ssh. Elsewhere it is exec.Cmd.Start.
-func startGitPublish(cmd *exec.Cmd) error {
-	return coreconfine.StartInDomain(cmd, coreconfine.GitPublishDomain)
+// startGitPublish starts gitpublish's git confined to dir, its home and repositories, which it writes, and the
+// session's object directory it was handed (gp.Executor.FetchHeld), read only, with https and ssh.
+func startGitPublish(dir string) func(*exec.Cmd) error {
+	return func(cmd *exec.Cmd) error {
+		policy := confine.Policy{ReadWrite: []string{dir}}
+		for _, held := range cmd.ExtraFiles {
+			// Where the held directory is now. A name that leads elsewhere by the time git starts grants
+			// that place and not the directory held, and git then reads nothing of either.
+			path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", held.Fd()))
+			if err != nil {
+				path = held.Name()
+			}
+			policy.ReadOnly = append(policy.ReadOnly, path)
+		}
+		var programs []string
+		if ssh, err := exec.LookPath("ssh"); err == nil {
+			programs = append(programs, ssh)
+		}
+		return startNetworkGit(cmd, coreconfine.GitPublishDomain, policy, programs...)
+	}
 }
 
-// startGitImport starts the skills Git import's git in its own SELinux domain on the Olivares Server: its staging and
-// the engine's loopback relay only. Elsewhere it is exec.Cmd.Start.
+// startGitImport starts the skills Git import's git confined to its staging, the directory it runs in, with the
+// engine's loopback relay as its remote. Its program is prlimit, which starts the git named after "--".
 func startGitImport(cmd *exec.Cmd) error { //nolint:unused // used by cmd/olivares/skills_wire_enterprise.go (//go:build enterprise)
-	return coreconfine.StartInDomain(cmd, coreconfine.GitImportDomain)
+	var programs []string
+	if at := slices.Index(cmd.Args, "--"); at >= 0 && at+1 < len(cmd.Args) {
+		programs = cmd.Args[at+1 : at+2]
+	}
+	return startNetworkGit(cmd, coreconfine.GitImportDomain, confine.Policy{ReadWrite: []string{cmd.Dir}}, programs...)
+}
+
+// startNetworkGit starts a git of the engine's own that goes to a remote. On the Olivares Server the SELinux domain
+// confines it, which it enters by git's own program and not by the engine's; everywhere else policy does.
+func startNetworkGit(cmd *exec.Cmd, domain string, policy confine.Policy, programs ...string) error {
+	if !coreconfine.SELinuxEnforcingConfined() {
+		if err := confine.EngineCommand(cmd, policy, true, programs...); err != nil {
+			return err
+		}
+	}
+	return coreconfine.StartInDomain(cmd, domain)
 }
 
 // gitpublishLookPath finds the git executable to pin; tests replace it.
@@ -603,7 +635,7 @@ func newGitPublication(dataDir string, sources gitpublishSourceReader, secrets g
 	if err != nil {
 		return nil, nil, err
 	}
-	x.StartWith(startGitPublish)
+	x.StartWith(startGitPublish(dir))
 	return &gitpublishCustody{sources: sources, secrets: secrets, repos: x, exec: x, root: root, doer: gp.NewHTTPClient(gitpublishHTTPTimeout)}, x, nil
 }
 
@@ -647,20 +679,21 @@ func gitpublishSweepTenants(st store.Store, log *slog.Logger) func(context.Conte
 	}
 }
 
-// publicationSecretScanner keeps the detection catalog in its owning module.
-func publicationSecretScanner(x *gp.Executor) func(context.Context, string, string) ([]string, error) {
-	return func(ctx context.Context, repo, commit string) ([]string, error) {
-		var paths []string
-		err := x.AddedLines(ctx, repo, commit, func(path, text string) {
-			for _, hit := range sensitivity.Classify(text) {
+// publicationSecretScanner keeps the detection catalog in its owning module. A commit is held
+// for a credential it gives, not for code that names one; the path tells a configuration file, which
+// holds no code.
+func publicationSecretScanner(x *gp.Executor) gitpublish.SecretScanner {
+	return func(ctx context.Context, repo, commit string, published []string) ([]gitpublish.FoundSecret, error) {
+		var found []gitpublish.FoundSecret
+		err := x.AddedLines(ctx, repo, commit, published, func(commit, path, text string) {
+			for _, hit := range sensitivity.ClassifyWrittenFile(path, text) {
 				if hit.Class == sensitivity.SecretCredential {
 					safe, _ := sensitivity.Redact(path)
-					paths = append(paths, safe)
+					found = append(found, gitpublish.FoundSecret{Path: safe, Commit: commit})
 					break
 				}
 			}
 		})
-		sort.Strings(paths)
-		return paths, err
+		return found, err
 	}
 }

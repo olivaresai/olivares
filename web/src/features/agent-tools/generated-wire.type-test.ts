@@ -75,7 +75,7 @@ export type PullFields = Assert<Equal<keyof OllamaPull, PullKeys>>
 export type PinFields = Assert<
   Equal<
     keyof ToolVersionPin,
-    'driver' | 'version' | 'workspace_ref' | 'agent_ref'
+    'driver' | 'version' | 'workspace_ref' | 'agent_ref' | 'organization'
   >
 >
 type SnapshotKeys =

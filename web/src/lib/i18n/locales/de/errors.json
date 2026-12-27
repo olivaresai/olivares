@@ -31,6 +31,7 @@
     "title": "SELinux blockiert den Zugriff auf diesen Ordner",
     "descriptionAdd": "SELinux auf diesem Server verhindert den Zugriff von Olivares auf {{folder}}, da die aktuelle Kennzeichnung {{selinuxType}} statt {{requiredType}} lautet. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
     "descriptionOpen": "SELinux auf diesem Server verhindert das Öffnen von {{folder}} durch Olivares, da die aktuelle Kennzeichnung {{selinuxType}} statt {{requiredType}} lautet. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "descriptionTaken": "SELinux auf diesem Server verhindert, dass Olivares {{folder}} verwendet. Die Kennzeichnung {{selinuxType}} gehört zu einem anderen Dienst oder zum System; eine Änderung würde diesem Dienst den Ordner entziehen. Verwenden Sie einen anderen Ordner.",
     "descriptionGeneric": "SELinux auf diesem Server verhindert den Zugriff von Olivares auf diesen Ordner. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
     "commandLabel": "Auf dem Server ausführen"
   },
@@ -147,12 +148,17 @@
     "password_change_required": "Wählen Sie Ihr eigenes Passwort und versuchen Sie es dann erneut.",
     "password_confirmation_required": "Bestätigen Sie Ihr Passwort, wo Sie dazu aufgefordert werden, und versuchen Sie es dann erneut: Ein nach dieser Anmeldung eingerichteter Faktor zählt nur zusammen mit ihm.",
     "port_set_by_deployment": "Ändern Sie --listen dort, wo dieser Server gestartet wird, oder entfernen Sie es, um den Port unter Einstellungen › Serveradresse zu wählen.",
+    "proxy_address_missing": "Lassen Sie den Reverse-Proxy die Adresse senden, die der Browser geöffnet hat: https in X-Forwarded-Proto und den Host, mit seinem Port, sofern es nicht 443 ist, in Host oder X-Forwarded-Host.",
+    "proxy_not_trusted": "Tragen Sie das Netz des Reverse-Proxys in OLIVARES_LOGIN_TRUSTED_PROXIES (oder --login-trusted-proxies) dort ein, wo dieser Server gestartet wird, und starten Sie ihn neu. Das Protokoll des Servers nennt die Adresse des Proxys.",
     "rate_limited": "Warten Sie einen Moment und versuchen Sie es dann erneut.",
     "recording_consent_required": "Bestätigen Sie den Hinweis zur Aufzeichnung und versuchen Sie es dann erneut.",
     "request_body_too_large": "Senden Sie einen kleineren Anfragetext.",
     "role_ceiling": "Bitten Sie jemanden, dessen Rolle mindestens der vergebenen entspricht, diese Änderung vorzunehmen.",
+    "role_ceiling_group_above": "Bitten Sie jemanden, dessen Rolle mindestens der von dieser Gruppe vergebenen entspricht, diese Änderung vorzunehmen.",
     "role_ceiling_person_above": "Bitten Sie jemanden, dessen Rolle mindestens der dieser Person entspricht, diese Änderung vorzunehmen.",
+    "role_ceiling_directory": "Bitten Sie einen Eigentümer der Organisation, diese Änderung vorzunehmen.",
     "scope_active_idp_exists": "Deaktivieren Sie zuerst den aktuellen Identitätsanbieter.",
+    "secret_store_key_lost": "Der Schlüssel, unter dem die gespeicherten Geheimnisse versiegelt sind, ist auf dem Server verloren: Seine Datei ist leer oder fehlt, wie es ein Stromausfall hinterlässt. Gespeicherte Geheimnisse lassen sich nicht öffnen und keines kann gespeichert werden. Eine Administratorin oder ein Administrator führt auf dem Server olivares doctor aus: Es nennt die Datei, was verloren ist, und den einen Befehl, der neu beginnt.",
     "secret_store_key_mismatch": "Starten Sie diesen Server mit dem Speicherschlüssel, den die anderen Server des Speichers verwenden (OLIVARES_SECRET_STORE_KEY oder secret-store.key im Datenverzeichnis); `olivares doctor` zeigt, welchen Schlüssel dieser Server liest.",
     "setup_complete": "Diese Engine ist bereits eingerichtet: Melden Sie sich mit einem ihrer Konten an.",
     "setup_required": "Schließen Sie zuerst die Einrichtung ab: Öffnen Sie die Konsole und geben Sie das einmalige Einrichtungstoken ein, das die Engine beim ersten Start ausgegeben hat.",
@@ -174,8 +180,11 @@
   "tenantMovedNone": "keine Organisation",
   "roleCeiling": {
     "grant": "Sie können keine Rolle über Ihrer eigenen vergeben.",
-    "personAbove": "Die Rolle dieser Person liegt über Ihrer, daher kann Ihre Rolle diese Änderung nicht vornehmen."
+    "personAbove": "Die Rolle dieser Person liegt über Ihrer, daher kann Ihre Rolle diese Änderung nicht vornehmen.",
+    "groupAbove": "Diese Gruppe vergibt eine Rolle über Ihrer, daher kann Ihre Rolle diese Änderung nicht vornehmen.",
+    "directory": "Das Verzeichnis der Organisation gibt dieser Person ihre Rolle, daher kann nur ein Eigentümer diese Änderung vornehmen."
   },
+  "proxyRefused": "Der Server hat dies wegen des Reverse-Proxys vor ihm abgelehnt.",
   "sourceBindingRefused": {
     "model": "Ihre Organisation erlaubt Ihnen hier nicht, das Modell {{ref}} zu verwenden. Wählen Sie ein anderes Modell, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",
     "provider": "Ihre Organisation erlaubt Ihnen hier nicht, den Anbieter {{ref}} zu verwenden. Wählen Sie einen anderen Anbieter, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",

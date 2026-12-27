@@ -7,9 +7,11 @@ package sessions
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // RuntimeCompanion is the launch authority of an authenticated session child.
@@ -26,7 +28,7 @@ type RuntimeCompanion struct {
 func companionSpec(spec LaunchSpec) LaunchSpec {
 	out := spec // preserve runner extensions such as confinement policy
 	out.Program, out.Args, out.Env, out.EnvAllow = "", nil, nil, nil
-	out.OnStart = nil     // a companion is not the run's first process: it must not become what a broker's helpers serve
+	out.OnStart = nil     // a companion is not the run's first process: it must not become the run's origin (run_origin.go)
 	out.OnContainer = nil // nor is its container the run's own (run_origin.go)
 	// and it writes no id in the run's container id file: the run's container has written it,
 	// a runtime refuses a --cidfile that exists, and the companion's cleanup would remove it.
@@ -35,8 +37,9 @@ func companionSpec(spec LaunchSpec) LaunchSpec {
 	// closed when that launch returns (createRunInternal). A companion starts later and holds
 	// its own (companionRunner).
 	out.ConfinementFolder, out.ConfinementFiles = nil, nil
-	// A companion is not the session's tool and holds no session token: its proxy reaches
-	// the same destinations and holds no provider key (provider_key_held.go).
+	// A companion is not the session's tool and holds no session token: its proxy reaches the
+	// same destinations, and holds no provider key and none of the session's managed credentials
+	// (provider_key_held.go).
 	out.NetworkPolicy = withoutHeldKey(spec.NetworkPolicy)
 	for _, entry := range spec.Env {
 		switch entry.Name {
@@ -80,7 +83,7 @@ func (m *Module) RuntimeCompanion(ctx context.Context, tenant model.TenantID, p 
 	if err := m.assertRunAuthority(ctx, live); err != nil {
 		return deny()
 	}
-	runner := companionRunner{m: m, tenant: tenant, folder: live.workspaceRef, runner: m.rt.Runner}
+	runner := companionRunner{m: m, tenant: tenant, runRef: p.SessionRunRef, folder: live.workspaceRef, runner: m.rt.Runner, readOnly: live.readOnly}
 	return RuntimeCompanion{LaunchSpec: companionSpec(live.companion), Runner: runner, Context: live.context, LaunchID: live.launchID}, nil
 }
 
@@ -91,11 +94,18 @@ func (m *Module) RuntimeCompanion(ctx context.Context, tenant model.TenantID, p 
 // held by handle from the judgement until the process exists. A folder that is refused starts
 // nothing and no name in it is looked up: the answer is the folder's own refusal. A session
 // with no registered folder has none to judge, and its launch is completed as it is.
+// The folder rule includes the legal hold, on a registered folder (resolveLaunchWorkspace) or on
+// the session's own (runFolderHeld): in a held folder only a companion of a read-only session
+// starts, and the folder stays read-only to it whatever its launch grants (LaunchSpec.HeldFolders,
+// applied by the runner: holdConfinement); a companion of a session that can change the folder
+// is refused (423 legal_hold), since that session is being stopped (EnforceLegalHolds).
 type companionRunner struct {
-	m      *Module
-	tenant model.TenantID
-	folder string // the session's workspace_ref; empty for a session with no registered folder
-	runner Runner
+	m        *Module
+	tenant   model.TenantID
+	runRef   string // the session the companion belongs to
+	folder   string // the session's workspace_ref; empty for a session with no registered folder
+	runner   Runner
+	readOnly bool // the session was launched read-only (liveRun.readOnly)
 }
 
 func (c companionRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, error) {
@@ -105,6 +115,43 @@ func (c companionRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, 
 	}
 	// The started process holds the folder itself: the handles are released when the start returns.
 	defer ws.close()
+	held := ws.heldFolders()
+	primaryHeld := ws != nil && ws.underHold
+	if ws == nil && spec.Dir != "" && c.m.holdGate != nil {
+		dirHeld, err := c.m.PathUnderLegalHold(ctx, c.tenant, spec.Dir)
+		if err == nil && !dirHeld && c.runRef != "" {
+			var rec model.Record
+			if rec, err = c.m.loadRun(ctx, c.tenant, c.runRef); err == nil {
+				dirHeld, err = c.m.runFolderHeld(ctx, c.tenant, rec, c.runRef)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if dirHeld {
+			primaryHeld = true
+			held = appendUniquePath(held, resolvedPath(spec.Dir))
+		}
+	}
+	// The Git directories outside the folder are those the session was launched with, whatever the
+	// folder's .git names now: its grants are the companion's.
+	heldGit, err := c.m.heldAmong(ctx, c.tenant, spec.gitDirs)
+	if err != nil {
+		return nil, err
+	}
+	for _, dir := range heldGit {
+		held = appendUniquePath(held, dir)
+	}
+	if len(held) > 0 {
+		if primaryHeld && !c.readOnly {
+			return nil, &codedRunErr{&runErr{http.StatusLocked, "this folder is under a legal hold; a companion of a session that can change it is not started, and the session is being stopped"}, "legal_hold"}
+		}
+		for _, folder := range held {
+			spec.HeldFolders = appendUniquePath(spec.HeldFolders, folder)
+		}
+		spec.ConfinementRequired = true
+		spec.ConfinementRequireTruncateProtection = true
+	}
 	if ws != nil && spec.Confinement != nil && spec.Isolation != IsolationContainer {
 		// The grants of the session's own launch (childSpec).
 		spec.ConfinementFiles = ws.readOnlyHandles
@@ -114,9 +161,19 @@ func (c companionRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, 
 	}
 	if resolve := spec.ResolveInFolder; resolve != nil {
 		spec.ResolveInFolder = nil
+		var prev *confine.Policy
+		if spec.Confinement != nil {
+			cp := *spec.Confinement
+			cp.ReadWrite = slices.Clone(cp.ReadWrite)
+			cp.ReadOnly = slices.Clone(cp.ReadOnly)
+			cp.Sealed = slices.Clone(cp.Sealed)
+			prev = &cp
+		}
 		if err := resolve(&spec); err != nil {
 			return nil, err
 		}
+		tightenChildPolicy(prev, spec.Confinement, spec.HeldFolders)
 	}
-	return c.m.launch(ctx, c.runner, spec)
+	proc, err := c.m.launch(ctx, c.runner, spec)
+	return proc, heldHostLimit(spec.HeldFolders, err)
 }

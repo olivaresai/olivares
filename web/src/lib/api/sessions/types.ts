@@ -145,6 +145,10 @@ export interface ProviderProfileDTO {
    * in at. Absent when the engine does not know it. */
   provider_kind?: string
   provider_name?: string
+  /** The state of the registered provider this profile is bound to. The profile's own state
+   * stays `active` when its provider is revoked or switched off, and a start on it is
+   * refused. Absent when none is bound, and on an engine that does not say it. */
+  provider_state?: 'active' | 'disabled' | 'revoked' | (string & {})
   /** The name of a profile that is an account (`claude`, `claude-b`). Absent on the default
    * login, which has no name, and on an engine that does not give names yet. */
   account_name?: string
@@ -259,15 +263,16 @@ export interface ProviderProfileConfigurationDTO {
   binary_path?: string
 }
 
-/** POST /provider-profiles body. The homes are EXISTING directories on THIS node's
- * execution environment: the server resolves and validates them (absolute, symlinks
- * resolved, existing, a directory) and never creates, installs or logs anything in.
+/** POST /provider-profiles body. Without homes the server makes the profile's own. Homes
+ * named here (by an administrator of the organization only) are EXISTING directories on
+ * THIS node's execution environment: the server resolves and validates them (absolute,
+ * symlinks resolved, existing, a directory). It installs and logs nothing in.
  * `environment_ref` may be omitted (this node) or must equal it; a profile for another
  * environment is created on that environment. No credential travels here. */
 export interface CreateProfileRequest {
   driver: string
-  config_home: string
-  user_home: string
+  config_home?: string
+  user_home?: string
   display_name?: string
   environment_ref?: string
   /** The authorized authentication source. Absent authorizes neither, which
@@ -428,14 +433,19 @@ export interface ProviderAccountDTO {
   release_ref?: string
   pending_release?: string
   auth_source: string
-  /** The provider this account runs on, as the engine says it.*/
+  /** The provider this account runs on, as the engine says it, and the state of a registered
+   * one, as in ProviderProfileDTO. */
   provider_kind?: string
   provider_name?: string
+  provider_state?: 'active' | 'disabled' | 'revoked' | (string & {})
   provider_record_ref?: string
   /** Who the provider says is signed in, and where that came from. Source `none`
    * means nothing asked the provider: the identity is empty, not guessed. */
   identity: string
   identity_source: 'none' | (string & {})
+  /** Whether the account's home holds its tool's own login (the file is looked for, never
+   * opened). Absent is not known, or an account that has no login of its own. */
+  login_present?: boolean
   last_login_at?: string
   /** The plan the account's tool last reported, raw (`max`, `promax`). Absent is unknown. */
   plan?: string

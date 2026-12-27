@@ -1,46 +1,30 @@
 ---
 title: Supporting the project
 description: >-
-  How Olivares AI is funded, and the ways to support it that exist today.
-  The community core is AGPL and stays that way; the commercial line pays for
-  the work on it. No donation tiers are open yet.
+  What pays for the work on Olivares AI Community, how to help without money,
+  and what a sponsorship does not buy.
 ---
 
-Olivares AI is **open core**, and the split is not a marketing device: Olivares AI
-Community is AGPL-3.0-only and the community core is the part meant to be
-used most. See [Open core & licensing](/explanation/open-core-and-licensing/) for what
-is in which build.
+Olivares AI Community is free software under the AGPL-3.0, with no limit on people. The paid editions,
+Olivares AI Engineer and Olivares AI Business, exist to pay for the work on all of them.
 
-That arrangement has to be paid for by something, so it is worth saying plainly what
-pays for it.
+## Help that costs nothing
 
-## What funds the work today
+- **Report what breaks.** [Open an issue](https://github.com/olivaresai/olivares/issues) with the version,
+  the command and the output. Report a security problem in private, as the
+  [security policy](https://github.com/olivaresai/olivares/security/policy) says.
+- **Correct the documentation.** A page that is wrong on your machine is a defect too.
+- **Contribute code.** The
+  [contribution guide](https://github.com/olivaresai/olivares/blob/main/.github/CONTRIBUTING.md) has
+  the steps.
 
-The **commercial subscription** (Olivares AI Engineer and Olivares AI Business) for the additive commercial line. If your
-organization needs those modules, buying them is what funds the AGPL core everyone
-else runs for free, including the people who never pay anything.
+## Help with money
 
-There is no separate donation program in operation, and no page here links to one.
-When that changes this page will say so; until then it does not offer a route that
-cannot be walked.
+- **Subscribe.** If your organization needs what Olivares AI Engineer or Olivares AI Business adds,
+  the subscription also pays for the free edition. The [pricing page](https://olivares.ai/pricing)
+  has the current offer.
+- **Sponsor.** With [GitHub Sponsors](https://github.com/sponsors/olivaresai), a person or a company
+  pays an amount every month.
 
-## Ways to support it that cost nothing
-
-These are ordinary, and they are genuinely the useful ones for a project
-aimed at engineers running their own servers:
-
-- **Run it and report what breaks.** A defect report with the version, the command
-  and the output is worth more than a star.
-- **Correct the documentation.** If a page told you something that turned out to be
-  false on your machine, that is a defect in the docs and we want it back.
-- **Contribute code under the AGPL.** The core is open; the contribution path is the
-  normal one for the repository.
-
-## What sponsorship does not buy
-
-If a donation program opens later, it will not buy priority support, a place in the
-queue, or influence over what gets built. Support commitments belong to the
-commercial subscription, where they are written down and can be held to. Keeping
-those two things apart is the point: a project where paying quietly moves you up the
-issue queue is one where the unpaid majority is second class, and the community core
-is meant to be the part that is used most.
+A sponsorship does not buy support, priority or a say in what is built. Support is part of
+Olivares AI Business and Olivares AI Enterprise.

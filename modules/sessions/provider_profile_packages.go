@@ -52,9 +52,11 @@ import (
 // public addresses, whatever its name resolves to (egress.Policy.PublicProviders):
 // a declared name cannot reach the engine host's loopback or private services.
 //
-// Declaring any of the three needs tenant administration. The token is delegated to every
-// session launched under the profile, as the profile's provider key is: the
-// launcher needs no vault right, and the child can read the file.
+// Declaring any of the three needs tenant administration, and giving a token to a registry
+// what storing it asks: a signed-in person who meets the deployment's step-up, never an API
+// token (bindsRegistryToken). The token is delegated to every session launched under the
+// profile, as the profile's provider key is: the launcher needs no vault right, and the
+// child can read the file.
 //
 // ponytail: npm only (pnpm and yarn 1 read the same .npmrc keys but not this
 // file's variable), native sessions only, and a registry whose tarballs live on
@@ -264,6 +266,16 @@ func normalizeSessionRegistries(in []SessionRegistry) (string, bool, error) {
 	return string(blob), secrets, nil
 }
 
+// bindsRegistryToken reports whether next gives a secret, as its token, to an address prev does
+// not give it to. The scope is not asked about: npm sends a token by the registry's address.
+func bindsRegistryToken(prev, next []SessionRegistry) bool {
+	return slices.ContainsFunc(next, func(r SessionRegistry) bool {
+		return r.Secret != "" && !slices.ContainsFunc(prev, func(p SessionRegistry) bool {
+			return p.Kind == r.Kind && p.URL == r.URL && p.Secret == r.Secret
+		})
+	})
+}
+
 // validateProfilePackagesInput validates a profile's declarations and returns
 // their stored values. Declaring any needs the tenant administration
 // secret_env needs (principalMayUseSecretEnv), not only profile write: they
@@ -372,7 +384,7 @@ func (m *Module) configureProfilePackages(ctx, runCtx context.Context, tenant mo
 // session held to no host (an unmeasured tool, egress.Policy.Open) has no list to
 // widen: it reaches them on the organization's network as they are.
 func applyProfileEgressHosts(p *CreateRunParams, spec *LaunchSpec) {
-	if len(p.profileEgressHosts) == 0 || spec.NetworkPolicy == nil || spec.NetworkPolicy.Open {
+	if len(p.profileEgressHosts) == 0 || !spec.NetworkPolicy.Closed() {
 		return
 	}
 	for _, host := range p.profileEgressHosts {
@@ -521,7 +533,7 @@ func (m *Module) applyProfileRegistries(ctx, runCtx context.Context, tenant mode
 	})
 	setLaunchEnv(spec, envNPMGlobalConfig, path)
 	spec.AllowRead(path)
-	if spec.NetworkPolicy != nil && !spec.NetworkPolicy.Open {
+	if spec.NetworkPolicy.Closed() {
 		// A session held to no host reaches its registries on the organization's network.
 		for _, r := range p.profileRegistries {
 			spec.NetworkPolicy.Providers = append(spec.NetworkPolicy.Providers, r.URL)

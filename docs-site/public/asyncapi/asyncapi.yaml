@@ -221,7 +221,7 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/metric.sampled'
-    summary: 'A subscriber receives usage/productivity metric samples (privileged: editor+).'
+    summary: 'A subscriber receives usage/productivity metric samples (privileged: admin+).'
     messages:
       - $ref: '#/channels/metric.sampled/messages/MetricSampled'
   receiveApprovalResolved:
@@ -473,6 +473,8 @@ components:
           $ref: '#/components/schemas/Severity'
         SubjectKind: { type: string, description: What the finding is about (kind). }
         SubjectRef: { type: string, description: What the finding is about (reference). }
+        SessionRef: { type: string, description: 'Additive: the session that did what the finding reports, when the credential the server issued proves it; absent when unknown, or when the session did not cause it.' }
+        AgentRef: { type: string, description: 'Additive: the agent that acted in that session, under the same condition.' }
         Title: { type: string, description: A short, non-sensitive summary safe to display. }
         DetailHash: { type: string, description: A hex SHA-256 of the redacted detail; the raw detail is never transmitted or stored. }
         OccurredAt: { type: string, format: date-time, description: When the finding was produced. }

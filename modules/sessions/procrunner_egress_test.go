@@ -8,6 +8,7 @@ package sessions
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -404,6 +405,73 @@ func TestProcRunnerNetworkTLSBoundProvider(t *testing.T) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("TLS engine: %v\n%s", err, output)
 	}
+}
+
+// A session on another node reaches its provider through this server, which puts the key where
+// the session's token is. The node is this host here, with a runner of its own: what a node is
+// given holds no key.
+func TestASessionOnANodeReachesItsProviderThroughThisServer(t *testing.T) {
+	const token, key = "olivares-session-on-a-node", "organization-key-of-this-server"
+	if provider := os.Getenv("OLIVARES_TEST_NODE_PROVIDER"); provider != "" {
+		req, err := http.NewRequest(http.MethodPost, provider+"/v1/messages", strings.NewReader(`{"model":"claude-test"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Api-Key", os.Getenv("ANTHROPIC_API_KEY"))
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		fmt.Printf("provider answered %d %q %v\n", resp.StatusCode, body, err)
+		return
+	}
+	var keys atomic.Pointer[string]
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("X-Api-Key")
+		keys.Store(&got)
+		_, _ = io.WriteString(w, "a turn")
+	}))
+	defer provider.Close()
+	node := &launchedOn{Runner: NewProcRunner()}
+	folder := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	proc, err := New(WithRunPlacement(&fakeRunPlacement{runner: node})).launchOnNode(ctx, &CreateRunParams{RunOn: "node-remote"}, LaunchSpec{
+		RunOn: "node-remote", Program: os.Args[0], Args: []string{"-test.run=^TestASessionOnANodeReachesItsProviderThroughThisServer$"},
+		Dir: folder, Confinement: &confine.Policy{ReadWrite: []string{folder}}, ConfinementRequired: true,
+		NetworkPolicy: &egress.Policy{Providers: []string{provider.URL}, Relayed: []string{provider.URL},
+			ProviderKey: []byte(key), CredentialSHA256: sha256.Sum256([]byte(token))},
+		Env: []EnvVar{{Name: "OLIVARES_TEST_NODE_PROVIDER", Value: provider.URL}, {Name: "ANTHROPIC_API_KEY", Value: token}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	for frame := range proc.Output() {
+		output.Write(frame.Data)
+	}
+	if code, err := proc.Wait(); code != 0 || err != nil || !strings.Contains(output.String(), `provider answered 200 "a turn" <nil>`) {
+		t.Fatalf("the session on the node (%d,%v): %s", code, err, output.String())
+	}
+	if got := keys.Load(); got == nil || *got != key {
+		t.Fatal("the provider did not get the organization's key in place of the session's token")
+	}
+	if len(node.spec.NetworkPolicy.ProviderKey) != 0 {
+		t.Fatal("the node was given the organization's key")
+	}
+}
+
+// launchedOn keeps the launch its runner was given.
+type launchedOn struct {
+	Runner
+	spec LaunchSpec
+}
+
+func (r *launchedOn) Launch(ctx context.Context, spec LaunchSpec) (Process, error) {
+	r.spec = spec
+	return r.Runner.Launch(ctx, spec)
 }
 
 // The boundary's own reason reaches the run's failure instead of the generic

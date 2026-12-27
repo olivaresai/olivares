@@ -22,6 +22,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -48,12 +49,31 @@ import {
   type UrlState,
   type UrlStatePatch,
 } from '@/lib/hooks/use-url-state'
+import {
+  readSessionDraft,
+  sessionDraftKey,
+  subscribeSessionDrafts,
+} from '@/lib/session-drafts'
 import { cn } from '@/lib/utils'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { gitStatusTone, gitStatusWords } from './git-status-words'
 import type { FileEntry, RunDTO, WorkspaceDTO } from '@/lib/api/sessions/types'
 import { parseLineRangeParam } from '@/features/sessions/open-file'
-import { FileViewer, NameTaken, pathTaken } from './workspace-file-viewer'
+import {
+  FileViewer,
+  KeptEdit,
+  NameTaken,
+  pathTaken,
+} from './workspace-file-viewer'
+import {
+  fileDraftName,
+  forgetFileDraft,
+  keepFileDraft,
+  parseFileDraft,
+  readFileDraft,
+  settleFileDraft,
+  type FileDraft,
+} from './file-draft'
 import { ArchiveButton, UploadButton } from './workspace-transfer'
 import {
   MAX_UPLOAD_BYTES,
@@ -64,7 +84,7 @@ import './i18n'
 
 const PAGE = 200
 /** An edit in progress: the text, and the version of the file it started from. */
-type Draft = { path: string; value: string; version?: string }
+type Draft = FileDraft & { path: string }
 /** The tenant a write was asked in, carried in its mutation's variables so a
  * write paused offline and resumed after a tenant switch still lands there. */
 type Tenanted = { tenant: string | null }
@@ -223,7 +243,7 @@ function Browser({
   onLocation: UrlStatePatch
 }) {
   const { t } = useTranslation(['agentops', 'common'])
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
   const qc = useQueryClient()
   const wref = workspace.workspace_ref
   const writable =
@@ -236,8 +256,18 @@ function Browser({
   // A save the server refused for the file's version: the draft stays, Save waits.
   const [stale, setStale] =
     useState<Parameters<typeof FileViewer>[0]['stale']>(undefined)
-  const editing = draft?.path === selected
+  const editing = draft !== null && draft.path === selected
   const editValue = editing ? draft.value : ''
+  // What is typed is kept as it is typed (./file-draft): a reload, an expired sign-in or
+  // another file opened over this one never loses it. It is offered when the file is not
+  // being edited, and forgotten once it is saved or discarded.
+  const draftKey = (path: string) =>
+    sessionDraftKey(activeTenant, principal ?? null, fileDraftName(wref, path))
+  const selectedKey = selected ? draftKey(selected) : null
+  const keptText = useSyncExternalStore(subscribeSessionDrafts, () =>
+    editing ? '' : readSessionDraft(selectedKey),
+  )
+  const kept = useMemo(() => parseFileDraft(keptText), [keptText])
   // Every open level, not only the folder shown: a file may be deleted or moved from any.
   const invalidateDir = () =>
     qc.invalidateQueries({
@@ -320,6 +350,20 @@ function Browser({
     enabled: !!selected && canReadContent,
   })
   const file = fileQuery.data
+  // Text equal to the file's is nothing to save, so nothing to offer.
+  const unsaved = kept && kept.value !== file?.content ? kept : null
+  const dirty = editing && !!file && draft.value !== file.content
+  // The tab keeps the text across a reload, never past its own closing: the browser asks
+  // first. The load guard's own reload (index.html) loses nothing, so it asks nothing.
+  useEffect(() => {
+    if (!dirty) return
+    const ask = (event: BeforeUnloadEvent) => {
+      if (!document.querySelector('[data-load-guard-line]'))
+        event.preventDefault()
+    }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [dirty])
 
   const openEntry = (e: Pick<FileEntry, 'path' | 'type'>) => {
     if (e.type === 'dir') {
@@ -340,20 +384,47 @@ function Browser({
   // A save carries the tenant it was made in: one paused offline and resumed
   // after a tenant switch still writes there.
   const save = useMutation({
-    mutationFn: ({ draft: submitted, tenant }: { draft: Draft } & Tenanted) =>
-      agentOpsApi.writeFile(wref, submitted.path, submitted.value, {
-        version: submitted.version,
-        tenant,
-      }),
+    mutationFn: async ({
+      draft: submitted,
+      tenant,
+    }: { draft: Draft } & Tenanted) => {
+      const write = (version?: string) =>
+        agentOpsApi.writeFile(wref, submitted.path, submitted.value, {
+          version,
+          tenant,
+        })
+      try {
+        return await write(submitted.version)
+      } catch (err) {
+        // A version lasts as long as the server's process: after a restart it is refused
+        // over a file nobody touched. The same bytes are the file the person edited.
+        if (
+          !(err instanceof ApiError) ||
+          err.status !== 412 ||
+          !submitted.sha256
+        )
+          throw err
+        const now = await agentOpsApi
+          .readFile(wref, submitted.path, undefined, { tenant })
+          .catch(() => null)
+        if (!now?.etag || now.sha256 !== submitted.sha256) throw err
+        return write(now.etag)
+      }
+    },
     onSuccess: (result, { draft: submitted }) => {
       toast.success(t('browser.saved'))
+      settleFileDraft(draftKey(submitted.path), submitted, result)
       // Text typed while the save ran now starts from the version this write made.
       setDraft((current) =>
         current === submitted
           ? null
           : current?.path === submitted.path &&
               current.version === submitted.version
-            ? { ...current, version: result.etag ?? current.version }
+            ? {
+                ...current,
+                version: result.etag ?? current.version,
+                sha256: result.sha256,
+              }
             : current,
       )
       // So does the next edit, before the read of the file lands again.
@@ -361,7 +432,12 @@ function Browser({
         qc.setQueryData<typeof file>(
           agentOpsKeys.file(activeTenant, wref, submitted.path),
           (read) =>
-            read && { ...read, content: submitted.value, etag: result.etag },
+            read && {
+              ...read,
+              content: submitted.value,
+              etag: result.etag,
+              sha256: result.sha256,
+            },
         )
       void qc.invalidateQueries({
         queryKey: agentOpsKeys.file(activeTenant, wref, submitted.path),
@@ -381,6 +457,7 @@ function Browser({
     },
   })
   const discardDraft = () => {
+    forgetFileDraft(selectedKey)
     setDraft(null)
     setStale(undefined)
     void fileQuery.refetch()
@@ -499,11 +576,19 @@ function Browser({
           ) : fileQuery.isLoading ? (
             <StateBlock state="loading" />
           ) : fileQuery.error ? (
-            <QueryErrorState
-              error={fileQuery.error}
-              description={errorText(fileQuery.error)}
-              retry={() => void fileQuery.refetch()}
-            />
+            <>
+              {unsaved && (
+                <KeptEdit
+                  text={unsaved.value}
+                  onDiscard={() => forgetFileDraft(selectedKey)}
+                />
+              )}
+              <QueryErrorState
+                error={fileQuery.error}
+                description={errorText(fileQuery.error)}
+                retry={() => void fileQuery.refetch()}
+              />
+            </>
           ) : file ? (
             (() => {
               const range = parseLineRangeParam(location.line)
@@ -518,23 +603,38 @@ function Browser({
                   writable={writable}
                   editing={editing}
                   editValue={editValue}
+                  unsaved={unsaved?.value}
+                  onContinue={() => {
+                    if (!unsaved) return
+                    setStale(undefined)
+                    setDraft({ path: selected, ...unsaved })
+                  }}
+                  onForget={() => forgetFileDraft(selectedKey)}
                   onEdit={() => {
                     setStale(undefined)
                     setDraft({
                       path: selected,
                       value: file.content,
                       version: file.etag,
+                      sha256: file.sha256,
                     })
                   }}
                   onCancel={() => {
                     setDraft(null)
                     setStale(undefined)
                   }}
-                  onChange={(value) =>
+                  onChange={(value) => {
                     setDraft((current) =>
                       current ? { ...current, value } : current,
                     )
-                  }
+                    if (value === file.content) forgetFileDraft(selectedKey)
+                    else
+                      keepFileDraft(selectedKey, {
+                        value,
+                        version: draft?.version,
+                        sha256: draft?.sha256,
+                      })
+                  }}
                   onSave={() => {
                     if (draft) save.mutate({ draft, tenant: activeTenant })
                   }}
@@ -544,10 +644,19 @@ function Browser({
                   onNavigateFolder={showFolder}
                   activeRun={activeRun}
                   onDeleted={() => {
+                    forgetFileDraft(selectedKey)
                     onLocation({ file: undefined })
                     void invalidateDir()
                   }}
                   onMoved={(to) => {
+                    // The text follows its file to the new name.
+                    const moved = readFileDraft(selectedKey)
+                    if (moved) {
+                      keepFileDraft(draftKey(to), moved)
+                      forgetFileDraft(selectedKey)
+                    }
+                    // Not the text of another file, which Back can leave in edit.
+                    if (editing) setDraft({ ...draft, path: to })
                     onLocation({ file: to })
                     void invalidateDir()
                   }}

@@ -22,8 +22,9 @@ const DefaultPageSize = 100
 // It holds parsed Documents in RAM. For the bounded export-file model this is
 // fine; a streaming/live-API connector at scale is a documented follow-up.
 type Store struct {
-	docs []contentsource.Document
-	idx  map[string]int
+	docs      []contentsource.Document
+	idx       map[string]int
+	extractor contentsource.RichDocExtractor
 }
 
 // SetDocs replaces the store's documents, sorted by DocID for stable pagination,

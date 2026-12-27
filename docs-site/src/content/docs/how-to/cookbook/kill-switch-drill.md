@@ -1,102 +1,79 @@
 ---
 title: "Recipe: the estate kill switch (and how to drill it)"
 description: >-
-  One call stops every governed actuation in the estate, or one agent. Fast
-  to engage by design; re-enabling takes two humans, and the incident leaves
-  an evidence pack. Drill it before you need it.
+  Stop every agent, or one agent, with one click. To start again you need two other
+  administrators and a review. Practice it before you need it.
 sidebar:
   order: 5
 ---
 
-**Goal:** when an agent goes wrong at machine speed, stop it, or everything,
-*now*, with one authenticated call, and lift the stop later under dual
-control with the whole incident on the record.
+One administrator can stop every AI agent on the server, alone and without an approval. To start
+again, two other administrators must approve, and then one person reviews what happened. Every
+edition has the kill switch.
 
-The asymmetry is the design: **engaging is fast** (admin-tier, no approval
-gate: an emergency stop must never wait in a queue), **re-enabling is slow**
-(two distinct humans, and the incident leaves an evidence pack for post-review). There is deliberately
-no break-glass around the stop: stopped *is* the safe state.
+<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="The Kill switch page: the buttons to stop one agent or all agents, what a stop does, and the sessions that run now." />
+<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="The Kill switch page: the buttons to stop one agent or all agents, what a stop does, and the sessions that run now." />
 
-## Engage
+:::caution[You need three administrator accounts]
+The person who asks to start again cannot approve it, and there is no other way to start again. With
+fewer accounts, stop the session instead (`olivares session stop <name>`), or create the accounts
+first. You can also create them after a stop:
 
-```bash
-# Stop the whole estate:
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{"scope_kind":"estate","reason":"runaway agent incident"}'
+```sh
+olivares users create --email '<email>' --password-file '<file>' --member-of '<organization-id>' --role admin
+```
+:::
 
-# Or stop one agent (by UUID or external id):
-curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"scope_kind":"agent","scope_ref":"agent:billing-reconciler","reason":"…"}'
+## What a stop does
+
+- Open sessions end. Their folders stay as they are.
+- The server refuses every action of an agent: tool calls, MCP calls, schedules, voice, model calls,
+  deployments and event delivery.
+- The approval requests of sessions and of agent actions are canceled. A request that a person made
+  outside a session stays.
+- The signed ledger records who stopped, when and why.
+
+The console continues to work. A stop covers all agents or one agent. Olivares AI Business can also
+stop the sessions of one person, group, provider or node.
+
+## Stop
+
+1. While a session works, the bar at the bottom of the console has **Stop all**. The page
+   **Security > Kill switch** always has **Stop all agents** and **Stop one agent…**.
+2. Write the reason if you have time, and confirm.
+
+A script can stop the agents with a token that has the role `admin`. In this example,
+`olivares-ca.crt` is [the certificate authority of your server](/how-to/install-on-your-network/#3-trust-the-servers-authority-from-the-second-machine),
+and the file `admin.header` holds the line `Authorization: Bearer <token>`:
+
+```sh
+curl --cacert olivares-ca.crt -H @admin.header -H 'Content-Type: application/json' \
+  -d '{"scope_kind":"estate","reason":"An agent deletes files"}' \
+  https://<name>:8443/v1/m/governance/killswitch
 ```
 
-What stops, immediately and fail-closed: the governed **actuation** surfaces:
-`claude.tool.use`, `mcp.tool.call`, `deploy.apply`, `deploy.retire`,
-`orchestration.schedule.fire`, `voice.session.open`. Pending actuation
-approvals in scope are **canceled in the same transaction**, so nothing
-approved-but-not-yet-run slips through after the stop.
+For one agent, send `"scope_kind":"agent"` and the ID of the agent in `"scope_ref"`. The API needs a
+reason. It answers `409` if the same stop is already active. To see what is stopped, run
+`olivares governance killswitch state`.
 
-What deliberately does *not* stop: observation, and governance itself
-(findings, identity lifecycle, compliance): you can still see and govern
-while stopped. Re-engaging an already-stopped scope returns `409` (it is
-idempotent on the scope, not a stack).
+## Start again
 
-```bash
-# Live posture — is anything stopped right now?
-curl -ks "$BASE/v1/m/governance/killswitch/state" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT"
-```
+1. In **Security > Kill switch**, find the stop in **History**, select **Re-enable** and then
+   **Request re-enable**.
+2. Two other administrators approve the request in **Rules > Approvals**.
+3. Select **Check status**. Agents can work again. A session that ended stays ended until somebody
+   resumes it.
+4. A person who did not stop, ask or complete this selects **Review** and writes what happened. One of
+   the two approvers can do it. Until the review is written, you can stop again, but you cannot start
+   again.
 
-Guardian rules can engage the same stop automatically (`stop_agent` /
-`stop_estate` actions) when a containment rule fires: the auto-path and the
-human path are the same gate, and an auto-stop emits a CRITICAL finding.
+**Download evidence pack** saves the incident in one file: the stop, the canceled requests, the two
+approvals and what the ledger recorded.
 
-## Re-enable (dual control)
+## Practice it
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/reenable" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"reason":"root cause fixed: …"}'
-```
+Do this on a quiet day, for example once a quarter:
 
-This **opens an approval**, never lifts the stop directly. The action is
-pre-classified CRITICAL: **two distinct human approvers**, strong (AAL3)
-authentication per decision, and the two-human floor is structural, enforced
-in the transaction even if an approval policy tries to downgrade the tier.
-The requester cannot be a decider; a rejected or expired request opens a
-fresh quorum.
-
-After re-enable, a **post-review** by yet another human (different from the
-engager, the requester *and* the re-enablers) closes the incident, until it
-is recorded, the same scope cannot be stopped-and-re-enabled again without
-review:
-
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/review" … 
-curl -ks "$BASE/v1/m/governance/killswitch/$STOP_ID/evidence"   # the evidence pack
-```
-
-The evidence endpoint returns the incident's pack (the stop, the canceled
-approvals, the decisions and the trail) ready for the auditor.
-
-## The console
-
-**Kill switch** in the Management section is the one-click version of the
-same gate, with the live state and the re-enable flow:
-
-<img class="light:sl-hidden" src="/console/killswitch-dark.png" alt="The Kill switch console view: estate state and per-stop history." />
-<img class="dark:sl-hidden" src="/console/killswitch-light.png" alt="The Kill switch console view: estate state and per-stop history." />
-
-## Drill it
-
-A kill switch you have never pulled is a hypothesis. Quarterly, in a
-maintenance window:
-
-1. Engage an **agent-scoped** stop on a low-stakes agent; verify its tool
-   calls deny and the finding fires.
-2. Walk the re-enable: two approvers, post-review, evidence pack pulled and
-   archived.
-3. Time the loop end to end, that number is your real containment latency,
-   and the drill leaves a complete ledger trail to show for it.
+1. Stop one agent that does nothing important. Check that its next tool call is refused.
+2. Start it again with two other administrators, and write the review.
+3. Save the evidence pack. Then run `olivares audit verify` to check that the ledger is intact.

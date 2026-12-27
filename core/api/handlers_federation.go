@@ -675,8 +675,10 @@ func FederationCallbackURL(r *http.Request) string { return federationCallbackUR
 // schemeHost derives scheme://host, the address the request came to. It honors
 // X-Forwarded-Proto and X-Forwarded-Host only from a configured trusted proxy
 // (fromTrustedForwarder); from any other peer they are ignored.
-func schemeHost(r *http.Request) string {
-	trusted := fromTrustedForwarder(r)
+func schemeHost(r *http.Request) string { return forwardedSchemeHost(r, fromTrustedForwarder(r)) }
+
+// forwardedSchemeHost is schemeHost with the forwarded address believed (trusted) or ignored.
+func forwardedSchemeHost(r *http.Request, trusted bool) string {
 	scheme := "https"
 	if r.TLS == nil && (!trusted || r.Header.Get("X-Forwarded-Proto") != "https") {
 		scheme = "http"

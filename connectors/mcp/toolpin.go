@@ -293,10 +293,11 @@ type ToolPinTypedVerifier interface {
 type ToolPinListAction string
 
 const (
-	PinListKeep           ToolPinListAction = "keep"
-	PinListDropDrifted    ToolPinListAction = "changed_definition"
-	PinListDropUnreadable ToolPinListAction = "unreadable_pin"
-	PinListDropLoadError  ToolPinListAction = "load_error"
+	PinListKeep             ToolPinListAction = "keep"
+	PinListDropDrifted      ToolPinListAction = "changed_definition"
+	PinListDropUnreadable   ToolPinListAction = "unreadable_pin"
+	PinListDropLoadError    ToolPinListAction = "load_error"
+	PinListDropNoDefinition ToolPinListAction = "no_definition"
 )
 
 // ToolPinStatusChecker is an optional capability used while filtering tools/list
@@ -316,6 +317,17 @@ type ToolPinStatusChecker interface {
 // The gateway leaves a tool out of tools/list when its definition is not the pinned one.
 type StoredToolPins interface {
 	PinStored(ctx context.Context, server, toolName string) (bool, error)
+}
+
+// KeptToolPins is how a session's own server uses the pins: it holds a tool to the pin the
+// organization approved for it, and neither pins nor asks for an approval.
+type KeptToolPins interface {
+	// HoldsPin says whether toolName has a pin to hold it to: an approved one, or one that
+	// cannot be read. A pin that waits for approval, or that an earlier version stored
+	// without the tool's definition, is none.
+	HoldsPin(ctx context.Context, server, toolName string) (bool, error)
+	// VerifyKeptPin decides like VerifyToolPin where HoldsPin is true, and allows elsewhere.
+	VerifyKeptPin(ctx context.Context, server, toolName, fingerprint string) (ToolPinDecision, error)
 }
 
 // PinAction (deny/hitl/flag) was REMOVED: it was declared and never

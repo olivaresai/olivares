@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -457,6 +458,9 @@ func canonicalSpellingsOf(dir string) []string {
 //
 // Every registration counts, including a disabled one: a disabled workspace is
 // an operator's declared interest in those bytes, not permission to remove them.
+// One of another department counts too, whoever releases the session: a person
+// confined to a department does not see it, so the registry is read with the
+// engine's authority. Their own view would prove its absence and remove it.
 func (m *Module) registeredWorkspaceAtOrUnder(ctx context.Context, tenant model.TenantID, dir string) (workspaceRegistryClaim, error) {
 	if m == nil || m.Data == nil {
 		return workspaceRegistryClaim{}, errors.New("the workspace registry is not wired on this node")
@@ -465,6 +469,7 @@ func (m *Module) registeredWorkspaceAtOrUnder(ctx context.Context, tenant model.
 	if len(dirs) == 0 {
 		return workspaceRegistryClaim{}, errors.New("the directory to check is not an absolute path")
 	}
+	ctx = api.EngineAuthority(ctx)
 	bound := m.workspaceRegistryScanBound()
 	var claim workspaceRegistryClaim
 	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {

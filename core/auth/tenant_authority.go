@@ -7,6 +7,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -104,9 +105,11 @@ func tenantGoverned(ctx context.Context, as store.AuthScope, u model.User, t mod
 // It runs in the caller's auth transaction, under the account's authority lock.
 // An account that is no longer a member and whose record is retiring, blocked or
 // retired is in the same retirement: nothing is written, the authority version
-// does not move, and the pump is woken for the existing record. The one exception:
-// a record a directory's withdrawal wrote is taken over by a removal from anyone
-// else (its CreatedBy), so that removal keeps the person out (external_readmit.go). Otherwise the
+// does not move, and the pump is woken for the existing record. The one exception
+// is who the record says removed the person (its CreatedBy): a removal by anyone
+// else takes over a directory's withdrawal, so that removal keeps the person out
+// (external_readmit.go), and an erasure takes over any other removal
+// (account_erasure.go). Otherwise the
 // record starts a new retirement generation, due at once by the authenticator's
 // clock, and the account's authority version moves exactly once for the record
 // (session revocations move it too).
@@ -132,9 +135,12 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 	if !member && found && rec.RetirementState != model.RetirementLifted {
 		// The one write here: a removal by anyone else (an erasure, an administrator) of a
 		// person a directory withdrew takes the record over, so the directory listing them
-		// again does not re-admit them (readmitFromDirectory). Same generation, same state.
-		if directoryWithdrawal(rec.CreatedBy) && !directoryWithdrawal(actor.Actor()) {
-			rec.CreatedBy = actor.Actor()
+		// again does not re-admit them (readmitFromDirectory); and an erasure takes over
+		// whatever removal it finds, so another organization's erasure knows this one is done
+		// with the person (heldElsewhere). Same generation, same state.
+		by := actor.Actor()
+		if directoryWithdrawal(rec.CreatedBy) && !directoryWithdrawal(by) || erasureRemoval(by) && !erasureRemoval(rec.CreatedBy) {
+			rec.CreatedBy = by
 			if rec, err = as.TenantExclusions().Update(ctx, rec); err != nil {
 				return model.TenantExclusion{}, err
 			}
@@ -173,7 +179,7 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 		return model.TenantExclusion{}, err
 	}
 	if cause != inviteRevokeCause {
-		if err := deletePendingTenantInvites(ctx, as, u.Email, t); err != nil {
+		if err := deleteTenantInvites(ctx, as, u.Email, t, false); err != nil {
 			return model.TenantExclusion{}, err
 		}
 	}
@@ -241,9 +247,10 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 }
 
 // OffboardFromTenant is the scoped offboard for a caller that already runs in an
-// auth transaction on the tenant's behalf, such as a tenant's erasure request:
-// it removes the account from t exactly as a tenant's disable does, and never
-// touches the global account.
+// auth transaction on the tenant's behalf, such as a directory's withdrawal: it
+// removes the account from t exactly as a tenant's disable does, and never
+// touches the global account. A tenant's erasure request also anonymizes an account
+// no other organization holds (EraseFromTenant).
 func (a *Authenticator) OffboardFromTenant(ctx context.Context, as store.AuthScope, actor Principal, user model.ID, t model.TenantID, cause string) (model.TenantExclusion, error) {
 	return a.scopedOffboard(ctx, as, actor, user, t, cause)
 }
@@ -331,15 +338,16 @@ func removeTenantGroupRows(ctx context.Context, as store.AuthScope, user model.I
 }
 
 // revokeTenantTokens revokes, drained, every token bound to t whose owner or
-// act-as subject is the account, with its exchanged children.
-func revokeTenantTokens(ctx context.Context, as store.AuthScope, actor Principal, user model.ID, t model.TenantID) error {
+// act-as subject is the account, with its exchanged children. A token named in
+// except stays.
+func revokeTenantTokens(ctx context.Context, as store.AuthScope, actor Principal, user model.ID, t model.TenantID, except ...model.ID) error {
 	for _, col := range []string{"user_id", "act_as_user_id"} {
 		toks, err := drainList(ctx, as.Tokens().List, byEq(col, user.String(), 0))
 		if err != nil {
 			return err
 		}
 		for _, tok := range toks {
-			if tok.BoundTenantID == t && !tok.Revoked {
+			if tok.BoundTenantID == t && !tok.Revoked && !slices.Contains(except, tok.ID) {
 				if err := revokeTokenTree(ctx, as, actor, tok.ID); err != nil {
 					return err
 				}
@@ -436,18 +444,15 @@ func revokeUnboundDelegationHandles(ctx context.Context, as store.AuthScope, use
 	return nil
 }
 
-// deletePendingTenantInvites removes any unaccepted onboarding invitations for email in t.
-func deletePendingTenantInvites(ctx context.Context, as store.AuthScope, email string, t model.TenantID) error {
-	norm := normalizeEmail(email)
-	if norm == "" {
-		return nil
-	}
-	invites, err := drainList(ctx, as.Invites().List, byEq("target_tenant_id", t.String(), 0))
+// deleteTenantInvites removes the onboarding invitations for email in t: the unaccepted ones,
+// and with accepted also those already redeemed, which only keep the address.
+func deleteTenantInvites(ctx context.Context, as store.AuthScope, email string, t model.TenantID, accepted bool) error {
+	invites, err := tenantInvites(ctx, as, email, t)
 	if err != nil {
 		return err
 	}
 	for _, inv := range invites {
-		if inv.AcceptedAt != nil || normalizeEmail(inv.Email) != norm {
+		if inv.AcceptedAt != nil && !accepted {
 			continue
 		}
 		if err := as.Invites().Delete(ctx, inv.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -455,6 +460,19 @@ func deletePendingTenantInvites(ctx context.Context, as store.AuthScope, email s
 		}
 	}
 	return nil
+}
+
+// tenantInvites lists the onboarding invitations for email in t, accepted or not.
+func tenantInvites(ctx context.Context, as store.AuthScope, email string, t model.TenantID) ([]model.UserInvite, error) {
+	norm := normalizeEmail(email)
+	if norm == "" {
+		return nil, nil
+	}
+	invites, err := drainList(ctx, as.Invites().List, byEq("target_tenant_id", t.String(), 0))
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(invites, func(inv model.UserInvite) bool { return normalizeEmail(inv.Email) != norm }), nil
 }
 
 // excludeAccountSessions writes a session exclusion from t for every live
@@ -505,9 +523,10 @@ func readmitCustodian(ctx context.Context, as store.AuthScope, actor Principal, 
 	return m, err
 }
 
-// readmitWithPassword re-admits into t an account t itself created and later
-// removed. The earlier retirement must have completed: a record that is
-// retiring or blocked refuses with ErrRetirementPending and nothing is written.
+// readmitWithPassword re-admits into t an account t itself created, or the
+// deployment did (deploymentReadmits), and t later removed. The earlier retirement
+// must have completed: a record that is retiring or blocked refuses with
+// ErrRetirementPending and nothing is written.
 // An account t does not alone govern (a member of another organization, which
 // signs it in with its own ways in) refuses with ErrConsentRequired and nothing
 // is written; the callers decide that first, and this is the backstop.
@@ -563,12 +582,13 @@ func readmitWithPassword(ctx context.Context, as store.AuthScope, actor Principa
 }
 
 // retireWaysIn removes the account's passkeys, its authenticator app and the
-// app's recovery codes, and ends every session it still has, in the caller's
-// transaction; the caller writes the account's password. It returns how many of
-// each it removed, for the audit. A removal already ended the sessions scoped to
-// the tenant, the only ones an account in a tenant's custody is given, so no
-// passkey registration (which needs a live session) can be in flight here.
-func retireWaysIn(ctx context.Context, as store.AuthScope, user model.ID) (map[string]any, error) {
+// app's recovery codes, and ends every session it still has but those begun with
+// a method in keep, in the caller's transaction; the caller writes the account's
+// password. It returns how many of each it removed, for the audit. The caller
+// holds the account's authority lock (prepareUserAuthorityWrite), so a passkey
+// registration in flight has committed, and its passkey is removed here, or it
+// finds its session ended.
+func retireWaysIn(ctx context.Context, as store.AuthScope, user model.ID, keep ...sessionLoginMethod) (map[string]any, error) {
 	keys, err := drainList(ctx, as.WebAuthnCredentials().List, byEq("user_id", user.String(), 0))
 	if err != nil {
 		return nil, err
@@ -596,7 +616,7 @@ func retireWaysIn(ctx context.Context, as store.AuthScope, user model.ID) (map[s
 			return nil, err
 		}
 	}
-	sessions, err := revokeAccountSessions(ctx, as, user)
+	sessions, err := revokeAccountSessions(ctx, as, user, keep...)
 	if err != nil {
 		return nil, err
 	}
@@ -614,8 +634,12 @@ func retireWaysIn(ctx context.Context, as store.AuthScope, user model.ID) (map[s
 // organization: that organization signs it in with its own ways in, which are
 // its holder's, so t neither writes them nor re-admits it on them. The caller
 // holds the account's authority lock (prepareUserAuthorityWrite), so no
-// membership is granted elsewhere between this decision and t's write.
+// membership is granted elsewhere between this decision and t's write. An account an
+// erasure anonymized joins nothing: the person, if they come back, gets a new one.
 func joinOrConsent(ctx context.Context, as store.AuthScope, u model.User, t model.TenantID) (member bool, custodian bool, err error) {
+	if AccountErased(u) {
+		return false, false, ErrSubjectErased
+	}
 	if _, ok, err := membershipOf(ctx, as, u.ID, t); err != nil {
 		return false, false, err
 	} else if ok {
@@ -627,6 +651,40 @@ func joinOrConsent(ctx context.Context, as store.AuthScope, u model.User, t mode
 		}
 	}
 	return false, false, ErrConsentRequired
+}
+
+// joinOrReadmit is joinOrConsent for a write a person makes: an account the deployment
+// created comes back too, when a superadmin adds it back (deploymentReadmits). It asks
+// tenantGoverned like joinOrConsent, so an account another organization still has, or one
+// its holder took custody of, asks its holder as before.
+func joinOrReadmit(ctx context.Context, as store.AuthScope, actor Principal, u model.User, t model.TenantID) (member bool, custodian bool, err error) {
+	member, custodian, err = joinOrConsent(ctx, as, u, t)
+	if !errors.Is(err, ErrConsentRequired) {
+		return member, custodian, err
+	}
+	if readmits, err := deploymentReadmits(ctx, as, actor, u, t); err != nil {
+		return false, false, err
+	} else if !readmits {
+		return false, false, ErrConsentRequired
+	}
+	if governed, err := tenantGoverned(ctx, as, u, t); err != nil || governed {
+		return false, governed, err
+	}
+	return false, false, ErrConsentRequired
+}
+
+// deploymentReadmits reports whether actor may add back to t an account no
+// organization created (POST /v1/users, or one older than custody records) that t
+// removed. Only the deployment's own administrator, who holds such accounts, may.
+// Removed from its last organization the account cannot sign in, so its holder has
+// no way to consent, and nobody else could ever add the person again.
+func deploymentReadmits(ctx context.Context, as store.AuthScope, actor Principal, u model.User, t model.TenantID) (bool, error) {
+	if !actor.Superadmin || u.IsSuperadmin ||
+		(u.CredentialCustody != model.CustodyDeployment && u.CredentialCustody != model.CustodyLegacy) {
+		return false, nil
+	}
+	_, removed, err := retirementRecord(ctx, as, u.ID, t)
+	return removed, err
 }
 
 // heldBy reports whether tenant t created the account and holds its credentials

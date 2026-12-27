@@ -5,13 +5,17 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/license/activation"
 )
 
 // the license half of "the operator cannot name what they are doing":
@@ -212,5 +216,77 @@ func TestLicenseUninstallRefusesUnderABootOverride(t *testing.T) {
 	}
 	if _, serr := os.Stat(filepath.Join(dir, licenseFileName)); serr != nil {
 		t.Fatal("the refused uninstall removed the license anyway")
+	}
+}
+
+// A server activated with its key renews a missing license by itself: at its next check, and at once when it reloads. So
+// a removal there says that the license comes back and names `olivares deactivate`, not the reload that brings it back.
+// Where no activation is in effect, the reload is still the next step.
+func TestLicenseUninstallSaysWhenTheServerGetsItsLicenseAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state string // of the key activation, "" without one
+		again bool   // the server gets its license again
+	}{
+		"activated with its key":                  {state: activation.StateActive, again: true},
+		"an activation the license service ended": {state: activation.StateRefused},
+		"a license file and no activation":        {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if out, err := installLicence(t, signTestLicence(t, "Acme Ltd", time.Now().Add(365*24*time.Hour)), "--data-dir", dir); err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			if tc.state != "" {
+				if err := activation.WriteRefreshState(dir, &activation.RefreshState{State: tc.state, InstanceID: "inst_0123456789abcdef01234567"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			deactivate := "`sudo olivares deactivate --data-dir " + shellQuote(dir) + "`"
+			says := func(step, got, otherwise string) {
+				t.Helper()
+				if strings.Contains(got, deactivate) != tc.again || strings.Contains(got, otherwise) == tc.again {
+					t.Errorf("%s: the server gets its license again: %v; it says:\n%s", step, tc.again, got)
+				}
+			}
+
+			_, _, err := execRoot(t, "license", "uninstall", "--data-dir", dir)
+			if err == nil {
+				t.Fatal("the license was removed with no confirmation")
+			}
+			says("the question", err.Error(), "reverts to the community edition")
+
+			_, stderr, err := execRoot(t, "license", "uninstall", "--data-dir", dir, "--yes")
+			if err != nil {
+				t.Fatalf("uninstall: %v\n%s", err, stderr)
+			}
+			says("the removal", stderr, "kill -HUP")
+
+			_, stderr, err = execRoot(t, "license", "uninstall", "--data-dir", dir, "--yes")
+			if err != nil || strings.Contains(stderr, deactivate) != tc.again {
+				t.Errorf("nothing installed: the server gets its license again: %v; error %v; it says:\n%s", tc.again, err, stderr)
+			}
+		})
+	}
+}
+
+// The license is removed and the add-ons it turned on stay on, because the file that lists them cannot be read: exit
+// code 7, the command that turns them off, and what applies the removal to a running engine.
+func TestLicenseUninstallIsDegradedWhenTheAddonsStayOn(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := installLicence(t, signTestLicence(t, "Acme Ltd", time.Now().Add(365*24*time.Hour)), "--data-dir", dir); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(ActivationManifestPath(dir), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := execRoot(t, "license", "uninstall", "--data-dir", dir, "--yes")
+	if err == nil || exitcode.From(err) != exitcode.Degraded {
+		t.Fatalf("error %v, want exit code %d\n%s", err, exitcode.Degraded, stderr)
+	}
+	if !strings.Contains(err.Error(), "sudo olivares enterprise disable full --data-dir") || !strings.Contains(stderr, "kill -HUP") {
+		t.Errorf("no next step for the add-ons or for the running engine:\n%v\n%s", err, stderr)
+	}
+	if _, serr := os.Stat(licenseDataDirPath(dir)); !errors.Is(serr, fs.ErrNotExist) {
+		t.Errorf("the license is still installed: %v", serr)
 	}
 }

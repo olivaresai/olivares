@@ -177,3 +177,13 @@ func TestDetailViewsPrintTheFieldsTheyDecode(t *testing.T) {
 	}
 
 }
+
+// A policy stored before the check of its names still decides, so the command that says which
+// policy that is also says which of its rules no request can match.
+func TestPdpActiveWarnsAboutTheRulesNoRequestMatches(t *testing.T) {
+	got := pdpActiveLine(t, `{"engine":"cedar","live_activation":"applied","grants_expired":false,
+		"diagnostics":[{"line":3,"column":1,"message":"no action is named \"Bash\"","severity":"warning"}]}`, "warning:")
+	if want := `line 3: no action is named "Bash"`; got != want {
+		t.Errorf("warning: %q, want %q", got, want)
+	}
+}

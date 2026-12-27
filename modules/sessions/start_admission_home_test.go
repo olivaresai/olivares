@@ -6,6 +6,8 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -22,16 +24,99 @@ import (
 // (two migrations of one database), so every process on that home fails. Before the start
 // gate the eight starts spawned together and all failed; with it they initialize one after
 // the other and all run. The test uses nothing but the engine's create path.
+//
+// The stand-in is a tool with a handshake (standInDriver), as every tool that keeps a database
+// in its home is. Claude Code has none, writes nothing until its first message and guards its
+// own files: its starts are in start_admission_together_test.go.
+
+const (
+	standInDriverKey = "homestandin"
+	standInHomeEnv   = "HOMESTANDIN_HOME"
+)
+
+// standInDriver is the driver of the stand-in tool: its handshake is answered by the tool's
+// first output, and refused when the tool writes an error or exits before it.
+type standInDriver struct{}
+
+func (standInDriver) Key() string                      { return standInDriverKey }
+func (standInDriver) ConfigHomeEnv() string            { return standInHomeEnv }
+func (standInDriver) DefaultProgram() string           { return "homestandin" }
+func (standInDriver) LaunchArgs(DriverLaunch) []string { return nil }
+
+func (standInDriver) OpenSession(cfg DriverSessionConfig) DriverSession {
+	s := &standInSession{fakeTurnSession: newFakeTurnSession(), first: make(chan OutputFrame, 1), closed: make(chan struct{})}
+	if cfg.ResumeConversationID != "" {
+		s.conversation, s.resumed = cfg.ResumeConversationID, true
+	}
+	return s
+}
+
+type standInSession struct {
+	*fakeTurnSession
+	resumed   bool
+	first     chan OutputFrame
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func (s *standInSession) Deliver(frame OutputFrame) {
+	select {
+	case s.first <- frame:
+	default:
+	}
+}
+
+func (s *standInSession) Handshake(ctx context.Context) (DriverHandshake, error) {
+	select {
+	case frame := <-s.first:
+		if string(frame.Data) == standInRefusal {
+			return DriverHandshake{}, errors.New("the stand-in could not initialize its home")
+		}
+		var init struct {
+			ID string `json:"session_id"`
+		}
+		if json.Unmarshal(frame.Data, &init) == nil && init.ID != "" && !s.resumed {
+			s.conversation = init.ID // each new process opens a conversation of its own
+		}
+		return DriverHandshake{ConversationID: s.conversation, AuthState: AuthStateReady}, nil
+	case <-s.closed:
+		return DriverHandshake{}, errors.New("the stand-in exited before it initialized its home")
+	case <-ctx.Done():
+		return DriverHandshake{}, ctx.Err()
+	}
+}
+
+func (s *standInSession) Close(error) { s.closeOnce.Do(func() { close(s.closed) }) }
+
+// standInRefusal is what the stand-in writes when it refuses the handshake.
+const standInRefusal = `{"error":"migration failed"}`
+
+// standInProfile makes a profile of the stand-in tool with a home of its own and returns its
+// ref and that home (the folder the tool initializes).
+func standInProfile(t *testing.T, m *Module, tenant model.TenantID, name string) (ref, home string) {
+	t.Helper()
+	if m.rt.environmentRef == "" {
+		m.UseExecutionEnvironmentRef(testEnvRef)
+	}
+	cfg := t.TempDir()
+	return mustCreateProfile(t, m, tenant, CreateProfileInput{
+		Driver: standInDriverKey, ConfigHome: cfg, UserHome: t.TempDir(), DisplayName: name, AuthSource: AuthSourceAccountHome,
+	}).Ref, canonicalPath(cfg)
+}
 
 // homeToolRunner launches a stand-in tool that initializes its home (the launch's
-// CLAUDE_CONFIG_DIR, else its HOME) for initDelay before its first output. Two
-// initializations of one home that overlap corrupt it: the tool then exits 1.
+// HOMESTANDIN_HOME or CLAUDE_CONFIG_DIR, else its HOME) for initDelay before its first output.
+// Two initializations of one home that overlap corrupt it: the tool then exits 1.
 type homeToolRunner struct {
 	initDelay time.Duration
 	// hang names homes whose tool never answers: no output, no exit until stopped;
 	// hangNext makes that many next launches hang wherever they are.
 	hang     map[string]bool
 	hangNext int
+	// refuseNext makes that many next launches refuse their handshake and go on writing in
+	// their home until they are stopped, which takes them refuseLinger.
+	refuseNext   int
+	refuseLinger time.Duration
 
 	mu           sync.Mutex
 	initializing map[string]int
@@ -58,7 +143,7 @@ func standInHome(spec LaunchSpec) string {
 	home := ""
 	for _, e := range spec.Env {
 		switch e.Name {
-		case "CLAUDE_CONFIG_DIR":
+		case "CLAUDE_CONFIG_DIR", standInHomeEnv:
 			return e.Value
 		case envUserHome:
 			home = e.Value
@@ -77,6 +162,24 @@ func (r *homeToolRunner) Launch(_ context.Context, spec LaunchSpec) (Process, er
 	if r.hangNext > 0 {
 		r.hangNext--
 	}
+	refuse := !hang && r.refuseNext > 0
+	if refuse {
+		r.refuseNext--
+	}
+	if hang || refuse {
+		// It writes in its home until it is stopped, and for linger more while it stops.
+		linger := time.Duration(0)
+		if refuse {
+			linger = r.refuseLinger
+		}
+		p.onStop = sync.OnceFunc(func() {
+			time.Sleep(linger)
+			r.mu.Lock()
+			r.initializing[home]--
+			r.now--
+			r.mu.Unlock()
+		})
+	}
 	r.initializing[home]++
 	if r.initializing[home] > 1 {
 		r.corrupted[home] = true
@@ -92,14 +195,10 @@ func (r *homeToolRunner) Launch(_ context.Context, spec LaunchSpec) (Process, er
 	}
 	r.homesAtOnce = max(r.homesAtOnce, homes)
 	r.mu.Unlock()
-	if hang {
-		go func() {
-			<-p.stopped
-			r.mu.Lock()
-			r.initializing[home]--
-			r.now--
-			r.mu.Unlock()
-		}()
+	if refuse {
+		p.out <- OutputFrame{Stream: streamStdout, Data: []byte(standInRefusal)}
+	}
+	if hang || refuse {
 		return p, nil
 	}
 	go func() {
@@ -170,8 +269,8 @@ func TestEightStartsAtOnceInOneToolHomeAllStart(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(standInInitDelay)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()))
-		profile := ensureRuntimeTestProfileRef(t, m, tenant)
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}))
+		profile, _ := standInProfile(t, m, tenant, "One home")
 
 		refs := startMany(t, m, tenant, profile, 8)
 
@@ -205,8 +304,8 @@ func TestEightResumesAtOnceInOneToolHomeAllStart(t *testing.T) {
 	bothStores(t, func(t *testing.T) {
 		t.Parallel()
 		tool := newHomeToolRunner(standInInitDelay)
-		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()))
-		profile := ensureRuntimeTestProfileRef(t, m, tenant)
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithProviderDriver(standInDriver{}))
+		profile, _ := standInProfile(t, m, tenant, "One home")
 		ctx := context.Background()
 
 		var refs []string

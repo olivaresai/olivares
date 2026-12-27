@@ -105,7 +105,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /pod-readyz — Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down.
+   * GET /pod-readyz — Pod-health probe (store reachable), with NO leadership check — the HA readiness probe, so a hot standby is healthy; 503 only when the store is down. It names a damaged database file as readyz does.
    *
    * Stability: stable.
    */
@@ -114,7 +114,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /readyz — Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe.
+   * GET /readyz — Readiness probe (store reachable AND this node is the active writer AND, before first setup, that setup read can run); 503 on standby, store down, unknown setup state, blocked first boot, or a failed setup probe. The store field says damaged, with HTTP 200, when the last check of the server's own database file found damage.
    *
    * Stability: stable.
    */
@@ -753,7 +753,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/console/connectors/test — Test connectivity for a connector configuration.
+   * POST /v1/console/connectors/test — Test the settings of a connector.
    *
    * Stability: stable.
    */
@@ -1761,7 +1761,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/sessions/provider-profiles — Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
+   * POST /v1/m/sessions/provider-profiles — Registers a provider profile on this node.
    *
    * Stability: stable.
    */
@@ -3532,7 +3532,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * PUT /v1/m/agenttools/pins — Saves or clears a version selection for a tenant's workspace or agent.
+   * PUT /v1/m/agenttools/pins — Saves or clears a version selection for a tenant's workspace or agent, or for the whole tenant.
    *
    * Stability: beta.
    */
@@ -4252,7 +4252,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/network-folders — Lists stored network folders registered in the caller's tenant.
+   * GET /v1/m/sessions/network-folders — Lists the caller's organization's network folders: those added with olivares netfolder add and those registered on this API, each with the state of its mount; a folder the caller may not read is left out.
    *
    * Stability: beta.
    */
@@ -4261,7 +4261,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/network-folders/{name} — Returns one registered network folder by name in the caller's tenant.
+   * GET /v1/m/sessions/network-folders/{name} — Returns one network folder of the caller's organization by name, with the number of sessions working in it.
    *
    * Stability: beta.
    */
@@ -4270,7 +4270,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * DELETE /v1/m/sessions/network-folders/{name} — Removes a registered network folder record by name in the caller's tenant.
+   * DELETE /v1/m/sessions/network-folders/{name} — Removes a network folder of the caller's organization by name: its registration on this API and every folder registered on the share, which leaves everyone's list.
    *
    * Stability: beta.
    */
@@ -4468,7 +4468,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/sessions/restrictions/providers/lift — Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+   * POST /v1/m/sessions/restrictions/providers/lift — Lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.
    *
    * Stability: beta.
    */

@@ -5,11 +5,13 @@
 package localinstall
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -487,6 +489,39 @@ func TestCustomLayoutPreserveThenPlanThenPurgeOnOneRoot(t *testing.T) {
 	}
 	if !exists(t, root, "/mnt/workspaces/project/README") {
 		t.Fatal("purge crossed into the external workspace")
+	}
+}
+
+// A data directory that is its own volume cannot be removed while it is mounted. By then the data and the manifest are
+// gone, so the purge has to finish there: a retry would find nothing that says what is left.
+func TestPurgeFinishesWhereTheDataDirectoryIsAMountPoint(t *testing.T) {
+	stageData := func(t *testing.T) (*Manifest, string) {
+		m := customManifest("/srv/olivares")
+		return m, stage(t, m, `ExecStart=/usr/local/bin/olivares serve --data-dir=/srv/olivares --listen=127.0.0.1:8443`)
+	}
+	refuse := func(cause error) func(string) error {
+		return func(name string) error { return &os.PathError{Op: "remove", Path: name, Err: cause} }
+	}
+	m, root := stageData(t)
+	var out bytes.Buffer
+	if err := Execute(m, Options{Operation: Purge, Root: root, Out: &out, removeDir: refuse(syscall.EBUSY)}); err != nil {
+		t.Fatalf("purge on a mount point: %v", err)
+	}
+	left, err := os.ReadDir(filepath.Join(root, "srv/olivares"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("the mount point still holds %v (%v)", left, err)
+	}
+	if _, ok := witnessOnDisk(t, root, m); ok {
+		t.Fatal("the purge stopped before its last step: the witness is still there")
+	}
+	if !strings.Contains(out.String(), "note: /srv/olivares is empty now and stays, because it is a mount point") {
+		t.Fatalf("the purge does not say that the directory stays:\n%s", out.String())
+	}
+
+	m, root = stageData(t)
+	err = Execute(m, Options{Operation: Purge, Root: root, removeDir: refuse(syscall.EACCES)})
+	if err == nil || !strings.Contains(err.Error(), "purge data directory /srv/olivares") {
+		t.Fatalf("another failure to remove the directory was not reported: %v", err)
 	}
 }
 

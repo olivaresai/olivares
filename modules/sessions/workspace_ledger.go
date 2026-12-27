@@ -29,7 +29,7 @@ import (
 type wsMutationInput struct {
 	workspaceID  model.ID
 	workspaceRef string
-	op           string // write|mkdir|move|delete|register|configure|deregister
+	op           string // write|mkdir|move|delete|register|configure|change-department|deregister
 	path         string // primary relative path
 	path2        string // secondary (move destination); "" otherwise
 	contentHash  string // hex sha-256 of written content or configured folder list

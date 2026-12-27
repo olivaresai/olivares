@@ -841,7 +841,9 @@ export function DataTable<TData extends RowData>({
       className={cn('flex flex-col gap-3', className)}
     >
       {(searchable || toolbar) && (
-        <div className="flex items-center gap-2">
+        // Straight in an edge-to-edge card the table meets the card's edges; its search row
+        // keeps the inset the card's own lines have.
+        <div className="flex items-center gap-2 [[data-flush]>*>&]:px-3 [[data-flush]>*>&]:pt-3">
           {searchable && (
             <div className="relative max-w-xs flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />

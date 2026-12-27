@@ -39,36 +39,40 @@ What it adds is the AI-governance control set inside that boundary
 | IL | What the deployment looks like | What the product verifiably brings | What ONLY the environment can bring |
 |---|---|---|---|
 | IL2 | Self-host in any DoD-fit cloud/on-prem enclave | Full product; TLS-on defaults, audit ledger, scoping | Hosting authorization, CSSP monitoring |
-| IL4 | Self-host inside an IL4-authorized environment | Everything above **plus** FIPS build variant (below), STIG-hardened image, CUI-appropriate DLP/labeling hooks (`modules/security/contentfilter.go`, doc ACL refs) | The IL4 PA of the hosting CSO/enclave, CAP connectivity, incident reporting chain |
-| IL5 | Self-host inside an IL5 environment (unclassified NSS) | Same binary/controls; personnel-independent evidence (audit chain, SIEM push); credential-by-reference so secrets stay in the environment's approved store (`core/secret`) | U.S.-persons staffing rules the SRG sets for IL5 (control parameter PS-3(4): *"Users: U.S. citizens, U.S. nationals, or U.S. persons"*), NSS categorization, environment PA |
-| IL6 | **Air-gapped / disconnected self-host**: the case this product was shaped for | Single static binary with **no mandatory outbound calls at runtime**; fully offline operation; updates as **signed air-gap bundles verified offline** (`cmd/olivares/cmd_upgrade_source.go:31,111-140`, trust = *"the OFFLINE signature, not the transport"* `cmd/olivares/cmd_upgrade.go:42`); offline docs; deny-by-default egress for isolated runs | SIPRNet connectivity/accreditation, classified handling, physical/personnel security, everything SECRET actually means |
+| IL4 | Self-host inside an IL4-authorized environment | Everything above **plus** the FIPS build variant (below) and the STIG-hardened image (Olivares AI Business), and for CUI, DLP rules and document access references that travel with content into retrieval (Olivares AI Engineer) | The IL4 PA of the hosting CSO/enclave, CAP connectivity, incident reporting chain |
+| IL5 | Self-host inside an IL5 environment (unclassified NSS) | Same binary/controls; personnel-independent evidence (audit chain; SIEM push in Olivares AI Business); credential-by-reference so secrets stay in the environment's approved store (`core/secret`) | U.S.-persons staffing rules the SRG sets for IL5 (control parameter PS-3(4): *"Users: U.S. citizens, U.S. nationals, or U.S. persons"*), NSS categorization, environment PA |
+| IL6 | **Air-gapped / disconnected self-host**: the case this product was shaped for | Single static binary that can run with **no outbound call**: Olivares AI Community makes no call to Olivares AI, and an Olivares AI Enterprise contract can include a license that needs no call. Updates as **signed offline bundles**, installed under an Olivares AI Enterprise contract: the trust is in the signature, checked offline, and not in the transport. `olivares upgrade --bundle --check` verifies a bundle in every edition. The documentation is Markdown in the public repository, to carry in with the release. Deny-by-default egress for sandbox runs (Olivares AI Engineer) | SIPRNet connectivity/accreditation, classified handling, physical/personnel security, everything SECRET actually means |
 
-## FIPS 140-3: the exact, current claim (re-verified 2026-07-09)
+Olivares AI Engineer and Olivares AI Business bought online do not fit a disconnected network: they activate their
+license and renew a 72-hour lease with `licenses.olivares.ai`. Olivares AI Business includes what is in
+Olivares AI Engineer ([Editions](../editions.md)).
 
-IL4+ expects FIPS-validated cryptography operating in FIPS mode; Olivares AI pins CMVP module 5247
-(`GOFIPS140=v1.0.0`). Our claim is precise and deliberately narrow
-(`Dockerfile.fips`, `docs/SCP-09-FIPS-STIG.md`):
+## FIPS 140-3: the exact, current claim (re-verified 2026-12-23)
+
+IL4+ expects FIPS-validated cryptography operating in FIPS mode. The FIPS variant is part of
+Olivares AI Business and pins the module of CMVP certificate 5247 (`GOFIPS140=v1.0.0`). Our claim is
+precise and deliberately narrow ([SCP-09](../SCP-09-FIPS-STIG.md)):
 
 - The FIPS image builds with **`GOFIPS140=v1.0.0`**: the Go Cryptographic Module v1.0.0,
   **CMVP certificate 5247: FIPS 140-3, overall Level 1, status ACTIVE** (validated 2026-04-27,
-  vendor Geomys, sunset 2031-04-26). Re-verified against the CMVP certificate page **today,
-  2026-07-09**, not quoted from an older audit.
-- We deliberately do **not** build with the newer `v1.26.0` module: it remains on the CMVP
-  Modules-In-Process list (not validated). When its certificate issues, the build flag moves.
-- Context every assessor should know: **on 2026-09-22 all FIPS 140-2 certificates move to the
-  CMVP Historical List** (NIST FIPS 140-3 Transition Effort page, updated 2026-04-13, re-read
-  today: *"All FIPS 140-2 certificates are placed on the Historical List"*; historical modules
-  remain usable *"for existing systems"* but stop satisfying new-procurement requirements).
-  Olivares AI's FIPS variant is already on a **140-3** certificate: this transition does not
-  degrade our claim.
+  vendor Geomys, sunset 2031-04-26). Checked on the CMVP certificate page on 2026-12-23.
+- The build does **not** use the newer `v1.26.0` module. That module is validated too, since
+  2026-11-13 (**CMVP certificate 5581**: FIPS 140-3, overall Level 1, status ACTIVE, sunset
+  2031-11-12). While the build pins `v1.0.0`, our claim is certificate 5247 only.
+- Context every assessor should know: **since 2026-09-22 all FIPS 140-2 certificates are on the
+  CMVP Historical List** (NIST FIPS 140-3 Transition Effort page: *"All FIPS 140-2 certificates are
+  placed on the Historical List"*). On 2026-12-23 the CMVP search listed no active FIPS 140-2
+  certificate. Agencies can keep historical modules *"for existing systems"* and should not put
+  them in new ones. Olivares AI's FIPS variant is on a **140-3** certificate, so this does not
+  change our claim.
 - Notes: Level 1 (software module), not Level 2+; the FIPS build is a **separate,
   opt-in artifact**, not the default binary; FIPS mode covers the Go crypto the binary performs,
   not crypto done by external systems it talks to.
 
 ## STIG posture: what exists and what does not
 
-- `Dockerfile.stig` builds a hardened image variant; Olivares AI Business OpenSCAP source carries the OpenSCAP scan pipeline
-  (Olivares AI Business OpenSCAP scanner, Olivares AI Business OpenSCAP tailoring) so the hardening is **evaluated, not asserted**.
+- Olivares AI Business includes a hardened image variant, and the OpenSCAP scan and tailoring that
+  evaluate it ([SCP-09](../SCP-09-FIPS-STIG.md)), so the hardening is **evaluated, not asserted**.
 - **No product-specific STIG exists** for Olivares AI (DISA writes STIGs; vendors don't
   self-issue). What we provide: container/GPOS-baseline hardening plus the OpenSCAP evidence
   trail an ISSM can review. Calling this "STIG-compliant" without that nuance would overclaim;
@@ -91,6 +95,8 @@ IL4+ expects FIPS-validated cryptography operating in FIPS mode; Olivares AI pin
 - **IL6 accreditation itself**: we supply the air-gap-fit software above; the accreditation
   belongs to the deploying program.
 
-*Primary sources, all re-read 2026-07-09: DISA Cloud Computing Mission Owner SRG Overview
-(30 Jan 2025) via the DoD Cyber Exchange DCCS library; NIST CMVP certificate 5247; NIST FIPS
-140-3 Transition Effort (csrc.nist.gov, updated 2026-04-13); FedRAMP FRR-MAS.*
+*Primary sources. Read on 2026-07-09: DISA Cloud Computing Mission Owner SRG Overview (30 Jan 2025)
+via the DoD Cyber Exchange DCCS library; FedRAMP FRR-MAS. Read on 2026-12-23: NIST CMVP certificates
+5247 and 5581, the CMVP module search and the FIPS 140-3 Transition Effort page (csrc.nist.gov,
+updated 2026-04-13); the FIPS 140-3 page of the Go project (go.dev/doc/security/fips140), which names
+the certificate of each module version.*

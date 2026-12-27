@@ -5,7 +5,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -74,4 +79,65 @@ func TestARecordKeptAfterTheAnswerDoesNotHoldIt(t *testing.T) {
 	RecordAfterAnswer(ctx, []auth.AuthorizationRecord{{Outcome: auth.EvidenceDeny}})
 	flush()
 	none.WaitRecordedAfterAnswer(wait)
+}
+
+// choosyRecorder refuses the decisions about one permission.
+type choosyRecorder struct {
+	refuses auth.Permission
+	kept    int
+}
+
+func (r *choosyRecorder) RecordAuthorization(_ context.Context, record auth.AuthorizationRecord) error {
+	if record.Snapshot.Permission == r.refuses {
+		return errors.New("the store has no such organization")
+	}
+	r.kept++
+	return nil
+}
+
+// What the authorization history could not keep is counted and explained: over the limit of
+// one operation, or a write that failed and why. One decision that cannot be written does
+// not lose the ones after it.
+func TestADecisionTheHistoryLostIsCountedAndExplained(t *testing.T) {
+	recorder := &choosyRecorder{refuses: "sessions:run:read"}
+	var out bytes.Buffer
+	s := &Server{authorizationRecorder: recorder, log: slog.New(slog.NewTextHandler(&out, nil))}
+	decide := func(permissions ...auth.Permission) {
+		ctx, flush := s.beginAuthorizationRecording(context.Background())
+		var records []auth.AuthorizationRecord
+		for _, p := range permissions {
+			records = append(records, auth.AuthorizationRecord{Outcome: auth.EvidenceDeny, Snapshot: auth.RetainedAuthorization{Permission: p}})
+		}
+		RecordAfterAnswer(ctx, records)
+		flush()
+		wait, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s.WaitRecordedAfterAnswer(wait)
+	}
+
+	decide("sessions:run:read", "tenant:read")
+	line := out.String()
+	for _, want := range []string{"lost=1", "kept=1", "write_failed=1", "over_the_limit=0", "the store has no such organization"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("a failed write lacks %s: %s", want, line)
+		}
+	}
+	if recorder.kept != 1 {
+		t.Errorf("%d decisions kept, want the one after the refused one", recorder.kept)
+	}
+
+	out.Reset()
+	decide(slices.Repeat([]auth.Permission{"tenant:read"}, maxRecordedDecisions+3)...)
+	line = out.String()
+	for _, want := range []string{"lost=3", "kept=128", "write_failed=0", "over_the_limit=3", "limit=128"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("an operation over the limit lacks %s: %s", want, line)
+		}
+	}
+
+	out.Reset()
+	decide("tenant:read")
+	if out.Len() != 0 {
+		t.Errorf("a history that kept everything warned: %s", out.String())
+	}
 }

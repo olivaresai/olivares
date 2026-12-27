@@ -5,12 +5,40 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/license/activation"
+	"github.com/olivaresai/olivares/core/license/editionswitch"
 )
+
+// A license change that removed the license leaves olivares-edition-switch.service nothing to switch, so it must not
+// end failed; a switch asked for by hand, and any switch that failed, still end with the error.
+func TestEditionSwitchUnitEndsWellWithoutALicense(t *testing.T) {
+	prev := runEditionSwitch
+	t.Cleanup(func() { runEditionSwitch = prev })
+	for _, tc := range []struct {
+		name, phase string
+		args        []string
+		wantErr     bool
+	}{
+		{"the unit, license removed", activation.SwitchPhaseIdle, []string{"--from-unit"}, false},
+		{"by hand, no license", activation.SwitchPhaseIdle, nil, true},
+		{"the unit, a switch that failed", activation.SwitchPhaseFailed, []string{"--from-unit"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runEditionSwitch = func(context.Context, string, bool) (editionswitch.Result, error) {
+				return editionswitch.Result{Status: activation.EditionSwitchStatus{Phase: tc.phase}}, errors.New("read license.key: no such file or directory")
+			}
+			if _, _, err := execRoot(t, append([]string{"edition-switch"}, tc.args...)...); (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want an error: %v", err, tc.wantErr)
+			}
+		})
+	}
+}
 
 func TestReadPublicTLSCertNoFollowRefusesSymlinksAndNonRegularFiles(t *testing.T) {
 	t.Run("regular tls.crt succeeds", func(t *testing.T) {

@@ -152,8 +152,8 @@ composition root re-reads it.
 With Claude Code exporting and the source declared, run a Claude Code session that
 touches a resource (read a file, run a command, call an MCP tool), then look at the
 access map. Viewing the access graph is a **privileged, tenant-scoped, audited
-action** (editor role and up, never the lowest viewer), so use a token with the
-right role:
+action** (admin role and up for the graph, editor role and up for the drift, never the
+lowest viewer), so use a token with the right role:
 
 - The access graph is served at the module route `/v1/m/accessmap/graph`.
 - The permitted-vs-observed result, the least-privilege **drift**, is at

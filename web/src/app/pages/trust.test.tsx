@@ -86,11 +86,11 @@ afterEach(() => {
 })
 
 describe('TrustPage', () => {
-  it('asks to compare the fingerprint with the one IT gave and never says the server is safe', () => {
+  it('asks to compare the fingerprint with the one the server printed and never says the server is safe', () => {
     render(<TrustPage />, { wrapper: Wrapper })
     expect(
       screen.getByText(
-        /compare these fingerprints with the ones your it team gave you before you trust this server/i,
+        /before you trust this server, compare these fingerprints with the ones it printed with its setup token/i,
       ),
     ).toBeInTheDocument()
     expect(screen.getByText(/certificate authority is/i)).toBeInTheDocument()
@@ -135,7 +135,7 @@ describe('TrustPage', () => {
       sha256.compareDocumentPosition(download) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    // The page's own fingerprint is no defence over an untrusted connection: the step says to compare with IT's.
+    // The page's own fingerprint is no defence over an untrusted connection: the step says to compare with the server's own terminal.
     expect(screen.getAllByText(/shows only the sha-1/i).length).toBeGreaterThan(
       0,
     )
@@ -162,7 +162,7 @@ describe('TrustPage', () => {
       false,
     )
     // Windows shows the SHA-1 fingerprint alone, so that is the one to compare.
-    expect(items[1]).toHaveTextContent(/sha-1 one IT gave you/i)
+    expect(items[1]).toHaveTextContent(/sha-1 one the server printed/i)
   })
 
   it('has an Android person open the installed certificate, compare it and remove it if it differs', () => {
@@ -318,11 +318,13 @@ describe('TrustPage', () => {
     expect(screen.queryByText(/company/i)).not.toBeInTheDocument()
   })
 
-  it('sends a Linux person to IT instead of to sudo', () => {
+  it('tells a Linux person what to add, and leaves the sudo command to the For IT block', () => {
     agent('Mozilla/5.0 (X11; Linux x86_64) Chrome/130')
     render(<TrustPage />, { wrapper: Wrapper })
     const steps = screen.getByRole('list', { name: /steps/i })
-    expect(steps).toHaveTextContent(/ask your it team/i)
+    expect(steps).toHaveTextContent(
+      /if someone else manages this computer, ask them/i,
+    )
     expect(steps.textContent).not.toMatch(/sudo/)
   })
 

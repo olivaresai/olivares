@@ -107,6 +107,7 @@
     "denied": "Notifications are blocked in this browser.",
     "unavailable": "Browser notifications are unavailable here.",
     "needsYou": "This session needs you.",
+    "asked": "A request needs this group’s approval.",
     "finished": "The turn finished.",
     "ended": "The session ended.",
     "failed": "The session stopped with an error.",
@@ -274,7 +275,13 @@
       "off": "Disabled",
       "needsRestart": "Needs restart",
       "willTurnOn": "On after Apply",
-      "willTurnOff": "Disabled after Apply"
+      "willTurnOff": "Disabled after Apply",
+      "unavailable": "Unavailable"
+    },
+    "unavailableReasons": {
+      "converter_missing": "The document converter is not installed on this host. Install the olivares-documents package, or use the container image or Olivares AI Server.",
+      "confinement_unavailable": "Document conversion requires Linux Landlock confinement, which this host kernel does not support. Enable Landlock or run on a supported Linux kernel.",
+      "unknown": "This module cannot run on this host. Run olivares doctor on the server for details."
     },
     "names": {
       "accessmap": "Access map",
@@ -310,7 +317,9 @@
       "sessions": "Sessions",
       "siemforward": "SIEM forwarding",
       "sourcescope": "Source scope",
-      "voice": "Voice"
+      "voice": "Voice",
+      "documents": "Documents",
+      "ocr": "Scanned documents (OCR)"
     },
     "lines": {
       "accessmap": "Who and what can reach which resource.",
@@ -346,7 +355,9 @@
       "sessions": "Agent sessions, runs and work.",
       "siemforward": "Sends audit events to your SIEM.",
       "sourcescope": "Which sources agents may read.",
-      "voice": "Voice agents and calls."
+      "voice": "Voice agents and calls.",
+      "documents": "Convert PDF, Office, CSV, and other documents to Markdown locally.",
+      "ocr": "Read scanned PDF pages and images through a local OCR model."
     },
     "noChanges": "No changes to apply. Turn a module on or off first.",
     "saving": "Saving module selection…",
@@ -541,6 +552,7 @@
     },
     "rollback": "To go back, restore the backup you made first on the previous version. On the Olivares AI appliance, this command does it, returning the data and packages from before the last update:",
     "checkedAt": "Checked {{time}}",
+    "foundAutomatically": "The automatic check on {{time}} found {{version}}. Use Check again to see what's new and install it.",
     "precheck": {
       "title": "Before this update",
       "clear": "The check found nothing to fix before installing."

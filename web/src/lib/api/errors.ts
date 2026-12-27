@@ -26,6 +26,10 @@ const EDITION_REFUSALS = [
  * engine cannot write, a confinement, an approval) and is said in its own words. */
 const ROLE_REFUSALS: ReadonlySet<string> = new Set(['forbidden'])
 
+/** The remedies of a `forbidden` that the reverse proxy in front of the server caused
+ * (core/api/origin_refusal.go): the server refused before it read who asks. */
+const PROXY_REMEDIES = ['proxy_address_missing', 'proxy_not_trusted']
+
 /**
  * ApiError is a typed failure from the engine's REST API. It carries the HTTP
  * status, the stable non-leaking error code (core/api/errors.go), the human
@@ -123,12 +127,19 @@ export class ApiError extends Error {
    * own (module_error «forbidden») counts as one. Any other 403 (role_ceiling, folder_not_writable,
    * workspace_confined, an approval's answer) carries the engine's reason, which is said as it is. */
   get isRoleRefusal(): boolean {
-    if (this.status !== 403 || this.isEditionRefusal) return false
+    if (this.status !== 403 || this.isEditionRefusal || this.isProxyRefusal)
+      return false
     if (ROLE_REFUSALS.has(this.code)) return true
     return (
       this.code === 'module_error' &&
       (this.message.trim() === '' || this.message.trim() === 'forbidden')
     )
+  }
+  /** The server could not confirm that the request comes from its own console, because of the
+   * reverse proxy in front of it: neither the role, nor a password, nor a token is the cause.
+   * Read it before `isForbidden`, which it satisfies too. */
+  get isProxyRefusal(): boolean {
+    return PROXY_REMEDIES.includes(this.detailString('remedy_key') ?? '')
   }
   /** Every role or edition 403 alike: what `isForbidden` answered before an edition
    * refusal had its own words. Excludes host SELinux folder refusals, which are
@@ -153,6 +164,14 @@ export class ApiError extends Error {
    * they already hold. The remedy is the step-up ceremony, never a generic toast. */
   get isStepUpRequired(): boolean {
     return this.code === 'step_up_required'
+  }
+  /** The server could not read, just now, what decides the action (503): nothing was done and
+   * the same request may be sent again. Its own message says so; it is no missing setup. */
+  get isUnreadDecision(): boolean {
+    return (
+      this.code === 'rights_data_unavailable' ||
+      this.code === 'policy_unavailable'
+    )
   }
   get isServerError(): boolean {
     return this.status >= 500
@@ -228,8 +247,10 @@ export function formatSELinuxFolderDescription(
   t: TFunction,
 ): string {
   if (refusal.folder && refusal.selinuxType && refusal.requiredType) {
-    const key =
-      refusal.action === 'open'
+    // The engine gives no command for a folder of another service: labeling it would take it away.
+    const key = !refusal.command
+      ? 'errors:selinuxFolder.descriptionTaken'
+      : refusal.action === 'open'
         ? 'errors:selinuxFolder.descriptionOpen'
         : 'errors:selinuxFolder.descriptionAdd'
     return t(key, {

@@ -451,8 +451,33 @@ func TestRefusalThatEndedTheLeaseIsOneState(t *testing.T) {
 		}
 
 		wantSummary := "Community, license no longer covering this server since 2026-12-06T22:10:00Z (renewal refused)"
-		if s := editionSummary(); s != wantSummary {
+		if s := editionSummary(""); s != wantSummary {
 			t.Fatalf("editionSummary() = %q; want %q", s, wantSummary)
+		}
+	})
+
+	t.Run("a refused renewal while the lease still runs says no «nothing to do»", func(t *testing.T) {
+		until := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+		thisEdition.licenseLeaseRenewal = func(license.Verified, string) (string, time.Time, string, time.Time) {
+			return license.RenewalRefused, until, "authority_denied", time.Time{}
+		}
+		st, err := svc.LicenseStatus(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Renewal != license.RenewalRefused || st.InstanceLeaseUntil == nil || st.RenewalNote != "" {
+			t.Fatalf("LicenseStatus = %+v; want refused, its lease, and no renewal_note", st)
+		}
+		code, stdout, stderr, err := runCLIExit(t, "license", "status", "--data-dir", dir, "-o", "json")
+		if code != exitcode.OK || err != nil {
+			t.Fatalf("license status: %d %v %s", code, err, stderr)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["renewal"] != license.RenewalRefused || got["renewal_note"] != nil {
+			t.Fatalf("license status = %v; want refused and no renewal_note", got)
 		}
 	})
 
@@ -469,7 +494,7 @@ func TestRefusalThatEndedTheLeaseIsOneState(t *testing.T) {
 		if st.RenewalWarning != wantWarning || st.RenewedBy != "" {
 			t.Fatalf("LicenseStatus warning=%q renewed_by=%q; want %q and empty", st.RenewalWarning, st.RenewedBy, wantWarning)
 		}
-		if s := editionSummary(); s != "Community, license no longer covering this server (renewal refused)" {
+		if s := editionSummary(""); s != "Community, license no longer covering this server (renewal refused)" {
 			t.Fatalf("editionSummary() = %q", s)
 		}
 	})
@@ -486,7 +511,7 @@ func TestRefusalThatEndedTheLeaseIsOneState(t *testing.T) {
 		if st.Renewal != license.RenewalNotRenewed || st.RenewedBy != "" || st.RenewalNote != "" {
 			t.Fatalf("not_renewed LicenseStatus = %+v; want empty renewed_by", st)
 		}
-		if s := editionSummary(); s != "Community, license not renewed on this server since 2026-12-06T22:10:00Z" {
+		if s := editionSummary(""); s != "Community, license not renewed on this server since 2026-12-06T22:10:00Z" {
 			t.Fatalf("editionSummary() = %q", s)
 		}
 	})
@@ -507,7 +532,7 @@ func TestRefusalThatEndedTheLeaseIsOneState(t *testing.T) {
 			strings.Contains(st.RenewalWarning, license.LeaseEndedNext) {
 			t.Fatalf("running 409 LicenseStatus = %+v; want active lease with renewed_by=service and no ended-lease text", st)
 		}
-		if s := editionSummary(); s != "Community, license valid" {
+		if s := editionSummary(""); s != "Community, license valid" {
 			t.Fatalf("running 409 editionSummary() = %q; want Community, license valid (its test product entitles no edition)", s)
 		}
 	})
@@ -568,7 +593,7 @@ func TestRefusalThatEndedTheLeaseIsOneState(t *testing.T) {
 		if disp := svc.LicenseDisplay(); disp.RenewedBy != "" {
 			t.Fatalf("grace ended LicenseDisplay.RenewedBy = %q; want empty", disp.RenewedBy)
 		}
-		if s := editionSummary(); s != "Business, license no longer covering this server since 2026-12-06T22:10:00Z (renewal refused)" {
+		if s := editionSummary(""); s != "Business, license no longer covering this server since 2026-12-06T22:10:00Z (renewal refused)" {
 			t.Fatalf("grace ended editionSummary() = %q", s)
 		}
 	})

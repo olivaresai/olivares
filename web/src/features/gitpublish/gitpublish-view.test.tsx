@@ -250,6 +250,24 @@ describe('publication targets', () => {
     ).toHaveLength(2)
   })
 
+  it.each([
+    ['says what an administrator’s target opens to a session', undefined],
+    ['says nothing of the network for a folder’s own remote', 'ws-folder'],
+  ])('%s', async (_name, folder_ref) => {
+    vi.spyOn(gitpublishApi, 'target').mockResolvedValue({
+      ...administered,
+      folder_ref,
+    })
+    const hint = /can reach its whole server on that port/
+    const shown = folder_ref ? 0 : 1
+    const sheet = await openTarget()
+    await within(sheet).findByText('agents/')
+    expect(within(sheet).queryAllByText(hint)).toHaveLength(shown)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Edit' }))
+    const form = await screen.findByRole('dialog', { name: /^Edit target/ })
+    expect(within(form).queryAllByText(hint)).toHaveLength(shown)
+  })
+
   it('offers no administration without target administration', async () => {
     auth.can = (p) => p === 'gitpublish:target:read'
     const sheet = await openTarget()
@@ -413,12 +431,26 @@ describe('a governed publication request', () => {
 
   it('says what to do about a detected credential here, where there is no Ship', async () => {
     vi.spyOn(gitpublishApi, 'push').mockRejectedValue(
-      new ApiError(403, 'secret_detected', 'secret_detected'),
+      new ApiError(
+        403,
+        'secret_detected',
+        'secret_detected',
+        undefined,
+        {},
+        {
+          error: 'secret_detected',
+          path: 'config/app.env',
+          class: 'secret.credential',
+        },
+      ),
     )
     const dialog = await requestPush()
     const alert = await within(dialog).findByRole('alert')
     expect(alert).toHaveTextContent(
-      'The commit contains what looks like a credential, so nothing was sent. Remove it from the commit, then make the request again.',
+      'What would be sent contains what looks like a credential, so nothing was sent.',
+    )
+    expect(alert).toHaveTextContent(
+      'It is in config/app.env. Remove it from the file, amend the commit (git commit --amend) and try again.',
     )
     expect(alert).not.toHaveTextContent('Ship')
   })

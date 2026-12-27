@@ -54,12 +54,6 @@ type WorkItem struct {
 	CreatedAt       string `json:"created_at"`
 }
 
-type environmentPage struct {
-	Data    []Environment `json:"data"`
-	HasMore bool          `json:"has_more"`
-	LastID  string        `json:"last_id"`
-}
-
 type workListPage struct {
 	Data     []WorkItem `json:"data"`
 	NextPage string     `json:"next_page"`
@@ -67,23 +61,7 @@ type workListPage struct {
 
 // fetchEnvironments lists the workspace's environments.
 func (c *client) fetchEnvironments(ctx context.Context) ([]Environment, error) {
-	var out []Environment
-	after := ""
-	for i := 0; i < c.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		var page environmentPage
-		if err := c.getJSON(ctx, "/v1/environments", listQuery("after_id", after), &page); err != nil {
-			return out, err
-		}
-		out = append(out, page.Data...)
-		if !page.HasMore || page.LastID == "" {
-			break
-		}
-		after = page.LastID
-	}
-	return out, nil
+	return listAll[Environment](ctx, c, "/v1/environments")
 }
 
 // fetchWorkStats reads a self-hosted environment's queue statistics (org-API-key call; the

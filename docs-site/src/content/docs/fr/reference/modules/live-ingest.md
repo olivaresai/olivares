@@ -1,98 +1,39 @@
 ---
-title: "Live-ingest : le producteur observe en cours de processus"
+title: "Ingestion en direct"
 description: >-
-  L'un des 33 modules : le producteur « live-tap » qui publie les événements
-  détectifs qu'un connecteur hors processus ne peut émettre. Fermé par défaut et à
-  données minimales : il ne déplace aucun contenu brut, et chaque moitié observe
-  qu'il possède est vide plutôt que simulée. Partiel : il est à activer
-  explicitement et conditionné par variable d'environnement.
+  La partie du serveur qui transmet à d'autres modules des faits sur les sessions en cours. Elle ne
+  transmet jamais le contenu d'un prompt, d'une réponse ou d'un fichier.
 ---
 
-**Édition :** toutes les éditions, à partir d’Olivares AI Community.
+**Édition :** toutes les éditions, à partir d'Olivares AI Community.
 
-Live-ingest (`modules/liveingest`) est l'un des 33 modules câblés, un **producteur en cours de
-processus** plutôt qu'un emplacement de capacité. Il ne fait pas partie de la carte
-numérotée historique I–XXIII. Il existe pour une seule raison
-architecturale : un `SourceConnector` hors processus ne peut diffuser que la somme
-d'observation scellée (arête / coût / finding) via son contrat gRPC,
-qui n'a ni RPC d'événement ni champ texte, il **ne peut donc pas publier d'événement
-détectif**. Seul un module en cours de processus détient la capacité de publication sur le
-bus, aussi live-ingest est la moitié « live-tap » qui émet ces événements pour les modules
-qui les consomment déjà.
+L'ingestion en direct transmet à d'autres modules des faits sur les sessions en cours. Elle n'a ni page
+ni API à elle, et les sessions n'en ont pas besoin. Un administrateur l'active ou la désactive dans
+**Paramètres > Modules**.
 
-## Ce que c'est
+| Ce qu'elle transmet | Qui l'utilise | Quand |
+|---|---|---|
+| Les noms de ce qu'utilise une session : le chemin d'un fichier, une adresse web sans sa requête, le nom d'un programme, un outil MCP | Les garde-fous d'Olivares AI Engineer, qui cherchent des secrets et des données personnelles dans ces noms | Seulement quand vous l'activez |
+| Le coût des appels de modèles que le serveur fait lui-même | Les chiffres de coût de la console | Toujours |
 
-Le connecteur de télémétrie Claude du serveur s'exécute hors processus en tant que
-plugin embarqué ; son flux `Gather` ne porte que le `oneof` `Observation` figé. Ce contrat
-de fil est délibérément figé (vérifié contre les changements cassants ; voir la
-[politique de stabilité de l'API](/fr/reference/api-stability/)) et ne porte ni extrait ni
-surface texte. Live-ingest est le producteur en cours de processus qui fournit les deux
-événements que le connecteur ne peut structurellement pas : `guardrail.observed` pour le
-module IX (Olivares AI Engineer)
-et `voice.telemetry.observed` pour le module XVI. Il ne possède ni entités ni surface
-REST ; c'est un publieur sur le bus d'événements (Olivares AI Engineer).
+Elle ne transmet que des noms et des nombres. Le contenu des prompts, des réponses, des fichiers et des
+commandes reste où il est.
 
-## Ce qu'il produit : `guardrail.observed`
+## Chercher des secrets dans les noms
 
-C'est le producteur manquant pour la chaîne de détecteurs de sécurité qui consomme déjà
-`guardrail.observed` (Olivares AI Engineer). Il est **fermé par défaut et à activer
-explicitement** :
+Avec Olivares AI Engineer installé depuis un paquet, définissez la variable sur le serveur et
+redémarrez-le :
 
-- **Par défaut (inspection désactivée).** Le module ne s'abonne à rien, ne publie rien, et
-  journalise sa moitié vide de façon visible : jamais un no-op silencieux.
-- **Avec l'activation explicite de l'opérateur.** Il s'abonne à `edge.observed` et, pour une
-  arête dont la ressource est une référence d'outil résolue, dérive un extrait `tool_args`
-  **borné et déjà caviardé** et le publie comme un `ObservedText` ne portant que des champs
-  de référence non sensibles. L'extrait est l'*identifiant* de ressource que le connecteur a
-  déjà caviardé à la source (un chemin assaini, un hôte+chemin sans requête ni
-  identifiants, un nom de programme Bash dont les arguments sont supprimés, une référence
-  d'outil MCP). Live-ingest le borne et la chaîne de sécurité le réduit de nouveau, triple
-  défense. Le **contenu de l'argument est rejeté au connecteur et n'atteint jamais le bus.**
+```bash
+echo 'OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS=1' | sudo tee -a /etc/olivares/olivares.env
+sudo systemctl restart olivares
+```
 
-La chaîne de détecteurs émet alors automatiquement un finding par détection, sur du trafic
-réel.
+Les garde-fous peuvent alors trouver un secret dans le chemin d'un fichier. Ils ne trouvent pas un secret
+à l'intérieur d'un fichier, d'un prompt ou d'une réponse, car l'ingestion en direct ne transmet pas ce
+contenu.
 
-## Ce qu'il produit : `voice.telemetry.observed`
+## Pages liées
 
-Un producteur en cours de processus câblé pour les seules métadonnées de tour vocal/temps
-réel autorisées par liste, jamais l'audio et jamais le texte de transcription. La charge
-utile est une valeur typée qui, par construction, ne peut porter ni audio, ni
-transcription, ni PII, et le consommateur rejette tout échantillon avec une clé hors
-liste d'autorisation ou une référence de session/agent manquante. Sans backend vocal temps
-réel dans ce build, **rien ne l'appelle** : la moitié observe est dormante et ne
-fabrique aucune télémétrie tant qu'un backend ne l'alimente pas.
-
-:::caution[Limites]
-- **Fermé par défaut.** `guardrail.observed` ne publie rien sauf si l'opérateur active
-  explicitement l'option ; la moitié vide est journalisée, pas masquée.
-- **La couverture de détection est étroite, et c'est dit comme tel.** Comme seules les
-  *références* d'arguments déjà caviardées sont disponibles en cours de processus, les
-  détections réalistes sur cette surface sont un PII ou un secret intégré dans une
-  référence, et les motifs de ressource anormaux/sensibles. **L'injection de prompt et le
-  jailbreak sont hors de portée** : ils nécessitent le *contenu* de l'argument, que le
-  connecteur rejette. Les surfaces `input` / `output` / `tool_result` exigent une source de
-  contenu en cours de processus que ce build ne possède pas sous le transport hors processus
-  et le fil figé.
-- **La télémétrie vocale est dormante.** Aucun backend temps réel n'existe dans ce build,
-  aussi cette moitié ne produit rien plutôt que d'inventer des échantillons.
-- **Il ne déplace jamais de contenu brut et n'élargit jamais la capture du connecteur.** Les
-  données minimales sont une propriété du fil lui-même, pas un réglage superposé par-dessus.
-:::
-
-## Liens connexes
-
-- Référence du bus d'événements (Olivares AI Engineer) : la charge utile `guardrail.observed` / `ObservedText`
-  (un extrait caviardé sur un repli JSON, pas la somme scellée) et `edge.observed`.
-- Module IX : sécurité, garde-fous et audit (Olivares AI Engineer) : la
-  chaîne de détecteurs qui consomme le flux `guardrail.observed` que ce module publie.
-- Module XVI : agents vocaux et temps réel (Olivares AI Engineer) : le consommateur
-  de la moitié `voice.telemetry.observed` (dormante).
-- [Module II : opération en direct et sessions](/fr/reference/modules/ii-sessions/) : dérive ses
-  propres `goal` / `agent_ref` / `summary` directement à partir des signaux qu'il consomme déjà,
-  plutôt que via un événement live-ingest.
-- [Catalogue des modules](/fr/reference/modules/overview/) : les 33 modules et la
-  répartition Gouverner/Observer-vs-Actionner que soutient ce producteur en cours de
-  processus.
-- [Vue d'ensemble de l'architecture](/fr/explanation/architecture/overview/) : où se situent les modules en
-  cours de processus et les connecteurs hors processus.
-- [Limites](/fr/start/honesty-and-limits/) : pourquoi les moitiés vides sont déclarées, pas simulées.
+- [Tous les modules](/fr/reference/modules/overview/)
+- [Variables d'environnement](/fr/reference/configuration/)

@@ -11,7 +11,8 @@ import type { PublicStatusResponse } from './api'
 import './i18n'
 
 const mockPublicStatus = vi.fn()
-vi.mock('./api', () => ({
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
   operationsApi: {
     publicStatus: (...args: unknown[]) => mockPublicStatus(...args),
   },
@@ -109,6 +110,31 @@ describe('StatusPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/partial system outage/i)).toBeTruthy()
     })
+  })
+
+  // The server's own state is green while an agent it watches is down: the page says both, with
+  // the number of open incidents, and never "all systems operational" over a red row.
+  it('says which watched agents or MCP servers need attention', async () => {
+    mockPublicStatus.mockResolvedValue({
+      ...operationalResponse,
+      components: [
+        ...operationalResponse.components,
+        { name: 'agents', status: 'outage', open_incidents: 1 },
+        { name: 'mcp_servers', status: 'operational', open_incidents: 0 },
+      ],
+    })
+    const { StatusPage } = await import('./status-page')
+    render(
+      <Wrapper>
+        <StatusPage />
+      </Wrapper>,
+    )
+
+    expect(await screen.findByText('Needs attention: Agents.')).toBeTruthy()
+    expect(screen.queryByText(/all systems operational/i)).toBeNull()
+    expect(screen.getByText('1 open incident')).toBeTruthy()
+    expect(screen.getByText('MCP servers')).toBeTruthy()
+    expect(screen.queryByText('0 open incidents')).toBeNull()
   })
 
   it('renders an unconfigured install as incomplete, never as an outage', async () => {

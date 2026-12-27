@@ -10,8 +10,16 @@ import { cleanup, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/errors'
 import { preferenceStorage } from '@/lib/preference-storage'
-import { renderIntel } from '@/test/intel'
-import { EditionNote, editionRefusal } from './edition-note'
+import {
+  createTestQueryClient,
+  renderIntel,
+  withTestLicense,
+} from '@/test/intel'
+import de from '@/lib/i18n/locales/de/common.json'
+import en from '@/lib/i18n/locales/en/common.json'
+import es from '@/lib/i18n/locales/es/common.json'
+import settings from '@/lib/i18n/locales/en/settings.json'
+import { EditionNote, editionRefusal, namesSeveral } from './edition-note'
 
 const RAW =
   /\b501\b|\b403\b|business_required|edition_required|addon_requires_license|accessmap|claude-policy|inferenceproxy|sourcescope|\bsso\b|mystery-key/
@@ -285,7 +293,7 @@ describe('EditionNote: once per capability and person', () => {
       }),
     )
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Skills is part of Olivares AI Engineer.',
+      'Skills are part of Olivares AI Engineer.',
     )
     cleanup()
     show(
@@ -430,6 +438,47 @@ describe('EditionNote: its two ways on', () => {
 // Add a license …» on a server whose installed license IS Engineer: a person was sent to buy
 // what they hold. The line says the license is not activated here and shows the engine's
 // command, on every visit (it is a state to act on, not a placement to learn once).
+// A server that holds a paid license has one to compare with, not one to add.
+describe('EditionNote: where a paid license is held already', () => {
+  const note = (
+    held: 'community' | 'engineer' | 'business',
+    capability: string | undefined,
+    canAddLicense = true,
+  ) => {
+    renderIntel(
+      <EditionNote
+        refusal={{ edition: 'business', capability, message: '' }}
+        canAddLicense={canAddLicense}
+        whole
+      />,
+      { queryClient: withTestLicense(createTestQueryClient(), held) },
+    )
+    const text = screen.getByRole('status').textContent
+    const links = screen
+      .queryAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+    cleanup()
+    return { text, links }
+  }
+
+  it('says the edition the server has and where they are compared', () => {
+    expect(note('engineer', 'sso')).toEqual({
+      text: 'Single sign-on: part of Olivares AI Business. This server has Olivares AI Engineer. See olivares.ai/pricing.',
+      links: ['https://olivares.ai/pricing'],
+    })
+    expect(note('engineer', undefined).text).toBe(
+      'This is part of Olivares AI Business. This server has Olivares AI Engineer. See olivares.ai/pricing.',
+    )
+  })
+
+  it('keeps «Add a license» where none is in force, and «Ask» for anyone else', () => {
+    expect(note('community', 'sso').text).toContain('Add a license')
+    expect(note('engineer', 'sso', false).text).toBe(
+      'Single sign-on is part of Olivares AI Business. Ask an administrator.',
+    )
+  })
+})
+
 describe('EditionNote: a license that is not activated on this server', () => {
   const ACTION =
     'olivares license connect start --data-dir <data directory> --business-id <id> --holder-id <id> --license-id <id>'
@@ -489,5 +538,35 @@ describe('EditionNote: a license that is not activated on this server', () => {
       'not activated on this server',
     )
     expect(document.querySelector('code')).toBeNull()
+  })
+})
+
+// «Usage and limits is part of…»: the verb agrees with the name in each language.
+describe('a plural name takes the plural verb', () => {
+  it('counts as several exactly the plural names of the English console', () => {
+    const names: Record<string, string> = {
+      ...settings.modules.names,
+      ...en.edition.capabilities,
+    }
+    const plural = Object.keys(names).filter(
+      (key) =>
+        !/ (?:a|across|by|of|on|that|to) /.test(names[key]) &&
+        /[^s]s(?: \(.*\))?$/.test(names[key]),
+    )
+    expect(plural).toContain('usage')
+    expect(Object.keys(names).filter((key) => namesSeveral(key, 'en'))).toEqual(
+      plural,
+    )
+  })
+
+  it('agrees per language, not per capability', () => {
+    // «Alerting is», «Alertas forman»; Japanese has one form.
+    expect(namesSeveral('notify', 'en')).toBe(false)
+    expect(namesSeveral('notify', 'es')).toBe(true)
+    expect(namesSeveral('skills', 'ja')).toBe(false)
+    expect(namesSeveral(undefined, 'en')).toBe(false)
+    expect(en.edition.note.lineAskSeveral).toContain('are part of')
+    expect(de.edition.note.lineAskSeveral).toContain('sind Teil von')
+    expect(es.edition.note.lineAskSeveral).toContain('forman parte de')
   })
 })

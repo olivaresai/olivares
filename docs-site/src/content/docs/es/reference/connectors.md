@@ -108,12 +108,12 @@ honestamente en lugar de parecer sano).
 | `claude-console` | IAM de la org de Claude → hallazgos de postura SSO/SCIM (roster de identidad + fuente) | Olivares AI Business: Identity & Scale;  |
 | `claude-wif` | Roster de identidad no humana / workload-identity de Anthropic + aristas de scope permitido | Olivares AI Business: Identity & Scale; Modela la federación declarada por el operador; señala los footguns de claves estáticas |
 | `claude-managed-agents` | Inventario de managed agents de Claude + eventos de hilos (receptor webhook + pollers GET) | Fuente en streaming (`poll_seconds: 0`); offline es un no-op |
-| `claude-projects` | Inventario de Projects de Claude Organization (membresía / claves API) + política de proyecto declarada por el operador | Admin-API de solo lectura; no-op offline |
+| `claude-projects` | Inventario de Projects de Claude Organization (membresía / claves API) + política de proyecto declarada por el operador | No funciona con la API pública de Anthropic en esta versión; está previsto reescribirlo. Admin-API de solo lectura; no-op offline |
 | `claude-apps-gateway` | Postura de apps-gateway de Claude, grants de modelos declarados e ingest de eventos de auditoría → topología + hallazgos | Lee un `gateway.yaml` existente y una exportación de auditoría JSONL opcional |
-| `claude-batch` | Inventario de Anthropic Message Batches + Files API, aplicación de políticas de lotes y vencimiento de retención de uploads | Nunca lee payloads ni contenido de ficheros; emite un hallazgo offline honesto sin una admin key |
-| `claude-routines` | Inventario de Claude Code Routines (triggers programados) → aristas + hallazgos de cadencia/revisión | Solo GET; el contenido del prompt solo se hashea; streaming (`poll_seconds: 0`) |
+| `claude-batch` | Inventario de Anthropic Message Batches + Files API, límite de líneas por lote y vencimiento de retención de uploads | Nunca lee payloads ni contenido de ficheros. `admin_key` admite una clave de la API de Claude del workspace: una admin key no puede listar lotes ni ficheros |
+| `claude-routines` | Inventario de Claude Code Routines (triggers programados) → aristas + hallazgos de cadencia/revisión | Anthropic solo documenta por ahora cómo iniciar una rutina y no tiene una API pública que las liste. Solo GET; el contenido del prompt solo se hashea; streaming (`poll_seconds: 0`) |
 | `cowork` | Receptor de logs OTLP/HTTP de Claude Cowork → evidencia de actividad | Plugin fuera de proceso (aislamiento de dependencias OTel-proto) |
-| `cowork-analytics` | Analítica de uso de Claude Cowork | En proceso (solo cliente modelprovider) |
+| `cowork-analytics` | Analítica de uso de Claude Cowork, del último día disponible | Necesita una clave de Claude Enterprise con el permiso `read:analytics` |
 | `codex` | Muestras de coste de OpenAI Codex, evidencia de uso/auth/auditoría admin y hallazgos de adopción | Admin-API de solo lectura; las superficies sujetas a ventas se degradan a un hallazgo de postura |
 | `cursor` | Coste facturado de la Admin-API de Cursor, logs de auditoría del equipo, inventario de miembros y postura de presupuesto | Un 403/404 por limitación del plan se degrada a un hallazgo, nunca falla |
 
@@ -521,6 +521,8 @@ personal; el módulo expurga el cuerpo antes de persistir).
 }
 ```
 
+Quita los comentarios `//` antes de guardar el archivo: JSON no admite comentarios y el motor no arranca con un archivo que no puede leer.
+
 ## Destinos de salida (no es cobertura)
 
 Los conectores de salida **entregan** hallazgos y notificaciones; no observan nada y no tienen
@@ -564,6 +566,10 @@ Los conectores de diferencial R/RW están cableados en el binario por defecto, p
   (`docker_socket`, **off por defecto** — el acceso de lectura a `docker.sock` es
   equivalente a root; haz opt-in deliberadamente, idealmente vía un proxy de socket con allowlist de GET) y/o
   la API de Kubernetes (ServiceAccount in-cluster por defecto). Monta solo lo que habilites.
+- **`cloudqueue`** con `provider=gcp` acepta en `access_token` el archivo de clave JSON de una
+  cuenta de servicio de Google y renueva su acceso sin ayuda. También sirve un token de acceso,
+  durante la hora que le da Google. La fuente necesita `roles/pubsub.viewer`; el destino necesita
+  `roles/pubsub.publisher`.
 - **`gcp-audit`** se autentica como una service account de GCP (key JSON o un
   `access_token` emitido por WIF/ADC) y necesita solo roles de **gestión de solo lectura**:
   `roles/resourcemanager.organizationViewer` + `roles/iam.serviceAccountViewer` +

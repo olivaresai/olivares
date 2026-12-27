@@ -7,7 +7,8 @@
 // (features/first-hour). The default workspace already exists and counts. Inviting
 // people, an identity provider, policies, MCP servers and budgets are optional next
 // suggestions that link to their own pages; none of them is pending or blocking, and
-// one whose module is off on this installation is not offered.
+// one whose module is off on this installation, or whose edition this installation does
+// not hold, is not offered.
 // Dismiss hides the guide on this browser and is reversible.
 import { preferenceStorage } from '@/lib/preference-storage'
 import './i18n'
@@ -26,9 +27,11 @@ import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { useOfferedPanels } from '@/features/panels'
 import { FirstHourSteps } from '@/features/first-hour/first-hour'
 import '@/features/first-hour/i18n'
+import { NoSessionStarts } from '@/features/posture/host-refusal'
 import { useAuth } from '@/lib/auth/context'
 import { COST_VIEW, FEATURE_VIEWS } from '@/features/registry'
 import { useViewAccess } from '@/features/navigation/authorization'
+import { useLicensedCapability } from '@/features/console/commercial-edition'
 import { useModuleEnabled } from '@/stores/modules'
 
 const DISMISS_KEY = 'olivares.onboarding.dismissed'
@@ -38,7 +41,8 @@ const DISMISS_KEY = 'olivares.onboarding.dismissed'
 // install runs with most modules off.
 const NEXT: readonly { key: string; to: string; view?: string }[] = [
   { key: 'invite', to: '/identity' },
-  // Single sign-on is a section of Settings › Sign-in.
+  // Single sign-on is a section of Settings › Sign-in, and it is Business: offered only
+  // where a license in effect covers Business (Settings › Sign-in sets it up there).
   { key: 'identity', to: '/settings?section=signIn#single-sign-on' },
   // Managed settings, not the page's default Drift tab: drift reads the Security
   // module's findings, and a fresh install runs without Security.
@@ -73,6 +77,7 @@ export function OnboardingView() {
   ))
   const access = useViewAccess()
   const moduleEnabled = useModuleEnabled()
+  const sso = useLicensedCapability('business').canAuthor
   const [dismissed, setDismissed] = useState<boolean>(() => {
     try {
       return preferenceStorage.getItem(DISMISS_KEY) === 'true'
@@ -125,6 +130,7 @@ export function OnboardingView() {
           </Button>
         }
       />
+      <NoSessionStarts />
       {editionCards}
       <FirstHourSteps />
       <section
@@ -138,7 +144,9 @@ export function OnboardingView() {
           {NEXT.filter((n) =>
             n.key === 'budgets'
               ? !!COST_VIEW && access.navigable(COST_VIEW)
-              : carried(n.view) && moduleEnabled(undefined, n.view),
+              : n.key === 'identity'
+                ? sso
+                : carried(n.view) && moduleEnabled(undefined, n.view),
           ).map((n) => (
             <li key={n.key}>
               <Link

@@ -14,7 +14,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/secure"
 )
 
 // Sealer file names and overrides are shared by boot, backup and restore.
@@ -45,19 +48,107 @@ var ErrStoreKeyRotationInterrupted = errors.New("a rotation of the secret store'
 // applies the erasure tombstones again and removes it (docs/DR-RUNBOOK.md).
 const ErasureReplayMarker = "erasure-replay.pending"
 
-// MarkErasureReplay leaves ErasureReplayMarker in dataDir.
-func MarkErasureReplay(dataDir string) error {
-	return os.WriteFile(filepath.Join(dataDir, ErasureReplayMarker), nil, 0o600)
-}
+// MarkErasureReplay leaves ErasureReplayMarker in dataDir, on the disk before it returns: a
+// power cut after the store is replaced must not leave erased data back with nothing that says
+// the erasures are still to be applied.
+func MarkErasureReplay(dataDir string) error { return leaveMarker(dataDir, ErasureReplayMarker) }
 
 // RestoredSessionsMarker is the data-dir file a restore leaves beside ErasureReplayMarker:
 // the next serving start stops the sessions the restore brought back instead of resuming
 // them by itself (they come back stopped, and their owners resume them), and removes it.
 const RestoredSessionsMarker = "restored-sessions.pending"
 
-// MarkRestoredSessions leaves RestoredSessionsMarker in dataDir.
-func MarkRestoredSessions(dataDir string) error {
-	return os.WriteFile(filepath.Join(dataDir, RestoredSessionsMarker), nil, 0o600)
+// MarkRestoredSessions leaves RestoredSessionsMarker in dataDir, on the disk before it returns.
+func MarkRestoredSessions(dataDir string) error { return leaveMarker(dataDir, RestoredSessionsMarker) }
+
+// leaveMarker makes the empty file name in dataDir and flushes the directory that names it.
+func leaveMarker(dataDir, name string) error {
+	f, err := openMarker(dataDir, name)
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return secure.SyncDir(dataDir)
+}
+
+// openMarker opens the marker name of dataDir, empty, to write it. The data directory belongs to the engine's
+// account and the restore may run as root, so a link under that name is refused, never followed.
+func openMarker(dataDir, name string) (*os.File, error) {
+	path := filepath.Join(dataDir, name)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file; remove it and run the restore again", path)
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|openNoFollow, 0o600)
+}
+
+// RestoreInProgressMarker is the data-dir file a CLI `olivares dr restore` writes before
+// its first write to the target data directory and removes only after the store, keys,
+// data subtrees and license are all in place and verified. If the restore process is
+// killed (for example SIGKILL or power loss) mid-way, this marker stays behind so
+// `olivares serve` and `olivares dr backup` refuse to start on or back up a half-written
+// data directory.
+const RestoreInProgressMarker = "dr-restore.in-progress"
+
+// MarkRestoreInProgress writes RestoreInProgressMarker in dataDir (creating dataDir if absent)
+// with detail, the bundle's name, and makes the file and its name durable before the restore
+// changes anything.
+func MarkRestoreInProgress(dataDir, detail string) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("write %s, which marks a restore in progress: %w", RestoreInProgressMarker, err)
+		}
+	}()
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return err
+	}
+	f, err := openMarker(dataDir, RestoreInProgressMarker)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(strings.TrimSpace(detail) + "\n")
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	// The name itself, where the system can sync a folder.
+	if dir, err := os.Open(dataDir); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
+}
+
+// ClearRestoreInProgress removes RestoreInProgressMarker from dataDir once a restore has
+// completed cleanly (or rolled back cleanly to the pre-restore state). What the restore wrote is
+// put on the disks first: a power cut must not keep the removal and lose the keys or files.
+func ClearRestoreInProgress(dataDir string) error {
+	flushDisks()
+	err := os.Remove(filepath.Join(dataDir, RestoreInProgressMarker))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// CheckRestoreInProgress refuses a data directory that holds RestoreInProgressMarker,
+// meaning a previous `olivares dr restore` was interrupted before finishing.
+func CheckRestoreInProgress(dataDir string) error {
+	if strings.TrimSpace(dataDir) == "" {
+		return nil
+	}
+	path := filepath.Join(dataDir, RestoreInProgressMarker)
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check %s in %s: %w", RestoreInProgressMarker, dataDir, err)
+	}
+	return fmt.Errorf("data directory %s holds an incomplete restore (%s): an earlier 'olivares dr restore' stopped before finishing, so the store, keys or data subtrees may be half-written; run 'olivares dr restore --force' (or restore into a clean data directory) until it completes before starting the server", dataDir, RestoreInProgressMarker)
 }
 
 // SealerKeyFiles identifies the data-directory sealers and their environment overrides.
@@ -66,6 +157,37 @@ var SealerKeyFiles = []struct{ Name, Env string }{
 	{TOTPSeedKeyFile, TOTPSeedKeyEnv},
 	{SSOSecretKeyFile, SSOSecretKeyEnv},
 	{EventingSecretKeyFile, EventingSecretKeyEnv},
+}
+
+// LostKeyMarkerExt ends the name of the file a start leaves beside a sealer key file that is
+// missing while the store keeps values sealed under it, or may: it could not count them.
+const LostKeyMarkerExt = ".lost"
+
+// SealerKeysNotCarried names the sealer keys a backup of dataDir does not carry although what
+// they sealed may need them: the ones left names (they hold no whole key, or the engine that
+// serves dataDir misses them) and the missing ones a start recorded as lost (LostKeyMarkerExt).
+// An earlier bundle may then be the only copy of such a key, so no retention deletes one after
+// that backup. A key that is whole on the disk is not lost, whatever the bundle carries, and one
+// its variable supplies is not either: the engine does not read the file.
+func SealerKeysNotCarried(dataDir string, left []NotIncluded, getenv func(string) string) []string {
+	var names []string
+	for _, k := range SealerKeyFiles {
+		if strings.TrimSpace(getenv(k.Env)) != "" {
+			continue
+		}
+		if key, _, _ := SealerKeyInEffect(dataDir, k.Name, k.Env, getenv); key != nil {
+			clear(key)
+			continue
+		}
+		path := filepath.Join(dataDir, k.Name)
+		_, err := os.Lstat(path)
+		_, markErr := os.Lstat(path + LostKeyMarkerExt)
+		if slices.ContainsFunc(left, func(n NotIncluded) bool { return n.Kind == TreeKindData && n.Name == k.Name }) ||
+			errors.Is(err, fs.ErrNotExist) && markErr == nil {
+			names = append(names, k.Name)
+		}
+	}
+	return names
 }
 
 func decodeSealerKey(path string, b []byte) ([]byte, error) {

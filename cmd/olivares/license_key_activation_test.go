@@ -33,13 +33,11 @@ func TestActivateLicenseKeyPackageWritesStatusBeforeSingleDoorbell(t *testing.T)
 	origInstallKind := licenseActivationInstallKind
 	origDetectPM := detectPackageManager
 	origPathEnabled := isEditionSwitchPathEnabled
-	origTouchReq := touchEditionSwitchRequest
 	origTouchChanged := touchLicenseChangedNotify
 	t.Cleanup(func() {
 		licenseActivationInstallKind = origInstallKind
 		detectPackageManager = origDetectPM
 		isEditionSwitchPathEnabled = origPathEnabled
-		touchEditionSwitchRequest = origTouchReq
 		touchLicenseChangedNotify = origTouchChanged
 	})
 
@@ -47,23 +45,13 @@ func TestActivateLicenseKeyPackageWritesStatusBeforeSingleDoorbell(t *testing.T)
 	detectPackageManager = func() string { return pkgManagerApt }
 	isEditionSwitchPathEnabled = func() bool { return true }
 
-	licenseChangedCalls := 0
-	touchLicenseChangedNotify = func(string) error {
-		licenseChangedCalls++
-		return nil
-	}
-
-	reqCalls := 0
-	var statusAtTrigger *activation.EditionSwitchStatus
-	touchEditionSwitchRequest = func(dir string, now time.Time) error {
-		reqCalls++
-		// The initial edition-switch.status MUST already be written BEFORE ringing the doorbell,
-		// and license.changed MUST NOT have been touched before it.
-		statusAtTrigger = activation.ReadEditionSwitchStatus(dir)
-		if licenseChangedCalls != 0 {
-			t.Errorf("notifyLicenseChanged was called %d times before edition-switch.request", licenseChangedCalls)
-		}
-		return activation.TouchEditionSwitchRequest(dir, now)
+	rings := 0
+	var statusAtRing *activation.EditionSwitchStatus
+	touchLicenseChangedNotify = func(dir string) error {
+		rings++
+		// The initial edition-switch.status must already be written when the switch is asked to run.
+		statusAtRing = activation.ReadEditionSwitchStatus(dir)
+		return origTouchChanged(dir)
 	}
 
 	holder := newLicenseHolder(license.DefaultPublicKey(), licenseSource{Kind: licenseSourceNone}, time.Now, discardLogger())
@@ -84,14 +72,14 @@ func TestActivateLicenseKeyPackageWritesStatusBeforeSingleDoorbell(t *testing.T)
 	if !strings.HasPrefix(res.InstanceID, "inst_") {
 		t.Fatalf("expected inst_ InstanceID for audit metadata, got %q", res.InstanceID)
 	}
-	if reqCalls != 1 {
-		t.Fatalf("expected exactly 1 edition-switch.request doorbell, got %d", reqCalls)
+	if rings != 1 {
+		t.Fatalf("license.changed rung %d times on a 1-click Community package switch, want 1", rings)
 	}
-	if licenseChangedCalls != 0 {
-		t.Fatalf("expected 0 license.changed touches on 1-click Community package switch, got %d", licenseChangedCalls)
+	if _, err := os.Stat(filepath.Join(dataDir, activation.PublicSubdir, activation.LicenseChangedFile)); err != nil {
+		t.Fatalf("the file olivares-edition-switch.path watches: %v", err)
 	}
-	if statusAtTrigger == nil || statusAtTrigger.Phase != activation.SwitchPhaseChecking || statusAtTrigger.Edition != license.EditionBusiness {
-		t.Fatalf("edition-switch.status at doorbell time = %+v, want phase=checking edition=business", statusAtTrigger)
+	if statusAtRing == nil || statusAtRing.Phase != activation.SwitchPhaseChecking || statusAtRing.Edition != license.EditionBusiness {
+		t.Fatalf("edition-switch.status at the ring = %+v, want phase=checking edition=business", statusAtRing)
 	}
 }
 

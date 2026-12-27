@@ -29,7 +29,7 @@ esac
 eval "$FN"
 
 expect_bucket() { # <path> <expected bucket>
-	r="$(classify "$1" 2>/dev/null)"
+	classify "$1"; r="$kind"
 	[ "$r" = "$2" ] && ok "$1 -> $2" || no "$1: expected «$2» and got «${r:-<empty>}»"
 }
 # what this claim adds
@@ -47,13 +47,13 @@ FN_WITHOUT="$(printf '%s\n' "$FN" | sed 's/|\*\.awk)/)/')"
 case "$FN_WITHOUT" in
 	*'*.awk)'*) no "mutation was not applied — an unbuilt mutant reports a pass" ;;
 	*)
-		( eval "$FN_WITHOUT"; r="$(classify 'scripts/lib/sigpipe-m2.awk' 2>/dev/null)"
+		( eval "$FN_WITHOUT"; classify 'scripts/lib/sigpipe-m2.awk'; r="$kind"
 		  [ "$r" != "source" ] && exit 0 || exit 1 ) &&
 			ok "without classification, the SAME .awk is no longer source (so the gate returns 2)" ||
 			no "classification has no effect: without it, the result is still source" ;;
 esac
 
-# integration, only once because it costs ~75 s: the REAL gate on the real tree, run as `task lint:spdx` runs it.
+# integration: the REAL gate on the real tree, run as `task lint:spdx` runs it.
 # ⛔ NOT the module map alone: since the holder gate, a file the export's edition gate withholds declares
 # LicenseRef-Olivares-Commercial and is judged by scripts/check-spdx-edition.py, which hands its paths to the map in
 # SPDX_EDITION_WITHHELD. The map alone over the development tree judges those files by their directory and named 2,314

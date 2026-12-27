@@ -49,7 +49,7 @@ const (
 	// is left is the build-time fact (the workflows are in the tree, the trigger is a
 	// v* tag) plus the explicit refusal to answer the historical question.
 	pipelineNote        = "release pipeline exists in the source tree and runs only on a pushed v* tag. The running process cannot observe repository or CI state, so it cannot say whether that has ever happened."
-	vcsAbsentReason     = "go.work workspace build: Go stamps no vcs.* settings"
+	vcsAbsentReason     = "the Go toolchain stamped no vcs.* settings in this binary"
 	moduleSumsDevelNote = "deps without module sums are (devel) path/workspace members; external deps are counted by non-empty module sum"
 	buildInfoAbsentNote = "debug.ReadBuildInfo unavailable for this binary; module identity and sums cannot be measured"
 	selfHashFailNote    = "self-hash unavailable: the running executable could not be read"
@@ -140,9 +140,9 @@ func (m *Module) measureBinary() binaryDTO {
 			note = moduleSumsDevelNote
 		}
 		b.ModuleSums = sumsDTO{ExternalDeps: external, SumsPresent: external > 0, Note: note}
-		// vcs.* stamping: empirically ABSENT under this repo's go.work workspace
-		// mode (verified even with -buildvcs=true) — the check stays so a
-		// future non-workspace build reports the stamp the moment it exists.
+		// vcs.* stamping: absent when the toolchain wrote no such setting (a go.work
+		// workspace build, -buildvcs=false, a source tree without Git). The binary
+		// cannot tell which, so the reason says only what is missing.
 		b.VCSStamp = vcsDTO{Available: false, Reason: vcsAbsentReason}
 		for _, s := range bi.Settings {
 			if s.Key == "vcs.revision" && s.Value != "" {

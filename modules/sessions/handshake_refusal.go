@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -190,15 +191,45 @@ func (m *Module) storedPersonWords(lr *liveRun) []string {
 	return words
 }
 
-// toolErrorText is err's text with the message of the tool's JSON-RPC error it carries, which
+// toolReasonInLog ends the answer of a refused step whose own reason only the engine's log
+// holds (endHandshake), so the person knows where it is.
+const toolReasonInLog = "; the server's log has the tool's own reason"
+
+// toolErrorText is err's text with what the tool's JSON-RPC error it carries says, which
 // rpcError.Error leaves out (it names only the code).
 func toolErrorText(err error) string {
 	text := err.Error()
 	var rpc *rpcError
-	if errors.As(err, &rpc) && rpc != nil && rpc.Message != "" && !strings.Contains(text, rpc.Message) {
-		text += ": " + rpc.Message
+	if !errors.As(err, &rpc) || rpc == nil {
+		return text
+	}
+	for _, said := range []string{rpc.Message, rpcErrorDetail(rpc.Data)} {
+		if said != "" && !strings.Contains(text, said) {
+			text += ": " + said
+		}
 	}
 	return text
+}
+
+// rpcErrorDetail is the reason a tool sends in its JSON-RPC error's data, "" when it sends
+// none in a form known here: the data itself when it is a text, or its details, reason or
+// message field. The ACP libraries answer an unexpected failure with the message «Internal
+// error» and put what failed there.
+func rpcErrorDetail(data json.RawMessage) string {
+	var text string
+	if json.Unmarshal(data, &text) == nil {
+		return text
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return ""
+	}
+	for _, key := range []string{"details", "reason", "message"} {
+		if json.Unmarshal(fields[key], &text) == nil && text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // logLine is text on one line (every line break and control character a space), clipped to
@@ -239,10 +270,10 @@ func handshakeRefusal(driver string, herr error) error {
 		tool + "'s own error for this session"}, herr)
 }
 
-// causedRunErr is a driver's refusal with the tool's own error behind it. A person reads the
-// refusal (Error, and every *runErr method, are the refusal's); the tool's error goes only to
-// the engine log, masked (redactedCause). It does not unwrap to the cause, so no check on the
-// refusal reads the tool's error as its own.
+// causedRunErr is a refusal with what failed behind it: the tool's own error of a driver's, or
+// the server's of a 500. A person reads the refusal (Error, and every *runErr method, are the
+// refusal's); the cause goes only to the engine log, masked (redactedCause, logRunFault). It
+// does not unwrap to the cause, so no check on the refusal reads the cause as its own.
 type causedRunErr struct {
 	*runErr
 	cause error

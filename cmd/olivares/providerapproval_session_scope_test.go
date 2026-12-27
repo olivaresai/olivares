@@ -51,6 +51,7 @@ func TestProviderApprovalSessionScopeReachesCodexAndLedger(t *testing.T) {
 			}
 			credentials := newSessionHookCredentials(h.authr, h.st, h.set.sessions, h.set.gov)
 			intent := claimHookTestSession(t, h, human, tenant, "scope")
+			runHoldsSession(t, h.st, tenant, intent.RunRef, intent.ClaimSID)
 			if _, err := credentials.mintForPrincipal(human, tenant, intent); err != nil {
 				t.Fatal(err)
 			}

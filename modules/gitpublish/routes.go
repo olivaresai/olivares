@@ -148,7 +148,7 @@ func writeErr(w http.ResponseWriter, err error) {
 			_ = errors.As(storeError(err), &e)
 		}
 		if e == errUnavailable {
-			if status, body, ok := api.StoreErrorBody(err); ok {
+			if status, body, ok := api.StoreErrorBodyForRequest(api.RequestContext(w), err); ok {
 				writeResponse(w, status, body)
 				return
 			}
@@ -161,6 +161,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	body := api.ErrorBody(e.Code, message)
 	if e.Path != "" {
 		body["path"], body["class"] = e.Path, e.Class
+	}
+	if e.Commit != "" {
+		body["commit"] = e.Commit
 	}
 	if e.Intent != "" {
 		body["intent_id"] = e.Intent.String()
@@ -351,7 +354,7 @@ func WriteReceipt(w http.ResponseWriter, r Receipt, err error) {
 		return
 	}
 	if r.Answer == ShipAwaitingApproval {
-		writeResponse(w, http.StatusAccepted, toShipDTO(ShipResult{State: ShipAwaitingApproval, Approval: r.Approval}))
+		writeResponse(w, http.StatusAccepted, toShipDTO(ShipResult{State: ShipAwaitingApproval, Approval: r.Approval, Secret: r.Secret}))
 		return
 	}
 	status := http.StatusOK

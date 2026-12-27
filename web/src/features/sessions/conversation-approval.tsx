@@ -379,7 +379,9 @@ function ApprovalBody({
                 ? t('approval.secret.provided')
                 : approval.status === 'rejected'
                   ? t('approval.denied')
-                  : t('approval.ended')}
+                  : approval.closed_by_restart
+                    ? tg('detail.closedByRestart')
+                    : t('approval.ended')}
             </p>
           )}
         </div>
@@ -483,7 +485,9 @@ function ApprovalBody({
                 ? t('approval.approved')
                 : approval.status === 'rejected'
                   ? t('approval.denied')
-                  : t('approval.ended')}
+                  : approval.closed_by_restart
+                    ? tg('detail.closedByRestart')
+                    : t('approval.ended')}
             </p>
           )}
           {pending && approval.subject_kind !== 'claude.tool' ? (

@@ -19,7 +19,8 @@ import (
 // (another variable, or a stale key file left on the volume) fails closed before
 // it writes anything, says why, and names no key. With the store's own key, from
 // the file or the variable, it is written as before; with no key in effect it is
-// written too, and the bundle vouches for no store key (a restore names it).
+// written too, and the bundle vouches for no store key (a restore names it). A key
+// file that holds no whole key is no key in effect: the backup leaves it out and says so.
 func TestDRBackupRefusesAStoreKeyThatDoesNotOpenTheStore(t *testing.T) {
 	e := newRotateEstate(t, false)
 	keyPath := filepath.Join(e.dir, rotateStoreKeyFileName)
@@ -91,9 +92,16 @@ func TestDRBackupRefusesAStoreKeyThatDoesNotOpenTheStore(t *testing.T) {
 		putKeyFile(t, nil)
 		written(t)
 	})
-	t.Run("a key file that is not a key stays refused", func(t *testing.T) {
+	t.Run("a key file that holds no whole key is left out and named", func(t *testing.T) {
 		putKeyFile(t, []byte("not-a-key\n"))
-		refused(t, keyPath)
+		bundle := filepath.Join(t.TempDir(), "without.drbundle")
+		out, err := runDR(t, "backup", "--data-dir", e.dir, "--out", bundle, "--passphrase-file", pf)
+		if err != nil {
+			t.Fatalf("dr backup while the key file holds no key: %v\n%s", err, out)
+		}
+		if want := "not included in this bundle: " + keyPath + " (it holds no whole key"; !strings.Contains(out, want) {
+			t.Errorf("the backup does not say %q:\n%s", want, out)
+		}
 	})
 	t.Run("the store's key from the file", func(t *testing.T) {
 		written(t)

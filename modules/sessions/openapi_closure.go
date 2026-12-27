@@ -210,6 +210,8 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 				"description", "The agent group whose members run the candidate version."),
 			"version", oas.Obj("type", "string", "minLength", 1, "maxLength", 128,
 				"description", "An installed version of the tool to try on that group."),
+			"keep_version", oas.Obj("type", "string", "minLength", 1, "maxLength", 128,
+				"description", "An installed version for the sessions outside the ring that no version selection covers. Without it they stay on the version they start today; when that is the version under trial, on the release installed before it."),
 			"accept_promotion", oas.Obj("type", "boolean",
 				"description", "Start over a promoted ring, giving up the pins its rollback would have restored."),
 		), "group_ref", "version")), true
@@ -371,7 +373,7 @@ func sessionsCreateRunSchema() map[string]any {
 		"source_url", sessionsClosureOptionalString("The page of a GitHub issue or pull request (https://github.com/<owner>/<repo>/issues/<number> or /pull/<number>) the session starts from. It implies worktree, names the session's branch after the item (olivares/issue-<number>-<suffix> or olivares/pr-<number>-<suffix>) and stays on the session as a link; the client reads the item's title and body with GET source-items and sends them as the first message. Cannot be combined with repository_url; any other page is refused with 400."),
 		"secret_env", sessionsSecretEnvSchema(),
 		"git_read", sessionsClosureOptionalString("When non-empty, one approved Git-host repository binding (<binding id>:<owner>/<name>) the session gets a short-lived GitHub read credential for: an installation token with contents:read for that repository, served to git by a credential helper (never in the environment) and revoked when the session ends. Needs tenant administration. A GitLab binding is refused (422)."),
-		"credentials", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", CredentialMaxNames, "uniqueItems", true, "items", oas.Obj("type", "string", "pattern", "^[a-z0-9][a-z0-9._-]{0,63}$"), "description", "Olivares AI Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH agent socket, a database proxy or a local reverse proxy that the engine holds, never the secret itself. Needs tenant administration. A Community engine answers 403 edition_required.")),
+		"credentials", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", CredentialMaxNames, "uniqueItems", true, "items", oas.Obj("type", "string", "pattern", "^[a-z0-9][a-z0-9._-]{0,63}$"), "description", "Olivares AI Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH gateway, a database proxy or an API proxy that the engine holds and this session alone reaches, never the secret itself. Needs tenant administration. A Community engine answers 403 edition_required.")),
 		"import_conversation_id", sessionsClosureOptionalString("Resume an existing native conversation from the named managed account, or from this server's own tool login, in the chosen allowed folder."),
 		"provider_profile_ref", sessionsClosureOptionalString("When non-empty, names the provider profile the session launches under; the server resolves its homes and refuses a disabled, retired, foreign-environment or non-operable profile, and one whose driver requires an authorized authentication source it does not have. Only the reference is accepted: no home, environment, driver, binding, session id or authentication source."),
 		"driver", sessionsClosureOptionalString("The tool of a session that names no provider profile and imports no conversation; empty/null is claude. The engine's launch decision for the caller and this tool chooses the profile: for a caller who holds sessions:profile:write, the resolve's; for anyone else, only a key of their own that the preview names, its profile made on first use, and otherwise 400 as before. Refused (400) with provider_profile_ref or import_conversation_id, and for a tool this engine does not know."),
@@ -635,14 +637,15 @@ func sessionsMoveFileSchema() map[string]any {
 // sessionsCreateProviderProfileSchema mirrors modules/sessions createProfileRequest
 // (strict decoder: unknown keys are rejected). The homes are validated on the
 // server — absolute, canonicalized, existing directories on this node's execution
-// environment — and never created as a fallback. No credential value is accepted.
+// environment — and never created as a fallback; without them the server makes the
+// profile's own. No credential value is accepted.
 func sessionsCreateProviderProfileSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"max_data_class", sessionsDataClassSchema(),
 		"session_work_grant", sessionsProfileWorkGrantSchema(),
 		"driver", oas.Obj("type", "string", "minLength", 1, "description", "Provider driver key, lower-cased ([a-z0-9][a-z0-9._-]*). Open set; only drivers with an operated runner on this node are launchable."),
-		"config_home", oas.Obj("type", "string", "minLength", 1, "description", "Absolute path of the provider configuration directory on this node; symlinks are resolved and the canonical path is stored."),
-		"user_home", oas.Obj("type", "string", "minLength", 1, "description", "Absolute path used as HOME for the launched process; validated like config_home."),
+		"config_home", oas.Obj("type", "string", "description", "Absolute path of the provider configuration directory on this node; symlinks are resolved and the canonical path is stored. Only an administrator of the organization names it (403 otherwise). Leave it and user_home out, or both empty, and the server makes the profile's own."),
+		"user_home", oas.Obj("type", "string", "description", "Absolute path used as HOME for the launched process; named and validated like config_home, and with it."),
 		"display_name", sessionsClosureOptionalString("Editable label; trimmed, at most 200 bytes, no control characters."),
 		"environment_ref", sessionsClosureOptionalString("Optional; when present must equal this node's execution environment (a foreign environment cannot have its homes validated here)."),
 		"auth_source", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("", "provider_account_home", "managed_injection"), "description", "Authorized authentication source for this profile: provider_account_home (the child uses the saved login inside its own homes) or managed_injection (a provider-compatible credential minted by that driver's governed adapter). They are distinct authorizations with no fallback between them; empty authorizes neither and refuses every launch whose driver requires one.")),
@@ -650,7 +653,7 @@ func sessionsCreateProviderProfileSchema() map[string]any {
 		"session_programs", sessionsProfileProgramsSchema(),
 		"session_registries", sessionsProfileRegistriesSchema(),
 		"session_egress_hosts", sessionsProfileEgressHostsSchema(),
-	), "driver", "config_home", "user_home")
+	), "driver")
 }
 
 // sessionsPatchProviderProfileSchema mirrors patchProfileRequest: a label and/or an
@@ -754,7 +757,8 @@ func sessionsCreateProviderSchema() map[string]any {
 		"base_url", sessionsClosureOptionalString("Absolute https endpoint override, or plain http at a loopback or private-network address for anthropic, xai, openai_compatible and ollama. Empty uses the provider's official endpoint; REQUIRED for openai_compatible and ollama. A URL carrying userinfo is refused: a credential must not travel in a field that is published in every read."),
 		"default_model", sessionsClosureOptionalString("Model for fresh bound sessions unless another model is selected. Omission awaits the first usable successful connection test; an empty string clears the saved default and disables automatic selection."),
 		"api_key", oas.Obj("type", "string", "minLength", 8, "description", "The credential, required for every kind but ollama, whose local endpoint takes none and refuses one. Sealed at rest by the engine and never returned by any read, including immediately after this write. Lose it and rotate; there is no read that recovers it."),
-		"organization", oas.Obj("type", "boolean", "description", "True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Absent or false, the key is the caller's own."),
+		"organization", oas.Obj("type", "boolean", "description", "True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Shared with everyone on the server by default unless shared is set false. Absent or false, the key is the caller's own."),
+		"shared", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Optional for organization providers (default true when organization is true). Set false to create an organization provider closed to non-administrators with no open window. Setting true on a personal provider is refused with 409.")),
 	), "kind", "display_name")
 	isOllama := oas.Obj("properties", oas.Obj("kind", oas.Obj("const", ProviderKindOllama)), "required", []any{"kind"})
 	schema["allOf"] = []any{oas.Obj(

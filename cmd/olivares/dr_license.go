@@ -55,13 +55,30 @@ var licenseServerFingerprint = func(dataDir string) (string, error) {
 	})
 }
 
-// licenseServerID is dataDir's server as a bundle records it ("" when it cannot be told).
+// licenseServerID is dataDir's server as a bundle records it ("" when it cannot be told): the one its
+// license was activated on, which with several servers on one data directory need not be this one.
 func licenseServerID(dataDir string) string {
-	fp, err := licenseServerFingerprint(dataDir)
-	if err != nil {
-		return ""
+	if st := activationInForce(dataDir); st != nil && st.Server != "" {
+		return st.Server
 	}
-	return dr.LicenseServerID(fp)
+	if ids := licenseServerIDs(dataDir); len(ids) > 0 {
+		return ids[0]
+	}
+	return ""
+}
+
+// licenseServerIDs are the servers the license service may know this one as: by its machine id (or what
+// its data directory keeps where it has none), and by the identity its deployment gives it
+// (OLIVARES_INSTANCE_ID_FILE). It writes nothing.
+func licenseServerIDs(dataDir string) []string {
+	var ids []string
+	if fp, err := licenseServerFingerprint(dataDir); err == nil {
+		ids = append(ids, dr.LicenseServerID(fp))
+	}
+	if fp, given, err := instanceIDFromEnv(dataDir); given && err == nil {
+		ids = append(ids, dr.LicenseServerID(fp))
+	}
+	return ids
 }
 
 // sealLicenseCustody seals the license files of dataDir under cipher. A license an override
@@ -214,7 +231,7 @@ type licenseRestorePlan struct {
 func planLicenseRestore(m *dr.Manifest, dataDir string) licenseRestorePlan {
 	p := licenseRestorePlan{custody: m.License}
 	if m.License != nil && m.License.Server != "" {
-		p.sameServer = licenseServerID(dataDir) == m.License.Server
+		p.sameServer = slices.Contains(licenseServerIDs(dataDir), m.License.Server)
 	}
 	return p
 }

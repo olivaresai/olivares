@@ -80,4 +80,25 @@ describe('the table of copies: Checked', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/^Checked /)).not.toBeInTheDocument()
   })
+
+  it('says a restore test of a copy that misses unknown content is incomplete', () => {
+    wrap(
+      <BackupList
+        data={[newer, older]}
+        isLoading={false}
+        onRetry={() => {}}
+        checked={{
+          last_verify_bundle: newer.filename,
+          last_verify_status: 'failed',
+          last_verify_failure_reason: 'unknown_content',
+          last_verify: at,
+        }}
+      />,
+    )
+    expect(
+      within(rowOf(newer.filename)).getByText(
+        `Checked ${formatDateTime(at)}, incomplete`,
+      ),
+    ).toBeInTheDocument()
+  })
 })

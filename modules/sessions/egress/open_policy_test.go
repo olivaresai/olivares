@@ -6,7 +6,9 @@ package egress
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,6 +41,40 @@ func TestOpenPolicyNeedsNoProviderAndAnEmptyPolicyStillDoesNot(t *testing.T) {
 	// It travels to the helper in its JSON: an open policy the helper reads as empty would be refused there.
 	if _, err := destinations(Policy{Open: true, Offline: true, Tunnels: []string{"https://127.0.0.1:8443/v1"}}); err == nil {
 		t.Fatal("an offline policy accepted a tunnel")
+	}
+}
+
+// A policy held to its listed hosts (Policy.ListedOnly) names at least one and takes no other
+// network with it: one that says both does not start. The field crosses to another host with the
+// policy, as JSON, and a policy without it is written as it was before the field existed.
+func TestAPolicyHeldToItsListedHostsTakesNoOtherNetwork(t *testing.T) {
+	listed := []string{"https://listed.example"}
+	for name, p := range map[string]Policy{
+		"no host":                   {ListedOnly: true},
+		"held to no host as well":   {ListedOnly: true, Providers: listed, Open: true},
+		"a container's own network": {ListedOnly: true, Providers: listed, OwnNetwork: true},
+		"this server's own network": {ListedOnly: true, Providers: listed, PassThrough: true},
+	} {
+		if ds, err := destinations(p); err == nil {
+			t.Errorf("%s: accepted, with destinations %v", name, ds)
+		}
+	}
+	for _, held := range []bool{false, true} {
+		sent := Policy{Providers: listed, PublicOnly: true, ListedOnly: held}
+		if _, err := destinations(sent); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(sent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Policy
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.ListedOnly != held || got.OpensNetwork() == held || strings.Contains(string(raw), "ListedOnly") != held {
+			t.Errorf("held %v: sent as %s, read as held %v", held, raw, got.ListedOnly)
+		}
 	}
 }
 
@@ -136,6 +172,53 @@ func TestTunnelToAMetadataOrLinkLocalAddressIsRefused(t *testing.T) {
 		if p, err := startPolicyProxy(context.Background(), policy, ds, withOpenNetwork(true)); err == nil {
 			p.close()
 			t.Errorf("a tunnel to %s started", target)
+		}
+	}
+}
+
+// Nothing a policy names opens a cloud metadata service, by a name that resolves there or not: the
+// proxy refuses to start and says which endpoint it is, the session's own provider included.
+func TestAnEndpointAtAMetadataServiceIsRefused(t *testing.T) {
+	for _, ip := range []string{"169.254.169.254", "fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254", "fd00:c1::a9fe:a9fe", "fd00:a9fe:a9fe::1", "fd00:42::42",
+		"100.100.100.200", "168.63.129.16", "192.0.0.192"} {
+		for what, policy := range map[string]Policy{
+			"provider":    {Providers: []string{"http://metadata.example/v1"}},
+			"listed host": {Open: true, PublicProviders: []string{"https://metadata.example/"}},
+			"tunnel":      {Open: true, Tunnels: []string{"https://metadata.example"}},
+		} {
+			ds, err := destinations(policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy.Resolver = hostResolver{"metadata.example": net.ParseIP(ip)}
+			p, err := startPolicyProxy(context.Background(), policy, ds)
+			if err == nil {
+				p.close()
+			}
+			if err == nil || !strings.Contains(err.Error(), "metadata.example resolves to the cloud metadata service") {
+				t.Errorf("a %s at %s: %v, want the start refused, naming the endpoint and the service", what, ip, err)
+			}
+		}
+	}
+}
+
+// Whether a session's network is closed is what its policy holds it to, never that it has one.
+func TestPolicyClosed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		policy *Policy
+		closed bool
+	}{
+		"no policy":                     {nil, false},
+		"a bound provider":              {&Policy{Providers: []string{"https://api.example.com"}}, true},
+		"a vendor's hosts":              {VendorPolicy([]string{"https://api.example.com", "https://login.example.com"}), true},
+		"no network at all":             {&Policy{Offline: true}, true},
+		"held to no host":               {&Policy{Open: true}, false},
+		"held to no host, with a relay": {&Policy{Open: true, Controls: []string{"http://127.0.0.1:1/session/mcp"}}, false},
+		"a container's own network":     {&Policy{OwnNetwork: true}, false},
+		"this server's own network":     {&Policy{PassThrough: true}, false},
+	} {
+		if got := tc.policy.Closed(); got != tc.closed {
+			t.Errorf("%s: closed = %v, want %v", name, got, tc.closed)
 		}
 	}
 }

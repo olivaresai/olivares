@@ -136,7 +136,7 @@ func TestDRBackupLeavesOutAFolderWhoseRootIsALink(t *testing.T) {
 	if err := dr.SnapshotSQLite(ctx, filepath.Join(src, "olivares.db"), snapshot); err != nil {
 		t.Fatal(err)
 	}
-	sources, left, _, err := consoleDRConfig(bootConfig{DataDir: src}, store.EngineSQLite, nil, nil, nil, nil).TreeSources(ctx, snapshot)
+	sources, left, _, err := consoleDRConfig(bootConfig{DataDir: src}, store.EngineSQLite, nil, nil, nil, nil).TreeSources(ctx, snapshot, nil, nil)
 	if err != nil {
 		t.Fatalf("console TreeSources: %v", err)
 	}

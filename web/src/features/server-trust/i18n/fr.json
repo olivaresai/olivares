@@ -1,7 +1,7 @@
 {
   "trust": {
     "title": "Faire confiance à ce serveur",
-    "expected": "Comparez ces empreintes avec celles que votre équipe informatique vous a données avant de faire confiance à ce serveur.",
+    "expected": "Avant de faire confiance à ce serveur, comparez ces empreintes avec celles qu'il a affichées avec son jeton de configuration. Si quelqu'un d'autre l'a installé, demandez-les-lui.",
     "what": "Une autorité de certification est l'organisation à laquelle un ordinateur fait confiance pour se porter garante d'un site. Ici, c'est le serveur lui-même : chaque ordinateur doit donc être informé une fois de lui faire confiance.",
     "download": "Télécharger le certificat",
     "system": "Votre système",
@@ -28,8 +28,8 @@
         "s4": "Fermez la fenêtre et saisissez votre mot de passe."
       },
       "linux": {
-        "s1": "Demandez à votre équipe informatique d'ajouter le fichier téléchargé aux certificats de confiance du système.",
-        "s2": "Elle peut utiliser les commandes sous Pour l'informatique.",
+        "s1": "Ajoutez le fichier téléchargé aux certificats de confiance du système. Si quelqu'un d'autre gère cet ordinateur, demandez-le-lui.",
+        "s2": "Les commandes se trouvent sous Pour l'informatique.",
         "s3": "Chrome et Chromium gardent aussi une liste dans votre propre compte : exécutez vous-même la commande Chrome et Chromium de Pour l'informatique, puis redémarrez le navigateur."
       },
       "firefox": {
@@ -52,7 +52,7 @@
         "s4": "Activez la confiance totale pour le certificat."
       }
     },
-    "compare": "Voici les empreintes de ce serveur. Votre équipe informatique lit les mêmes dans le panneau de démarrage du serveur ; comparez avec celles qu'elle vous a données, jamais avec cette page seule.",
+    "compare": "Voici les empreintes de ce serveur. Comparez-les avec celles que le serveur a affichées dans son propre terminal, jamais avec cette page seule.",
     "limited": "Uniquement ce serveur : {{names}}",
     "unlimited": "Émise avant cette version et non limitée au nom de ce serveur.",
     "reload": "Fermez ensuite le navigateur et rouvrez l'adresse. « Non sécurisé » disparaît de la barre d'adresse. Un avertissement ignoré est mémorisé jusqu'à la fermeture du navigateur.",
@@ -70,9 +70,9 @@
     "noneBody": "Ce serveur utilise un certificat d'une autre autorité, comme celle de votre organisation. Les ordinateurs qui font confiance à cette autorité font déjà confiance à ce serveur.",
     "noneHttp": "Ce serveur fonctionne sans HTTPS : il n'a donc aucun certificat à installer.",
     "signIn": "Aller à la connexion",
-    "check": "Votre système affiche ici l'empreinte SHA-256 du certificat. Elle doit correspondre à l'empreinte SHA-256 que votre équipe informatique vous a donnée. Sinon, arrêtez-vous et prévenez-la.",
-    "checkSha1": "Windows n'affiche ici que l'empreinte SHA-1. Elle doit correspondre à l'empreinte SHA-1 que votre équipe informatique vous a donnée. Sinon, arrêtez-vous et prévenez-la.",
-    "checkAndroid": "Ouvrez le certificat installé sous Identifiants de confiance, puis Utilisateur. Son empreinte SHA-256 doit correspondre à celle que votre équipe informatique vous a donnée. Sinon, supprimez le certificat et prévenez-la."
+    "check": "Votre système affiche ici l'empreinte SHA-256 du certificat. Elle doit correspondre à l'empreinte SHA-256 que le serveur a affichée. Sinon, arrêtez-vous et prévenez la personne qui a installé le serveur.",
+    "checkSha1": "Windows n'affiche ici que l'empreinte SHA-1. Elle doit correspondre à l'empreinte SHA-1 que le serveur a affichée. Sinon, arrêtez-vous et prévenez la personne qui a installé le serveur.",
+    "checkAndroid": "Ouvrez le certificat installé sous Identifiants de confiance, puis Utilisateur. Son empreinte SHA-256 doit correspondre à celle que le serveur a affichée. Sinon, supprimez le certificat et prévenez la personne qui a installé le serveur."
   },
   "address": {
     "description": "L'adresse que l'on tape pour ouvrir ce serveur.",
@@ -164,7 +164,7 @@
     "whereIntro": "Sur le serveur. Il n’est affiché qu’une fois, et le serveur n’en garde qu’un hachage. Prenez la ligne de votre mode d’installation :",
     "wherePackage": "Un paquet .deb ou .rpm : le journal n’affiche jamais le jeton, donc cette commande, en root, en crée un et l’affiche une fois dans votre terminal. Elle en crée un nouveau tant qu’aucun administrateur n’existe.",
     "whereOpenrc": "Un paquet OpenRC (Alpine) : le premier démarrage l’a écrit dans le journal du serveur, que seul root lit.",
-    "whereContainer": "Un conteneur : le journal de son premier démarrage le contient. Avec Compose, utilisez docker compose logs olivares à la place de docker logs olivares.",
+    "whereContainer": "Un conteneur : le journal de son premier démarrage le contient. Avec Compose, utilisez docker compose logs olivares à la place de docker logs olivares. Si le jeton a été choisi à l’installation, le journal nomme son réglage : OLIVARES_SETUP_TOKEN ou OLIVARES_SETUP_TOKEN_FILE.",
     "lost": "Jeton d’un conteneur perdu ? Tant qu’aucun administrateur n’existe, cette commande en affiche un autre :",
     "whereServer": "Olivares AI Server : en tant qu’administrateur de l’hôte, sur la console de la machine ou par SSH. Sans administrateur de l’hôte, l’écran de connexion affiche le jeton.",
     "emailPlaceholder": "vous@exemple.com",

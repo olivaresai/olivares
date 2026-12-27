@@ -194,7 +194,7 @@ func TestGatherDirectoryTruncationP36(t *testing.T) {
 	for i := 1; i < defaultMaxOrgs+2; i++ {
 		orgs = append(orgs, complianceOrg{UUID: fmt.Sprintf("org-%03d", i), Name: fmt.Sprintf("Org %d", i)})
 	}
-	orgsBody, err := json.Marshal(organizationsResponse{Data: orgs})
+	orgsBody, err := json.Marshal(map[string]any{"data": orgs})
 	if err != nil {
 		t.Fatalf("marshal orgs: %v", err)
 	}

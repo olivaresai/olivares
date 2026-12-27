@@ -172,6 +172,7 @@ var censusAnchors = []string{
 	"governance.policy_revision.content",
 	"governance.nhi_lifecycle.sponsor_ref",
 	"sourcescope.binding.scope_ref",
+	"skills.assignment.target_id",
 	"models.model_access.subject_ref",
 	"orchestration.workflow.steps",
 	"orchestration.workflow_run.steps",
@@ -653,7 +654,7 @@ func noneReasons(d *model.ColumnDecl, seen map[*model.ColumnDecl]bool) []string 
 // composition cites resolves locally, except exact immutable citations whose
 // readers moved to Business. Those retain historical custody in
 // Community; this tree cannot prove the private readers still exist. The licensed
-// build keeps that custody only for five citations into files its overlay replaces
+// build keeps that custody only for four citations into files its overlay replaces
 // (overlayReplacedCitations): a line of the version this tree carries may lie past the
 // end of the replacement. The same
 // holds for the readers of a stand-in's tables when this tree withholds their

@@ -179,9 +179,9 @@ func TestAnEditorDoesNotNameAHomeOfTheServersFoldersOfHomes(t *testing.T) {
 		{"a session's private HOME", "codex", "openai", anaSession, ivanConf, skills},
 		{"another organization's tool login", "codex", "openai", otherLogin, ivanConf, logins},
 	} {
-		made := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.ivan, map[string]any{
+		made := createNamingHomes(t, f.m, f.tenant, map[string]any{
 			"driver": c.driver, "display_name": "Ivan's " + c.name, "auth_source": AuthSourceManagedInjection,
-			"provider_record_ref": keys[c.kind], "user_home": c.userHome, "config_home": c.configHome}, f.hdr)
+			"provider_record_ref": keys[c.kind], "user_home": c.userHome, "config_home": c.configHome})
 		if made.code != http.StatusUnprocessableEntity || !strings.Contains(made.raw, c.folder) {
 			t.Errorf("%s: Ivan's profile = %d %s, want 422 naming %s", c.name, made.code, made.raw, c.folder)
 		}
@@ -200,9 +200,9 @@ func TestAnEditorDoesNotNameAHomeOfTheServersFoldersOfHomes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ok := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.ivan, map[string]any{
+	ok := createNamingHomes(t, f.m, f.tenant, map[string]any{
 		"driver": "claude", "display_name": "Ivan's, stored by 1.0.1", "auth_source": AuthSourceManagedInjection,
-		"provider_record_ref": keys["anthropic"], "user_home": ivanOwn, "config_home": ivanClaude}, f.hdr)
+		"provider_record_ref": keys["anthropic"], "user_home": ivanOwn, "config_home": ivanClaude})
 	if ok.code != http.StatusCreated {
 		t.Fatalf("Ivan's own profile = %d %s", ok.code, ok.raw)
 	}

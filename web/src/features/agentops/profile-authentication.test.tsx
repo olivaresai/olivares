@@ -84,6 +84,7 @@ beforeEach(() => {
   auth.tenant = 't1'
   auth.permissions = new Set([
     'sessions:profile:write',
+    'sessions:profile:admin',
     'sessions:provider:read',
   ])
   useSessionStore.setState({ credentialGeneration: 1 })
@@ -188,6 +189,30 @@ it('registers Claude Code with its own login and nothing typed', async () => {
         user_home: '',
         auth_source: 'provider_account_home',
       },
+      expect.objectContaining({ tenant: 't1' }),
+    ),
+  )
+})
+it('offers no folder to someone who does not administer the profiles, and sends none', async () => {
+  auth.permissions.delete('sessions:profile:admin')
+  mount()
+  const user = userEvent.setup()
+  expect(screen.queryByLabelText('Settings folder')).toBeNull()
+  expect(screen.queryByLabelText('User home')).toBeNull()
+  expect(
+    screen.getByText(/This server makes the profile’s folders/),
+  ).toBeInTheDocument()
+  await user.selectOptions(screen.getByLabelText('Authentication source'), '')
+  expect(screen.getByRole('button', { name: 'Register' })).toBeDisabled()
+  expect(screen.getByText('Choose how the tool signs in.')).toBeInTheDocument()
+  await user.selectOptions(
+    screen.getByLabelText('Authentication source'),
+    'provider_account_home',
+  )
+  await user.click(screen.getByRole('button', { name: 'Register' }))
+  await waitFor(() =>
+    expect(api.createProfile).toHaveBeenCalledWith(
+      { driver: 'claude', auth_source: 'provider_account_home' },
       expect.objectContaining({ tenant: 't1' }),
     ),
   )

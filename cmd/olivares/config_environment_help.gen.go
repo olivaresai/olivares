@@ -29,10 +29,10 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Dangerous opt-in: lets a request carrying a credential reach a NON-loopback host over plain HTTP, for surfaces with no --allow-cleartext flag of their own.\n" +
 	"  OLIVARES_APPROVAL_BRIDGE_CONFIG\n" +
 	"    Path to the JSON configuration of the bridge that routes approvals to an external system.\n" +
+	"  OLIVARES_APPROVAL_ESCALATION_CONFIG\n" +
+	"    Path to the JSON file of fallback groups: the group asked to decide an approval nobody decided in time, when the policy that governs it names none. Read only by the Olivares AI Business edition; a Community server refuses to start with it. A file that cannot be read or parsed stops the start.\n" +
 	"  OLIVARES_APPROVAL_SWEEP_INTERVAL\n" +
 	"    How often pending approvals are swept for expiry and escalation, as a Go duration. `0` disables the pump. Default: 30s.\n" +
-	"  OLIVARES_AUDIT_ARCHIVE_*\n" +
-	"    Family prefix for the audit archive settings listed above.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_CONFIG\n" +
 	"    Path to the JSON settings for the Olivares AI Business Regulated Operations `s3archive` sink. Secret-bearing, so it is a file rather than a value.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_DIR\n" +
@@ -157,8 +157,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Path to the JSON configuration of the executor that applies deployment changes.\n" +
 	"  OLIVARES_DR_KEK_FILE\n" +
 	"    Path to a raw 32-byte key-encryption key for backups, for the path where a key management service does the unwrapping.\n" +
-	"  OLIVARES_DR_OFFSITE_*\n" +
-	"    Family prefix for the offsite replication settings listed above.\n" +
+	"  OLIVARES_DR_LEAVE_OUT\n" +
+	"    Comma-separated names of files and folders at the top of the data directory that are the administrator's own: a backup leaves them out and records them in its manifest instead of exiting 7. A name the server keeps is never left out.\n" +
 	"  OLIVARES_DR_OFFSITE_ACCESS_KEY_ID_FILE\n" +
 	"    Path to the file holding the offsite access key id, so the credential stays out of the environment.\n" +
 	"  OLIVARES_DR_OFFSITE_BUCKET\n" +
@@ -287,8 +287,6 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Path to the JSON configuration of the human-in-the-loop review path.\n" +
 	"  OLIVARES_HOOK_FIREWALL_CONFIG\n" +
 	"    Path to the JSON configuration of the data-loss firewall that runs inside the hook. Unset leaves that half off.\n" +
-	"  OLIVARES_HOOK_PEP_*\n" +
-	"    Family prefix for the Claude Code hook client and server settings listed above.\n" +
 	"  OLIVARES_HOOK_PEP_ACCOUNT\n" +
 	"    Account the Claude Code hook client reports.\n" +
 	"  OLIVARES_HOOK_PEP_AGENT\n" +
@@ -316,7 +314,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_INSECURE\n" +
 	"    Set to `1` to let the CLI talk to a plaintext or untrusted-TLS endpoint. Local development only.\n" +
 	"  OLIVARES_INSTANCE_ID_FILE\n" +
-	"    Path to a file holding this deployment's instance identity, 64 hex characters (the Helm chart and the operator create it in a Secret). Every replica that reads it presents the same server to the license service; without it the identity is kept in the data directory.\n" +
+	"    Path to a file holding this deployment's instance identity, 64 hex characters (the Helm chart and the operator create it in a Secret). Servers that read the same identity are one server to the license service. Without it a server is known by its machine ID or, where it has none (a container), by an identity kept in the data directory. `olivares activate --transfer` moves an existing activation to it.\n" +
 	"  OLIVARES_INVITE_MAIL_DESTINATION\n" +
 	"    Name of the email destination in the notification file, scoped to no tenant, that invitations are mailed through. Without it, and without a declared console address, invite mode is unavailable.\n" +
 	"  OLIVARES_KEY_CUSTODY\n" +
@@ -425,8 +423,6 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Olivares AI Business edition only. Path to the file holding the Vault or OpenBao bearer token for `OLIVARES_KEY_WRAP_VAULT_AUTH=token` (re-read on each call; preferred over inline `OLIVARES_KEY_WRAP_VAULT_TOKEN`). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
 	"  OLIVARES_LEDGER_CUSTODY\n" +
 	"    Olivares AI Business edition only. Custody posture required of the ledger checkpoint signer, the ledger counterpart of the audit key posture. Community refuses to run with `hyok`; unset is valid in every edition.\n" +
-	"  OLIVARES_LEDGER_KMS_*\n" +
-	"    Olivares AI Business edition only. Family prefix from which the per-backend ledger signer keys are built.\n" +
 	"  OLIVARES_LEDGER_KMS_AWS_KEY_ID\n" +
 	"    Olivares AI Business edition only. Key identifier in AWS KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AWS_REGION\n" +
@@ -487,8 +483,6 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Path to the JSON list of notification destinations. Secret-bearing, so it stays out of the store.\n" +
 	"  OLIVARES_NOTIFY_DISPATCH_INTERVAL\n" +
 	"    How often queued notifications are dispatched, as a Go duration. `0` disables the pump.\n" +
-	"  OLIVARES_OIDC_*\n" +
-	"    Family prefix for the OIDC federation settings listed above.\n" +
 	"  OLIVARES_OIDC_CLIENT_ID\n" +
 	"    OIDC client id for this engine. Required when the protocol is `oidc`.\n" +
 	"  OLIVARES_OIDC_CLIENT_SECRET\n" +
@@ -516,7 +510,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_OTEL_*\n" +
 	"    Family prefix for the trace export settings listed above.\n" +
 	"  OLIVARES_OTEL_ENABLED\n" +
-	"    Set to a true value to export traces. Setting an endpoint turns export on as well.\n" +
+	"    Set to a true value to export traces to the endpoint of `OLIVARES_OTEL_ENDPOINT` (Olivares AI Business). Setting an endpoint turns export on as well. The local traces of Olivares AI Engineer need no setting.\n" +
 	"  OLIVARES_OTEL_ENDPOINT\n" +
 	"    OTLP endpoint traces are exported to. Falls back to the standard `OTEL_EXPORTER_OTLP_ENDPOINT`.\n" +
 	"  OLIVARES_OTEL_GENAI_COMPAT\n" +
@@ -538,7 +532,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_PDP_ENGINE\n" +
 	"    Olivares AI Business edition only. External policy decision point to add on top of the native engine: `cedar`, `opa` or `none`. Community refuses serving with `cedar`, `opa` or any other engine value; unset, blank or `none` is valid there.\n" +
 	"  OLIVARES_PDP_OPA_PATH\n" +
-	"    Olivares AI Business edition only. Decision path queried under the Open Policy Agent endpoint.\n" +
+	"    Olivares AI Business edition only. Package and rule of the decision, such as `olivares/allow`: the server then asks the Open Policy Agent endpoint for `/v1/data/olivares/allow`.\n" +
 	"  OLIVARES_PDP_OPA_TOKEN\n" +
 	"    Olivares AI Business edition only. Bearer token for the Open Policy Agent endpoint.\n" +
 	"  OLIVARES_PDP_OPA_URL\n" +
@@ -551,6 +545,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Path to the JSON configuration of the reversible PII token flow for session MCP tools. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves tool arguments and results untouched; a file that cannot be read or parsed makes the engine refuse every token restore and withhold every session tool result until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_PIV_CONFIG\n" +
 	"    Path to the JSON configuration for Olivares AI Business Identity & Scale smart-card privileged login. Community refuses serving with this setting; data backup remains available.\n" +
+	"  OLIVARES_PLAIN_HTTP_BEHIND_PROXY\n" +
+	"    Serves plain HTTP on the API and gRPC listeners, for a server behind a reverse proxy that terminates TLS: `true` or `false`. It is `--insecure --insecure-allow-public-bind` as one setting, for a container. The server refuses to start with it unless `OLIVARES_PUBLIC_URL` is the https:// address of the proxy. Nothing on those ports is encrypted, so never publish them. `--insecure`, given with either value, wins over this variable. Read at start-up only, by `serve`.\n" +
 	"  OLIVARES_POLICY_MAX_STALENESS\n" +
 	"    How stale a cached policy decision may be before it is refused, as a Go duration.\n" +
 	"  OLIVARES_POLICY_SIGNING_KEY\n" +
@@ -666,7 +662,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_SESSIONS_MANAGED_STOP_ADMISSION_TIMEOUT\n" +
 	"    Maximum time to admit a managed Stop request, as a positive Go duration with units. Read at startup; invalid or nonpositive values prevent startup. This does not bound process teardown. Default: 10s.\n" +
 	"  OLIVARES_SESSIONS_SFTP_LISTEN\n" +
-	"    Address (`host:port`) on which the engine accepts SFTP and SCP to a folder. Unset, nothing listens and the console shows no Connect card. It needs the operating system's `sftp-server` (on Debian and Ubuntu the `openssh-sftp-server` package, which the Olivares package only suggests: install it with `sudo apt install --no-install-recommends openssh-sftp-server` so that it brings no SSH server; on the rpm family the `openssh-server` package, which you install yourself and which the Olivares package does not pull in) and Landlock; without them it stays off and says why in the log.\n" +
+	"    Address (`host:port`) on which the engine accepts SFTP and SCP to a folder. Unset, nothing listens and the console shows no Connect card. It needs the operating system's `sftp-server` (on Debian and Ubuntu the `openssh-sftp-server` package, which the Olivares package only suggests: install it with `sudo apt install --no-install-recommends openssh-sftp-server` so that it brings no SSH server; on the rpm family the `openssh-server` package, which you install yourself and which the Olivares package does not pull in) and Landlock; without them it stays off and says why in the log. With SELinux enforcing, choose a port that no other service has in `semanage port -l` and label it once before you restart; the SELinux guide and the server's log give the command that checks the port and labels it.\n" +
 	"  OLIVARES_SESSION_BUDGET_AVAILABILITY\n" +
 	"    Whether session budget enforcement is required, and what happens when the budget service cannot answer.\n" +
 	"  OLIVARES_SESSION_CONFINEMENT\n" +
@@ -714,7 +710,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_SESSION_RUNTIME_WIF_RULE\n" +
 	"    Which federation rule the session runtime exchanges its workload identity under.\n" +
 	"  OLIVARES_SESSION_STARTS_AT_ONCE\n" +
-	"    How many session tools may start at the same moment on this server. Starts beyond it wait in a queue, and a waiting session shows its place among the waiting sessions of the same person, in the console and in `olivares session show`; a tool never starts twice at once in one tool home whatever this says. `0` or unset lets the host decide: one per processor, at most one per GiB of memory, at least one. Read at engine start. Default: 0.\n" +
+	"    How many session tools may be launched, and how many may initialize, at the same moment on this server. Starts beyond it wait in a queue, and a waiting session shows its place among the waiting sessions of the same person, in the console and in `olivares session show`. A person with no other session starting waits only for a place to launch, never for another person's tool to initialize, and a Claude Code session holds its place only while it is launched. Every other tool initializes once at a time in each tool home, whatever this says. `0` or unset lets the host decide: one per processor, at most one per GiB of memory, at least one. Read at engine start. Default: 0.\n" +
 	"  OLIVARES_SESSION_TASKS_MAX\n" +
 	"    Most processes and threads one session may have, as systemd's `TasksMax=` takes it. Past it the session cannot fork. Applied through the same scope as `OLIVARES_SESSION_MEMORY_MAX`, on the same conditions; too small a value shows as \"Failed to fork\". Default: 16384.\n" +
 	"  OLIVARES_SESSION_TMP_MAX\n" +
@@ -723,6 +719,10 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Prefix of the branch a session gets when it is started with a new git worktree; git checks the resulting branch name. Default: olivares/.\n" +
 	"  OLIVARES_SESSION_WORKTREE_DIR\n" +
 	"    Directory that holds the git worktrees of sessions started with a new worktree; the default is session-worktrees in the data directory.\n" +
+	"  OLIVARES_SETUP_TOKEN\n" +
+	"    The one-time setup token of the first page, chosen by whoever installs the server in place of the one it makes and prints in its log: at least 32 random characters, for example from `openssl rand -hex 32`. The server refuses to start with a short or guessable one. Read at start-up only while no account exists, and useless after that. Anyone who administers the container can read it there; `OLIVARES_SETUP_TOKEN_FILE` keeps it in a file.\n" +
+	"  OLIVARES_SETUP_TOKEN_FILE\n" +
+	"    Path to a file holding the setup token, for a Compose or Kubernetes secret, in place of `OLIVARES_SETUP_TOKEN`; the server refuses to start with both.\n" +
 	"  OLIVARES_SIEM_FORWARD_INTERVAL\n" +
 	"    How often signed ledger records are forwarded to the configured SIEM, as a Go duration. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_SOURCES_CONFIG\n" +
@@ -757,8 +757,6 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Base URL the update check queries. Unset leaves the update check off.\n" +
 	"  OLIVARES_UPGRADE_TOKEN\n" +
 	"    Download token `olivares upgrade` presents when fetching a build from a credentialed repository.\n" +
-	"  OLIVARES_VECTOR_*\n" +
-	"    Family prefix for the vector index settings listed above.\n" +
 	"  OLIVARES_VECTOR_API_KEY\n" +
 	"    API key for the external vector index.\n" +
 	"  OLIVARES_VECTOR_BACKEND\n" +
@@ -781,8 +779,6 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    WebAuthn relying-party id for the privileged-login flow. It has to match the site's registrable domain.\n" +
 	"  OLIVARES_WEBAUTHN_RP_NAME\n" +
 	"    Display name of the WebAuthn relying party, as shown by the authenticator.\n" +
-	"  OLIVARES_WIF_*\n" +
-	"    Family prefix for the workload identity federation settings listed above.\n" +
 	"  OLIVARES_WIF_BASE_URL\n" +
 	"    Endpoint the workload identity exchange is performed against.\n" +
 	"  OLIVARES_WIF_REFRESH_SLACK\n" +

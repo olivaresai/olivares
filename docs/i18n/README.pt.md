@@ -1,66 +1,93 @@
 <div align="center">
-<a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
-# Olivares AI
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/olivares-mark-dark.svg"><img src="../../.github/assets/olivares-mark-light.svg" height="34" align="absmiddle" alt=""></picture> Olivares AI</h1>
 
-**Todas as ferramentas de IA. Um só servidor. Qualquer navegador.**
+**O Olivares AI é um servidor de IA para várias pessoas: uma família, uma equipa pequena ou uma empresa.** Instale-o uma vez numa máquina Linux e cada pessoa trabalha com Claude Code, Antigravity, OpenCode, Codex ou um modelo local a partir do navegador.
 
-[Instalar](#instalar) · [Documentação](https://docs.olivares.ai) · [Versões](https://github.com/olivaresai/olivares/releases) · [Arquitetura](../ARCHITECTURE.md)
+Cada pessoa tem o seu início de sessão, as suas contas e as suas sessões. O trabalho continua quando fecha o portátil, e pode retomá-lo no telemóvel.
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
+[![versão](https://img.shields.io/github/v/release/olivaresai/olivares?color=f08000&label=vers%C3%A3o)](https://github.com/olivaresai/olivares/releases/latest)
+[![licença: AGPL-3.0](https://img.shields.io/badge/licen%C3%A7a-AGPL--3.0-28282B)](../../LICENSING.md)
+[![perguntas: Discussions](https://img.shields.io/badge/perguntas-Discussions-28282B?logo=github)](https://github.com/olivaresai/olivares/discussions)
 
 [English](../../README.md) · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · [한국어](./README.ko.md) · **Português**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-overview-dark.webp">
-  <img src="../../.github/assets/readme-overview-light.webp" width="840" alt="O ecrã Visão geral da consola do Olivares AI Community para a organização Larkspur Freight: as sessões e as aprovações de hoje, os pedidos que precisam de si e as sessões em trabalho nas ferramentas de IA oficiais">
+  <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/readme-session-dark.webp">
+  <img src="../../.github/assets/readme-session-light.webp" width="880" alt="Uma sessão do Claude Code na consola do Olivares AI. Corrigiu um alerta de certificado que chegava tarde, editou dois ficheiros Go e executou os testes. Um painel à direita mostra os seus dois subagentes e a barra lateral, outras três sessões.">
 </picture>
+
+<sub>Uma sessão do Claude Code no Olivares AI. A ferramenta, as alterações e os testes são reais; as palavras do modelo seguem um guião.</sub>
 
 </div>
 
-O Olivares AI executa os agentes oficiais de programação com IA e os seus modelos locais num servidor Linux seu, e toda a gente trabalha com eles a partir de um navegador. Inicia o Claude Code, o Codex, o Antigravity, o Grok Build, o OpenCode, o Cursor CLI e as ferramentas do ACP Registry tal como os fabricantes as entregam, ao lado de modelos no Ollama, no vLLM ou no llama.cpp, confina cada sessão com o kernel do Linux e regista o que foi executado num livro de registo assinado. Este repositório é o Olivares AI Community: o servidor, o motor e a consola web de código aberto.
-
-## O que inclui
-
-- **Sessões no navegador.** Inicie, acompanhe, oriente, pare e retome sessões das ferramentas oficiais, e acompanhe cada chamada de ferramenta e cada subagente enquanto são executados. Uma sessão continua quando um portátil se fecha.
-- **Os seus próprios fornecedores e modelos locais.** Um início de sessão num fornecedor, uma chave de API, um endpoint compatível com OpenAI, ou o Ollama, o vLLM e o llama.cpp. Uma chave guardada fica no servidor: cada sessão recebe um token próprio, nunca a chave.
-- **Um terminal, ficheiros e Git.** Terminais no anfitrião Linux ao lado do agente, um explorador de ficheiros, o diff de cada alteração e o Git até ao pull request.
-- **Sessões confinadas pelo kernel.** No Linux, cada sessão é executada confinada, e as sessões, as transcrições e as contas de cada pessoa são suas, incluindo as do administrador. O alcance do confinamento depende da ferramenta: [ferramentas suportadas](https://docs.olivares.ai/reference/supported-tools/) (em inglês).
-- **Aprovações, paragem de emergência e registo assinado.** Responde às perguntas que o seu agente coloca, um só interruptor trava todas as sessões, e [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) verifica o registo do que foi executado, encadeado por hash e assinado com Ed25519.
-- **Verificações deny-closed.** O Olivares AI tem quatro pontos de aplicação deny-closed que verificam uma ação antes de ela ser executada. O Olivares AI Community inclui dois: o hook do Claude Code e a porta das chamadas de ferramentas MCP.
-- **Sem limite de pessoas.** Utilizadores locais sem contagem de lugares. Cada instalação faz uma cópia de segurança diária e testa uma restauração todas as semanas.
-- **Um só binário Go.** 33 módulos e 136 integrações por trás de uma API REST, de um subconjunto gRPC e de uma CLI, sobre SQLite ou sobre PostgreSQL com segurança ao nível da linha.
-
 ## Instalar
 
-O servidor é executado em Linux (ou no Docker Desktop no macOS e no Windows); as pessoas usam a consola a partir de um navegador em qualquer sistema. Cada versão é assinada com Sigstore.
+No servidor Linux:
 
-**AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 e Fedora 45.** O pacote `.rpm` acrescenta um serviço `olivares` reforçado com a sua política SELinux, traz `git` e, num anfitrião com systemd em execução, inicia o serviço.
+```sh
+curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+```
 
-**openSUSE Leap 16.0.** O mesmo `.rpm`, instalado com `zypper` juntamente com a sua política SELinux, acrescenta o mesmo serviço `olivares` reforçado e, num anfitrião com systemd em execução, inicia-o.
+O primeiro comando instala o pacote assinado e inicia o serviço. O segundo mostra um token de configuração de uso único.
 
-**Debian 12, Debian 13, Ubuntu 24.04 LTS e Ubuntu 26.04 LTS.** O pacote `.deb` acrescenta um serviço `olivares` reforçado e, num anfitrião com systemd em execução, inicia-o. No Ubuntu 24.04 e posteriores também carrega o perfil AppArmor de que as sessões precisam.
+1. Abra `https://<servidor>:8443` em qualquer computador. O navegador avisa uma vez, porque o servidor assina o seu próprio certificado: `https://<servidor>:8443/trust` mostra como confiar nele. Se o servidor tiver firewall, abra a porta 8443.
+2. Cole o token e crie o administrador.
+3. Em **Ferramentas de IA**, instale uma ferramenta e inicie sessão nela. Uma chave de API ou um modelo local adiciona-se em **Fornecedores**.
+4. Em **Sessões**, escolha uma pasta e comece.
 
-Os passos dos pacotes em `INSTALL.md` verificam as somas de controlo assinadas com `cosign` e o pacote com `sha256sum` antes de o instalar, e mostram como abrir a firewall. Todos os ficheiros da versão: a [página da versão](https://github.com/olivaresai/olivares/releases/latest).
+Está testado em AlmaLinux, Rocky Linux e RHEL 10, Fedora 44 e 45, Debian 12 e 13, Ubuntu 24.04 e 26.04, e openSUSE Leap 16 (com [os seus próprios passos](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)).
 
-**Docker.** Uma imagem multiarquitetura baseada no AlmaLinux 10 que é executada como utilizador sem privilégios. Os [passos do Docker](../../INSTALL.md#docker) verificam a assinatura da imagem com `cosign`, carregam os perfis das sessões e executam o digest verificado. No Windows: o instalador `OlivaresAI-Setup-<version>-x64.exe`, o `install.ps1` (WSL 2) ou o Docker Desktop, em [instalar no Windows](https://docs.olivares.ai/how-to/install-on-windows/).
+**De outra forma:** [Docker](../../INSTALL.md#docker) · [Windows](https://docs.olivares.ai/how-to/install-on-windows/) · [macOS](../INSTALL-OTHER-WAYS.md#macos-and-homebrew) · [repositórios apt, dnf e apk](../INSTALL-OTHER-WAYS.md#the-signed-package-repository) · [uma imagem de servidor pronta a usar](../INSTALL-OTHER-WAYS.md#olivares-ai-server) · [a partir do código-fonte](../INSTALL-OTHER-WAYS.md#from-source) · [todas](../INSTALL-OTHER-WAYS.md)
 
-O primeiro arranque, o token de configuração de utilização única e o certificado do servidor: [`INSTALL.md`](../../INSTALL.md) e [instalar na sua rede](https://docs.olivares.ai/how-to/install-on-your-network/) (em inglês).
+## O que muda face a uma ferramenta iniciada com `npx`
 
-## Documentação
+- **O Linux confina cada sessão.** Cada uma tem os seus próprios espaços de nomes de utilizador, rede e processos, com Landlock e seccomp por cima. Se o servidor não conseguir prepará-los, a sessão não arranca.
+- **As suas chaves de API nunca chegam ao agente.** A chave fica no servidor. O agente recebe um token que só serve para a sua própria sessão.
+- **Um servidor para várias pessoas e ferramentas de vários fabricantes.** Não há limite de pessoas. Comece no Claude Code e continue no OpenCode ou no Codex: uma nova sessão arranca com um resumo da primeira, que pode editar.
 
-Está tudo em [docs.olivares.ai](https://docs.olivares.ai) (em inglês): [Quickstart](https://docs.olivares.ai/start/quickstart/) · [A sua primeira hora](https://docs.olivares.ai/how-to/first-hour/) · [Cópia de segurança e restauro](https://docs.olivares.ai/how-to/backup-and-restore/) · [Atualizar e reverter](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Destinos de rede](https://docs.olivares.ai/reference/network-destinations/) · [Todos os módulos](https://docs.olivares.ai/reference/modules/overview/).
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/claude-code-dark.png"><img src="../../.github/assets/tools/claude-code-light.png" height="34" alt="Claude Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/antigravity-dark.png"><img src="../../.github/assets/tools/antigravity-light.png" height="34" alt="Antigravity"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/opencode-dark.png"><img src="../../.github/assets/tools/opencode-light.png" height="34" alt="OpenCode"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/kimi-code-dark.png"><img src="../../.github/assets/tools/kimi-code-light.png" height="34" alt="Kimi Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/codex-dark.png"><img src="../../.github/assets/tools/codex-light.png" height="34" alt="Codex"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/grok-build-dark.png"><img src="../../.github/assets/tools/grok-build-light.png" height="34" alt="Grok Build"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/qwen-code-dark.png"><img src="../../.github/assets/tools/qwen-code-light.png" height="34" alt="Qwen Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/mistral-vibe-dark.png"><img src="../../.github/assets/tools/mistral-vibe-light.png" height="34" alt="Mistral Vibe"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/cursor-cli-dark.png"><img src="../../.github/assets/tools/cursor-cli-light.png" height="34" alt="Cursor CLI"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/github-copilot-dark.png"><img src="../../.github/assets/tools/github-copilot-light.png" height="34" alt="GitHub Copilot"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/muse-code-dark.png"><img src="../../.github/assets/tools/muse-code-light.png" height="34" alt="Muse Code"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/tools/glm-agent-dark.png"><img src="../../.github/assets/tools/glm-agent-light.png" height="34" alt="GLM Agent"></picture>
+</p>
 
-Como tudo se encaixa: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Todos os conectores: [`connectors/README.md`](../../connectors/README.md). O que mudou: [`CHANGELOG.md`](../../CHANGELOG.md).
+Instalamos cada ferramenta sem modificações, a partir do seu editor ou do ACP Registry. O GLM Agent é um projeto da comunidade, não um produto da Z.ai. Os modelos locais funcionam com Ollama, vLLM, llama.cpp ou LM Studio. Ao lado do agente tem terminais no servidor, os ficheiros, o diff de cada alteração e o Git até à pull request. Responde às perguntas dele a partir do navegador, um único interruptor para todas as sessões, e um registo assinado guarda o que foi executado. [O que cada ferramenta faz](https://docs.olivares.ai/reference/supported-tools/).
 
-## Segurança
+## O que não faz
 
-Encontrou uma vulnerabilidade? Comunique-a em privado através de [`SECURITY.md`](../../SECURITY.md). O Olivares AI não tem telemetria obrigatória. O Olivares AI Community nunca contacta o Olivares AI. Uma licença self-service do Olivares AI Engineer ou do Olivares AI Business requer uma ativação online junto do serviço de licenças (`licenses.olivares.ai`) e renova um arrendamento de 72 horas a cada 12 horas enquanto o serviço estiver acessível; os comandos de atualização e de canal de pacotes também contactam o serviço quando executados. Para operar sem chamadas de saída para o Olivares AI, utilize o Olivares AI Community ou uma licença offline por contrato do Olivares AI Enterprise. Quando uma verificação num dos quatro pontos de aplicação deny-closed não consegue decidir, a ação não é executada. [Modelo de segurança](https://docs.olivares.ai/explanation/security/security-model/) · [Reforçar uma instalação](https://docs.olivares.ai/how-to/security-hardening/) (em inglês).
+- **Não traz uma IA própria.** Usa as suas subscrições, as suas chaves de API ou os seus modelos, e paga diretamente aos fabricantes.
+- **Não executa sessões em macOS ou Windows sozinho.** Aí precisa do Docker Desktop ou do WSL 2.
+- **Não é uma firewall.** Uma sessão chega onde a sua rede deixar, exceto ao próprio servidor.
+- **Não esconde um início de sessão pessoal da própria ferramenta.** Quando entra no Claude Code com a sua subscrição, esse acesso fica na sua pasta privada no servidor, tal como ficaria no seu portátil.
+- **Não é o mais rápido para uma pessoa com um portátil.** Para isso, use diretamente a ferramenta do fabricante.
 
-## Contribuir
+## Edições
 
-As contribuições são bem-vindas. [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) explica a preparação do ambiente, o sign-off e como os conectores se encaixam. [Código de conduta](../../.github/CODE_OF_CONDUCT.md) · [Governação](../../.github/GOVERNANCE.md) · [`SUPPORT.md`](../../.github/SUPPORT.md) diz para onde vão as perguntas e os erros.
+- **Olivares AI Community**, gratuita e de código aberto: tudo o que está nesta página.
+- **Olivares AI Engineer**, 19 US$ por mês: muitas sessões num ecrã, fornecedores e pastas partilhados, regras, skills, conhecimento e limites de utilização.
+- **Olivares AI Business**, 99 US$ por mês: início de sessão com a identidade da sua empresa, departamentos, custo por pessoa e provas para auditorias.
 
-## Licença
+O preço é por servidor, nunca por pessoa. [Comparar](https://olivares.ai/pt/pricing). Para várias organizações, ou um local sem internet, existe o Olivares AI Enterprise, por contrato.
 
-O motor, os módulos e a consola são **AGPL-3.0-only**; o SDK, os conectores e os clientes são **Apache-2.0**: [`LICENSING.md`](../../LICENSING.md). As contribuições exigem um sign-off DCO (`git commit -s`) e o [CLA](../../.github/CLA.md). Fornecido **no estado em que se encontra**, sem garantia de qualquer tipo e sem responsabilidade por perda de dados, interrupção da atividade ou lucros cessantes: [`DISCLAIMER.md`](../../DISCLAIMER.md).
+## Pergunte, ou diga-nos onde parou
+
+- Uma pergunta, ou uma instalação que encravou: [Discussions](https://github.com/olivaresai/olivares/discussions)
+- Um erro: [abra uma issue](https://github.com/olivaresai/olivares/issues/new/choose)
+- Uma vulnerabilidade: em privado, como diz [`SECURITY.md`](../../SECURITY.md)
+
+## Mais
+
+[Início rápido](https://docs.olivares.ai/start/quickstart/) · [Documentação](https://docs.olivares.ai/) · [Modelo de segurança](https://docs.olivares.ai/explanation/security/security-model/) · [Arquitetura](../ARCHITECTURE.md) · [Roteiro](../ROADMAP.md) · [Alterações](../../CHANGELOG.md) · [Contribuir](../../.github/CONTRIBUTING.md) · [Patrocinar](https://github.com/sponsors/olivaresai)
+
+O Olivares AI Community não precisa de chave de licença e não envia telemetria. O servidor e a consola são AGPL-3.0; o SDK, os conectores e os clientes são Apache-2.0 ([licenças](../../LICENSING.md)). É fornecido sem garantia ([aviso legal](../../DISCLAIMER.md)).

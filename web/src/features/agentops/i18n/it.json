@@ -35,7 +35,7 @@
     "hint": "Solo i template caricati possono essere selezionati per questo avvio. Un template non mostrato qui potrebbe esistere oltre questa pagina."
   },
   "title": "Claude Code",
-  "subtitle": "Crea, collega e governa le sessioni di Claude Code, senza SSH. Ogni avvio è sorvegliato; ogni sessione è osservabile.",
+  "subtitle": "Avvia sessioni di Claude Code, partecipa e guarda cosa fanno. Senza SSH.",
   "untitled": "Sessione senza titolo",
   "refresh": "Aggiorna",
   "search": "Cerca sessioni…",
@@ -109,10 +109,10 @@
     "lastActivity": "Ultima attività"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "Le chiamate di strumento sono sorvegliate in linea dal PEP di governance.",
-    "denyClosed": "nessun PEP",
-    "denyClosedHint": "Nessun PEP predisposto: ogni chiamata di strumento è negata (la sessione può pensare, non agire).",
+    "governed": "Verificata",
+    "governedHint": "Ogni chiamata a uno strumento viene verificata prima di essere eseguita.",
+    "denyClosed": "Nessuno strumento",
+    "denyClosedHint": "Questa sessione non ha modo di verificare le chiamate agli strumenti, quindi vengono tutte rifiutate.",
     "recording": "REC",
     "recordingHint": "L'I/O collegato è ancorato come evidenza firmata nel registro.",
     "critical": "Critico",
@@ -234,7 +234,7 @@
     "governance": "Governance",
     "events": "Ciclo di vita",
     "info": "Dettagli",
-    "minimalData": "Dati minimi: non vengono salvati segreti, token, valori di env, prompt o trascrizioni, solo riferimenti e flag."
+    "minimalData": "Segreti, valori d'ambiente, prompt e trascrizioni non vengono conservati in questo record."
   },
   "info": {
     "runRef": "Rif. esecuzione",
@@ -254,6 +254,7 @@
     "workspaceDirectoryOwn": "una directory propria per questa sessione",
     "worktreeBranch": "Branch del worktree",
     "sourceItem": "Avviata da",
+    "startedBySchedule": "Avviata dalla pianificazione",
     "created": "Creata",
     "started": "Avviata",
     "lastActivity": "Ultima attività",
@@ -303,18 +304,17 @@
     }
   },
   "gov": {
-    "title": "Postura di governance",
-    "subtitle": "Cosa governa questa sessione adesso.",
-    "pep": "PEP in linea (chiamate di strumento)",
-    "pepProvisioned": "Governata: ogni chiamata di strumento è sorvegliata in linea",
-    "pepDenyClosed": "Deny-closed: nessun PEP predisposto, quindi ogni chiamata di strumento è negata",
-    "pepRemote": "Non collegata: l'I/O remote-control è governato da Anthropic",
+    "title": "Cosa si applica a questa sessione",
+    "pep": "Chiamate agli strumenti",
+    "pepProvisioned": "Ognuna viene verificata prima di essere eseguita",
+    "pepDenyClosed": "Tutte rifiutate: questa sessione non ha modo di verificarle",
+    "pepRemote": "Non verificate qui: questa sessione è guidata da claude.ai e valgono le regole di Anthropic",
     "budget": "Budget",
     "budgetOk": "Entro il budget all'avvio",
     "budgetHint": "Il budget per inferenza è applicato al gateway.",
     "killSwitch": "Kill switch",
     "killClear": "Libero: nessun arresto attivo",
-    "killUnreadable": "Illeggibile: trattato come non libero (deny-closed)",
+    "killUnreadable": "Impossibile leggerlo: potrebbe essere attivo",
     "killEngaged": "ATTIVO: questa sessione è congelata",
     "killScopeEstate": "su tutto il parco",
     "killScopeAgent": "agente {{ref}}",
@@ -497,6 +497,9 @@
     "deleteRecursive": "Elimina la cartella e tutto il suo contenuto (ricorsivo)",
     "created": "Creato",
     "saved": "Salvato",
+    "keptEdit": "Hai modifiche a questo file che non sono state salvate.",
+    "keptContinue": "Continua a modificare",
+    "keptDiscard": "Scarta le modifiche",
     "stale": "Questo file è cambiato sul server da quando l’hai aperto. Il tuo testo è ancora qui: copialo, o ricarica la versione del server.",
     "staleReopen": "Questo file non può essere salvato finché non viene riaperto. Il tuo testo è ancora qui: copialo, o ricarica la versione del server.",
     "staleGone": "Questo file non è più sul server. Il tuo testo è ancora qui: copialo.",
@@ -540,7 +543,7 @@
   },
   "empty": {
     "title": "Nessuna sessione di Claude Code",
-    "description": "Crea una sessione governata per eseguire Claude Code dalla console, senza SSH. Olivares avvia il processo e sorveglia ogni chiamata di strumento."
+    "description": "Avvia una sessione per eseguire Claude Code dalla console. Ogni sua chiamata a uno strumento viene verificata prima di essere eseguita."
   },
   "forbidden": {
     "title": "Nessun accesso",
@@ -624,7 +627,9 @@
       "homesOptionalManaged": "Con una chiave API da Provider, lascia vuote entrambe le home: questo server crea le cartelle proprie del profilo.",
       "missingProvider": "Scegli la chiave API usata da questo profilo.",
       "missingHomesOrNone": "Indica entrambe le cartelle, oppure lasciale entrambe vuote.",
-      "missingHomes": "Indica entrambe le cartelle. Devono già esistere su questo server."
+      "missingHomes": "Indica entrambe le cartelle. Devono già esistere su questo server.",
+      "homesMade": "Questo server crea le cartelle del profilo. Solo un amministratore dell’organizzazione può sceglierne altre.",
+      "missingSource": "Scegli come accede lo strumento."
     },
     "rename": {
       "title": "Rinomina profilo",
@@ -1146,7 +1151,10 @@
     "open": "Apri {{name}} a dimensione intera",
     "fullSize": "L'immagine allegata a dimensione intera",
     "unavailable": "Immagine non disponibile",
-    "movedOn": "sei passato a un'altra sessione prima che fosse salvata"
+    "movedOn": "sei passato a un'altra sessione prima che fosse salvata",
+    "addImagesOnly": "Allega un'immagine (conversione documenti non disponibile)",
+    "documentsUnavailable": "Gli allegati di documenti (PDF, Office, CSV) non sono disponibili su questo host. Le immagini funzionano ancora; chiedi a un amministratore di installare olivares-documents o di usare l'immagine container o Olivares AI Server.",
+    "documentsUnavailableConfinement": "Gli allegati di documenti (PDF, Office, CSV) non sono disponibili su questo host perché il kernel non dispone del confinamento Landlock. Le immagini funzionano ancora; chiedi a un amministratore di abilitare Landlock o di usare un kernel Linux supportato."
   },
   "usage": {
     "fiveHour": "5 ore",

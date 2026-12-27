@@ -145,14 +145,17 @@ type SignIn struct {
 	// owner is the person whose own account this login signs in (signin_owner.go): only
 	// that person's account routes read, complete or cancel it. Empty: an operator's login,
 	// which the system routes serve and no account route sees.
-	owner            string
-	sharedAccount    bool // deliberately shared when the operator started this flow
-	agyMethod        string
-	agyCallbackHost  string
-	agyCallbackPort  int
-	agyCallbackPath  string
-	agyExpectedState string
-	agyCallbackUsed  bool
+	owner               string
+	sharedAccount       bool // deliberately shared when the operator started this flow
+	childOwner          signInCallbackOwner
+	agyMethod           string
+	agyNamedHome        string
+	agyCallbackHost     string
+	agyCallbackPort     int
+	agyCallbackPath     string
+	agyExpectedState    string
+	agyCallbackInFlight bool
+	agyCallbackUsed     bool
 }
 
 // Sign-in states. needs_code: Claude waits for the code its page shows;
@@ -386,6 +389,11 @@ func loginHomeError(w http.ResponseWriter, err error) {
 	}
 	if toolinstall.KindOf(err) == toolinstall.KindVerificationUnavailable { // the node-wide rule, with its own sentence, before a probeError wrap
 		installerError(w, err)
+		return
+	}
+	var host *confine.HostLimitError
+	if errors.As(err, &host) { // what this host is missing, in its fixed sentence
+		fail(w, 503, "unavailable", "The tool's sign-in status could not be read on this node: "+host.Error())
 		return
 	}
 	var probe *probeError
@@ -902,8 +910,8 @@ func (m *Module) readResolvedStatus(ctx context.Context, tenant model.TenantID, 
 		return geminiSignInStatus(out, configDir)
 	}
 	if driver == "antigravity" {
-		st, err := inspectAntigravityHome(out, configDir)
-		if err != nil {
+		st, err := inspectAntigravityHome(out, configDir, antigravityNamedHome(driver, out.AccountRef, envValue(env, "HOME")))
+		if err != nil || st.Reason != "" {
 			return st, err
 		}
 		return seeCredential(st, envValue(env, "HOME"), env), nil
@@ -1594,6 +1602,17 @@ func (m *Module) startFlow(w http.ResponseWriter, r *http.Request, mc api.Module
 		}
 	}
 	if target.driver == "antigravity" {
+		if method == "agent-platform" {
+			// Before the settings are written: a check that does not pass changes nothing.
+			if refusal := m.checkAntigravityVertex(r.Context(), target, configDir, envValue(env, "HOME")); refusal != nil {
+				if refusal.refused {
+					fail(w, 409, "account_login_refused", refusal.message)
+				} else {
+					fail(w, 503, "unavailable", refusal.message)
+				}
+				return
+			}
+		}
 		if err := writeAntigravitySignInSettings(configDir, method, target.gcpProject, target.gcpLocation); err != nil {
 			loginHomeError(w, err)
 			return
@@ -1608,6 +1627,11 @@ func (m *Module) startFlow(w http.ResponseWriter, r *http.Request, mc api.Module
 		}
 		if toolinstall.KindOf(err) == toolinstall.KindVerificationUnavailable { // the node-wide rule, with its own sentence
 			installerError(w, err)
+			return
+		}
+		var host *confine.HostLimitError
+		if errors.As(err, &host) { // what this host is missing, in its fixed sentence
+			fail(w, 503, "unavailable", "The tool's sign-in could not be started on this node: "+host.Error())
 			return
 		}
 		fail(w, 503, "unavailable", "The tool's sign-in could not be started on this node.")
@@ -1835,6 +1859,7 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 	}
 	// Cancel and expiry kill the login; its output pipe must not keep Wait waiting.
 	cmd.WaitDelay = 5 * time.Second
+	configureSignInChildProcess(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -1848,7 +1873,8 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 		release()
 		return nil, err
 	}
-	s := &SignIn{ID: model.NewID(), Driver: driver, AccountRef: accountRef, tenant: tenant, owner: target.owner, sharedAccount: target.sharedAccount, configDir: configDir, State: signInStarting, stdin: stdin, cancel: cancel, expires: time.Now().Add(signInTimeout), login: openCodeLoginFor(driver, method)}
+	childOwner := captureSignInCallbackOwner(cmd.Process.Pid)
+	s := &SignIn{ID: model.NewID(), Driver: driver, AccountRef: accountRef, tenant: tenant, owner: target.owner, sharedAccount: target.sharedAccount, childOwner: childOwner, configDir: configDir, State: signInStarting, stdin: stdin, cancel: cancel, expires: time.Now().Add(signInTimeout), login: openCodeLoginFor(driver, method)}
 	facts := m.facts(ctx, driver, program)
 	s.keyPrompt, s.keyURL = facts.KeyPromptFor(method)
 	m.mu.Lock()
@@ -1878,6 +1904,7 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 	if driver == "antigravity" {
 		s.geminiStage = 1
 		s.agyMethod = method
+		s.agyNamedHome = antigravityNamedHome(driver, target.accountRef, envValue(env, "HOME"))
 		if _, err := io.WriteString(stdin, antigravitySignInInitialize); err != nil {
 			cancel()
 			_ = pw.Close()

@@ -18,15 +18,16 @@ import (
 )
 
 // principalAuthoritySealDomain is written verbatim as the first bytes of every
-// v6 preimage. The trailing NUL is part of the domain, not a separator supplied
-// by the encoder. v6 adds the suspended-tenant set to v5's complete authority
+// v7 preimage. The trailing NUL is part of the domain, not a separator supplied
+// by the encoder. v7 adds the groups that bind a token without its being in them to
+// v6, which added the suspended-tenant set to v5's complete authority
 // provenance. Seals are computed in this process and never stored or exchanged,
 // so no earlier verifier is kept.
-const principalAuthoritySealDomain = "olivares.auth.principal-authority-seal.v6\x00"
+const principalAuthoritySealDomain = "olivares.auth.principal-authority-seal.v7\x00"
 
 var errInvalidPrincipalAuthoritySeal = errors.New("auth: invalid principal authority seal input")
 
-// The v6 encoding has a fixed field order and a closed set of type tags. Every
+// The v7 encoding has a fixed field order and a closed set of type tags. Every
 // variable-width value carries an unsigned 64-bit big-endian byte length; every
 // collection carries an unsigned 64-bit big-endian element count. Integers are
 // fixed-width two's-complement big-endian values. Maps and authority sets are
@@ -51,10 +52,13 @@ const (
 // computePrincipalAuthoritySeal validates and seals the complete authority
 // shape carried by a resolved Principal. The provenance seal bytes themselves
 // are excluded to avoid recursion. Email is display-only on the hot path and
-// must be empty in the closed evidence shape; v6 therefore encodes no email.
+// must be empty in the closed evidence shape; v7 therefore encodes no email.
 // PasswordChangeRequired is likewise a hot-path request gate (the middleware
 // refuses such a session before any authorization), so the closed shape carries
-// it false and v6 encodes it no more than the email.
+// it false and v7 encodes it no more than the email. The agents behind a token are
+// a question that ResolvePrincipalScope asks before it answers: the closed shape
+// carries none. A schedule-launch principal starts its one run and is never evidence,
+// so the shape refuses its run too.
 func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	if !validPrincipalAuthorityShape(p) {
 		return [sha256.Size]byte{}, errInvalidPrincipalAuthoritySeal
@@ -63,9 +67,9 @@ func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	w := newPrincipalAuthoritySealWriter()
 	if p.credentialRef.installation {
 		// Only this closed OS profile uses the installation domain; the field
-		// order below is the same. v3 follows the v6 field order.
+		// order below is the same. v4 follows the v7 field order.
 		w.h.Reset()
-		_, _ = w.h.Write([]byte("olivares.auth.os-account-installation-seal.v3\x00"))
+		_, _ = w.h.Write([]byte("olivares.auth.os-account-installation-seal.v4\x00"))
 	}
 	if p.evidence.authorityMode == principalEngineSystemAuthority {
 		// The engine system shape is the only one with local attribution, so it
@@ -87,6 +91,7 @@ func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	w.i64(p.SessionFence)
 	w.grantMap(p.grants)
 	w.groupMap(p.groups)
+	w.groupMap(p.restricting)
 	w.stringSet(p.audiences)
 	w.id(p.actAs)
 	w.confinementMap(p.confined)
@@ -97,7 +102,7 @@ func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	w.str(p.localSubject)
 	// A resolved principal must carry no local attribution. Encode the semantic
 	// zero explicitly so adding a local shape to a future protocol requires a
-	// new domain/version rather than silently changing v6. The engine system
+	// new domain/version rather than silently changing v7. The engine system
 	// shape is that domain; its audit metadata stays attribution, not authority.
 	w.nilValue()
 	w.boolean(p.localSystem)
@@ -141,7 +146,7 @@ func validPrincipalAuthorityShape(p Principal) bool {
 	if p.evidence.authorityMode == principalEngineSystemAuthority {
 		return validSealedSystemPrincipal(p)
 	}
-	if p.Email != "" || p.PasswordChangeRequired || p.sessionOrigin != nil || p.localVia != "" || p.localSubject != "" || len(p.localMeta) != 0 || p.localSystem ||
+	if p.Email != "" || p.PasswordChangeRequired || len(p.agents) != 0 || p.sessionOrigin != nil || p.scheduleLaunchRun != "" || p.localVia != "" || p.localSubject != "" || len(p.localMeta) != 0 || p.localSystem ||
 		(p.Superadmin && p.Kind != KindUser) || !validPrincipalAuthorityProvenanceShape(p) || !validPrincipalReadAuthorityShape(p) ||
 		len(p.grants) != 1 {
 		return false
@@ -210,26 +215,37 @@ func validSealedSessionPrincipal(p Principal, role string) bool {
 		len(p.audiences) != 0 || !p.actAs.IsZero() || p.restricted != nil {
 		return false
 	}
-	if !validSealedGroupSet(p.groups, p.evidence.tenant) {
+	// The person's own groups bind their session; a list beside them is not its shape.
+	if !validSealedGroupSet(p.groups, p.evidence.tenant) || len(p.restricting) != 0 {
 		return false
 	}
 	return validSealedConfinement(p.confined, p.evidence.tenant, model.ID(""), false)
+}
+
+// validSealedTokenMembership accepts a token in no group, bound in the sealed tenant by
+// those of its person and confined there with them. A token nobody holds is neither.
+func validSealedTokenMembership(p Principal) bool {
+	if len(p.groups) != 0 || (p.UserID.IsZero() && len(p.restricting)+len(p.confined) != 0) {
+		return false
+	}
+	return validSealedGroupSet(p.restricting, p.evidence.tenant) &&
+		validSealedConfinement(p.confined, p.evidence.tenant, "", false)
 }
 
 func validSealedOrdinaryTokenPrincipal(p Principal, role string) bool {
 	return (p.UserID.IsZero() || validPrincipalEvidenceID(p.UserID)) && IsRole(role) &&
 		p.AAL == 0 && len(p.AMR) == 0 && p.AgentIdentity == "" &&
 		p.SessionIdentity == "" && p.SessionWorkspaceID.IsZero() &&
-		p.SessionRunRef == "" && p.SessionFence == 0 && len(p.groups) == 0 &&
-		len(p.audiences) == 0 && p.actAs.IsZero() && len(p.confined) == 0
+		p.SessionRunRef == "" && p.SessionFence == 0 && validSealedTokenMembership(p) &&
+		len(p.audiences) == 0 && p.actAs.IsZero()
 }
 
 func validSealedAgentOBOTokenPrincipal(p Principal, role string) bool {
 	return validPrincipalEvidenceID(p.UserID) && IsRole(role) && role != RoleOwner &&
 		p.AAL == 0 && len(p.AMR) == 0 && validRuntimeAgentIdentity(p.AgentIdentity) &&
 		p.AgentIdentity != "" && p.SessionIdentity == "" && p.SessionWorkspaceID.IsZero() &&
-		p.SessionRunRef == "" && p.SessionFence == 0 && len(p.groups) == 0 &&
-		len(p.audiences) == 0 && p.actAs.IsZero() && len(p.confined) == 0
+		p.SessionRunRef == "" && p.SessionFence == 0 && validSealedTokenMembership(p) &&
+		len(p.audiences) == 0 && p.actAs.IsZero()
 }
 
 func validSealedWorkSessionPrincipal(p Principal, role string) bool {
@@ -237,7 +253,7 @@ func validSealedWorkSessionPrincipal(p Principal, role string) bool {
 		!validWorkSessionRef(p.SessionIdentity) || !p.SessionWorkspaceID.IsZero() ||
 		!validWorkSessionRunRef(p.SessionRunRef) || p.SessionFence < 1 ||
 		p.DisplayName != workSessionCredentialName(p.SessionRunRef, p.SessionFence) ||
-		len(p.groups) != 0 || len(p.audiences) != 0 || !p.actAs.IsZero() ||
+		len(p.groups) != 0 || len(p.restricting) != 0 || len(p.audiences) != 0 || !p.actAs.IsZero() ||
 		len(p.confined) != 0 || !validRuntimeAgentIdentity(p.AgentIdentity) {
 		return false
 	}
@@ -251,7 +267,7 @@ func validSealedCommunicationSessionPrincipal(p Principal, role string) bool {
 		!validCommunicationSessionWorkspaceID(p.SessionWorkspaceID) ||
 		!validCommunicationSessionRunRef(p.SessionRunRef) || p.SessionFence < 1 ||
 		p.DisplayName != communicationSessionName || len(p.groups) != 0 ||
-		len(p.audiences) != 0 || !p.actAs.IsZero() ||
+		len(p.restricting) != 0 || len(p.audiences) != 0 || !p.actAs.IsZero() ||
 		!validCommunicationSessionAgentRef(p.AgentIdentity) ||
 		!validSealedConfinement(p.confined, p.evidence.tenant, p.SessionWorkspaceID, true) {
 		return false
@@ -519,7 +535,7 @@ func validSealedOrchestrationSessionPrincipal(p Principal, role string) bool {
 	if !ok || !p.UserID.IsZero() || role != orchestrationSessionRole || p.AAL != 0 || len(p.AMR) != 0 ||
 		!validCommunicationSessionRef(p.SessionIdentity) || !validCommunicationSessionWorkspaceID(p.SessionWorkspaceID) ||
 		!validCommunicationSessionRunRef(p.SessionRunRef) || p.SessionFence < 1 ||
-		len(p.groups) != 0 || len(p.audiences) != 0 || !p.actAs.IsZero() || !validRuntimeAgentIdentity(p.AgentIdentity) ||
+		len(p.groups) != 0 || len(p.restricting) != 0 || len(p.audiences) != 0 || !p.actAs.IsZero() || !validRuntimeAgentIdentity(p.AgentIdentity) ||
 		!validSealedConfinement(p.confined, p.evidence.tenant, p.SessionWorkspaceID, true) {
 		return false
 	}

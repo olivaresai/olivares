@@ -59,7 +59,7 @@ type Request struct {
 	// ABSENT on the lifecycle ones — which is why PayloadDigest exists.
 	ToolUseID    string
 	ResourceKind string // shell | file | mcp.tool | codex.tool
-	ResourceRef  string // sanitized, bounded
+	ResourceRef  string // bounded; what a rule compares. Recorded as RecordedRef
 	Mode         string // read | write | unknown
 	Model        string
 	// PermissionMode is Codex's own posture for the call (default | acceptEdits | plan |

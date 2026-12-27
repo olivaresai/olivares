@@ -187,6 +187,7 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		nullText("obs_comment_id", reasonObservedCommentID),
 		nullText("obs_comment_url", reasonObservedCommentURL),
 		nullText("session_run", reasonSessionRun),
+		{Name: "session_launcher", Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassEvidence)},
 	}
 	if err := reg.Register(model.EntityDescriptor{
 		Kind:   kindIntent,

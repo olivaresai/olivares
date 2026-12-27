@@ -29,6 +29,21 @@ Olivares AI Community、Olivares AI Engineer 或 Olivares AI Business。存储�
 会话除了自己的账户主目录和自己的文件夹，永远不会访问数据目录。服务器限制每个会话，使其无法读取数据库、`secret-store.key`、服务器的配置，
 以及运行服务器的用户的工具登录信息。无法限制会话的主机会拒绝启动会话。
 
+## 哪些内容以 root 运行
+
+服务器以 `olivares` 用户运行。它的 systemd 单元只授予它一项 capability：`CAP_NET_BIND_SERVICE`，使控制台可以监听低于 1024 的端口，例如 443。会话、终端和 Git 命令都得不到它。
+
+使用 `.deb` 和 `.rpm` 软件包时，`olivares.service` 每次启动都会在服务器之前以 root 运行两条简短的命令。第一条检查中断的回滚没有让数据停留在只恢复了一半的状态。第二条在用 `sudo` 运行的命令使 root 成为许可证和激活文件的所有者时，把这些文件归还给 `olivares`。它只处理 `/var/lib/olivares` 中固定列表里的文件，并且只更改所有者和权限模式。
+
+这两种软件包还会安装一个以 root 运行的服务：`olivares-edition-switch.service`。它把 Olivares AI Community 软件包替换为许可版软件包，这样管理员就能在控制台中更换版本。
+
+- **何时运行。** 软件包会启用 `olivares-edition-switch.path`，它监视文件 `/var/lib/olivares/public/license.changed`。有人激活或移除许可证时，以及许可证续期或终止时，服务器都会更改该文件。从未有过许可证的服务器不会启动该服务。
+- **信任什么。** 它忽略该文件的内容。它用程序内置的密钥检查许可证和软件包凭据的签名，并且不跟随任何符号链接。
+- **更改什么。** 许可证有效时，它写入 Olivares AI 的软件包仓库，并用 `apt-get`、`dnf` 或 `zypper` 安装 `olivares-business`，绝不安装比正在运行的版本更旧的版本。没有有效许可证时，它会停用该仓库，但不移除任何软件包。
+- **如何关闭。** 运行 `sudo systemctl disable --now olivares-edition-switch.path`。更新会保留你的选择。以后要更换版本时，运行 `sudo olivares edition-switch`。
+
+Arch Linux 软件包包含相同的文件，但不会启用它们。Olivares AI Server 有自己的服务来完成此事，不使用这个服务。
+
 ## 密钥存储如何封存
 
 服务器保存的每个机密都是存储中的一行，用 AES-256-GCM 在同一个密钥（密钥存储密钥）下封存。该行与其作用域绑定，因此已封存的值不能被移到另一个作用域。
@@ -190,8 +205,11 @@ stopped because <secret> is no longer granted to the person who started this ses
 4. 阅读最后一行。`key custody intact` 表示每个已封存的值都能打开。如果显示 `sealer keys NOT restored`，它会列出每个密钥。旧服务器上来自
    `OLIVARES_*_KEY` 变量的密钥不在备份包中：请在新机器上为恢复和服务设置同样的值。如果旧服务器设置了 `OLIVARES_EXECUTION_ENVIRONMENT_ID`，也同样处理。
 5. 停止旧服务器。恢复后的服务器就是被搬过来的同一台服务器，身份相同，所以两者不能同时运行。
-6. 启动新服务器（`sudo systemctl start olivares`）。备份包不含 TLS 文件，所以新服务器会创建自己的证书颁发机构。每台设备都必须重新信任它，见
+6. 启动新服务器（`sudo systemctl start olivares`）。备份包包含服务器的 TLS 文件，所以新服务器会使用旧服务器的证书，并在其证书颁发机构创建时所用的名称上提供服务。
+   请将这些名称指向新机器：信任过旧服务器的设备无需任何操作。
+   信任过新机器最初的证书颁发机构的设备，必须信任恢复后的证书颁发机构，见
    [在你的网络上安装 Olivares AI](/zh/how-to/install-on-your-network/)。
+   新机器自己的文件会以 `*.pre-restore-<time>` 的名称保留在旁边。
 
 ## 在控制台中监视服务器
 

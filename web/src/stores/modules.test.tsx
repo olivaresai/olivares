@@ -52,20 +52,38 @@ afterEach(() => {
 })
 
 /** The edition and capability of each row of core/api placedRoutes, by route prefix, read
- * from the engine's own table so a view that names a row never keeps a copy nobody checks. */
+ * from the engine's own table so a view that names a row never keeps a copy nobody checks.
+ * `reads` says whether something under that prefix stays readable below the row's edition: a
+ * row that places only writes leaves its reads open, and openRoutes keeps some of a row that
+ * places them. */
 function placedRouteRows(): Map<
   string,
-  { edition: string; capability: string }
+  { edition: string; capability: string; reads: boolean }
 > {
   const source = readFileSync(
     resolve(__dirname, '../../../core/api/edition_routes.go'),
     'utf8',
   )
-  const rows = new Map<string, { edition: string; capability: string }>()
+  const openAt = source.indexOf('var openRoutes')
+  const openReads = [
+    ...source
+      .slice(openAt, source.indexOf('\n}', openAt))
+      .matchAll(/\{"(\/v1\/[^"]+)", "GET[A-Z ]*"\}/g),
+  ].map((row) => row[1]!)
+  const rows = new Map<
+    string,
+    { edition: string; capability: string; reads: boolean }
+  >()
   for (const row of source.matchAll(
-    /\{"(\/v1\/[^"]+)", "[A-Z ]+", license\.Edition(\w+), "([^"]+)", /g,
+    /\{"(\/v1\/[^"]+)", "([A-Z ]+)", license\.Edition(\w+), "([^"]+)", /g,
   ))
-    rows.set(row[1]!, { edition: row[2]!.toLowerCase(), capability: row[3]! })
+    rows.set(row[1]!, {
+      edition: row[3]!.toLowerCase(),
+      capability: row[4]!,
+      reads:
+        !row[2]!.split(' ').includes('GET') ||
+        openReads.some((open) => open.startsWith(`${row[1]!}/`)),
+    })
   return rows
 }
 
@@ -188,15 +206,11 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
     expect(unnamed).toEqual([])
   })
 
-  // The views no spec title places, whose entry carries the placement itself: Retention and
-  // Stored budgets are Business and read below, while their modules (compliance, finops) keep
-  // their own refusals and have no title, so PLACED_MODULES does not name them. Source diff
+  // The views no module places, whose entry carries the placement itself: Source diff
   // (P6, Engineer) and Executive dashboards (Business) span multiple modules.
   const OWN_PLACEMENT: Readonly<
     Record<string, { edition: 'engineer' | 'business'; readsBelow?: boolean }>
   > = {
-    retention: { edition: 'business', readsBelow: true },
-    storedBudgets: { edition: 'business', readsBelow: true },
     sourceDiff: { edition: 'engineer' },
     dashboards: { edition: 'business' },
   }
@@ -217,8 +231,11 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
         : OWN_PLACEMENT[v.id]
       if (v.placedRoute) {
         const row = routeRows.get(v.placedRoute.prefix)
+        // The page opens below its edition exactly where the engine keeps something it
+        // stored readable, except a door that only creates.
+        const opensBelow = row?.reads && !v.permission?.endsWith(':write')
         return !placed &&
-          v.readsBelow === undefined &&
+          v.readsBelow === (opensBelow || undefined) &&
           row?.edition === v.minEdition &&
           row?.capability === v.placedRoute.capability
           ? []
@@ -243,6 +260,26 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
       capability: 'session-cockpit',
     })
     expect(cockpit.minEdition).toBe('engineer')
+    // The engine keeps the stored limits, work items, channels, routine policies and session
+    // schedules readable and removable without a license; the cockpit is computed and stores
+    // nothing.
+    const opensBelow = (id: string) =>
+      FEATURE_VIEWS.find((v) => v.id === id)!.readsBelow === true
+    expect(cockpit.readsBelow).toBeUndefined()
+    expect(
+      [
+        'usage',
+        'work',
+        'communications',
+        'communicationsInbox',
+        'communicationsHandoffs',
+        'communicationsAdministration',
+        'protocolBindings',
+        'routinePolicies',
+        'sessionSchedules',
+        'communicationsNew',
+      ].filter((id) => !opensBelow(id)),
+    ).toEqual(['communicationsNew'])
     const knowledge = FEATURE_VIEWS.find((v) => v.id === 'knowledge')!
     expect(knowledge.minEdition).toBe('engineer')
     expect(knowledge.readsBelow).toBe(true)

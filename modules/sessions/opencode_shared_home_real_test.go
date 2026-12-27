@@ -20,19 +20,18 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
-// THE REAL OPENCODE STARTS IN A PERSON'S OWN HOME ON A SHARED PROFILE, AND ANSWERS A TURN.
-//
-// A person's launch on a provider profile the organization shares runs in that person's own
-// home under the accounts root. The engine prepares OpenCode's configuration folder there
-// before the child starts, and the child runs confined, with the persons tree covered except
-// for that home. Nothing in the unit tests runs the real tool through that path: this test
-// launches the installed OpenCode (OLIVARES_TEST_OPENCODE_BIN) through the engine's own
-// launch, confined, against a loopback model double, and drives one turn to its answer.
-func TestRealOpenCodeSessionStartsInTheLaunchersOwnHome(t *testing.T) {
-	bin := os.Getenv("OLIVARES_TEST_OPENCODE_BIN")
-	if bin == "" {
-		t.Skip("OLIVARES_TEST_OPENCODE_BIN is not set: this regression runs the installed OpenCode")
-	}
+// realOpenCodeEngine is an engine whose OpenCode is the installed one, and the organization's shared
+// profile of it on a model double.
+type realOpenCodeEngine struct {
+	m       *Module
+	tenant  model.TenantID
+	profile ProviderProfile
+	double  *fakeChatEndpoint
+	data    string
+}
+
+func newRealOpenCode(t *testing.T, bin string, runner Runner, call time.Duration) realOpenCodeEngine {
+	t.Helper()
 	double := newFakeChatEndpoint(t)
 	data, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -65,13 +64,13 @@ func TestRealOpenCodeSessionStartsInTheLaunchersOwnHome(t *testing.T) {
 	detect := func(context.Context, string) ([]string, error) { return []string{bin}, nil }
 	probe := &fakeProbe{result: ProviderProbeResult{Models: []string{"qwen3:8b"}}}
 	m, _, tenant, _ := newRuntimeHarness(t,
-		WithRunner(NewProcRunner()),
+		WithRunner(runner),
 		WithProviderDriver(NewOpenCodeDriver()),
 		WithDriverProgram(providerDriverOpenCode, bin),
 		WithToolBinaries(detect, probeBinary),
 		WithProductVersion("test"),
 		WithStopWaitDelay(2*time.Second),
-		WithDriverTimeouts(60*time.Second, 2*time.Second),
+		WithDriverTimeouts(call, 2*time.Second),
 		WithConfinement([]string{openCodeProtectedFixture()}, true),
 		WithProviderSecretVault(newFakeVault()),
 		WithProviderProbe(probe))
@@ -89,6 +88,25 @@ func TestRealOpenCodeSessionStartsInTheLaunchersOwnHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the organization's OpenCode profile: %v", err)
 	}
+	return realOpenCodeEngine{m: m, tenant: tenant, profile: prof, double: double, data: data}
+}
+
+// THE REAL OPENCODE STARTS IN A PERSON'S OWN HOME ON A SHARED PROFILE, AND ANSWERS A TURN.
+//
+// A person's launch on a provider profile the organization shares runs in that person's own
+// home under the accounts root. The engine prepares OpenCode's configuration folder there
+// before the child starts, and the child runs confined, with the persons tree covered except
+// for that home. Nothing in the unit tests runs the real tool through that path: this test
+// launches the installed OpenCode (OLIVARES_TEST_OPENCODE_BIN) through the engine's own
+// launch, confined, against a loopback model double, and drives one turn to its answer.
+func TestRealOpenCodeSessionStartsInTheLaunchersOwnHome(t *testing.T) {
+	bin := os.Getenv("OLIVARES_TEST_OPENCODE_BIN")
+	if bin == "" {
+		t.Skip("OLIVARES_TEST_OPENCODE_BIN is not set: this regression runs the installed OpenCode")
+	}
+	f := newRealOpenCode(t, bin, NewProcRunner(), 60*time.Second)
+	m, tenant, prof, double, data := f.m, f.tenant, f.profile, f.double, f.data
+	ctx := context.Background()
 	actor := "user:" + model.NewID().String()
 	folder := t.TempDir()
 	dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{

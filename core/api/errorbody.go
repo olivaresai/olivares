@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -76,14 +77,43 @@ func ModuleErrorBody(message string) map[string]any {
 }
 
 // WriteStepUpPolicyUnavailable answers, for a step-up gate a module writes itself, the
-// refusal of a gate that could not read the deployment's step-up policy: when err is
-// auth.ErrStepUpPolicyUnavailable it writes what writeError writes for it (503
-// policy_unavailable, Retry-After) and reports true; otherwise it writes nothing.
+// refusal of a gate that could not read the deployment's step-up policy, or the age of the
+// account's rights data: when err is auth.ErrStepUpPolicyUnavailable or
+// auth.ErrRightsDataUnavailable it writes what writeError writes for it (503 with its code and
+// Retry-After) and reports true; otherwise it writes nothing.
 func WriteStepUpPolicyUnavailable(w http.ResponseWriter, err error) bool {
 	if !errors.Is(err, auth.ErrStepUpPolicyUnavailable) {
 		return false
 	}
 	w.Header().Set("Retry-After", "5")
-	WriteJSON(w, http.StatusServiceUnavailable, ErrorBody("policy_unavailable", auth.StepUpPolicyUnavailableSentence))
+	status, code, message := stepUpAnswer(RequestContext(w), err)
+	WriteJSON(w, status, ErrorBody(code, message))
 	return true
+}
+
+// WriteStepUpRefusal answers, for a module's own writer, the refusal of an administrative
+// step-up (ModuleContext.AdminChangeStepUp) as the core routes answer it: 403 step_up_required
+// with the remedy the saved policy asks for, 403 rights_data_stale, or what
+// WriteStepUpPolicyUnavailable writes. It reports whether err is such a refusal; otherwise it
+// writes nothing.
+func WriteStepUpRefusal(w http.ResponseWriter, err error) bool {
+	if WriteStepUpPolicyUnavailable(w, err) {
+		return true
+	}
+	if !errors.Is(err, auth.ErrStepUpRequired) {
+		return false
+	}
+	status, code, message := stepUpAnswer(RequestContext(w), err)
+	WriteJSON(w, status, ErrorBody(code, message))
+	return true
+}
+
+// stepUpAnswer is the status, the code and the message writeError gives the refusal of an
+// administrative step-up, for a surface that answers in its own envelope.
+func stepUpAnswer(ctx context.Context, refusal error) (status int, code, message string) {
+	status, code = statusFor(refusal)
+	if sentence, unread := honestSeamMessage[code]; unread {
+		return status, code, sentence
+	}
+	return status, code, clientMessage(ctx, refusal, code)
 }

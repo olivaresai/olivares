@@ -15,10 +15,20 @@ Un fallo de REST responde con el esquema `Error` de `/openapi.json`:
 - `message` está escrito para una persona.
 - `remedy` es opcional. Cuando una persona puede actuar ante el fallo, nombra el siguiente paso.
   Es un texto fijo elegido solo por el código, así que nunca repite lo que traía el fallo. Un
-  código que no tiene nada que añadir lo omite. Un código distingue dos casos por su remedio:
+  código que no tiene nada que añadir lo omite. Dos códigos distinguen casos por su remedio.
   `role_ceiling` responde a un rol otorgado por encima del propio con el remedio de la tabla, y a
   un acto sobre una persona cuyo rol está por encima del propio (bajarle el rol, quitarla, su
-  contraseña, sus inicios de sesión) con `remedy_key` `role_ceiling_person_above`.
+  contraseña, sus inicios de sesión, un enlace nuevo de su invitación) con `remedy_key`
+  `role_ceiling_person_above`. Un acto sobre un grupo que da un rol por encima del propio
+  (sacar a una persona, cambiar o quitar su rol, eliminarlo) lleva `remedy_key`
+  `role_ceiling_group_above`. Si la sincronización del directorio de Olivares AI Business da el
+  rol a una persona, una contraseña nueva o un enlace a su cuenta requieren un propietario de la
+  organización: cualquier otro administrador recibe `remedy_key` `role_ceiling_directory`.
+  `forbidden`, que
+  no tiene remedio en la tabla, lo lleva cuando el proxy inverso que hay delante del servidor
+  impide una petición de la consola: `remedy_key` `proxy_not_trusted` si el servidor no confía en
+  ese proxy, y `proxy_address_missing` si el proxy no transmite la dirección que abrió el
+  navegador. El registro del servidor indica la dirección del proxy; la respuesta, no.
 - `edition` aparece en un rechazo por edición (`edition_required`, `business_required` y los demás
   códigos que envían a una persona a una edición): la edición que incluye lo rechazado, `engineer`,
   `business` o `enterprise`. Con `edition_required`, `capability` es la clave estable de la
@@ -65,6 +75,7 @@ se traducen aquí.
 | `audit_failed` |  |
 | `audit_filter_unavailable` |  |
 | `audit_spool_full` |  |
+| `auth_busy` | Wait a moment, then try again. |
 | `authority_expired` |  |
 | `authority_unavailable` |  |
 | `bad_request` | Correct what the message names, then send the request again. |
@@ -75,6 +86,8 @@ se traducen aquí.
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
 | `caep_requires_business` | Available in Olivares AI Business: https://olivares.ai/pricing |
+| `callback_failed` |  |
+| `callback_not_ready` |  |
 | `cannot_change_own_role` | Ask another administrator to change it. |
 | `cannot_remove_self` | Ask another administrator to remove your account. |
 | `cannot_reset_own_password` | Change your own password from the Account menu (Change password), with the one you have now. |
@@ -90,6 +103,7 @@ se traducen aquí.
 | `checkpoint_delayed` |  |
 | `checkpoint_failed` |  |
 | `checkpoint_files_gone` |  |
+| `checkpoint_key_unavailable` |  |
 | `checkpoint_not_found` |  |
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
@@ -136,6 +150,7 @@ se traducen aquí.
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
 | `group_origin_read_only` |  |
+| `head_mismatch` |  |
 | `head_unreadable` |  |
 | `host_account_name_invalid` | Choose another account name: lowercase letters, digits, _ and -, not a system account. |
 | `host_admin_busy` | Wait for the request in progress to finish, then reload the page. |
@@ -209,6 +224,7 @@ se traducen aquí.
 | `not_found` |  |
 | `not_implemented` |  |
 | `not_leader` |  |
+| `not_mergeable` |  |
 | `not_running` |  |
 | `not_started` |  |
 | `not_stopped` |  |
@@ -266,9 +282,11 @@ se traducen aquí.
 | `retention_period` |  |
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
+| `rights_data_unavailable` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
 | `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
+| `routing_policy_off` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
 | `runtime_credential_refused` |  |
@@ -342,6 +360,8 @@ se traducen aquí.
 | `user_cap_requires_enterprise` |  |
 | `vault_no_totp` |  |
 | `version_conflict` |  |
+| `voice_provider_not_supported` |  |
+| `voice_provider_unavailable` |  |
 | `weak_password` | Choose a longer password. |
 | `webauthn_relying_party_unusable` |  |
 | `webauthn_verification_failed` |  |

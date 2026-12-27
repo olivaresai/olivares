@@ -31,6 +31,10 @@ old smoke ran its own arguments and never the page's text. This check reads the 
 The binary is the one built from this tree (`--bin`); the pages' installer installs the latest
 published release, not this tree, so that block is skipped with that reason.
 
+The blocks that run use only the loopback address, and the server they start listens on 8443 and 8444, as the
+pages say. scripts/quickstart-smoke.sh runs this check in a private network, where both ports are free. However
+the check ends, by SIGHUP, SIGINT and SIGTERM too, it ends every server it started and removes its scratch.
+
 `--clean-systems` runs what a reader runs on a fresh host before any package repository of ours is
 configured: the key check of the install guide (CLEAN_PAGE). Its prerequisites come from the
 system's own archive, whose package index is empty until the first `apt update`, so it cannot run
@@ -43,10 +47,12 @@ block's first line names («with dnf: ...») in place of that line.
 Usage:  scripts/check-docs-commands.py --bin PATH [--pages-root DIR] [PAGE ...]
         scripts/check-docs-commands.py --clean-systems [--pages-root DIR]   (needs docker and the network)
         scripts/check-docs-commands.py --selftest
-Exit:   0 every block ran or was skipped with a reason and passed; 1 a block failed;
+Exit:   0 every block ran or was skipped with a reason and passed; 1 a block failed, or the server it started did not
+        come up or did not take its first administrator;
         2 could not look (no binary, port busy, bad marker, no docker, an image that cannot be pulled).
 """
 import argparse
+import contextlib
 import json
 import os
 import pty
@@ -79,6 +85,10 @@ ADMIN_PASSWORD = "correct-horse-battery-staple"
 PROMPTS = [("Email: ", ADMIN_EMAIL), ("Password: ", ADMIN_PASSWORD)]
 # Ports the page names for the server (`olivares quickstart` listens on every interface).
 PORTS = (8443, 8444)
+# How long a server of the pages has to stop after SIGTERM before it is killed.
+STOP_SECONDS = 30
+# The signals that end the check through its cleanup (end_through_cleanup).
+ENDING = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 
 MARK = re.compile(r"^\s*(?:<!--|\{/\*)\s*(olv-check|olv-act)\s*:\s*(.*?)\s*(?:-->|\*/\})\s*$")
 EDMARK = re.compile(r"^\s*(?:<!--|\{/\*)\s*olv-edition\s*:.*?(?:-->|\*/\})\s*$")
@@ -89,6 +99,10 @@ DONE = re.compile(r"__OLV_DONE__ (\d+) (\d+)")
 
 class Bad(Exception):
     """A marker or page the check cannot read: exit 2."""
+
+
+class Broken(Exception):
+    """(where, problem, output) of a first start that does not work as the page says: exit 1, as a failed block."""
 
 
 class Block:
@@ -197,6 +211,32 @@ def pick_workdir():
     raise Bad("no temporary directory allows execution (the engine runs its connector plugins from TMPDIR)")
 
 
+def end_through_cleanup(signum, _frame):
+    """A signal ends the check with its cleanup, and a second one does not cut that short. SystemExit, and not Bad,
+    because the wait for the server passes over every Exception."""
+    for s in ENDING:
+        signal.signal(s, signal.SIG_IGN)
+    os.write(2, b"check-docs-commands: COULD NOT LOOK: stopped by %s\n" % signal.Signals(signum).name.encode())
+    sys.exit(2)
+
+
+def signal_group(pgid, signum):
+    """Send signum to a process group (0 only asks); False when the group has ended, or is 0: no group, and not the
+    check's own, for which killpg would take it."""
+    try:
+        if pgid:
+            os.killpg(pgid, signum)
+        return bool(pgid)
+    except OSError:
+        return False
+
+
+def wait_until(done, seconds):
+    end = time.time() + seconds
+    while not done() and time.time() < end:
+        time.sleep(0.05)
+
+
 class Shell:
     """One interactive bash on a pty; blocks are sourced into it."""
 
@@ -215,6 +255,9 @@ class Shell:
             "TERM": "dumb", "LC_ALL": "C", "TMPDIR": os.path.join(workdir, "tmp"),
             "USER": os.environ.get("USER", "check"),
         }
+        # A CI runner finds by this variable what a job that was killed left running, and ends it.
+        if "RUNNER_TRACKING_ID" in os.environ:
+            env["RUNNER_TRACKING_ID"] = os.environ["RUNNER_TRACKING_ID"]
         os.makedirs(env["TMPDIR"])
         master, slave = pty.openpty()
         attrs = termios.tcgetattr(slave)
@@ -230,8 +273,12 @@ class Shell:
         self.servers = []
         init = ("PS1=''; PS2=''; unset PROMPT_COMMAND; bind 'set enable-bracketed-paste off' 2>/dev/null; "
                 "set -o pipefail; set -E; __olv_err=0; trap '__olv_err=$?' ERR; echo __OLV_READY__\n")
-        os.write(self.fd, init.encode())
-        self._until(lambda b: "__OLV_READY__\n" in b.replace("\r", ""), 30, "the shell did not start")
+        try:
+            os.write(self.fd, init.encode())
+            self._until(lambda b: "__OLV_READY__\n" in b.replace("\r", ""), 30, "the shell did not start")
+        except BaseException:
+            self.close()
+            raise
 
     def _read(self, timeout):
         r, _, _ = select.select([self.fd], [], [], timeout)
@@ -279,28 +326,33 @@ class Shell:
                 raise Bad("the shell exited during the block")
         return 124, 0, self.buf
 
+    def start(self, path):
+        """Source a block in the background, as a job with a process group of its own; returns its pid and its log."""
+        log = os.path.join(self.work, "server.%d.log" % (len(self.servers) + 1))
+        self.buf = ""
+        os.write(self.fd, ("( source %s ) > %s 2>&1 &\n echo \"__OLV_PID__ $!\"\n" % (path, log)).encode())
+        self._until(lambda b: re.search(r"__OLV_PID__ \d+\n", b) is not None, 20, "no server pid")
+        self.servers.append(int(re.search(r"__OLV_PID__ (\d+)\n", self.buf).group(1)))
+        return self.servers[-1], log
+
     def close(self):
-        for pid in self.servers:
-            try:
-                os.killpg(os.getpgid(pid), signal.SIGTERM)
-            except (OSError, ProcessLookupError):
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except OSError:
-                    pass
+        """End what the check started, and wait for it: a server that outlives the check keeps its port from the next
+        one. The shell goes first, so that a stopped block starts no further command. Then each server, and the command
+        that was running in the terminal, is asked to stop, and killed when it does not or the wait is cut short."""
+        groups = list(self.servers)
+        with contextlib.suppress(OSError):
+            groups.append(os.tcgetpgrp(self.fd))
+        self.proc.kill()
+        self.proc.wait()
         try:
-            os.killpg(self.proc.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        time.sleep(0.5)
-        try:
-            os.killpg(self.proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        try:
+            for signum, seconds in ((signal.SIGTERM, STOP_SECONDS), (signal.SIGKILL, 5)):
+                for pgid in groups:
+                    signal_group(pgid, signum)
+                wait_until(lambda: not any(signal_group(pgid, 0) for pgid in groups), seconds)
+        finally:
+            for pgid in groups:
+                signal_group(pgid, signal.SIGKILL)
             os.close(self.fd)
-        except OSError:
-            pass
 
 
 def port_free(port):
@@ -312,6 +364,12 @@ def port_free(port):
         return False
     finally:
         s.close()
+
+
+def closed_port():
+    """A port that nothing listens on, for the self-test."""
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        return s.getsockname()[1]
 
 
 def https_get(url, timeout=3):
@@ -335,7 +393,7 @@ def act_first_admin(sh, where):
     """What the browser does at «enter the token, your email and a password»: the setup request."""
     token = newest_log_token(sh.work)
     if not token:
-        raise Bad("%s: first-admin: the server printed no one-time setup token" % where)
+        raise Broken(where, "first-admin: the server printed no one-time setup token", "")
     body = ('{"token":"%s","email":"%s","password":"%s"}' % (token, ADMIN_EMAIL, ADMIN_PASSWORD)).encode()
     req = urllib.request.Request("https://127.0.0.1:%d/v1/setup" % PORTS[0], data=body,
                                  headers={"Content-Type": "application/json"}, method="POST")
@@ -343,28 +401,23 @@ def act_first_admin(sh, where):
         with urllib.request.urlopen(req, timeout=30, context=ssl._create_unverified_context()) as r:
             status = r.status
     except Exception as e:  # noqa: BLE001 - the message is the report
-        raise Bad("%s: first-admin: the setup request failed: %s" % (where, e))
+        raise Broken(where, "first-admin: the setup request failed: %s" % e, "")
     if status not in (200, 201):
-        raise Bad("%s: first-admin: setup answered HTTP %d" % (where, status))
+        raise Broken(where, "first-admin: setup answered HTTP %d" % status, "")
 
 
 ACTIONS = {"first-admin": act_first_admin}
 
 
 def start_background(sh, path, label):
-    log = os.path.join(sh.work, "server.%d.log" % (len(sh.servers) + 1))
-    sh.buf = ""
-    os.write(sh.fd, ("( source %s ) > %s 2>&1 &\n echo \"__OLV_PID__ $!\"\n" % (path, log)).encode())
-    sh._until(lambda b: re.search(r"__OLV_PID__ \d+", b) is not None, 20, "no server pid")
-    pid = int(re.search(r"__OLV_PID__ (\d+)", sh.buf).group(1))
-    sh.servers.append(pid)
+    pid, log = sh.start(path)
     end = time.time() + 420
     while time.time() < end:
         try:
             os.kill(pid, 0)
         except OSError:
             with open(log, errors="replace") as fh:
-                raise Bad("%s: the server exited during boot:\n%s" % (label, fh.read()[-1500:]))
+                raise Broken(label, "the server exited during boot", fh.read()[-1500:])
         try:
             with open(log, errors="replace") as fh:
                 has_token = "olst_" in fh.read()
@@ -373,7 +426,8 @@ def start_background(sh, path, label):
         except Exception:  # noqa: BLE001 - not up yet
             pass
         time.sleep(1)
-    raise Bad("%s: the server was not healthy within 420 s" % label)
+    with open(log, errors="replace") as fh:
+        raise Broken(label, "the server was not healthy within 420 s", fh.read()[-1500:])
 
 
 def run_pages(pages_root, pages, binary, out=sys.stdout):
@@ -443,10 +497,15 @@ def run_pages(pages_root, pages, binary, out=sys.stdout):
                 failures.append((b.where, problem, output[-800:]))
                 print("FAIL %s: %s\n%s" % (b.where, problem, output[-800:]), file=out)
                 break
+    except Broken as e:
+        failures.append(e.args)
+        print("FAIL %s: %s\n%s" % e.args, file=out)
     finally:
-        if sh:
-            sh.close()
-        shutil.rmtree(work, ignore_errors=True)
+        try:
+            if sh:
+                sh.close()
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     print("\n%d block(s) ran, %d skipped with a reason:" % (ran, len(skipped)), file=out)
     for where, first, reason in skipped:
         print("  not run  %s  %s  (%s)" % (where, first, reason), file=out)
@@ -526,10 +585,12 @@ def run_clean_systems(pages_root, out=sys.stdout):
         try:
             p = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=CLEAN_TIMEOUT)
         except subprocess.TimeoutExpired:
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
             failures.append((system, "timed out after %d s" % CLEAN_TIMEOUT, ""))
             print("FAIL %s: timed out" % system, file=out)
             continue
+        finally:
+            # `docker run --rm` removes it when it ends; one that a timeout or a signal left running ends here.
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         output = p.stdout + p.stderr
         if p.returncode == 125:
             raise Bad("%s: docker could not start %s: %s" % (system, image, output.strip()[-300:]))
@@ -548,6 +609,7 @@ def run_clean_systems(pages_root, out=sys.stdout):
 
 def selftest():
     import io
+    global STOP_SECONDS, PORTS
     root = tempfile.mkdtemp(prefix="olv-docs-selftest.")
     ok = True
 
@@ -590,6 +652,17 @@ def selftest():
     case("prompts are answered on a terminal", "```bash\nprintf 'Email: '; read -r EMAIL\nprintf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo\ntest \"$EMAIL\" = '%s'\ntest \"$PASSWORD\" = '%s'\n```\n" % (ADMIN_EMAIL, ADMIN_PASSWORD), "pass")
     case("an indented block in a list is read", "1. step\n\n   ```bash\n   test 1 = 1\n   ```\n", "pass")
     case("an unknown action is refused", "<!-- olv-act: click-the-moon -->\n", "bad")
+    # A first start that breaks is a failure of the page, and never a check that could not look.
+    case("a server that ends while it starts fails", "<!-- olv-check: background -->\n```bash\necho no disk; false\n```\n",
+         "fail", expect_text="the server exited during boot\nno disk")
+    case("a server that gives no setup token fails", "<!-- olv-act: first-admin -->\n", "fail", expect_text="no one-time setup token")
+    ports, PORTS = PORTS, (closed_port(),)
+    case("a setup request that nothing answers fails", "```bash\necho olst_SELFTEST > server.1.log\n```\n\n<!-- olv-act: first-admin -->\n",
+         "fail", expect_text="the setup request failed")
+    PORTS = ports
+    os.environ.setdefault("RUNNER_TRACKING_ID", "selftest")
+    case("what a block starts carries the variable by which a CI runner finds what a killed job left",
+         "```bash\ntest \"$RUNNER_TRACKING_ID\" = '%s'\n```\n" % os.environ["RUNNER_TRACKING_ID"], "pass")
 
     def held(label, good, detail=""):
         nonlocal ok
@@ -617,6 +690,30 @@ def selftest():
         else:
             os.environ["OLIVARES_EXEC_TMPDIR"] = saved
         shutil.rmtree(scratch, ignore_errors=True)
+
+    # A server that outlives its check keeps its port from the next one: close() waits until each server has ended and
+    # kills the one that does not stop. A hang-up ends neither: the engine reads its configuration again on it.
+    listen = ("exec python3 -I -c 'import socket, time\n"
+              "s = socket.create_server((\"127.0.0.1\", 0)); print(s.getsockname()[1], flush=True); time.sleep(600)'\n")
+    work, stop_seconds, ports = tempfile.mkdtemp(prefix="olv-docs-stop."), STOP_SECONDS, []
+    STOP_SECONDS = 1
+    try:
+        sh = Shell(work, None)
+        try:
+            for name, ignored in (("stops", "HUP"), ("stays", "HUP TERM")):
+                with open(os.path.join(work, name), "w") as fh:
+                    fh.write("trap '' %s\n%s" % (ignored, listen))
+                _, log = sh.start(os.path.join(work, name))
+                wait_until(lambda: os.path.exists(log) and os.path.getsize(log), 20)
+                with open(log) as fh:
+                    ports.append(int(fh.read()))
+        finally:
+            sh.close()
+    finally:
+        STOP_SECONDS = stop_seconds
+        shutil.rmtree(work, ignore_errors=True)
+    held("no server of the pages outlives the check, not even one that ignores the request to stop",
+         all(port_free(p) for p in ports), ports)
 
     # The engine comes from the Quickstart's own command: a background block that runs
     # `olivares quickstart`, followed by the browser step that needs its setup token.
@@ -670,6 +767,9 @@ def main():
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    for s in ENDING:
+        if signal.getsignal(s) != signal.SIG_IGN:  # one that nohup or a background job ignores stays ignored
+            signal.signal(s, end_through_cleanup)
     if a.clean_systems:
         try:
             failures = run_clean_systems(a.pages_root)

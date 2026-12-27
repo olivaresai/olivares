@@ -45,8 +45,8 @@ export interface ModuleSumsState {
   note: string
 }
 
-/** Whether Go stamped vcs.* settings into the binary. ALWAYS unavailable under a
- *  go.work workspace build — the reason says so verbatim, never a silent false. */
+/** Whether Go stamped vcs.* settings into the binary. Unavailable, the reason says
+ *  that they are missing, never a silent false. */
 export interface VcsStampState {
   available: boolean
   reason: string

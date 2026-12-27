@@ -43,18 +43,20 @@ export function NotificationEventSettings() {
           : ''
   return (
     <div className="overflow-hidden rounded-card bg-surface shadow-[var(--shadow-card)]">
-      <table className="w-full table-fixed text-left text-body">
+      {/* On a phone the columns take what their words need, so an event's name breaks only
+          between words; from `sm` up the three channels are the same width. */}
+      <table className="w-full text-left text-body sm:table-fixed">
         <caption className="sr-only">{t('notificationEvents.table')}</caption>
         <thead className="border-b border-line text-caption text-text-2">
           <tr>
-            <th scope="col" className="px-4 py-2 font-medium">
+            <th scope="col" className="py-2 pr-1 pl-3 font-medium sm:px-4">
               {t('notificationEvents.event')}
             </th>
             {CHANNELS.map((channel) => (
               <th
                 key={channel}
                 scope="col"
-                className="w-20 px-1 py-2 text-center font-medium"
+                className="px-1 py-2 text-center font-medium sm:w-20"
               >
                 {t(`notificationEvents.${channel}`)}
               </th>
@@ -68,10 +70,10 @@ export function NotificationEventSettings() {
               <tr key={event} className="border-t border-line first:border-t-0">
                 <th
                   scope="row"
-                  className="min-h-[var(--density-row-list)] px-4 py-[9px] align-middle font-medium text-text"
+                  className="min-h-[var(--density-row-list)] py-[9px] pr-1 pl-3 align-middle font-medium text-text sm:px-4"
                 >
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="[overflow-wrap:anywhere]">{name}</span>
+                    <span>{name}</span>
                     <ChangedReset
                       show={!events[event] || !inApp[event] || mail[event]}
                       onReset={() => {
@@ -84,7 +86,10 @@ export function NotificationEventSettings() {
                   </div>
                 </th>
                 {CHANNELS.map((channel) => (
-                  <td key={channel} className="px-2 py-[9px] text-center">
+                  <td
+                    key={channel}
+                    className="px-1 py-[9px] text-center sm:px-2"
+                  >
                     <Switch
                       aria-label={t('notificationEvents.choice', {
                         event: name,

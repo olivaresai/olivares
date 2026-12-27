@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk"
 )
@@ -36,7 +37,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		return err
 	}
 	s.cfg = c
-	s.cl = newClient(c.apiBase, c.apiToken, &http.Client{Timeout: c.timeout})
+	s.cl = newClient(c.apiBase, c.apiToken, &http.Client{Timeout: c.timeout, Transport: keyguard.Transport(nil)})
 	return nil
 }
 

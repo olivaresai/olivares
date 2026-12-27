@@ -65,6 +65,8 @@ lugar de sondear anónimamente e informar una postura que no autenticó. `server
 }
 ```
 
+Quita los comentarios `//` antes de guardar el archivo: JSON no admite comentarios y el motor no arranca con un archivo que no puede leer.
+
 ## 2. Ingesta: recibir CoT por UDP y TCP
 
 Activa un listener y el connector recibe CoT — un mensaje por datagrama **UDP**, un mensaje por
@@ -82,7 +84,7 @@ escucha del connector; el connector es el consumidor, no se conecta al servidor 
       "cot_udp_listen": "0.0.0.0:6969",
       "cot_multicast_group": "239.2.3.1",
       "cot_tcp_listen": "0.0.0.0:8087",
-      "allow_public_bind": true,
+      "allow_public_bind": "true",
       "feed_ref": "tak"
     }
   }]

@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -386,6 +387,16 @@ func TestCredentialsFileAndPKCS1(t *testing.T) {
 	}
 	if s.tokenURL != testTokenURL {
 		t.Errorf("tokenURL = %q, want the key's token_uri", s.tokenURL)
+	}
+}
+
+// A grant that Google refuses says which status it answered, and never the assertion it refused.
+func TestTokenErrorCarriesTheStatusOfTheEndpoint(t *testing.T) {
+	d := newStub(t).onStatus(http.MethodPost, "/token", http.StatusUnauthorized, `{"error":"invalid_grant"}`)
+	_, err := openSource(t, d, gatherSettings(t)).accessToken(t.Context())
+	var answered interface{ UpstreamStatus() int }
+	if !errors.As(err, &answered) || answered.UpstreamStatus() != http.StatusUnauthorized || !strings.Contains(err.Error(), "invalid_grant") {
+		t.Errorf("a refused grant = %v, want the status and the reason the endpoint gave", err)
 	}
 }
 

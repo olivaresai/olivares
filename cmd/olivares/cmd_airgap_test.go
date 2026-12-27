@@ -137,6 +137,27 @@ func TestAirgapEnterpriseVerbsRefuseInCommunity(t *testing.T) {
 		{name: "lease_request", args: []string{"airgap", "lease", "request", "--out", "-"}},
 		{name: "lease_install", args: []string{"airgap", "lease", "install", "--lease", "/tmp/lease.txt"}},
 		{name: "lease_status", args: []string{"airgap", "lease", "status"}},
+		// The flags that only the Enterprise command has are refused by the edition too, not as unknown.
+		{name: "bundle_of_the_guide", args: []string{
+			"airgap", "bundle", "--version", "1.1.0", "--min-version", "1.0.0", "--edition", "enterprise", "--force",
+			"--rpm-dir", "rpm", "--deb-dir", "deb", "--collector-image", "registry.example.com/collector:1.1.0",
+			"--chart-sig", "chart.sig", "--chart-prov", "chart.prov", "--sbom-dir", "sbom", "--vex-dir", "vex",
+			"--provenance-dir", "slsa", "--cosign-pubkey", "cosign.pub", "--rpm-gpg", "rpm.asc", "--apt-gpg", "apt.asc",
+			"--revoke-serial", "s1", "--revoke-holder", "h1", "--license-key-epoch", "2",
+		}},
+		{name: "import_of_the_guide", args: []string{
+			"airgap", "import", "--repo-dir", "repo", "--cosign-pubkey", "cosign.pub", "--license", "license.key",
+			"--installed-version", "1.0.0", "--require-fips", "--require-stig", "--require-tools", "--allow-downgrade",
+		}},
+		{name: "mirror_of_the_guide", args: []string{
+			"airgap", "mirror", "--insecure", "--values-out", "values.yaml", "--require-fips", "--require-stig",
+		}},
+		{name: "lease_request_tpm", args: []string{"airgap", "lease", "request", "--tpm-ak-handle", "0x81010002"}},
+		{name: "lease_install_file", args: []string{"airgap", "lease", "install", "--file", "-", "--tpm-ak-handle", "0x81010002"}},
+		{name: "lease_status_tpm", args: []string{
+			"airgap", "lease", "status", "--tpm-device", "/dev/tpmrm0", "--tpm-nv-index", "0x01800001",
+			"--tpm-ak-handle", "0x81010002", "--pkcs11-socket", "hsm.sock", "--pkcs11-key-id", "k1", "-o", "json",
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

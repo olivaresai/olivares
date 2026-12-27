@@ -143,6 +143,7 @@ func DenyFinding(req Request, dec Decision) (model.FindingReport, bool) {
 			req.Event, postura, oDesconocido(req.Tool)),
 		DetailHash: detailHash(req.Event, req.Tool, req.ResourceRef, dec.Reason),
 		OccurredAt: req.At,
+		AgentRef:   dec.AgentRef,
 	}, true
 }
 

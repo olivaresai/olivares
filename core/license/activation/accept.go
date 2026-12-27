@@ -51,8 +51,11 @@ type Answer struct {
 	RefreshToken      string
 	License           string
 	ChannelCredential string
-	RefreshAfter      time.Time
-	PaidThrough       time.Time
+	// Server is the server that asked (ServerID of the fingerprint it presented): the activation is
+	// that server's.
+	Server       string
+	RefreshAfter time.Time
+	PaidThrough  time.Time
 	// Edition is the answer's own edition name, used when the license names none.
 	Edition string
 	// NoLaterThan, when set, bounds the next renewal: a renewal that confirms this server's token
@@ -251,6 +254,9 @@ func accept(tx *Tx, keys []ed25519.PublicKey, ans Answer, expect *RefreshState, 
 			next.Edition = ed
 		}
 	}
+	if ans.Server != "" {
+		next.Server = ans.Server
+	}
 
 	// 1. The token first, alone, before any decision that can refuse. (A renewal that rotated
 	// nothing has nothing to store yet.)
@@ -332,7 +338,7 @@ func accept(tx *Tx, keys []ed25519.PublicKey, ans Answer, expect *RefreshState, 
 		} else {
 			r.Outcome = AcceptKept
 		}
-		if newer && tokOK && !keepCredential(tx, keys, claims, next.RefreshAfter, now) {
+		if newer && tokOK {
 			if err := tx.WriteChannelCredential(ans.ChannelCredential); err != nil {
 				r.err = err
 				return r
@@ -358,7 +364,7 @@ func accept(tx *Tx, keys []ed25519.PublicKey, ans Answer, expect *RefreshState, 
 		if tokOK {
 			_, hereErr := VerifyChannelToken(ans.ChannelCredential, keys, now)
 			if hereErr == nil && beforeOK && beforeValid && forInstance(before, ans.InstanceID) && SetMatchesEdition(claims.Set, beforeEdition) {
-				writeTok = !keepCredential(tx, keys, claims, next.RefreshAfter, now)
+				writeTok = true
 			} else {
 				h.ChannelCredential = strings.TrimSpace(ans.ChannelCredential)
 			}
@@ -406,19 +412,6 @@ func keepSentence(before license.Verified, ok bool) string {
 		return "The license in place keeps working until its lease ends (" + end.UTC().Format(time.RFC3339) + " by this server's clock)"
 	}
 	return "The license in place keeps working"
-}
-
-// keepCredential reports whether the channel credential on disk may stay instead of the new one
-// (claims): same activation and set, valid here, and running past the next renewal by an hour. A
-// renewal that changes nothing the root switcher acts on then wakes nothing.
-func keepCredential(tx *Tx, keys []ed25519.PublicKey, claims ChannelTokenClaims, nextRefresh, now time.Time) bool {
-	old, ok, err := ReadChannelCredential(tx.dir)
-	if err != nil || !ok {
-		return false
-	}
-	oc, err := VerifyChannelToken(old, keys, now)
-	return err == nil && oc.Subject == claims.Subject && oc.Set == claims.Set &&
-		time.Unix(oc.ExpiresAt, 0).After(nextRefresh.Add(time.Hour))
 }
 
 func dropHeld(held []HeldRenewal, drop func(HeldRenewal) bool) []HeldRenewal {

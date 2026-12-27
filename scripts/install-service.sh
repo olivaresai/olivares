@@ -6,8 +6,9 @@
 # Install a service definition around an already verified Olivares binary. This
 # script never invokes sudo and never starts a daemon unless --start was explicit.
 set -eu
-tmp='' old_tmp='' # cleared before the trap: an exit before the assignment removes nothing of the caller's
-trap 'rm -rf -- "${tmp:-}" "${old_tmp:-}"' EXIT   # every exit, success or not
+# Cleared before the trap: an exit before the assignment removes nothing of the caller's.
+tmp='' old_tmp='' red_tmp='' probe_raw='' probe_unit='' probe_props='' probe_err='' user_tmp='' cur_raw='' cur_alt='' old_user_tmp=''
+trap 'rm -rf -- "${tmp:-}" "${old_tmp:-}" "${red_tmp:-}" "${probe_raw:-}" "${probe_unit:-}" "${probe_props:-}" "${probe_err:-}" "${user_tmp:-}" "${cur_raw:-}" "${cur_alt:-}" "${old_user_tmp:-}"' EXIT   # every exit, success or not
 
 say() { printf '%s\n' "$*"; }
 # diag writes operator diagnostics to stderr. They accompany a failure, so they
@@ -15,6 +16,17 @@ say() { printf '%s\n' "$*"; }
 diag() { printf '%s\n' "$*" >&2; }
 err() { printf 'error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
+# console_host: how another machine reaches this one, for printed links: the address this machine has on its network.
+# The host name comes second: most networks do not know it. "ip route get" only reads the routes; it sends nothing,
+# and the two addresses are the ones reserved for documentation. The same function is in every script that prints one.
+console_host() {
+  olv_addr="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n '1s/.* src \([0-9.]*\).*/\1/p')"
+  case "$olv_addr" in
+    ''|127.*|169.254.*) olv_addr="$(ip -6 route get 2001:db8::1 2>/dev/null | sed -n '1s/.* src \([0-9A-Fa-f:]*\).*/[\1]/p')" ;;
+  esac
+  case "$olv_addr" in ''|'[::1]'|'[fe80:'*) olv_addr="$(hostname -f 2>/dev/null || uname -n)" ;; esac
+  printf '%s' "$olv_addr"
+}
 # same_bytes <a> <b>: the idempotency check for rendered service files. `cmp` belongs to
 # diffutils, which minimal images do not carry (fedora:latest container: "cmp: command not
 # found", and the missing tool read as "refusing to replace existing service file",
@@ -330,6 +342,373 @@ if [ "$layout" = custom ]; then
   refuse_link_components "$data_target"
 fi
 
+render_content() {
+  sed \
+    -e '/^@STATE_DIRECTORY_LINE@$/d' \
+    -e "s|@USER_LINE@|$user_line|g" \
+    -e "s|@GROUP_LINE@|$group_line|g" \
+    -e "s|@WANTED_BY@|$wanted_by|g" \
+    -e "s|@CAPABILITIES@|$capabilities|g" \
+    -e "s|@USER_KEY@|$user_key|g" \
+    -e "s|@BINARY@|$binary|g" \
+    -e "s|@DATA_DIR@|$data_value|g" \
+    -e "s|@CONFIG@|$config|g" \
+    -e "s|@PROGRAM@|$program|g" \
+    -e "s|@LOG_PATH@|$log_path|g" \
+    -e "s|@PROTECT_HOME@|$legacy_protect_home|g" \
+    -e "$legacy_bind_expr" \
+    "$1" > "$2"
+}
+
+# strip_system_only_directives leaves out of a systemd --user unit what only the system manager can
+# give it:
+# - the root-privilege prefixes ('+' and '!') of every Exec*= directive; prefixes that are not
+#   root's, such as '-', '@' and ':', stay in any order (e.g. ExecStartPre=-+/... -> -/...);
+# - PrivateDevices=. A user manager may not make device nodes, so systemd binds the host's
+#   /dev/ptmx into the private /dev as a single file, and the kernel looks for the pts beside it
+#   inside that one mount: every open answers ENOENT and no terminal starts, on every systemd
+#   where the unit starts at all. A system manager makes a node of its own, so a system unit
+#   keeps the line. Nothing can put this one device back: BindPaths= makes the same bind.
+strip_system_only_directives() {
+  awk '
+    /^PrivateDevices=/ {
+      print "# No PrivateDevices= in a user service: its manager cannot make a /dev/ptmx that opens, and no terminal starts."
+      next
+    }
+    /^Exec[A-Za-z]*=/ {
+      eq = index($0, "=")
+      key = substr($0, 1, eq)
+      val = substr($0, eq + 1)
+      prefix = ""
+      while (length(val) > 0) {
+        c = substr(val, 1, 1)
+        if (c == "-" || c == "@" || c == "+" || c == "!" || c == ":") {
+          if (c != "+" && c != "!") prefix = prefix c
+          val = substr(val, 2)
+        } else {
+          break
+        }
+      }
+      print key prefix val
+      next
+    }
+    { print }
+  ' "$1" > "$2"
+}
+
+# strip_user_reduced_directives also removes the directives, and only those, that fail
+# with 218/CAPABILITIES (prctl(PR_CAPBSET_DROP) -> EPERM) on systemd 252 user
+# managers (Debian 12), keeping all other hardening directives intact.
+strip_user_reduced_directives() {
+  red_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-reduced.XXXXXX")"
+  sed \
+    -e '/^CapabilityBoundingSet=/d' \
+    -e '/^ProtectClock=/d' \
+    -e '/^ProtectKernelModules=/d' \
+    "$1" > "$red_tmp"
+  strip_system_only_directives "$red_tmp" "$2"
+  rm -f "$red_tmp"
+}
+
+apply_user_unit_profile() {
+  if [ "$user_hardening" = reduced ]; then
+    strip_user_reduced_directives "$1" "$2"
+  else
+    strip_system_only_directives "$1" "$2"
+  fi
+}
+
+# Determine user-unit hardening profile BEFORE mutating any directories, config
+# or unit files so a probe failure or timeout writes nothing to disk.
+#
+# Primary mechanism: probe the live systemd --user manager via transient
+# `systemd-run --user --wait --collect` using the hardening properties derived
+# directly from the rendered user unit (single source of truth).
+# - Full probe passes -> install full hardening (same userns/ro-fs/
+#   capability/seccomp protections enforced on systemd >= 257; measured on
+#   Debian 13 / AlmaLinux 10 / Rocky 10 systemd 257, Fedora 44 systemd 259,
+#   Fedora 45 systemd 262).
+# - Full probe fails ONLY with a systemd sandbox-setup exit status from
+#   systemd.exec(5) / src/basic/exit-status.h (218 EXIT_CAPABILITIES,
+#   226 EXIT_NAMESPACE, 227 EXIT_NO_NEW_PRIVILEGES, 228 EXIT_SECCOMP,
+#   243 EXIT_CREDENTIALS) -> probe the minimal reduced set (omitting only the
+#   directives measured to trigger 218/CAPABILITIES on systemd 252 / Debian 12:
+#   CapabilityBoundingSet, ProtectClock, ProtectKernelModules; no user unit has the
+#   fourth, PrivateDevices, see strip_system_only_directives).
+#   If that passes, install the reduced unit and report which protections were
+#   omitted; if it fails or if the full probe failed for any unrelated reason or
+#   timed out, refuse with the exact error and write nothing.
+# - Fallback when the probe cannot run (offline --root staging, systemd-run
+#   missing, or unreachable user bus): read the TARGET root's systemd version in
+#   --root mode (never the host's) or the host's systemctl --version on a live
+#   host. Measured boundary: 252 fails; 257 is the lowest measured supported
+#   version where the full set applies. Unknown version chooses reduced and says
+#   so: never install full without a passing probe or a measured version >= 257.
+user_hardening=full
+USER_HARDENING_PROBE_TIMEOUT="${OLIVARES_SYSTEMD_PROBE_TIMEOUT:-15}"
+case "$USER_HARDENING_PROBE_TIMEOUT" in
+  ''|*[!0-9]*|0) USER_HARDENING_PROBE_TIMEOUT=15 ;;
+esac
+
+systemd_major_version() {
+  systemctl --version 2>/dev/null | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p'
+}
+
+# Read the target root's systemd major version without consulting the host's
+# systemctl: package databases first (dpkg, rpm, pacman), then the target's
+# libsystemd-shared-<major>.so library, then the target's systemd binary.
+systemd_major_version_in_root() {
+  target_root="$1"
+  ver=""
+  if [ -r "$target_root/var/lib/dpkg/status" ]; then
+    ver="$(awk '
+      /^Package:[[:space:]]*systemd$/ { in_pkg = 1; next }
+      /^Package:/ { in_pkg = 0 }
+      /^$/ { in_pkg = 0 }
+      in_pkg && /^Version:/ {
+        v = $2
+        sub(/^[0-9]+:/, "", v)
+        if (match(v, /^[0-9]+/)) {
+          print substr(v, RSTART, RLENGTH)
+          exit
+        }
+      }
+    ' "$target_root/var/lib/dpkg/status" 2>/dev/null || true)"
+    case "$ver" in ''|*[!0-9]*) ;; *) printf '%s\n' "$ver"; return 0 ;; esac
+  fi
+  if have rpm && { [ -d "$target_root/var/lib/rpm" ] || [ -d "$target_root/usr/lib/sysimage/rpm" ]; }; then
+    ver="$(rpm --root "$target_root" -q --qf '%{VERSION}\n' systemd 2>/dev/null | sed -n '1s/^\([0-9][0-9]*\).*/\1/p' || true)"
+    case "$ver" in ''|*[!0-9]*) ;; *) printf '%s\n' "$ver"; return 0 ;; esac
+  fi
+  for p in "$target_root/var/lib/pacman/local"/systemd-[0-9]*; do
+    [ -e "$p" ] || continue
+    ver="$(basename -- "$p" | sed -n 's/^systemd-\([0-9][0-9]*\).*/\1/p')"
+    case "$ver" in ''|*[!0-9]*) ;; *) printf '%s\n' "$ver"; return 0 ;; esac
+  done
+  for p in \
+    "$target_root/usr/lib/systemd"/libsystemd-shared-[0-9]*.so* \
+    "$target_root/lib/systemd"/libsystemd-shared-[0-9]*.so* \
+    "$target_root/usr/lib64/systemd"/libsystemd-shared-[0-9]*.so* \
+    "$target_root/usr/lib/"*"/systemd"/libsystemd-shared-[0-9]*.so*; do
+    [ -e "$p" ] || continue
+    ver="$(basename -- "$p" | sed -n 's/^libsystemd-shared-\([0-9][0-9]*\).*/\1/p')"
+    case "$ver" in ''|*[!0-9]*) ;; *) printf '%s\n' "$ver"; return 0 ;; esac
+  done
+  for p in "$target_root/usr/lib/systemd/systemd" "$target_root/lib/systemd/systemd"; do
+    [ -x "$p" ] || continue
+    ver="$("$p" --version 2>/dev/null | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p' || true)"
+    case "$ver" in ''|*[!0-9]*) ;; *) printf '%s\n' "$ver"; return 0 ;; esac
+  done
+  return 0
+}
+
+# Extract every [Service] hardening Key=Value line from the rendered user unit
+# (single source of truth for systemd-run -p arguments). Excludes ONLY the
+# non-hardening lifecycle, execution, and pre-provisioning path directives:
+# - Type, NotifyAccess, Restart*, OOMPolicy, KillMode, TimeoutStopSec: transient --wait lifecycle
+# - User, Group: commented out in user mode
+# - EnvironmentFile: config file is not written before the probe runs
+# - Exec*: probe runs its own no-op command after `--`
+# - RuntimeDirectory, RuntimeDirectoryMode: must not collide with an active unit's /run dir
+# - StateDirectory, ReadWritePaths: data directory is not created before the probe runs
+extract_user_probe_properties() {
+  probe_profile="$1"
+  probe_props_out="$2"
+  user_line='# user service runs as the invoking account'
+  group_line='# group is inherited from the invoking account'
+  wanted_by=default.target
+  capabilities=''
+  user_key='<!-- user agent runs as the logged-in account -->'
+  program="$binary"
+  log_path="$data_dir/olivares.log"
+  data_value="$(quote_unit "$data_dir")"
+  legacy_protect_home=false
+  legacy_bind_expr='/@BIND_PATHS@/d'
+  probe_raw="$(mktemp "${TMPDIR:-/tmp}/olivares-probe-raw.XXXXXX")"
+  probe_unit="$(mktemp "${TMPDIR:-/tmp}/olivares-probe-unit.XXXXXX")"
+  render_content "$templates/systemd.service" "$probe_raw"
+  if [ "$probe_profile" = reduced ]; then
+    strip_user_reduced_directives "$probe_raw" "$probe_unit"
+  else
+    strip_system_only_directives "$probe_raw" "$probe_unit"
+  fi
+  rm -f "$probe_raw"
+  awk '
+    /^\[Service\]$/ { in_svc = 1; next }
+    /^\[/ { in_svc = 0; next }
+    !in_svc { next }
+    /^[[:space:]]*$/ || /^[[:space:]]*#/ { next }
+    {
+      eq = index($0, "=")
+      if (eq == 0) next
+      key = substr($0, 1, eq - 1)
+      if (key == "Type" || key == "NotifyAccess" || key == "User" || key == "Group" ||
+          key == "EnvironmentFile" || key == "Restart" || key == "RestartSec" ||
+          key == "RestartPreventExitStatus" || key == "OOMPolicy" ||
+          key == "KillMode" || key == "TimeoutStopSec" ||
+          key == "RuntimeDirectory" || key == "RuntimeDirectoryMode" ||
+          key == "StateDirectory" || key == "ReadWritePaths" ||
+          key ~ /^Exec[A-Za-z]*$/) {
+        next
+      }
+      print $0
+    }
+  ' "$probe_unit" > "$probe_props_out"
+  rm -f "$probe_unit"
+}
+
+run_with_probe_timeout() {
+  outer_timeout=$((USER_HARDENING_PROBE_TIMEOUT + 2))
+  if have timeout; then
+    timeout -k 5 "$outer_timeout" "$@"
+  else
+    "$@"
+  fi
+}
+
+probe_timed_out() {
+  pt_rc="$1"
+  pt_file="$2"
+  case "$pt_rc" in
+    124|137) return 0 ;;
+  esac
+  grep -Eq '^Finished with result: timeout([[:space:]]|$)' "$pt_file" 2>/dev/null
+}
+
+# Extract the numeric systemd execution exit status from systemd-run --wait.
+# Exit status table (systemd.exec(5) / systemd src/basic/exit-status.h):
+#   218 EXIT_CAPABILITIES      - CapabilityBoundingSet= / AmbientCapabilities=
+#   226 EXIT_NAMESPACE         - ProtectSystem=, ProtectClock=, ProtectKernelModules=, etc.
+#   227 EXIT_NO_NEW_PRIVILEGES - NoNewPrivileges=
+#   228 EXIT_SECCOMP           - SystemCallFilter=, SystemCallArchitectures=, RestrictNamespaces=, etc.
+#   243 EXIT_CREDENTIALS       - credential / private-mount setup in user manager
+extract_probe_exit_status() {
+  ep_rc="$1"
+  ep_file="$2"
+  case "$ep_rc" in
+    218|226|227|228|243) printf '%s\n' "$ep_rc"; return 0 ;;
+  esac
+  sed -n 's/^Main processes terminated with: code=exited[, ]*status=\([0-9][0-9]*\)\/.*$/\1/p' "$ep_file" | head -n 1
+}
+
+run_user_hardening_probe() {
+  probe_profile="$1"
+  probe_err_file="$2"
+  probe_props="$(mktemp "${TMPDIR:-/tmp}/olivares-probe-props.XXXXXX")"
+  extract_user_probe_properties "$probe_profile" "$probe_props"
+  set -- systemd-run --user --wait --collect -p "RuntimeMaxSec=${USER_HARDENING_PROBE_TIMEOUT}s"
+  while IFS= read -r prop_line || [ -n "$prop_line" ]; do
+    [ -n "$prop_line" ] || continue
+    set -- "$@" -p "$prop_line"
+  done < "$probe_props"
+  rm -f "$probe_props"
+  if [ -n "$probe_arg" ]; then
+    run_with_probe_timeout "$@" -- "$probe_exec" "$probe_arg" >/dev/null 2>"$probe_err_file"
+  else
+    run_with_probe_timeout "$@" -- "$probe_exec" >/dev/null 2>"$probe_err_file"
+  fi
+}
+
+user_hardening_version_fallback() {
+  fallback_reason="$1"
+  ver=""
+  if [ -n "$root_prefix" ]; then
+    ver="$(systemd_major_version_in_root "$root_prefix")"
+  elif have systemctl; then
+    ver="$(systemd_major_version)"
+  fi
+  case "$ver" in
+    ''|*[!0-9]*)
+      user_hardening=reduced
+      say "note: systemd user manager probe unavailable ($fallback_reason); systemd version unknown, using reduced user-unit hardening (omits CapabilityBoundingSet, ProtectClock, and ProtectKernelModules)"
+      ;;
+    *)
+      if [ "$ver" -lt 257 ]; then
+        user_hardening=reduced
+        say "note: systemd user manager probe unavailable ($fallback_reason); systemd $ver < 257 fallback omits CapabilityBoundingSet, ProtectClock, and ProtectKernelModules"
+      else
+        user_hardening=full
+        say "note: systemd user manager probe unavailable ($fallback_reason); systemd $ver >= 257 fallback uses full user-unit hardening"
+      fi
+      ;;
+  esac
+}
+
+probe_user_systemd_hardening() {
+  [ "$init" = systemd ] && [ "$mode" = user ] || return 0
+  if [ -n "$root_prefix" ]; then
+    user_hardening_version_fallback "offline --root staging"
+    return 0
+  fi
+  if ! have systemd-run; then
+    user_hardening_version_fallback "systemd-run not found"
+    return 0
+  fi
+  if [ -x "$binary_target" ]; then
+    probe_exec="$binary_target"
+    probe_arg="version"
+  elif [ -x /usr/bin/true ]; then
+    probe_exec=/usr/bin/true
+    probe_arg=""
+  else
+    probe_exec=/bin/true
+    probe_arg=""
+  fi
+  probe_err="$(mktemp "${TMPDIR:-/tmp}/olivares-systemd-probe.XXXXXX")"
+  base_rc=0
+  if [ -n "$probe_arg" ]; then
+    run_with_probe_timeout systemd-run --user --wait --collect --quiet -p "RuntimeMaxSec=${USER_HARDENING_PROBE_TIMEOUT}s" -- "$probe_exec" "$probe_arg" >/dev/null 2>"$probe_err" || base_rc=$?
+  else
+    run_with_probe_timeout systemd-run --user --wait --collect --quiet -p "RuntimeMaxSec=${USER_HARDENING_PROBE_TIMEOUT}s" -- "$probe_exec" >/dev/null 2>"$probe_err" || base_rc=$?
+  fi
+  if [ "$base_rc" -ne 0 ]; then
+    if probe_timed_out "$base_rc" "$probe_err"; then
+      rm -f "$probe_err"
+      err "systemd --user probe timed out after ${USER_HARDENING_PROBE_TIMEOUT}s; nothing was written"
+    fi
+    rm -f "$probe_err"
+    user_hardening_version_fallback "user bus unreachable or linger inactive"
+    return 0
+  fi
+  full_rc=0
+  run_user_hardening_probe full "$probe_err" || full_rc=$?
+  if [ "$full_rc" -eq 0 ]; then
+    rm -f "$probe_err"
+    user_hardening=full
+    return 0
+  fi
+  if probe_timed_out "$full_rc" "$probe_err"; then
+    rm -f "$probe_err"
+    err "systemd --user hardening probe timed out after ${USER_HARDENING_PROBE_TIMEOUT}s; nothing was written"
+  fi
+  full_status="$(extract_probe_exit_status "$full_rc" "$probe_err")"
+  full_msg="$(tr '\n' ' ' < "$probe_err" | sed 's/[[:space:]][[:space:]]*/ /g; s/^ //; s/ $//')"
+  case "$full_status" in
+    218|226|227|228|243)
+      red_rc=0
+      run_user_hardening_probe reduced "$probe_err" || red_rc=$?
+      if [ "$red_rc" -eq 0 ]; then
+        rm -f "$probe_err"
+        user_hardening=reduced
+        say "note: this system's systemd user manager cannot apply CapabilityBoundingSet, ProtectClock, or ProtectKernelModules; installing the user unit without them"
+        return 0
+      fi
+      if probe_timed_out "$red_rc" "$probe_err"; then
+        rm -f "$probe_err"
+        err "systemd --user reduced hardening probe timed out after ${USER_HARDENING_PROBE_TIMEOUT}s; nothing was written"
+      fi
+      red_msg="$(tr '\n' ' ' < "$probe_err" | sed 's/[[:space:]][[:space:]]*/ /g; s/^ //; s/ $//')"
+      rm -f "$probe_err"
+      err "systemd --user rejected both the full (rc=$full_rc, status=$full_status: $full_msg) and reduced (rc=$red_rc: $red_msg) hardening probes; nothing was written"
+      ;;
+    *)
+      rm -f "$probe_err"
+      err "systemd --user hardening probe failed (rc=$full_rc: $full_msg); nothing was written"
+      ;;
+  esac
+}
+probe_user_systemd_hardening
+
 data_created=0
 if [ -e "$data_target" ]; then
   [ -d "$data_target" ] || err "data path is not a directory: $data_target"
@@ -409,24 +788,6 @@ elif [ "$mode" = user ] && [ -z "$root_prefix" ] && [ "$(stat_uid "$data_target"
   err "existing user data directory is not owned by the invoking uid"
 fi
 
-render_content() {
-  sed \
-    -e '/^@STATE_DIRECTORY_LINE@$/d' \
-    -e "s|@USER_LINE@|$user_line|g" \
-    -e "s|@GROUP_LINE@|$group_line|g" \
-    -e "s|@WANTED_BY@|$wanted_by|g" \
-    -e "s|@CAPABILITIES@|$capabilities|g" \
-    -e "s|@USER_KEY@|$user_key|g" \
-    -e "s|@BINARY@|$binary|g" \
-    -e "s|@DATA_DIR@|$data_value|g" \
-    -e "s|@CONFIG@|$config|g" \
-    -e "s|@PROGRAM@|$program|g" \
-    -e "s|@LOG_PATH@|$log_path|g" \
-    -e "s|@PROTECT_HOME@|$legacy_protect_home|g" \
-    -e "$legacy_bind_expr" \
-    "$1" > "$2"
-}
-
 render() {
   input="$1" output="$2" mode_bits="$3"
   user_line='# user service runs as the invoking account'
@@ -466,6 +827,11 @@ render() {
   fi
   case "$data_dir" in /tmp/*|/var/tmp/*) legacy_bind_expr="s|@BIND_PATHS@|BindPaths=$data_value|" ;; esac
   render_content "$input" "$tmp"
+  if [ "$init" = systemd ] && [ "$mode" = user ]; then
+    user_tmp="$(mktemp "$(dirname -- "$output")/.olivares-service-user.XXXXXX")"
+    apply_user_unit_profile "$tmp" "$user_tmp"
+    mv "$user_tmp" "$tmp"
+  fi
   if grep -Eq '@[A-Z_]+@' "$tmp"; then rm -f "$tmp"; err "unresolved service template marker"; fi
   if [ -e "$output" ]; then
     if same_bytes "$tmp" "$output"; then
@@ -476,20 +842,58 @@ render() {
     fi
     legacy_match=""
     if [ "$init" = systemd ] && [ ! -L "$output" ]; then
+      # In user mode, first check whether an existing unedited unit was rendered
+      # from the current template under the alternate hardening profile (for
+      # example a reduced Debian 12 unit upgrading to full hardening on Debian 13).
+      if [ "$mode" = user ]; then
+        cur_raw="$(mktemp "${TMPDIR:-/tmp}/olivares-service-cur-raw.XXXXXX")"
+        cur_alt="$(mktemp "${TMPDIR:-/tmp}/olivares-service-cur-alt.XXXXXX")"
+        render_content "$input" "$cur_raw"
+        if same_bytes "$cur_raw" "$output"; then
+          legacy_match="current-raw"
+        else
+          strip_user_reduced_directives "$cur_raw" "$cur_alt"
+          if same_bytes "$cur_alt" "$output"; then
+            legacy_match="reduced"
+          else
+            strip_system_only_directives "$cur_raw" "$cur_alt"
+            if same_bytes "$cur_alt" "$output"; then legacy_match="full"; fi
+          fi
+        fi
+        rm -f "$cur_raw" "$cur_alt"
+      fi
       # Frozen copies of the units earlier releases rendered, newest first.
-      for legacy in 1.0 0.9 0.5 0.2 26.10; do
-        [ -r "$templates/systemd-$legacy.service" ] || continue
-        old_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-legacy.XXXXXX")"
-        render_content "$templates/systemd-$legacy.service" "$old_tmp"
-        if same_bytes "$old_tmp" "$output"; then legacy_match="$legacy"; fi
-        rm -f "$old_tmp"
-        [ -z "$legacy_match" ] || break
-      done
+      # In user mode, check the raw historical render (1.0.0-1.0.5), the full
+      # user render, and the reduced render so every unedited
+      # predecessor upgrades cleanly while operator edits stay refused.
+      if [ -z "$legacy_match" ]; then
+        for legacy in 1.0.5 1.0.1 1.0 0.9 0.5 0.2 26.10; do
+          [ -r "$templates/systemd-$legacy.service" ] || continue
+          old_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-legacy.XXXXXX")"
+          render_content "$templates/systemd-$legacy.service" "$old_tmp"
+          if same_bytes "$old_tmp" "$output"; then
+            legacy_match="$legacy"
+          elif [ "$mode" = user ]; then
+            old_user_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-legacy-user.XXXXXX")"
+            strip_system_only_directives "$old_tmp" "$old_user_tmp"
+            if same_bytes "$old_user_tmp" "$output"; then
+              legacy_match="$legacy"
+            else
+              strip_user_reduced_directives "$old_tmp" "$old_user_tmp"
+              if same_bytes "$old_user_tmp" "$output"; then legacy_match="$legacy"; fi
+            fi
+            rm -f "$old_user_tmp"
+          fi
+          rm -f "$old_tmp"
+          [ -z "$legacy_match" ] || break
+        done
+      fi
     fi
     if [ -z "$legacy_match" ]; then
       rm -f "$tmp"
       err "refusing to replace existing service file: $output"
     fi
+    unit_upgraded=1
     say "  upgrading the unedited $legacy_match service unit: $output"
   fi
   chmod "$mode_bits" "$tmp"
@@ -524,6 +928,7 @@ render_launchd_wrapper() {
   mv "$tmp" "$output"
 }
 
+unit_upgraded=0
 case "$init" in
   systemd) render "$templates/systemd.service" "$unit_target" 0644 ;;
   openrc) render "$templates/openrc.sh" "$unit_target" 0755 ;;
@@ -920,6 +1325,22 @@ first_boot_diagnosis() {
       --timeout "${FIRST_BOOT_DIAGNOSIS_TIMEOUT}s" 2>&1 |
       sed -n '1,6s/^/  /p' >&2 || true
   fi
+  if [ "$init" = systemd ] && have systemctl; then
+    if [ "$mode" = user ]; then
+      unit_state="$(systemctl --user show -p ActiveState -p SubState -p Result -p ExecMainStatus olivares 2>/dev/null | tr '\n' ' ' || true)"
+    else
+      unit_state="$(systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus olivares 2>/dev/null | tr '\n' ' ' || true)"
+    fi
+    case "$unit_state" in
+      *ActiveState=failed*|*ActiveState=inactive*|*Result=exit-code*|*Result=signal*|*Result=start-limit-hit*)
+        if [ "$mode" = user ]; then
+          diag "systemd unit state: ${unit_state% } (check: journalctl --user -u olivares -n 40)"
+        else
+          diag "systemd unit state: ${unit_state% } (check: sudo journalctl -u olivares -n 40)"
+        fi
+        ;;
+    esac
+  fi
   # err() exits before the success path prints this, and after a failed first
   # boot the engine's own log is the only place left to look.
   first_boot_log_hint >&2
@@ -978,13 +1399,33 @@ if [ "$start" -eq 1 ]; then
       if systemctl is-active --quiet olivares 2>/dev/null; then was_active=1; fi
       system_linger
       systemctl daemon-reload
+      if [ "$was_active" -eq 0 ] && [ "$unit_upgraded" -eq 1 ] && systemctl is-failed --quiet olivares 2>/dev/null; then
+        systemctl reset-failed olivares >/dev/null 2>&1 || true
+      fi
       systemctl enable --now olivares
-      if [ "$system_linger_changed" -eq 1 ] && [ "$was_active" -eq 1 ]; then
-        say "restarting olivares so the engine picks up the new user manager for session ceilings"
+      if [ "$was_active" -eq 1 ] && { [ "$unit_upgraded" -eq 1 ] || [ "$system_linger_changed" -eq 1 ]; }; then
+        if [ "$unit_upgraded" -eq 1 ]; then
+          say "restarting olivares so the engine picks up the upgraded service unit"
+        else
+          say "restarting olivares so the engine picks up the new user manager for session ceilings"
+        fi
         systemctl try-restart olivares
       fi
       ;;
-    systemd:user) systemctl --user daemon-reload; systemctl --user enable --now olivares; user_linger ;;
+    systemd:user)
+      was_active=0
+      if systemctl --user is-active --quiet olivares 2>/dev/null; then was_active=1; fi
+      systemctl --user daemon-reload
+      if [ "$was_active" -eq 0 ] && [ "$unit_upgraded" -eq 1 ] && systemctl --user is-failed --quiet olivares 2>/dev/null; then
+        systemctl --user reset-failed olivares >/dev/null 2>&1 || true
+      fi
+      systemctl --user enable --now olivares
+      if [ "$was_active" -eq 1 ] && [ "$unit_upgraded" -eq 1 ]; then
+        say "restarting olivares so the engine picks up the upgraded service unit"
+        systemctl --user try-restart olivares
+      fi
+      user_linger
+      ;;
     openrc:system) rc-update add olivares default; rc-service olivares start ;;
     launchd:system) launchctl bootstrap system "$unit" ;;
     launchd:user) launchctl bootstrap "gui/$(id -u)" "$unit" ;;
@@ -1036,5 +1477,7 @@ fi
 say "service installation complete; manifest: $manifest_logical"
 printf 'result-json: {"schema":"olivares.ai/service-install-result/v1","mode":"%s","init":"%s","started":%s,"manifest":"%s"}\n' \
   "$mode" "$init" "$([ "$start" -eq 1 ] && printf true || printf false)" "$manifest_logical"
+[ "$start" -eq 0 ] || say "open the console: https://$(console_host):8443/setup"
 first_boot_log_hint
 [ "$start" -eq 1 ] || say "service not started; re-run with --start only after reviewing $config"
+exit 0

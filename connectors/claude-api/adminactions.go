@@ -84,6 +84,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 )
@@ -376,7 +377,7 @@ func NewActuator(cfg ActuatorConfig) *Actuator {
 		a.version = defaultAnthropicVersion
 	}
 	if a.doer == nil {
-		a.doer = http.DefaultClient
+		a.doer = keyguard.DefaultClient
 	}
 	if a.allowlist == nil {
 		a.allowlist = NewAdminActionAllowlist(nil) // deny-all

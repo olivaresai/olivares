@@ -6,13 +6,12 @@ package airgap
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -37,7 +36,7 @@ var activeGuard atomic.Pointer[DialGuard]
 
 // ErrAirgapEgressBlocked is returned when a dial attempt is refused by the
 // OLIVARES_AIRGAP=1 fail-closed zero-egress fence.
-var ErrAirgapEgressBlocked = errors.New("airgap: outbound network connection blocked by air-gap mode")
+var ErrAirgapEgressBlocked = netbind.ErrAirgapBlocked
 
 // BlockedEvent describes one blocked outbound dial attempt for structured audit logging.
 type BlockedEvent struct {
@@ -53,6 +52,11 @@ type BlockedEvent struct {
 
 // DialContextFunc matches net.Dialer.DialContext.
 type DialContextFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// DialContext calls f, so a guarded dialer goes wherever a net.Dialer does.
+func (f DialContextFunc) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	return f(ctx, network, addr)
+}
 
 // LookupIPFunc resolves a hostname into IP addresses (defaults to net.DefaultResolver.LookupNetIP).
 type LookupIPFunc func(ctx context.Context, network, host string) ([]netip.Addr, error)
@@ -85,14 +89,13 @@ func TotalEgressBlocked() int64 {
 // DialGuard enforces fail-closed zero-egress dialing in air-gap mode.
 // Only loopback addresses, Unix domain sockets, and explicitly configured AllowCIDRs
 // are permitted. Hostnames are resolved once and dialed by their verified IP to prevent
-// DNS rebinding.
+// DNS rebinding. The rule is netbind.AirgapFence, the same one a plugin's process keeps.
 type DialGuard struct {
-	subsystem  string
-	allowCIDRs []netip.Prefix
-	baseDial   DialContextFunc
-	lookupIP   LookupIPFunc
-	onBlocked  func(BlockedEvent)
-	blocked    atomic.Int64
+	subsystem string
+	fence     netbind.AirgapFence
+	baseDial  DialContextFunc
+	onBlocked func(BlockedEvent)
+	blocked   atomic.Int64
 }
 
 // NewDialGuard constructs a DialGuard with the given configuration.
@@ -105,18 +108,11 @@ func NewDialGuard(cfg DialGuardConfig) *DialGuard {
 		}
 		base = d.DialContext
 	}
-	lookup := cfg.LookupIP
-	if lookup == nil {
-		lookup = net.DefaultResolver.LookupNetIP
-	}
-	allow := make([]netip.Prefix, len(cfg.AllowCIDRs))
-	copy(allow, cfg.AllowCIDRs)
 	return &DialGuard{
-		subsystem:  cfg.Subsystem,
-		allowCIDRs: allow,
-		baseDial:   base,
-		lookupIP:   lookup,
-		onBlocked:  cfg.OnBlocked,
+		subsystem: cfg.Subsystem,
+		fence:     netbind.AirgapFence{Allow: slices.Clone(cfg.AllowCIDRs), LookupIP: cfg.LookupIP},
+		baseDial:  base,
+		onBlocked: cfg.OnBlocked,
 	}
 }
 
@@ -129,19 +125,7 @@ func (g *DialGuard) BlockedCount() int64 {
 // Loopback addresses are always permitted; all other addresses require an explicit
 // match in AllowCIDRs.
 func (g *DialGuard) AllowAddr(addr netip.Addr) bool {
-	if !addr.IsValid() {
-		return false
-	}
-	addr = addr.Unmap()
-	if addr.IsLoopback() {
-		return true
-	}
-	for _, pfx := range g.allowCIDRs {
-		if pfx.Contains(addr) {
-			return true
-		}
-	}
-	return false
+	return g.fence.Allows(addr)
 }
 
 // DialContext verifies the destination against the air-gap allowlist before dialing.
@@ -153,77 +137,29 @@ func (g *DialGuard) dialWithBase(ctx context.Context, network, addr string, base
 	if base == nil {
 		base = g.baseDial
 	}
-	// Local Unix sockets never leave the host.
-	switch network {
-	case "unix", "unixgram", "unixpacket":
-		return base(ctx, network, addr)
+	pinned, refused := g.fence.Pin(ctx, network, addr)
+	if refused != nil {
+		g.recordBlock(network, refused)
+		return nil, refused
 	}
-
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, g.recordBlock(network, addr, addr, "", "", "malformed host:port")
-	}
-	host = strings.TrimSpace(host)
-	if host == "" {
-		return nil, g.recordBlock(network, addr, host, port, "", "empty host")
-	}
-
-	// Fast path: IP literal (no DNS lookup required).
-	if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-		ip = ip.Unmap()
-		if !g.AllowAddr(ip) {
-			return nil, g.recordBlock(network, addr, host, port, ip.String(), "destination IP not in loopback or allowlist")
-		}
-		return base(ctx, network, net.JoinHostPort(ip.String(), port))
-	}
-
-	// Well-known localhost name: resolve directly to loopback without external DNS.
-	if strings.EqualFold(host, "localhost") || strings.EqualFold(host, "localhost.") {
-		return base(ctx, network, net.JoinHostPort("127.0.0.1", port))
-	}
-
-	// Resolve hostname once and check every returned IP before dialing a verified IP directly.
-	lookupNet := "ip"
-	switch network {
-	case "tcp4", "udp4":
-		lookupNet = "ip4"
-	case "tcp6", "udp6":
-		lookupNet = "ip6"
-	}
-	ips, err := g.lookupIP(ctx, lookupNet, host)
-	if err != nil || len(ips) == 0 {
-		return nil, g.recordBlock(network, addr, host, port, "", "hostname resolution failed or blocked in air-gap mode")
-	}
-	for _, rawIP := range ips {
-		ip := rawIP.Unmap()
-		if !g.AllowAddr(ip) {
-			return nil, g.recordBlock(network, addr, host, port, ip.String(), "resolved IP not in loopback or allowlist")
-		}
-	}
-	// Dial the first verified IP directly (pinned, preventing DNS rebinding).
-	pinned := ips[0].Unmap().String()
-	return base(ctx, network, net.JoinHostPort(pinned, port))
+	return base(ctx, network, pinned)
 }
 
-func (g *DialGuard) recordBlock(network, addr, host, port, ip, reason string) error {
+func (g *DialGuard) recordBlock(network string, refused *netbind.AirgapRefusal) {
 	g.blocked.Add(1)
 	totalEgressBlocked.Add(1)
 	if g.onBlocked != nil {
 		g.onBlocked(BlockedEvent{
 			Subsystem: g.subsystem,
 			Network:   network,
-			Address:   addr,
-			Host:      host,
-			Port:      port,
-			IP:        ip,
-			Reason:    reason,
+			Address:   refused.Address,
+			Host:      refused.Host,
+			Port:      refused.Port,
+			IP:        refused.IP,
+			Reason:    refused.Reason,
 			Time:      time.Now().UTC(),
 		})
 	}
-	if ip != "" {
-		return fmt.Errorf("%w: %s (%s): %s", ErrAirgapEgressBlocked, addr, ip, reason)
-	}
-	return fmt.Errorf("%w: %s: %s", ErrAirgapEgressBlocked, addr, reason)
 }
 
 // WrapTransport returns a cloned http.Transport whose DialContext is protected by
@@ -267,17 +203,48 @@ func GuardDialer(base DialContextFunc) DialContextFunc {
 		if g := activeGuard.Load(); g != nil {
 			return g.dialWithBase(ctx, network, addr, base)
 		}
-		allow, err := AllowCIDRsFrom(os.Getenv)
-		if err != nil {
-			// Fail closed on invalid OLIVARES_AIRGAP_ALLOW_CIDRS: loopback only.
-			allow = nil
-		}
 		return NewDialGuard(DialGuardConfig{
 			Subsystem:  "airgap-guarded",
-			AllowCIDRs: allow,
+			AllowCIDRs: allowedInForce(),
 			BaseDialer: base,
 		}).DialContext(ctx, network, addr)
 	}
+}
+
+// allowedInForce returns the addresses that air-gap mode allows in this process: those of the
+// installed guard, or those of the environment before a server installs one.
+func allowedInForce() []netip.Prefix {
+	if g := activeGuard.Load(); g != nil {
+		return g.fence.Allow
+	}
+	allow, err := AllowCIDRsFrom(os.Getenv)
+	if err != nil {
+		// Fail closed on invalid OLIVARES_AIRGAP_ALLOW_CIDRS: loopback only.
+		return nil
+	}
+	return allow
+}
+
+// PluginEnv returns the settings a plugin needs to keep this process's fence, as sdk/netbind
+// defines them, and nothing outside air-gap mode. A plugin is another process: it inherits
+// neither the guard nor the environment.
+func PluginEnv() []string {
+	if !Active() {
+		return nil
+	}
+	var allow []string
+	for _, prefix := range allowedInForce() {
+		allow = append(allow, prefix.String())
+	}
+	return []string{EnvAirgap + "=1", EnvAirgapAllowCIDRs + "=" + strings.Join(allow, ",")}
+}
+
+// CheckAddress says whether the fence lets this process connect to addr (host:port): nil, or the
+// error a guarded dial would return. It connects to nothing. It is for a library that dials by
+// itself and takes no dialer; every other client is guarded where it dials.
+func CheckAddress(ctx context.Context, addr string) error {
+	_, err := GuardDialer(func(context.Context, string, string) (net.Conn, error) { return nil, nil })(ctx, "tcp", addr)
+	return err
 }
 
 // GuardTransport protects a custom *http.Transport with the process-wide air-gap
@@ -301,6 +268,20 @@ func GuardTransport(tr *http.Transport) *http.Transport {
 	}
 	tr.DialContext = GuardDialer(tr.DialContext)
 	return tr
+}
+
+// FenceDefaultTransport puts http.DefaultTransport behind the fence when the environment asks
+// for air-gap mode, and does nothing otherwise. A process calls it before it makes any client:
+// GuardDefaultTransport runs only in a server, late in its start, so a command and a client the
+// server had made by then kept an open transport. The guard installed later decides the dials
+// of the clients made here as well.
+func FenceDefaultTransport() {
+	if !Active() {
+		return
+	}
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+		http.DefaultTransport = GuardTransport(tr.Clone())
+	}
 }
 
 // GuardDefaultTransport installs a fail-closed DialGuard on http.DefaultTransport

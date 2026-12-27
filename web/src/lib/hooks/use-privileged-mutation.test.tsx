@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createTestQueryClient } from '@/test/intel'
+import { PROXY_REFUSED, proxyRefusal } from '@/test/proxy-refusal'
 import { ApiError } from '@/lib/api/errors'
 import { createStepUpOwner, useStepUpStore } from '@/stores/step-up'
 import { useTenantStore } from '@/stores/tenant'
@@ -143,6 +144,16 @@ describe('usePrivilegedMutation (confirm → mutate → invalidate → toast →
       "Ask someone whose role is at least that person's to make this change.",
       "This person's role is above yours, so your role cannot make this change.",
     ],
+    [
+      'role_ceiling_group_above',
+      'Ask someone whose role is at least the one this group gives to make this change.',
+      'This group gives a role above yours, so your role cannot make this change.',
+    ],
+    [
+      'role_ceiling_directory',
+      'Ask an owner of the organization to make this change.',
+      "The organization's directory gives this person their role, so only an owner can make this change.",
+    ],
   ])('says what a role refusal refused (%s)', async (key, remedy, sentence) => {
     const qc = createTestQueryClient()
     const { result } = renderHook(
@@ -166,6 +177,30 @@ describe('usePrivilegedMutation (confirm → mutate → invalidate → toast →
     )
     expect(toast.warning).not.toHaveBeenCalledWith(
       "Not authorized — your role can't perform this action.",
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  // The engine answers the role refusal's own code when the reverse proxy in front of it hides
+  // the address the browser opened: neither the role nor the person is the cause.
+  it('says the reverse proxy refused a write, never the role', async () => {
+    const qc = createTestQueryClient()
+    const failure = proxyRefusal()
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw failure
+          },
+          successMessage: 'unused',
+        }),
+      { wrapper: makeWrapper(qc) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(PROXY_REFUSED, {
+        description: failure.detailString('remedy'),
+      }),
     )
     expect(toast.error).not.toHaveBeenCalled()
   })
@@ -666,7 +701,7 @@ describe('usePrivilegedMutation: a write refused by edition', () => {
       403,
       'edition_required',
       { edition: 'engineer', capability: 'skills' },
-      'Skills is part of Olivares AI Engineer.',
+      'Skills are part of Olivares AI Engineer.',
     ],
     [
       '501 business_required naming no edition',
@@ -720,7 +755,7 @@ describe('usePrivilegedMutation: a write refused by edition', () => {
     await waitFor(() => expect(toast.info).toHaveBeenCalledOnce())
     const { container } = render(<>{toast.info.mock.calls[0][0]}</>)
     expect(container).toHaveTextContent(
-      'Skills is part of Olivares AI Engineer. Ask an administrator.',
+      'Skills are part of Olivares AI Engineer. Ask an administrator.',
     )
     expect(container.textContent).not.toMatch(/Add a license|pricing/)
     expect(container.querySelector('a')).toBeNull()
@@ -847,7 +882,7 @@ describe('reportEditionRefusal', () => {
     expect(toast.info).toHaveBeenCalledOnce()
     const { container } = render(<>{toast.info.mock.calls[0][0]}</>)
     expect(container).toHaveTextContent(
-      'Skills is part of Olivares AI Engineer.',
+      'Skills are part of Olivares AI Engineer.',
     )
     expect(toast.error).not.toHaveBeenCalled()
     expect(toast.warning).not.toHaveBeenCalled()

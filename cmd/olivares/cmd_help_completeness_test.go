@@ -40,7 +40,7 @@ func TestToolLifecycleHelp(t *testing.T) {
 		want []string
 	}{
 		{"rm", []string{"Remove an installed tool version", "Examples:", "olivares tool rm codex --version 0.134.0"}},
-		{"pin", []string{"Select an installed version", "Examples:", "olivares tool pin codex --workspace default --version 0.134.0", "olivares tool pin codex --agent my-agent --version 0.134.0", "olivares tool pin codex --workspace default --clear"}},
+		{"pin", []string{"Select an installed version", "Examples:", "olivares tool pin codex --workspace <workspace-ref> --version 0.134.0", "olivares tool pin codex --agent <agent-id> --version 0.134.0", "olivares tool pin codex --organization --version 0.134.0", "olivares tool pin codex --workspace <workspace-ref> --clear"}},
 	} {
 		t.Run(tc.verb, func(t *testing.T) {
 			help := helpFor(t, "tool", tc.verb)

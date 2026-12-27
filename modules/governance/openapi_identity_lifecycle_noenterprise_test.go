@@ -15,7 +15,7 @@ import (
 // A build without Identity & Scale answers each lifecycle action on a non-human identity with 501
 // (identity_noenterprise.go), and its document says so, with the text that build answers.
 func TestTheIdentityLifecycleActionsPublishThe501OfABuildWithoutThem(t *testing.T) {
-	for _, pattern := range []string{"/nhi/{ref}/rotate", "/nhi/{ref}/offboard", "/nhi/{ref}/offboard/finalize"} {
+	for _, pattern := range []string{"/nhi/{ref}/rotate", "/nhi/{ref}/offboard", "/nhi/{ref}/offboard/finalize", "/nhi/{ref}/restore", "/nhi/{ref}/quarantine/lift"} {
 		doc, _ := (&Module{}).OperationDocumentation(http.MethodPost, pattern)
 		entry, ok := doc.Responses["501"].(map[string]any)
 		if !ok {

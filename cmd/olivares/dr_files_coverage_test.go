@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/dr"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestDRFolderRootMovedCoverage(t *testing.T) {
@@ -154,13 +156,20 @@ func TestDRSkippedDataTreesCoverage(t *testing.T) {
 	sources := []dr.TreeSource{
 		{Kind: dr.TreeKindFolder, Name: "proj", Path: filepath.Join(dataDir, "held-by-folder", "repo")},
 	}
-	skipped := drSkippedDataTrees(dataDir, sources)
-	byName := map[string]string{}
+	named := []dr.NotIncluded{{Kind: dr.TreeKindData, Name: "ollama", Path: filepath.Join(dataDir, "ollama")}}
+	if err := os.MkdirAll(sources[0].Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	skipped, err := drSkippedDataTrees(dataDir, sources, named, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName, kinds := map[string]string{}, map[string]string{}
 	for _, item := range skipped {
-		byName[item.Name] = item.Reason
+		byName[item.Name], kinds[item.Name] = item.Reason, item.Kind
 	}
 
-	for _, mustNotAppear := range []string{"skills", "ollama", "regular.txt", "held-by-folder"} {
+	for _, mustNotAppear := range []string{"skills", "ollama", "held-by-folder"} {
 		if _, ok := byName[mustNotAppear]; ok {
 			t.Fatalf("%q should not be listed in drSkippedDataTrees: %+v", mustNotAppear, byName)
 		}
@@ -171,9 +180,100 @@ func TestDRSkippedDataTreesCoverage(t *testing.T) {
 	if !strings.Contains(byName[".hidden-tool"], "hidden folder") {
 		t.Fatalf(".hidden-tool reason = %q", byName[".hidden-tool"])
 	}
-	if !strings.Contains(byName["custom-unknown"], "does not know") {
-		t.Fatalf("custom-unknown reason = %q", byName["custom-unknown"])
+	// A folder and a file no version declares are named, as unknown, and the backup exits 7.
+	for _, unknown := range []string{"custom-unknown", "regular.txt"} {
+		if kinds[unknown] != dr.NotIncludedUnknown || !strings.Contains(byName[unknown], "no version of the server declares") {
+			t.Fatalf("%s = %q (%s), want it named as unknown", unknown, byName[unknown], kinds[unknown])
+		}
 	}
+	if kinds["run"] != dr.TreeKindData {
+		t.Fatalf("run is named as %q, want a data tree left out by its rule", kinds["run"])
+	}
+
+	list := func(t *testing.T, dir string, sources []dr.TreeSource, named []dr.NotIncluded, carried map[string]bool) map[string]dr.NotIncluded {
+		t.Helper()
+		left, err := drSkippedDataTrees(dir, sources, named, carried)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]dr.NotIncluded{}
+		for _, n := range left {
+			out[n.Name] = n
+		}
+		return out
+	}
+	write := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a data directory that cannot be listed is an error", func(t *testing.T) {
+		if left, err := drSkippedDataTrees(filepath.Join(t.TempDir(), "gone"), nil, nil, nil); err == nil {
+			t.Fatalf("a data directory that is not there gives %+v and no error", left)
+		}
+	})
+	t.Run("what lies beside a registered folder is named", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, p := range []string{"work/repo/a", "work/draft.txt", "work/deep/repo/b", "work/deep/loose.txt",
+			"files/acme/ana/a", "files/acme/left-behind/b", "kept/repo/a", "private/repo/a"} {
+			write(t, filepath.Join(dir, p))
+		}
+		folder := func(p string) dr.TreeSource {
+			return dr.TreeSource{Kind: dr.TreeKindFolder, Name: p, Path: filepath.Join(dir, p)}
+		}
+		got := list(t, dir, []dr.TreeSource{folder("work/repo"), folder("work/deep/repo"), folder("files/acme/ana"), folder("kept/repo")},
+			[]dr.NotIncluded{{Kind: dr.TreeKindFolder, Name: "private", Path: filepath.Join(dir, "private", "repo"), Reason: "registered with backup: false"}}, nil)
+		if n := got["work"]; n.Kind != dr.NotIncludedUnknown || !strings.Contains(n.Reason, "draft.txt") || !strings.Contains(n.Reason, "deep/loose.txt") || strings.Contains(n.Reason, "repo") {
+			t.Errorf("work = %+v, want it unknown with draft.txt and deep/loose.txt", n)
+		}
+		if n := got["files"]; n.Kind != dr.TreeKindData || !strings.Contains(n.Reason, "acme/left-behind") || strings.Contains(n.Reason, "ana") {
+			t.Errorf("files = %+v, want it left out with acme/left-behind", n)
+		}
+		for _, name := range []string{"kept", "private"} {
+			if n, ok := got[name]; ok {
+				t.Errorf("%s = %+v, want nothing: all it holds is carried or already named", name, n)
+			}
+		}
+	})
+	t.Run("a link to a folder has the folder's rule", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, name := range []string{"backups", "ollama", "elsewhere"} {
+			if err := os.Symlink(t.TempDir(), filepath.Join(dir, name)); err != nil {
+				t.Skipf("symlinks: %v", err)
+			}
+		}
+		got := list(t, dir, nil, nil, nil)
+		if got["backups"].Kind != dr.TreeKindData || got["ollama"].Kind != dr.TreeKindData || got["elsewhere"].Kind != dr.NotIncludedUnknown {
+			t.Errorf("got %+v, want backups and ollama left out by rule and elsewhere unknown", got)
+		}
+	})
+	t.Run("carried is what was sealed, not what a rule says", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, name := range []string{"audit-signing.key", "policy-signing.key", "olivares.db", "olivares.db-wal", "other.log", "other.key", "olivares.db.bak"} {
+			write(t, filepath.Join(dir, name))
+		}
+		got := list(t, dir, nil, nil, drCarriedFileSet(dir, store.EngineSQLite, "", []dr.KeyRef{{Name: "audit-signing.key"}}, nil))
+		for _, name := range []string{"audit-signing.key", "olivares.db", "olivares.db-wal"} {
+			if n, ok := got[name]; ok {
+				t.Errorf("%s = %+v, want it carried", name, n)
+			}
+		}
+		for _, name := range []string{"policy-signing.key", "other.log", "other.key", "olivares.db.bak"} {
+			if got[name].Kind != dr.NotIncludedUnknown {
+				t.Errorf("%s = %+v, want it unknown", name, got[name])
+			}
+		}
+		// A PostgreSQL server does not open the SQLite store an earlier setup left.
+		got = list(t, dir, nil, nil, drCarriedFileSet(dir, store.EnginePostgres, "", nil, nil))
+		if n := got["olivares.db"]; n.Kind != dr.TreeKindData || !strings.Contains(n.Reason, "does not open") {
+			t.Errorf("olivares.db of a PostgreSQL server = %+v, want it left out by name", n)
+		}
+	})
 }
 
 func TestMarkAndReadRestoredHomesCoverage(t *testing.T) {
@@ -233,5 +333,118 @@ func TestMarkAndReadRestoredHomesCoverage(t *testing.T) {
 	}
 	if _, _, err := restoredHomes(dataDir); err == nil || !strings.Contains(err.Error(), "no subtree") {
 		t.Fatalf("unknown subtree err = %v, want no subtree error", err)
+	}
+}
+
+// The audit archive a server writes to a folder of its data directory, as the archival guide sets
+// it up, is content the server knows: the variable that names the folder says what it is. The
+// backup leaves it out, says to copy it on its own and exits 0, and a verify of its bundle passes.
+func TestABackupLeavesOutTheAuditArchiveItsVariableNames(t *testing.T) {
+	prevVersion := version
+	version = "1.9.0"
+	t.Cleanup(func() { version = prevVersion })
+	src := t.TempDir()
+	seedDataDir(t, src)
+	archive := filepath.Join(src, "audit-archive")
+	if err := os.MkdirAll(filepath.Join(archive, "t_example"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archive, "t_example", "seg-000000000001-000000000004.jsonl"), []byte("{}\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	pf := drEntriesPassphrase(t)
+	backup := func(name string) (bundle, out string, err error) {
+		bundle = filepath.Join(t.TempDir(), name)
+		out, err = runDR(t, "backup", "--data-dir", src, "--engine", "sqlite", "--out", bundle, "--passphrase-file", pf)
+		return bundle, out, err
+	}
+
+	t.Setenv(auditArchiveDirEnv, "")
+	if _, out, err := backup("unnamed.drbundle"); exitcode.From(err) != exitcode.Degraded || !strings.Contains(err.Error(), archive) {
+		t.Fatalf("backup with a folder no variable names: %v, want exit %d naming %s\n%s", err, exitcode.Degraded, archive, out)
+	}
+
+	t.Setenv(auditArchiveDirEnv, archive)
+	bundle, out, err := backup("estate.drbundle")
+	if err != nil {
+		t.Fatalf("backup of a server that archives its ledger in the data directory: exit %d (%v)\n%s", exitcode.From(err), err, out)
+	}
+	if want := archive + " (the audit archive that " + auditArchiveDirEnv + " names, which the operator keeps under its own retention: copy it on its own"; !strings.Contains(out, want) {
+		t.Errorf("the backup does not say %q:\n%s", want, out)
+	}
+	if out, err := runDR(t, "verify", "--in", bundle, "--passphrase-file", pf); err != nil || !strings.Contains(out, "DR drill PASSED") {
+		t.Fatalf("verify of that bundle: %v\n%s", err, out)
+	}
+}
+
+// The operator chooses the archive's folder: it may lie deeper, be a link to another disk, be
+// named through a link to the data directory, or be empty still. Only that folder is left out:
+// what lies beside it is unknown, and a variable that names the data directory hides nothing.
+func TestTheAuditArchiveIsLeftOutWhereverTheOperatorPutsIt(t *testing.T) {
+	mkdir := func(t *testing.T, path string) string {
+		t.Helper()
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	link := func(t *testing.T, target, path string) string {
+		t.Helper()
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, c := range []struct {
+		name string
+		// place makes the archive's folder and gives the variable's value.
+		place   func(t *testing.T, dataDir string) string
+		entry   string // the entry of the data directory that is judged
+		unknown bool
+	}{
+		{name: "a name of the operator's own, still empty", entry: "worm", place: func(t *testing.T, dataDir string) string {
+			return mkdir(t, filepath.Join(dataDir, "worm"))
+		}},
+		{name: "deeper, alone in its folder", entry: "evidence", place: func(t *testing.T, dataDir string) string {
+			return mkdir(t, filepath.Join(dataDir, "evidence", "ledger"))
+		}},
+		{name: "a link to another disk", entry: "worm", place: func(t *testing.T, dataDir string) string {
+			return link(t, t.TempDir(), filepath.Join(dataDir, "worm"))
+		}},
+		{name: "named through a link to the data directory", entry: "worm", place: func(t *testing.T, dataDir string) string {
+			mkdir(t, filepath.Join(dataDir, "worm"))
+			return filepath.Join(link(t, dataDir, filepath.Join(t.TempDir(), "olivares")), "worm")
+		}},
+		{name: "deeper, beside another folder", entry: "evidence", unknown: true, place: func(t *testing.T, dataDir string) string {
+			mkdir(t, filepath.Join(dataDir, "evidence", "other"))
+			return mkdir(t, filepath.Join(dataDir, "evidence", "ledger"))
+		}},
+		{name: "a folder that is not the archive", entry: "other", unknown: true, place: func(t *testing.T, dataDir string) string {
+			mkdir(t, filepath.Join(dataDir, "other"))
+			return mkdir(t, filepath.Join(dataDir, "worm"))
+		}},
+		{name: "the data directory itself", entry: "other", unknown: true, place: func(t *testing.T, dataDir string) string {
+			mkdir(t, filepath.Join(dataDir, "other"))
+			return dataDir
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			t.Setenv(auditArchiveDirEnv, c.place(t, dataDir))
+			left, err := drSkippedDataTrees(dataDir, nil, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range left {
+				if n.Name != c.entry {
+					continue
+				}
+				if got := n.Kind == dr.NotIncludedUnknown; got != c.unknown {
+					t.Errorf("%s is unknown content: %v, want %v (%s)", n.Name, got, c.unknown, n.Reason)
+				}
+				return
+			}
+			t.Fatalf("%s is not listed: %+v", c.entry, left)
+		})
 	}
 }

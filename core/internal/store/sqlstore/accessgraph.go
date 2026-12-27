@@ -130,8 +130,9 @@ func (r *accessEdgeRepo) Drift(ctx context.Context, q model.Query) ([]model.Priv
 }
 
 // Upsert merges an observation into an existing edge by natural key, or inserts
-// a new one. It is a monotonic merge — last_seen advances, occurrence_count
-// accumulates, observed and permitted are OR'd — and so does not take a version.
+// a new one. It is a monotonic merge — first_seen keeps the earliest and last_seen the
+// latest of the two, whichever comes first, occurrence_count accumulates, observed and
+// permitted are OR'd — and so does not take a version.
 func (r *accessEdgeRepo) Upsert(ctx context.Context, e model.AccessEdge) (model.AccessEdge, error) {
 	if e.OccurrenceCount <= 0 {
 		e.OccurrenceCount = 1
@@ -163,7 +164,8 @@ func (r *accessEdgeRepo) Upsert(ctx context.Context, e model.AccessEdge) (model.
 	// benchmark first drove the upsert against a real Postgres.
 	q := fmt.Sprintf(`INSERT INTO %[1]s (%[2]s) VALUES (%[3]s)
 ON CONFLICT (tenant_id, origin_kind, origin_id, resource_id, mode) DO UPDATE SET
-  last_seen = excluded.last_seen,
+  first_seen = CASE WHEN excluded.first_seen < %[1]s.first_seen THEN excluded.first_seen ELSE %[1]s.first_seen END,
+  last_seen = CASE WHEN excluded.last_seen > %[1]s.last_seen THEN excluded.last_seen ELSE %[1]s.last_seen END,
   occurrence_count = %[1]s.occurrence_count + excluded.occurrence_count,
   observed = %[1]s.observed OR excluded.observed,
   permitted = %[1]s.permitted OR excluded.permitted,

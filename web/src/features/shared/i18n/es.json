@@ -36,7 +36,6 @@
     "thisSavedView": "esta vista guardada"
   },
   "workspaceRequired": {
-    "use": "Usar {{name}}",
     "choose": "Elige un espacio de trabajo"
   },
   "names": {

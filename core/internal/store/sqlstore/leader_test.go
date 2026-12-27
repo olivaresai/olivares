@@ -22,6 +22,7 @@ type sharedLock struct {
 	mu     sync.Mutex
 	heldBy *fakeBackend
 	epoch  uint64
+	holder *fakeBackend // the backend that stamped epoch
 }
 
 // fakeBackend is an in-memory lockBackend so the elector state machine is tested
@@ -31,6 +32,7 @@ type fakeBackend struct {
 	shared     *sharedLock
 	healthyErr error // set to simulate the lock session dying under a leader
 	lockErr    error
+	readErr    error
 	bumpErr    error
 	ensureErr  error
 }
@@ -57,6 +59,7 @@ func (b *fakeBackend) bumpEpoch(context.Context) (uint64, error) {
 	b.shared.mu.Lock()
 	defer b.shared.mu.Unlock()
 	b.shared.epoch++
+	b.shared.holder = b
 	return b.shared.epoch, nil
 }
 
@@ -82,6 +85,15 @@ func (b *fakeBackend) verifyHeldEpoch(context.Context) (uint64, error) {
 		return 0, errors.New("lock lost")
 	}
 	return b.shared.epoch, nil
+}
+
+func (b *fakeBackend) ledElsewhere(context.Context) (bool, error) {
+	if b.readErr != nil {
+		return false, b.readErr
+	}
+	b.shared.mu.Lock()
+	defer b.shared.mu.Unlock()
+	return b.shared.holder != nil && b.shared.holder != b, nil
 }
 
 func (b *fakeBackend) unlock(context.Context) error {

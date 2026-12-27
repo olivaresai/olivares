@@ -14,8 +14,7 @@ export interface RailStatus {
   error: boolean
 }
 
-/** The status each rail state says. A finished session is Done here; the rail's state
- * cannot tell a failed one, which the rows' own `status` can. */
+/** The status each rail state says. */
 const STATUS_OF: Record<RailState, SessionStatus> = {
   need: 'needs-you',
   live: 'working',
@@ -25,7 +24,17 @@ const STATUS_OF: Record<RailState, SessionStatus> = {
 
 /** The glyph of a state, with its word as the accessible name: the same mark the Sessions
  * list and Now draw (`SessionStatusMark`). Colour never carries the state alone: the word
- * is always there for a screen reader, and the shape differs. */
-export function RailGlyph({ state }: { state: RailState }) {
-  return <SessionStatusMark status={STATUS_OF[state]} />
+ * is always there for a screen reader, and the shape differs.
+ *
+ * The state does not say how a session ended, nor that its last turn failed: the session's
+ * own `status` does, so a failed one is never drawn as Done. */
+export function RailGlyph({
+  state,
+  status,
+}: {
+  state: RailState
+  status?: SessionStatus
+}) {
+  const own = state === 'ended' || status === 'failed' ? status : undefined
+  return <SessionStatusMark status={own ?? STATUS_OF[state]} />
 }

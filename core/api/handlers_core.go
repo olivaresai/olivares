@@ -86,6 +86,11 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 			info["jobs_not_running"] = jobs
 		}
 	}
+	// The last check of the database file found damage, so the console says so where it said
+	// that the engine is ready. Absent otherwise.
+	if s.databaseIsDamaged() {
+		info["database_damaged"] = true
+	}
 	// The build edition, so the console offers only what this build serves. A build
 	// fact like version: it carries no license, entitlement or customer data.
 	if s.edition != "" {
@@ -165,6 +170,15 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 	if s.inviteSender == nil {
 		info["invite_delivery_unavailable"] = true
 	}
+	// Missing document converter or confinement: attaching a non-image document answers 422.
+	// /v1/server-info is unauthenticated, so it exposes only a boolean and a stable code —
+	// never host paths, install layout, or raw English sentences.
+	if s.documentConversionUnavailable != nil {
+		if code := s.documentConversionUnavailable(); code != "" {
+			info["document_conversion_unavailable"] = true
+			info["document_conversion_unavailable_code"] = code
+		}
+	}
 	writeJSON(w, http.StatusOK, info)
 }
 
@@ -227,8 +241,13 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
 		return
 	}
+	if in.rebinds(model.Agent{}) && !s.mayBindAgent(r.Context(), p, tenant) {
+		s.writeError(w, r, errAgentBinding)
+		return
+	}
 	var dto AgentDTO
 	err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
+		organization := sc
 		var err error
 		sc, err = collectionMutationScope(r, sc, mc, in.WorkspaceID)
 		if err != nil {
@@ -236,12 +255,15 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		}
 		var a model.Agent
 		in.apply(&a)
+		if err := refuseTakenExternalID(r.Context(), organization, a.ExternalID, ""); err != nil {
+			return err
+		}
 		created, err := sc.Agents().Create(r.Context(), a)
 		if err != nil {
 			return err
 		}
 		dto = toAgentDTO(created)
-		return appendAudit(r.Context(), sc, p, "agent.create", "core.agent", created.ID)
+		return appendAuditWithMeta(r.Context(), sc, p, "agent.create", "core.agent", created.ID, agentBindingRecord(model.Agent{}, created))
 	})
 	if err != nil {
 		s.writeError(w, r, err)
@@ -262,20 +284,26 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 	// An agent is placed in a department by an administrator, as a person is (membership:write,
 	// the permission that files a group of people in a department): agent:write edits the
 	// agent, not where it is placed. The question is asked before the write, of the placement
-	// the agent has now, and the write refuses a placement that changed meanwhile.
-	var placed model.ID
+	// the agent has now, and the write refuses a placement that changed meanwhile. The
+	// identity an agent is bound to is administered the same way (agentBindingPermission).
+	var was model.Agent
 	if err := s.st.View(r.Context(), tenant, func(sc store.Scope) error {
-		a, err := sc.Agents().Get(r.Context(), id)
-		placed = a.WorkspaceID
+		var err error
+		was, err = sc.Agents().Get(r.Context(), id)
 		return err
 	}); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
+	placed := was.WorkspaceID
 	moving := model.ID(in.WorkspaceID) != placed
-	if moving && !s.Admits(r.Context(), auth.Request{Principal: p, Tenant: tenant,
-		Permission: agentPlacementPermission, Resource: auth.ResourceFor(agentPlacementPermission)}) {
+	if moving && !s.mayPlaceAgent(r.Context(), p, tenant) {
 		s.writeError(w, r, errAgentPlacement)
+		return
+	}
+	rebinding := in.rebinds(was)
+	if rebinding && !s.mayBindAgent(r.Context(), p, tenant) {
+		s.writeError(w, r, errAgentBinding)
 		return
 	}
 	var dto AgentDTO
@@ -287,16 +315,29 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		if a.WorkspaceID != placed {
 			return agentMovedMeanwhile{}
 		}
+		if in.rebinds(a) && !rebinding {
+			return agentReboundMeanwhile{}
+		}
+		before := a
 		in.apply(&a)
+		if a.ExternalID != before.ExternalID {
+			if err := refuseTakenExternalID(r.Context(), sc, a.ExternalID, id); err != nil {
+				return err
+			}
+		}
 		updated, err := sc.Agents().Update(r.Context(), a)
 		if err != nil {
 			return err
 		}
 		dto = toAgentDTO(updated)
+		meta := agentBindingRecord(before, updated)
 		if !moving {
-			return appendAudit(r.Context(), sc, p, "agent.update", "core.agent", id)
+			return appendAuditWithMeta(r.Context(), sc, p, "agent.update", "core.agent", id, meta)
 		}
-		meta := map[string]any{"workspace_from": idOrEmpty(placed), "workspace_to": idOrEmpty(updated.WorkspaceID)}
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta["workspace_from"], meta["workspace_to"] = idOrEmpty(placed), idOrEmpty(updated.WorkspaceID)
 		for key, ws := range map[string]model.ID{"department_from": placed, "department_to": updated.WorkspaceID} {
 			if ws.IsZero() {
 				continue
@@ -320,7 +361,30 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request, mc Mo
 	id := model.ID(chi.URLParam(r, "id"))
 	p := mc.Principal
 	tenant := mc.Tenant
+	// An agent that has an identity is deleted by who may unbind it (agentRemovalRefusal).
+	// The question is asked before the write, of the agent as it is now, and the write refuses
+	// an agent that got an identity meanwhile.
+	var was model.Agent
+	if err := s.st.View(r.Context(), tenant, func(sc store.Scope) error {
+		var err error
+		was, err = sc.Agents().Get(r.Context(), id)
+		return err
+	}); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	if !was.IdentityID.IsZero() && !s.mayBindAgent(r.Context(), p, tenant) {
+		s.writeError(w, r, errAgentRemoval)
+		return
+	}
 	err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
+		a, err := sc.Agents().Get(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		if was.IdentityID.IsZero() && !a.IdentityID.IsZero() {
+			return agentBoundMeanwhile{}
+		}
 		// The membership table has no foreign key to agents, so the agent's group rows
 		// would outlive it. Drop them in this same transaction, as handleDeleteAgentGroup
 		// drops a group's roster, so no group reader meets a member with no agent behind it.
@@ -340,7 +404,8 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		if err := sc.Agents().Delete(r.Context(), id); err != nil {
 			return err
 		}
-		return appendAudit(r.Context(), sc, p, "agent.delete", "core.agent", id)
+		return appendAuditWithMeta(r.Context(), sc, p, "agent.delete", "core.agent", id,
+			agentBindingRecord(a, model.Agent{ExternalID: a.ExternalID}))
 	})
 	if err != nil {
 		s.writeError(w, r, err)
@@ -353,8 +418,8 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request, mc Mo
 
 func (s *Server) handleListAccessEdges(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	// F2: the tenant-wide access graph is denied to a workspace-confined operator by the
-	// scoped-authz engine (accessgraph:read is an access-graph recon perm with no workspace to
-	// filter on), so the check below never admits a confined principal — the same guard covers
+	// scoped-authz engine (accessgraph:read is an auth.IsOrganizationWideRead, with no workspace
+	// to filter on), so the check below never admits a confined principal — the same guard covers
 	// the access-map module's /graph|/neighbors|/attack-paths routes and the authz reverse query.
 	p := mc.Principal
 	tenant := mc.Tenant
@@ -571,6 +636,23 @@ func (s *Server) handleEnableSuperadmin(w http.ResponseWriter, r *http.Request, 
 	s.handleSetSuperadminActive(w, r, mc, true)
 }
 
+// requireTokenStepUp asks a signed-in person who is about to receive an API token that
+// administers, by its role (auth.AdministrativeToken) or by what they were granted
+// (auth.Authorizer.GrantsAdminister), for the administrative step-up a role change asks: the
+// token changes roles later with nobody to ask. Any other token asks nothing, and neither does
+// an API token that issues or rotates another (automation).
+func (s *Server) requireTokenStepUp(w http.ResponseWriter, r *http.Request, p auth.Principal, tenant model.TenantID, role string, superadmin bool) bool {
+	if p.Kind != auth.KindUser {
+		return true
+	}
+	refusal := s.adminChangeStepUp(r, p)
+	if refusal == nil || !auth.AdministrativeToken(role, superadmin) && !s.authz.GrantsAdminister(r.Context(), p.UserID, tenant, role) {
+		return true
+	}
+	s.writeError(w, r, refusal)
+	return false
+}
+
 func (s *Server) handleIssueToken(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	var in issueTokenInput
@@ -597,6 +679,9 @@ func (s *Server) handleIssueToken(w http.ResponseWriter, r *http.Request, mc Mod
 			return
 		}
 		spec.BoundTenant = bt
+	}
+	if !s.requireTokenStepUp(w, r, p, spec.BoundTenant, spec.Role, spec.Superadmin) {
+		return
 	}
 	token, stored, err := s.authr.IssueToken(r.Context(), p, spec)
 	if err != nil {
@@ -634,8 +719,10 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request, mc Mo
 }
 
 // handleListTokens returns tokens visible to the caller: a superadmin sees all
-// active tokens; a tenant admin sees tokens bound to their tenant. Revoked
-// tokens are excluded by default (?include_revoked=true to include them).
+// active tokens; a tenant admin sees tokens bound to their tenant. A token acts in
+// the whole organization, so a person placed in a department is refused the list
+// (auth.IsOrganizationWideRead). Revoked tokens are excluded by default
+// (?include_revoked=true to include them).
 func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	q := parseListQuery(r, 0)
@@ -648,8 +735,10 @@ func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request, mc Mod
 			s.writeError(w, r, err)
 			return
 		}
-		if !s.allow(r.Context(), p, "token:read", tenant) {
-			s.writeError(w, r, forbiddenFor("token:read", false))
+		if _, err := s.admit(r.Context(), auth.Request{
+			Principal: p, Permission: "token:read", Tenant: tenant, Resource: auth.ResourceFor("token:read"),
+		}, errForbidden, ungovernedRoute); err != nil {
+			s.writeError(w, r, err)
 			return
 		}
 		q.Filters = append(q.Filters, model.Filter{Column: "bound_tenant_id", Op: model.OpEq, Value: string(tenant)})
@@ -691,6 +780,9 @@ func (s *Server) handleRotateToken(w http.ResponseWriter, r *http.Request, mc Mo
 	}
 	if old.Revoked {
 		s.badRequest(w, r, "cannot rotate a revoked token")
+		return
+	}
+	if !s.requireTokenStepUp(w, r, p, old.BoundTenantID, old.Role, old.IsSuperadmin) {
 		return
 	}
 	// The replacement carries the stored role and the old token is revoked in the same

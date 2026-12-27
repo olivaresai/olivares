@@ -56,10 +56,10 @@ run_bench ./core/bench/ .
 # header promises each benchmark runs once, and modules/finops matched no selector
 # here, so BenchmarkReserveBudget and BenchmarkCheckBudget were never smoke-run.
 run_bench ./modules/finops/ 'Budget'
-# decision plane: in-memory algebra + end-to-end hook/proxy governed decision.
+# decision plane: the in-memory hook and proxy decisions. The end-to-end ones of cmd/olivares are built only with the
+# tags of a licensed edition, which this tree alone does not compile.
 run_bench ./modules/inferenceproxy/ 'DLPDecide'
-run_bench ./cmd/olivares/ 'HookDecide'
-run_bench ./cmd/olivares/ 'ProxyAuthorizeEndToEnd'
+run_bench ./modules/sessions/hookpep/ 'HookDecide'
 if [ "$FULL" = 1 ]; then
   # retrieval plane: the 100k end-to-end point seeds a real corpus (~45s) and the
   # 1M ranker curve allocs ~24 MiB — nightly only.

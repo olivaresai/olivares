@@ -17,7 +17,11 @@ export function VaultsView() {
   if (!SharedVaults || !readsStored)
     return (
       <EditionNote
-        refusal={{ edition: 'business', message: '' }}
+        refusal={{
+          edition: 'business',
+          capability: 'shared-vaults',
+          message: '',
+        }}
         capabilityLabel={t('shared')}
         canAddLicense={isSuperadmin}
         whole

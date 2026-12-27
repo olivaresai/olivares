@@ -1512,6 +1512,11 @@ func TestSuperadminTenantOwnerPreservesWorkspaceConfinement(t *testing.T) {
 		{"foreign workspace", "agent:write", model.NewID(), auth.EffectForbid, auth.CheckBroken},
 		{"tenant write", "agent:write", "", auth.EffectForbid, auth.CheckBroken},
 		{"tenant access graph", "accessgraph:read", "", auth.EffectForbid, auth.CheckBroken},
+		{"organization's audit record", "audit:read", "", auth.EffectForbid, auth.CheckBroken},
+		{"organization's audit record, own workspace named", "audit:read", workspace, auth.EffectForbid, auth.CheckBroken},
+		{"their own provider account", "sessions:own-account:write", "", auth.EffectAbstain, auth.CheckClean},
+		{"their own key", "sessions:provider:write", "", auth.EffectAbstain, auth.CheckClean},
+		{"the organization's keys", "sessions:provider:admin", "", auth.EffectForbid, auth.CheckBroken},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := typedEvidenceRequest(f.tenant)
@@ -1559,6 +1564,10 @@ func TestScopedEvidenceS399AndLineageClassification(t *testing.T) {
 		{
 			name: "indeterminate recon read broken", permission: "accessgraph:read",
 			resource: auth.ResourceAttrs{Kind: "accessgraph"}, wantEffect: auth.EffectForbid, wantGuard: auth.CheckBroken,
+		},
+		{
+			name: "read of the whole organization broken with the own workspace declared", permission: "audit:read",
+			resource: auth.ResourceAttrs{Kind: "audit", WorkspaceID: workspace}, wantEffect: auth.EffectForbid, wantGuard: auth.CheckBroken,
 		},
 		{
 			name: "indeterminate ordinary read clean", permission: "agent:read",

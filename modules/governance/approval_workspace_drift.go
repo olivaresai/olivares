@@ -24,7 +24,6 @@ const (
 	workspaceDriftOutcomeVerified = "verified_unchanged"
 	workspaceDriftOutcomeBlocked  = "blocked_drifted"
 
-	workspaceDriftCoverageFull = "full"
 	workspaceDriftCoverageNone = "none"
 
 	workspaceDriftAuditTimeout = 5 * time.Second
@@ -75,6 +74,11 @@ type WorkspaceDriftGuard interface {
 	// suitable for the audit ledger—both on clean pass and on fail-closed block.
 	// Returning a non-nil error blocks consumption.
 	VerifyBeforeConsume(ctx context.Context, tenant model.TenantID, approvalID, workspaceDir string, baselineJSON []byte) (WorkspaceDriftReceipt, error)
+
+	// VerifyBeforeReuse is the check of a decision given for the rest of a session, in a folder
+	// the agent keeps editing: whether what decides the programs Git runs there (configuration
+	// and hooks) is still what the baseline recorded. Any error asks a person again.
+	VerifyBeforeReuse(ctx context.Context, tenant model.TenantID, workspaceDir string, baselineJSON []byte) error
 }
 
 // WithWorkspaceDriftGuard configures the workspace tree-drift guard at module
@@ -156,17 +160,13 @@ func (r WorkspaceDriftReceipt) auditMeta(approvalID, fallbackErrClass string) ma
 	meta["drift_outcome"] = outcome
 	if r.SnapshotVersion > 0 {
 		meta["snapshot_version"] = r.SnapshotVersion
-	} else if _, ok := meta["snapshot_version"]; !ok {
-		meta["snapshot_version"] = 2
 	}
 	coverage := r.Coverage
 	if coverage == "" {
 		if existing, ok := meta["coverage"].(string); ok && existing != "" {
 			coverage = existing
-		} else if r.Drifted {
-			coverage = workspaceDriftCoverageNone
 		} else {
-			coverage = workspaceDriftCoverageFull
+			coverage = workspaceDriftCoverageNone
 		}
 	}
 	meta["coverage"] = coverage
@@ -263,7 +263,7 @@ func (m *Module) captureWorkspaceBaseline(ctx context.Context, data approvalData
 	in.WorkspaceSnapshot = string(snapJSON)
 	if receipt != nil {
 		baseMeta := map[string]any{
-			"coverage": workspaceDriftCoverageFull,
+			"coverage": receipt.Coverage,
 		}
 		if receipt.SnapshotVersion > 0 {
 			baseMeta["snapshot_version"] = receipt.SnapshotVersion
@@ -317,6 +317,16 @@ func (m *Module) recordWorkspaceDriftConsumeBlocked(
 	_ = data.Mutate(auditCtx, func(sc store.Scope) error {
 		return auditEvent(auditCtx, sc, mc, "governance.approval.workspace_drift_blocked", approvalKind, id, meta)
 	})
+}
+
+// WorkspaceChanged is the sentence of an approval refused because the session's folder is not the one it
+// was asked in, naming what changed; false for any other error.
+func WorkspaceChanged(err error) (string, bool) {
+	var refusal approvalDecisionError
+	if errors.As(err, &refusal) && refusal.Code == codeWorkspaceDriftBlocked {
+		return refusal.Message, true
+	}
+	return "", false
 }
 
 func workspaceDriftRefusalMessage(receipt WorkspaceDriftReceipt, err error) string {

@@ -38,7 +38,8 @@
 //   - EventBridge — AWS JSON 1.1 POST AWSEvents.ListEventBuses. Edge
 //     aws.account⊳eventbridge.bus (signal eventbridge).
 //
-// GCP (provider=gcp), bearer access_token, read-only REST JSON:
+// GCP (provider=gcp), a service account's key file or a bearer token in access_token,
+// read-only REST JSON:
 //
 //   - Pub/Sub topics        — GET /v1/projects/<p>/topics. Edge
 //     gcp.project⊳pubsub.topic (signal pubsub).

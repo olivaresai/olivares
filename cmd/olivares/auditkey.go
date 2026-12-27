@@ -105,12 +105,19 @@ func (k loadedSigningKey) custodyInfo(purpose string) api.KeyInfo {
 	return info
 }
 
-func sealerCustodyInfo(purpose, envValue string, present bool) api.KeyInfo {
+// sealerCustodyInfo is the console's entry for a sealer key: where it is read from, whether
+// its sealer is built, and, when the start found it lost (sealerkeys.go), how many values are
+// sealed under it (-1: they could not be counted) and the command that starts over.
+func (b *bootState) sealerCustodyInfo(purpose, envValue string, present bool) api.KeyInfo {
 	source := "file"
 	if strings.TrimSpace(envValue) != "" {
 		source = "env"
 	}
-	return api.KeyInfo{Purpose: purpose, Source: source, Present: present}
+	info := api.KeyInfo{Purpose: purpose, Source: source, Present: present}
+	if lost, sealed, startOver := b.sealerKeyProblem(purpose); lost && !present {
+		info.Lost, info.LostSealed, info.Recover = true, sealed, startOver
+	}
+	return info
 }
 
 // keyLoadOption tunes how a signing key is resolved.

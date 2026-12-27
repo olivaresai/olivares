@@ -129,6 +129,7 @@
     "rejectedCount_many": "{{count}} rifiuti",
     "rejectedCount_other": "{{count}} rifiuti",
     "escalatedBadge": "Escalata",
+    "escalatedTo": "Inoltrata a {{group}}",
     "escalatedHint": "Questa richiesta ha superato la finestra di escalation ed è stata escalata.",
     "filterStatus": "Stato",
     "statusAll": "Tutti gli stati",
@@ -160,6 +161,7 @@
     "rejected": "Rifiutata",
     "canceled": "Annullata",
     "expired": "Scaduta",
+    "closedByRestart": "Chiusa da un riavvio",
     "approvedNotUsed": "Approvata, non usata",
     "approvedUsed": "Approvata, usata"
   },
@@ -233,6 +235,7 @@
     "decisionReject": "Rifiutata",
     "reenableNeedsAdmins": "Due altri account amministratore devono approvare questa richiesta. Creali in Identità e accesso, oppure con `olivares users create`.",
     "openPeople": "Apri Persone",
+    "closedByRestart": "Il server si è riavviato mentre questa richiesta era in attesa: è stata chiusa e la chiamata non è stata eseguita. La sessione la chiederà di nuovo se le serve ancora.",
     "cannotDecideOwn": "Non puoi approvare una tua richiesta. Deve decidere un altro amministratore.",
     "ownRequest": "Non puoi approvare una tua richiesta.",
     "launchedBy": "Avviata da",
@@ -321,7 +324,10 @@
     "updated": "Policy aggiornata",
     "credentialWarning": "Sembra un valore di credenziale. Le regole delle policy contengono solo riferimenti e selettori — mai un segreto.",
     "expiresIn": "Scade tra",
-    "escalateIn": "Escalation tra"
+    "escalateIn": "Escalation tra",
+    "fallbackGroup": "Poi chiedere a questo gruppo",
+    "fallbackGroupHint": "Trascorso questo tempo, le persone di questo gruppo vengono avvisate e possono decidere.",
+    "fallbackGroupNone": "A nessun altro"
   },
   "policyRemove": {
     "title": "Eliminare questa policy?",

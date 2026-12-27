@@ -87,6 +87,8 @@ type drTreeUnpackRequest struct {
 	Target dr.TreeTarget `json:"target"`
 }
 
+// drTreeUnpackResult is what the child wrote. Its paths travel as dr.PathText: a person's home may
+// hold names that are not UTF-8, and the undo of a failed restore goes by them.
 type drTreeUnpackResult struct {
 	Report dr.TreeRestoreReport `json:"report"`
 }
@@ -148,7 +150,8 @@ func drRestoreTree(c *dr.KeyCipher, work string, tg dr.TreeTarget) (dr.TreeResto
 	req := drTreeUnpackRequest{Target: tg}
 	var res drTreeUnpackResult
 	err = runDRTreeChild("tree-unpack", c, &req, &req.drTreeKey, in, &res)
-	return res.Report, err
+	rep, pathErr := res.Report.MapPaths(dr.ParsePathText)
+	return rep, errors.Join(err, pathErr)
 }
 
 // runDRTreeChild runs `olivares dr <verb>` in olivares_dr_t with req, holding in key
@@ -315,6 +318,7 @@ func drTreeUnpackCmd() *cobra.Command {
 			}
 			defer func() { _ = sealed.Close() }()
 			rep, err := dr.RestoreTreeFrom(c, sealed, req.Target)
+			rep, _ = rep.MapPaths(func(p string) (string, error) { return dr.PathText(p), nil })
 			if encErr := json.NewEncoder(cmd.OutOrStdout()).Encode(drTreeUnpackResult{Report: rep}); err == nil {
 				err = encErr
 			}

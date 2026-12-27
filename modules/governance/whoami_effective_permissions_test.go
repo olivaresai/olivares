@@ -199,9 +199,9 @@ func TestWhoamiSetForATokenPrincipal(t *testing.T) {
 
 // TestWhoamiSetNarrowsTheCoreReconReadsForAConfinedPrincipal is the Community half of the
 // Q4-F2 closure, with no access map mounted (its own reads are an Engineer test,
-// accessmap_test.go). whoami reports the confinement, leaves out the core access-matrix
-// reads the engine forbids a confined principal, agrees with the route's own answer, and
-// keeps every other permission of the role.
+// accessmap_test.go). whoami reports the confinement, leaves out the core reads of the
+// whole organization the engine forbids a confined principal, agrees with the route's own
+// answer, and keeps every other permission of the role.
 func TestWhoamiSetNarrowsTheCoreReconReadsForAConfinedPrincipal(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
@@ -223,7 +223,7 @@ func TestWhoamiSetNarrowsTheCoreReconReadsForAConfinedPrincipal(t *testing.T) {
 	if _, present := openGrant["confined_workspace"]; present {
 		t.Errorf("an unconfined grant reported confined_workspace = %v", openGrant["confined_workspace"])
 	}
-	for _, p := range []string{"accessgraph:read", "authz:read"} {
+	for _, p := range []string{"accessgraph:read", "authz:read", "audit:read", "token:read"} {
 		if !openPerms[p] {
 			t.Errorf("unconfined admin's set omits %q; the removal assertion below would be vacuous", p)
 		}

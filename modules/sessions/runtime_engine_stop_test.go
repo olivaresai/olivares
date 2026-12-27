@@ -735,6 +735,7 @@ func TestOnlyTheEnginesOwnReasonsAwaitItsResume(t *testing.T) {
 		{"the clean stop", engineStoppedReason, true},
 		{"the crash with its detail", engineDiedReason + " (runtime handle lost; process not confirmed terminated)", true},
 		{"the crash without a detail", engineDiedReason, true},
+		{"the clean stop that closed a request", engineStoppedApprovalCutReason, true},
 		{"a clean stop with something added", engineStoppedReason + " (by hand)", false},
 		{"a reason that mentions the crash", "stopped by a person; " + engineDiedReason, false},
 		{"the crash cut short", strings.TrimSuffix(engineDiedReason, " to continue"), false},

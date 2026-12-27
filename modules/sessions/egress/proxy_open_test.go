@@ -131,6 +131,50 @@ func TestTheSessionProxyPassesTheOrganisationsNetwork(t *testing.T) {
 	}
 }
 
+// A proxy held to its listed hosts goes by name and by what that name was at its start: the listed
+// name keeps its address when the DNS changes, and neither another name of that address nor the
+// address itself is the listed host. It never looks up a name it does not list.
+func TestAProxyHeldToItsListedHostsFollowsNoOtherName(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer server.Close()
+	listed := strings.Replace(server.URL, "127.0.0.1", "listed.example", 1)
+	resolver := &changingResolver{ip: net.ParseIP("127.0.0.1")}
+	policy := Policy{Providers: []string{listed}, ListedOnly: true, Resolver: resolver}
+	ds, err := destinations(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := startPolicyProxy(t.Context(), policy, ds, withOpenNetwork(policy.OpensNetwork()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	resolver.ip = net.ParseIP("127.0.0.2") // nothing listens there
+	client := proxyClient(t, p)
+	for _, tc := range []struct {
+		url  string
+		code int
+	}{
+		{listed, http.StatusOK},
+		{strings.Replace(listed, "listed.example", "other.example", 1), http.StatusForbidden},
+		{server.URL, http.StatusForbidden},
+	} {
+		resp, err := client.Get(tc.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.code || tc.code == http.StatusForbidden && strings.TrimSpace(string(body)) != listedOnlyMessage {
+			t.Errorf("%s: %d %q, want %d", tc.url, resp.StatusCode, body, tc.code)
+		}
+	}
+	if hits.Load() != 1 || resolver.calls != 1 {
+		t.Errorf("the server saw %d requests and the DNS %d lookups, want 1 and 1", hits.Load(), resolver.calls)
+	}
+}
+
 // The organization's provider key never enters the session, and the open network does not change
 // that: the session's token sent in plain text to a host the policy does not list is refused there,
 // and that host never sees it; the key reaches only the bound provider.
@@ -197,15 +241,20 @@ func TestTheOpenNetworkNeverCarriesTheSessionsTokenOrTheKey(t *testing.T) {
 // organisation's LAN and the internet are not.
 func TestTheServersOwnNetworkIsRefusedByWhatItIs(t *testing.T) {
 	own := netip.MustParseAddr("192.0.2.7")
-	g := networkGuard{own: []netip.Addr{own}, private: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}}
+	g := networkGuard{own: []netip.Addr{own}, private: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("fd10:beef::/48")}}
 	for _, tc := range []struct{ addr, want string }{
 		{"::1", refusedLoopback}, {"127.0.0.2", refusedLoopback}, {"::ffff:127.0.0.1", refusedLoopback},
 		{"0.0.0.0", refusedLoopback}, {"::", refusedLoopback},
 		{"169.254.169.254", refusedMetadata}, {"::ffff:169.254.169.254", refusedMetadata},
-		{"fd00:ec2::254", refusedMetadata}, {"100.100.100.200", refusedMetadata},
+		{"fd00:ec2::254", refusedMetadata}, {"100.100.100.200", refusedMetadata}, {"fd20:ce::254", refusedMetadata},
+		{"fd00:ec2::23", refusedMetadata}, {"fd00:c1::a9fe:a9fe", refusedMetadata}, {"fd00:a9fe:a9fe::1", refusedMetadata}, {"fd00:42::42", refusedMetadata},
+		{"168.63.129.16", refusedMetadata}, {"::ffff:168.63.129.16", refusedMetadata}, {"192.0.0.192", refusedMetadata},
 		{"169.254.7.1", refusedLinkLocal}, {"fe80::1", refusedLinkLocal}, {"fe80::1%eth0", refusedLinkLocal},
 		{"192.0.2.7", refusedOwn}, {"::ffff:192.0.2.7", refusedOwn},
 		{"172.18.0.5", refusedContainer}, {"::ffff:172.18.0.5", refusedContainer},
+		// A zone changes nothing: the kernel heeds it on a link-local address only.
+		{"::1%eth0", refusedLoopback}, {"fd00:ec2::254%eth0", refusedMetadata}, {"fd20:ce::254%eth0", refusedMetadata},
+		{"fd10:beef::5%eth0", refusedContainer}, {"fd00:ec2::253%eth0", ""},
 		// The organisation's LAN, its IPv6 and the internet stay open.
 		{"192.0.2.8", ""}, {"10.1.2.3", ""}, {"172.19.0.5", ""}, {"fd00:ec2::253", ""}, {"2001:db8::1", ""}, {"8.8.8.8", ""},
 	} {
@@ -274,9 +323,10 @@ func stubResolver(t *testing.T, ip netip.Addr) *net.Resolver {
 }
 
 // Through the proxy, over plain HTTP and as a tunnel, a session is refused the
-// server's loopback ([::1], 127.0.0.2), the cloud metadata service (169.254.169.254, fd00:ec2::254),
-// the server's own address on its LAN, and a name the Compose DNS resolves to the engine's container
-// network (postgres); the refusal names what, never where. A server of the organisation's LAN answers.
+// server's loopback ([::1], 127.0.0.2), the clouds' metadata services (169.254.169.254, fd00:ec2::254 and
+// the others, a zone or not), the server's own address on its LAN, and a name the Compose DNS resolves to
+// the engine's container network (postgres); the refusal names what, never where. A server of the
+// organisation's LAN answers.
 func TestTheOpenNetworkNeverReachesTheServerItself(t *testing.T) {
 	var touched, lanHits atomic.Int32
 	count := func(l net.Listener, n *atomic.Int32) {
@@ -308,6 +358,15 @@ func TestTheOpenNetworkNeverReachesTheServerItself(t *testing.T) {
 		{net.JoinHostPort("127.0.0.2", loop4), refusedLoopback},
 		{"169.254.169.254:80", refusedMetadata},
 		{"[fd00:ec2::254]:80", refusedMetadata},
+		{"[fd00:ec2::23]:80", refusedMetadata},
+		{"[fd20:ce::254]:80", refusedMetadata},
+		{"[fd20:ce::254%25lo]:80", refusedMetadata},
+		{"[fd00:c1::a9fe:a9fe]:80", refusedMetadata},
+		{"[fd00:a9fe:a9fe::1]:80", refusedMetadata},
+		{"[fd00:42::42]:80", refusedMetadata},
+		{"100.100.100.200:80", refusedMetadata},
+		{"168.63.129.16:80", refusedMetadata},
+		{"192.0.0.192:80", refusedMetadata},
 		{net.JoinHostPort(lanIP(t), ownPort), refusedOwn},
 		{"postgres:5432", refusedContainer},
 	}

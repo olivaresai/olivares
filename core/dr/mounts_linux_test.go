@@ -85,7 +85,7 @@ func TestARestoreRefusesAFolderUnderAMountPointWithNothingMounted(t *testing.T) 
 		"folder docs (" + filepath.Join(mnt, "docs") + "): " + mnt + " is a mount point in " + fstabPath + " and is not mounted\n",
 		"folder plans (" + filepath.Join(mnt, "plans", "q1") + ")",
 		"any one of these, in this order, lets it through:\n" +
-			"  mount it, then run this restore again: sudo mount " + mnt + "\n" +
+			"  mount it, then run this restore again: sudo mount '" + mnt + "'\n" +
 			"  restore the folders under another directory: olivares dr restore … --files-root <directory>\n" +
 			"  write on the disk underneath: olivares dr restore … --force (the files go onto the disk underneath the mount point, and the mounted filesystem hides them once it is mounted)\n" +
 			"  if the disk of " + mnt + " is gone for good: " + fstabPath + " is what declares it; remove its line from " + fstabPath + ", then sudo systemctl daemon-reload, then run this restore again",

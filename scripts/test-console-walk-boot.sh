@@ -69,6 +69,8 @@ for BOOT_CASE in slow stuck; do
   else
     grep -qx failed=true "$GITHUB_OUTPUT" && [ ! -f "$RUNNER_TEMP/walk-ran" ] \
       || { echo 'FAIL: stuck startup was not refused' >&2; exit 1; }
+    grep -qx blind=true "$GITHUB_OUTPUT" \
+      || { echo 'FAIL: a walk that never started was reported as a console that failed' >&2; exit 1; }
     [ "$(cat "$RUNNER_TEMP/polls")" -le 150 ] \
       || { echo 'FAIL: startup wait exceeded five minutes' >&2; exit 1; }
   fi

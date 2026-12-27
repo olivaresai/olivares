@@ -93,7 +93,9 @@ func (a *Authenticator) elevateSessionAt(ctx context.Context, actor Principal, m
 	}
 	// The freshness port may refuse the ceremony; asked before any transaction.
 	if err := a.requireFresh(ctx, actor.UserID); err != nil {
-		a.auditStepUpFailure(ctx, actor, method, "rights_data_stale")
+		if reason, refused := freshnessReason(ctx, err); refused {
+			a.auditStepUpFailure(ctx, actor, method, reason)
+		}
 		return model.AuthSession{}, err
 	}
 	exp := model.NewTimestamp(authenticatedAt.Time().Add(StepUpTTL))

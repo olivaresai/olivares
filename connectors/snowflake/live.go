@@ -12,12 +12,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/connectors/internal/content"
+	"github.com/olivaresai/olivares/connectors/internal/httpx"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -32,6 +35,9 @@ const (
 
 	// defaultPageSize bounds rows fetched per SQL page before returning a cursor.
 	defaultPageSize = 1000
+
+	// sqlTime is a timestamp as Snowflake documents it for text, with a numeric offset.
+	sqlTime = "2006-01-02T15:04:05.999999999-07:00"
 
 	sfListCursorPrefix  = "sflist:"
 	sfDeltaCursorPrefix = "sfdelta:"
@@ -78,17 +84,17 @@ func quoteIdent(kind, name string) (string, error) {
 
 // liveClient holds the runtime state for Snowflake SQL REST API access.
 type liveClient struct {
-	http          *http.Client
-	account       string
-	user          string
-	warehouse     string
-	database      string
-	schemaName    string
-	tables        []string
-	timestampCol  string
-	credentialRef string
-	baseURL       string // overridden in tests
-	pageSize      int    // overridden in tests; defaults to defaultPageSize
+	http         *http.Client
+	account      string
+	user         string
+	warehouse    string
+	database     string
+	schemaName   string
+	tables       []string
+	timestampCol string
+	auth         auth
+	baseURL      string // overridden in tests
+	pageSize     int    // overridden in tests; defaults to defaultPageSize
 }
 
 // newLiveClient constructs a liveClient from resolved configuration.
@@ -141,19 +147,23 @@ func newLiveClient(cfg sdk.Config) (*liveClient, error) {
 	if err := validateIdent("timestamp_column", timestampCol); err != nil {
 		return nil, err
 	}
+	signIn, err := newAuth(account, user, strings.TrimSpace(cfg.Get("credential_ref")))
+	if err != nil {
+		return nil, fmt.Errorf("snowflake: %w", err)
+	}
 	baseURL := fmt.Sprintf("https://%s.snowflakecomputing.com", account)
 	return &liveClient{
-		http:          content.NewLiveHTTPClient(0),
-		account:       account,
-		user:          user,
-		warehouse:     warehouse,
-		database:      database,
-		schemaName:    schemaName,
-		tables:        tables,
-		timestampCol:  timestampCol,
-		credentialRef: strings.TrimSpace(cfg.Get("credential_ref")),
-		baseURL:       baseURL,
-		pageSize:      defaultPageSize,
+		http:         content.NewLiveHTTPClient(0),
+		account:      account,
+		user:         user,
+		warehouse:    warehouse,
+		database:     database,
+		schemaName:   schemaName,
+		tables:       tables,
+		timestampCol: timestampCol,
+		auth:         signIn,
+		baseURL:      baseURL,
+		pageSize:     defaultPageSize,
 	}, nil
 }
 
@@ -173,15 +183,20 @@ type sfAPIResponse struct {
 	Data              [][]string          `json:"data"`
 	Message           string              `json:"message"`
 	Code              string              `json:"code"`
+	StatementHandle   string              `json:"statementHandle,omitempty"`
 }
 
 type sfResultSetMetaData struct {
 	NumRows int         `json:"numRows"`
 	RowType []sfRowType `json:"rowType"`
+	// PartitionInfo has one entry for each part of the result. The first part comes with
+	// the answer.
+	PartitionInfo []json.RawMessage `json:"partitionInfo,omitempty"`
 }
 
 type sfRowType struct {
 	Name string `json:"name"`
+	Type string `json:"type,omitempty"`
 }
 
 // sfBinding is a single Snowflake SQL REST API v2 bind variable.
@@ -198,18 +213,28 @@ type sfStatementRequest struct {
 	Schema    string               `json:"schema,omitempty"`
 	Timeout   int                  `json:"timeout,omitempty"`
 	Bindings  map[string]sfBinding `json:"bindings,omitempty"`
+	// Parameters are session settings of this statement.
+	Parameters map[string]string `json:"parameters,omitempty"`
 }
 
-// executeSQL sends a parameterized SQL statement to the Snowflake SQL REST API
-// and returns the parsed response.
+const (
+	statementSeconds = 60              // Snowflake stops a statement that runs longer
+	statementPoll    = 2 * time.Second // between questions about one that is still running
+)
+
+// executeSQL sends a parameterized SQL statement to the Snowflake SQL REST API, waits for
+// it and returns every row of its result, with dates and times as RFC 3339 text:
+// https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses
 func (lc *liveClient) executeSQL(ctx context.Context, sql string, bindings map[string]sfBinding) (*sfAPIResponse, error) {
 	reqBody := sfStatementRequest{
 		Statement: sql,
 		Warehouse: lc.warehouse,
 		Database:  lc.database,
 		Schema:    lc.schemaName,
-		Timeout:   60,
+		Timeout:   statementSeconds,
 		Bindings:  bindings,
+		// A timestamp without a time zone is read and compared as UTC.
+		Parameters: map[string]string{"TIMEZONE": "UTC"},
 	}
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {
@@ -223,33 +248,123 @@ func (lc *liveClient) executeSQL(ctx context.Context, sql string, bindings map[s
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	// The credential_ref holds the resolved JWT token for key-pair auth.
-	if lc.credentialRef != "" {
-		req.Header.Set("Authorization", "Bearer "+lc.credentialRef)
-	}
-	req.Header.Set("X-Snowflake-Authorization-Token-Type", "KEYPAIR_JWT")
 
-	resp, err := lc.http.Do(req)
+	res, code, err := lc.answer(req)
 	if err != nil {
-		return nil, fmt.Errorf("snowflake: request: %w", err)
+		return nil, err
+	}
+	handle := res.StatementHandle
+	statementURL := reqURL + "/" + url.PathEscape(handle)
+	for asked := 0; code != http.StatusOK; asked++ {
+		if handle == "" || asked > statementSeconds {
+			return nil, errors.New("snowflake: the statement did not end")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(statementPoll):
+		}
+		if res, code, err = lc.get(ctx, statementURL); err != nil {
+			return nil, err
+		}
+	}
+	if len(res.ResultSetMetaData.PartitionInfo) > 1 && handle == "" {
+		return nil, errors.New("snowflake: a result in parts came without its handle")
+	}
+	for part := 1; part < len(res.ResultSetMetaData.PartitionInfo); part++ {
+		more, code, err := lc.get(ctx, fmt.Sprintf("%s?partition=%d", statementURL, part))
+		if err != nil {
+			return nil, err
+		}
+		if code != http.StatusOK {
+			return nil, fmt.Errorf("snowflake: SQL API returned HTTP %d for a part of the result", code)
+		}
+		res.Data = append(res.Data, more.Data...)
+	}
+	readableTimes(res)
+	return res, nil
+}
+
+func (lc *liveClient) get(ctx context.Context, reqURL string) (*sfAPIResponse, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("snowflake: build request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	return lc.answer(req)
+}
+
+// codeNotFound is Snowflake's error for a name that does not exist or may not be read.
+const codeNotFound = "002003"
+
+// answer sends one request and reads its answer: 200, or 202 while the statement runs. A
+// question about a statement may also get 429 while it runs.
+func (lc *liveClient) answer(req *http.Request) (*sfAPIResponse, int, error) {
+	resp, err := lc.do(req)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("snowflake: SQL API returned HTTP %d", resp.StatusCode)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
+	var res sfAPIResponse
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusAccepted:
+	case http.StatusTooManyRequests:
+		if req.Method == http.MethodGet {
+			return &res, resp.StatusCode, nil
+		}
+		return nil, 0, fmt.Errorf("snowflake: SQL API returned HTTP %d", resp.StatusCode)
+	default:
+		if err == nil && json.Unmarshal(body, &res) == nil && res.Code == codeNotFound {
+			return nil, 0, httpx.Answered(http.StatusNotFound, fmt.Errorf("snowflake: SQL API returned HTTP %d: %w", resp.StatusCode, &contentsource.PublicError{
+				Text: "Snowflake found no such table, schema or column, or this user may not read it. Names are used exactly as written, and Snowflake keeps a name created without quotes in capital letters.",
+			}))
+		}
+		return nil, 0, fmt.Errorf("snowflake: SQL API returned HTTP %d", resp.StatusCode)
 	}
-
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, content.MaxBodyBytes*16))
 	if err != nil {
-		return nil, fmt.Errorf("snowflake: read response body: %w", err)
+		return nil, 0, fmt.Errorf("snowflake: read response body: %w", err)
 	}
-
-	var apiResp sfAPIResponse
-	if err := json.Unmarshal(respBody, &apiResp); err != nil {
-		return nil, fmt.Errorf("snowflake: parse response: %w", err)
+	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, 0, fmt.Errorf("snowflake: parse response: %w", err)
 	}
+	return &res, resp.StatusCode, nil
+}
 
-	return &apiResp, nil
+// readableTimes rewrites the dates and timestamps of a result, which Snowflake gives as
+// days or seconds since 1970, as RFC 3339 text.
+func readableTimes(res *sfAPIResponse) {
+	for i, col := range res.ResultSetMetaData.RowType {
+		typ := strings.ToLower(col.Type)
+		if typ != "date" && !strings.HasPrefix(typ, "timestamp") {
+			continue
+		}
+		for _, row := range res.Data {
+			if i < len(row) {
+				row[i] = readableTime(typ, row[i])
+			}
+		}
+	}
+}
+
+func readableTime(typ, value string) string {
+	number, _, _ := strings.Cut(strings.TrimSpace(value), " ") // timestamp_tz adds its offset
+	whole, fraction, _ := strings.Cut(number, ".")
+	n, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil {
+		return value // text already, or NULL
+	}
+	if typ == "date" {
+		return time.Unix(n*24*60*60, 0).UTC().Format(time.RFC3339)
+	}
+	nanos, err := strconv.ParseInt((fraction + "000000000")[:9], 10, 64)
+	if err != nil {
+		return value
+	}
+	if strings.HasPrefix(whole, "-") {
+		nanos = -nanos
+	}
+	return time.Unix(n, nanos).UTC().Format(time.RFC3339Nano)
 }
 
 // columnIndex returns the index of a named column in the result set metadata,
@@ -347,9 +462,11 @@ func decodeDeltaCursor(raw string, numTables int) (sfDeltaCursor, error) {
 // If sinceToken is empty, all rows are returned (full sync). ResumeToken is set
 // only on the final page of the pass. Expired is always false (timestamps never
 // expire in Snowflake).
+//
+// A deleted row is in no list of changes (OmitsDeletes).
 func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsource.DeltaPage, error) {
 	if s.live == nil {
-		return contentsource.DeltaPage{}, errors.New("snowflake: DeltaList requires live mode")
+		return contentsource.DeltaPage{}, fmt.Errorf("snowflake: DeltaList requires live mode: %w", contentsource.ErrNoDelta)
 	}
 	if len(s.live.tables) == 0 {
 		return contentsource.DeltaPage{}, nil
@@ -397,9 +514,9 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 	sql := fmt.Sprintf("SELECT * FROM %s", fqTable)
 	var bindings map[string]sfBinding
 	if canonicalSince != "" {
-		sql += fmt.Sprintf(" WHERE %s > ?", tsCol)
+		sql += fmt.Sprintf(" WHERE %s > ?::TIMESTAMP_TZ", tsCol)
 		bindings = map[string]sfBinding{
-			"1": {Type: "TEXT", Value: canonicalSince},
+			"1": {Type: "TEXT", Value: parseTime(canonicalSince).Format(sqlTime)},
 		}
 	}
 	sql += fmt.Sprintf(` ORDER BY %s ASC, "ID" ASC LIMIT %d OFFSET %d`, tsCol, limit+1, offset)
@@ -438,7 +555,7 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 
 		page.Changes = append(page.Changes, contentsource.DeltaEntry{
 			DocRef: contentsource.DocRef{
-				DocID:       content.Truncate(rowID, content.MaxRefLen),
+				DocID:       content.Truncate(s.live.docID(table, rowID), content.MaxRefLen),
 				Title:       content.Truncate(title, content.MaxTitleLen),
 				ContentType: "text/plain",
 				ModifiedAt:  modifiedAt,
@@ -449,7 +566,7 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 
 	hw := ""
 	if !latestModifiedAt.IsZero() {
-		hw = latestModifiedAt.UTC().Format(time.RFC3339)
+		hw = latestModifiedAt.UTC().Format(time.RFC3339Nano)
 	}
 
 	switch {
@@ -473,6 +590,9 @@ func (s *Source) DeltaList(ctx context.Context, sinceToken string) (contentsourc
 
 	return page, nil
 }
+
+// OmitsDeletes says that DeltaList never names a deleted row (contentsource.DeletionBlind).
+func (s *Source) OmitsDeletes() bool { return true }
 
 func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.DocRef, string, error) {
 	if s.live == nil {
@@ -533,7 +653,7 @@ func (s *Source) listLive(ctx context.Context, cursor string) ([]contentsource.D
 			title = cellValue(row, contentIdx)
 		}
 		refs = append(refs, contentsource.DocRef{
-			DocID:       content.Truncate(rowID, content.MaxRefLen),
+			DocID:       content.Truncate(s.live.docID(table, rowID), content.MaxRefLen),
 			Title:       content.Truncate(title, content.MaxTitleLen),
 			ContentType: "application/json",
 			ModifiedAt:  parseTime(cellValue(row, tsIdx)),
@@ -620,6 +740,15 @@ func (lc *liveClient) quotedFQTable(table string) (string, error) {
 	return strings.Join(quoted, "."), nil
 }
 
+// docID names a row. With several tables it carries the table, because two tables often
+// have a row with the same ID.
+func (lc *liveClient) docID(table, rowID string) string {
+	if len(lc.tables) > 1 {
+		return table + ":" + rowID
+	}
+	return rowID
+}
+
 // tablesForDocID checks whether docID is prefixed with "<configured_table>:"
 // and returns the matching single table and row ID; otherwise it returns all
 // configured tables and the original docID.
@@ -665,7 +794,7 @@ func (lc *liveClient) resolveDocTable(ctx context.Context, docID string) (string
 			return table, nil
 		}
 	}
-	return "", fmt.Errorf("snowflake: row %s not found in configured tables", docID)
+	return "", httpx.Answered(http.StatusNotFound, fmt.Errorf("snowflake: row %s not found in configured tables", docID))
 }
 
 func rowMap(meta sfResultSetMetaData, row []string) map[string]string {
@@ -689,9 +818,10 @@ func stringMapValue(raw map[string]string, name string) string {
 // FetchACL queries SHOW GRANTS ON TABLE strictly for the originating table of
 // docID and returns the Snowflake roles with SELECT/ALL/OWNERSHIP privilege.
 // Roles from unrelated configured tables are never unioned.
-func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLResult, error) {
+func (s *Source) FetchACL(ctx context.Context, docID string) (_ contentsource.ACLResult, err error) {
+	defer contentsource.OnlyReaders(&err)
 	if s.live == nil {
-		return contentsource.ACLResult{}, errors.New("snowflake: FetchACL requires live mode")
+		return contentsource.ACLResult{}, fmt.Errorf("snowflake: FetchACL requires live mode: %w", contentsource.ErrNoPermissions)
 	}
 	docID = strings.TrimSpace(docID)
 	if docID == "" {
@@ -729,6 +859,6 @@ func (s *Source) FetchACL(ctx context.Context, docID string) (contentsource.ACLR
 	}
 
 	return contentsource.ACLResult{
-		ACL: content.CleanACL(acl),
+		ACL: contentsource.Readers(content.CleanACL(acl)),
 	}, nil
 }

@@ -69,13 +69,16 @@ type grokHookDecider struct {
 	// tenant is the ONLY tenant this point governs. The header hint is CHECKED
 	// against it, never used to choose it: letting an incoming header pick the
 	// tenant would allow a hook to file its decisions wherever it liked.
-	tenant   model.TenantID
-	authr    principalAuthenticator
-	eval     auth.PolicyEvaluator // nil ⇒ no external overlay
-	sessions grokSessionResolver
-	store    store.Store
-	clock    func() time.Time
-	log      *slog.Logger
+	tenant model.TenantID
+	authr  principalAuthenticator
+	eval   auth.PolicyEvaluator // nil ⇒ no external overlay
+	// suspended is the circuit breaker's answer about the agent the credential proves; nil
+	// suspends nobody.
+	suspended sessions.TurnSuspended
+	sessions  grokSessionResolver
+	store     store.Store
+	clock     func() time.Time
+	log       *slog.Logger
 }
 
 var _ session.Decider = (*grokHookDecider)(nil)
@@ -130,9 +133,21 @@ func (d *grokHookDecider) Decide(ctx context.Context, req session.Request, beare
 		// tool has run. Merging the two here would make the distinction unrecoverable.
 		Enforced: true,
 	}
-	if forbidden, reason := d.pdpForbidsGrok(ctx, principal, req); forbidden {
+	// The circuit breaker before the policy: an agent it suspended calls no tool, not even one the
+	// policy allows. This refusal names no agent, so the breaker never counts its own.
+	suspended := ""
+	if d.suspended != nil {
+		suspended = d.suspended(ctx, d.tenant, principal.AgentIdentity, principal.SessionIdentity)
+	}
+	if suspended != "" {
+		dec.Verdict = session.VerdictDeny
+		dec.Reason = suspended
+	} else if forbidden, reason, class := d.pdpForbidsGrok(ctx, principal, req); forbidden {
 		dec.Verdict = session.VerdictDeny
 		dec.Reason = reason
+		if class == auth.ClassPolicy {
+			dec.AgentRef = principal.AgentIdentity
+		}
 	}
 
 	return d.anchorGrokDecision(ctx, req, dec, actor), nil
@@ -178,9 +193,9 @@ func (d *grokHookDecider) principalOf(ctx context.Context, bearer string) (auth.
 //	would turn a guess into the subject of a policy decision, which is worse than a
 //	broad verb: a policy written against `grok.tool.use:read` would believe it was gating
 //	reads and would be gating what our guesser classified as such.
-func (d *grokHookDecider) pdpForbidsGrok(ctx context.Context, p auth.Principal, req session.Request) (bool, string) {
+func (d *grokHookDecider) pdpForbidsGrok(ctx context.Context, p auth.Principal, req session.Request) (bool, string, auth.DecisionClass) {
 	if d.eval == nil {
-		return false, ""
+		return false, "", auth.ClassInvariant
 	}
 	r := auth.Request{
 		Principal:  p,
@@ -199,16 +214,16 @@ func (d *grokHookDecider) pdpForbidsGrok(ctx context.Context, p auth.Principal, 
 	}
 	dec, err := d.eval.Evaluate(ctx, r)
 	if err != nil {
-		return true, "policy evaluation error (deny-closed)"
+		return true, "policy evaluation error (deny-closed)", auth.ClassInvariant
 	}
 	if !dec.Allow {
 		reason := dec.Reason
 		if reason == "" {
 			reason = "denied by policy"
 		}
-		return true, reason
+		return true, reason, dec.Class
 	}
-	return false, ""
+	return false, "", auth.ClassInvariant
 }
 
 // anchorGrokDecision records the terminal verdict and applies the rule that the precedent established

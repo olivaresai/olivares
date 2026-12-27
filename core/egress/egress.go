@@ -384,6 +384,9 @@ const (
 	// cannot be distinguished from a destination that was always permitted. It denies
 	// and is RETRYABLE: the seeding is a local operation that will complete.
 	CodeSeedIncomplete = "legacy_seed_incomplete"
+	// CodeReservedAddress means the destination is written as a private or reserved
+	// address and no rule names it by address, so no dialer would open it.
+	CodeReservedAddress = "reserved_address_not_authorized"
 )
 
 // Retryable reports whether a denial may resolve on its own. It exists so a caller
@@ -566,7 +569,7 @@ func hostCovers(rule, host string) bool {
 func reservedAuthorizedBy(rules []Rule, ips []net.IP, port int) []net.IP {
 	var out []net.IP
 	for _, ip := range ips {
-		if !ReservedAddress(ip) || neverLiftable(ip) {
+		if !ReservedAddress(ip) || NeverLiftable(ip) {
 			continue
 		}
 		if addressAllowed(rules, ip, port) {
@@ -576,8 +579,9 @@ func reservedAuthorizedBy(rules []Rule, ips []net.IP, port int) []net.IP {
 	return out
 }
 
-// neverLiftable names the addresses no policy may authorize.
-func neverLiftable(ip net.IP) bool {
+// NeverLiftable names the addresses no policy may authorize: the host's own loopback, its link
+// (the cloud metadata service answers there), multicast and unspecified.
+func NeverLiftable(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
 		ip = v4
 	}
@@ -693,7 +697,7 @@ func (p *Policy) Validate() error {
 		}
 		for _, pr := range r.Ports {
 			if pr.Low < 1 || pr.High > 65535 || pr.Low > pr.High {
-				return fmt.Errorf("egress: rule %d has an invalid port range %d-%d", i, pr.Low, pr.High)
+				return fmt.Errorf(`egress: rule %d has an invalid port range %d-%d; write one as {"low": 443, "high": 443}`, i, pr.Low, pr.High)
 			}
 		}
 	}

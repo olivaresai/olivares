@@ -144,6 +144,7 @@ var communityRouteSurfaces = map[string]string{
 	"governance POST /nhi/sweep":                      "edition-refusal",
 	"governance POST /nhi/{ref}/offboard":             "edition-refusal",
 	"governance POST /nhi/{ref}/offboard/finalize":    "edition-refusal",
+	"governance POST /nhi/{ref}/quarantine/lift":      "edition-refusal",
 	"governance POST /nhi/{ref}/restore":              "edition-refusal",
 	"governance POST /nhi/{ref}/rotate":               "edition-refusal",
 	"governance PUT /nhi/{ref}/ownership":             "edition-refusal",
@@ -198,15 +199,14 @@ var communityRouteSurfaces = map[string]string{
 	"sessions PUT /connections/{name}":                       "edition-refusal",
 	"sessions PUT /connections/{name}/grants/{workspace}":    "edition-refusal",
 
-	// Fleet-wide managed settings are Business; validate and dry-run stay.
-	"claude-policy GET /{surface}/artifact":            "edition-refusal",
-	"claude-policy GET /{surface}/artifact/own":        "edition-refusal",
-	"claude-policy GET /{surface}/distribution":        "edition-refusal",
-	"claude-policy GET /{surface}/versions":            "edition-refusal",
-	"claude-policy GET /{surface}/versions/{revision}": "edition-refusal",
-	"claude-policy GET /inventory":                     "edition-refusal",
-	"claude-policy POST /{surface}/checkin":            "edition-refusal",
-	"claude-policy POST /{surface}/publish":            "edition-refusal",
+	// Fleet-wide managed settings are Business; validate, dry-run, apply and the history of
+	// this server's own files are not the fleet's.
+	"claude-policy GET /{surface}/artifact":     "edition-refusal",
+	"claude-policy GET /{surface}/artifact/own": "edition-refusal",
+	"claude-policy GET /{surface}/distribution": "edition-refusal",
+	"claude-policy GET /inventory":              "edition-refusal",
+	"claude-policy POST /{surface}/checkin":     "edition-refusal",
+	"claude-policy POST /{surface}/publish":     "edition-refusal",
 
 	// Local tracing and ingestion health are Engineer; attestation stays live in every edition.
 	"observability GET /ingestion-health":   "edition-refusal",

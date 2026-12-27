@@ -90,6 +90,6 @@ mkdir -p "$work/older"
 cp "$tree"/packaging/selinux/{olivares-selinux.spec,olivares.te,olivares.fc,olivares.if,builder.json} "$work/older/"
 if appliance "$work/signed.rpm" --source "$work/older"; then fail "sources without the appliance's module passed"; fi
 grep -q 'olivares_appliance.te is missing' "$work/build.log" || fail "the refusal does not name the missing source"
-[ ! -e "$made" ] || fail "a refused build left $made"
+[ ! -e "$made" ] || fail "sources without the appliance's module left $made"
 [ -z "$(find "$work/dist" -name '.selinux-*')" ] || fail "a refused build left its work directory"
 echo "ok    a refused build, an absent signed package and sources without the appliance's module leave no package"

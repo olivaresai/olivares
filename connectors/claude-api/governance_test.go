@@ -73,8 +73,8 @@ func TestSnapshot_GovernanceInventory(t *testing.T) {
 	if !strings.HasPrefix(ek.ID, "ekey_") {
 		t.Errorf("external key id = %q, want an ekey_ reference", ek.ID)
 	}
-	if ek.Provider != "aws_kms" || !ek.InUse {
-		t.Errorf("external key = %+v, want provider aws_kms in_use", ek)
+	if ek.Provider != "aws" || !ek.InUse {
+		t.Errorf("external key = %+v, want provider aws, in use", ek)
 	}
 
 	// ANT2-05: read-only rate-limit group inventory (org groups + workspace overrides).
@@ -182,8 +182,8 @@ func TestSnapshot_LiveCapabilitiesPreferred(t *testing.T) {
 }
 
 // TestRetirementPerSurface proves model lifecycle is PER-PLATFORM (ANT2-03): Sonnet 4
-// retires on a different date first-party than on Vertex, and no date is fabricated
-// for a surface the authority did not publish (Bedrock absent, not invented).
+// retired on a different date at Anthropic, Google and AWS, and a surface that never
+// served it (bedrock-mantle) has no date.
 func TestRetirementPerSurface(t *testing.T) {
 	rs := RetirementsFor("claude-sonnet-4")
 	bySurface := map[model.Gateway]string{}
@@ -199,8 +199,11 @@ func TestRetirementPerSurface(t *testing.T) {
 	if bySurface[model.GatewayVertex] != "2026-09-14" {
 		t.Errorf("Vertex retirement = %q, want 2026-09-14 (divergent)", bySurface[model.GatewayVertex])
 	}
+	if bySurface[model.GatewayBedrockLegacy] != "2026-10-14" {
+		t.Errorf("Bedrock retirement = %q, want 2026-10-14 (divergent)", bySurface[model.GatewayBedrockLegacy])
+	}
 	if _, fabricated := bySurface[model.GatewayBedrockMantle]; fabricated {
-		t.Error("Bedrock retirement date was fabricated; authority did not publish it")
+		t.Error("bedrock-mantle has a retirement date; it never served Sonnet 4")
 	}
 	// The current successor does not report its own sunset.
 	if RetirementsFor("claude-sonnet-4-6") != nil {
@@ -208,16 +211,30 @@ func TestRetirementPerSurface(t *testing.T) {
 	}
 }
 
-// TestRejectsSamplingParams pins the Opus 4.7+ param-deprecation detection (ANT2-03).
+// TestRejectsSamplingParams pins the param-deprecation detection (ANT2-03): every
+// Claude model from 4.7 on, whatever its family and with or without a minor version.
 func TestRejectsSamplingParams(t *testing.T) {
 	cases := map[string]bool{
-		"claude-opus-4-8":   true,
-		"claude-opus-4-7":   true,
-		"claude-opus-4-6":   false,
-		"claude-opus-4-1":   false,
-		"claude-opus-5-0":   true,
-		"claude-sonnet-4-6": false,
-		"claude-haiku-4-5":  false,
+		"claude-opus-4-8":            true,
+		"claude-opus-4-7":            true,
+		"claude-opus-4-6":            false,
+		"claude-opus-4-1":            false,
+		"claude-opus-5-0":            true,
+		"claude-opus-5":              true,
+		"claude-opus-5-6":            true,
+		"claude-sonnet-5":            true,
+		"claude-sonnet-5-20260630":   true,
+		"claude-sonnet-5-6":          true,
+		"claude-haiku-5-5":           true,
+		"claude-sonnet-4-6":          false,
+		"claude-sonnet-4-20250514":   false,
+		"claude-opus-4@20250514":     false,
+		"claude-haiku-4-5":           false,
+		"claude-haiku-4-5-20251001":  false,
+		"claude-3-7-sonnet-20250219": false,
+		"claude-2.1":                 false,
+		"gpt-5-5":                    false,
+		"":                           false,
 	}
 	for id, want := range cases {
 		if got := RejectsSamplingParams(id); got != want {

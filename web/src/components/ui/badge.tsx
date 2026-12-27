@@ -14,7 +14,8 @@ import { cn } from '@/lib/utils'
  */
 const badgeVariants = cva(
   cn(
-    'inline-flex h-[22px] items-center gap-1 rounded-[6px] px-2',
+    // As wide as its words, also where its parent stretches what it holds (a column, a grid).
+    'inline-flex h-[22px] w-fit items-center gap-1 rounded-[6px] px-2',
     'text-overline whitespace-nowrap',
   ),
   {

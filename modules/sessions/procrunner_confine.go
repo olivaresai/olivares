@@ -145,6 +145,9 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 		}
 	}
 	if spec.Confinement == nil {
+		if len(spec.HeldFolders) > 0 {
+			return nil, nil, none, nil, &confine.HostLimitError{Msg: "this server has no session confinement policy, so it cannot keep the folder read-only to a program; the program was not started"}
+		}
 		if spec.ConfinementRequired {
 			return nil, nil, none, nil, &runErr{http.StatusBadGateway, "this server has no session confinement policy: enable session confinement (Landlock and unprivileged user/network namespaces) for the filesystem confinement helper on the engine host; the session was not started"}
 		}
@@ -171,6 +174,11 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 	}
 	ctx = confine.GrantOwnTemp(ctx, spec.ownTemp, ownDirs...)
 	policy := *spec.Confinement
+	// A folder under a legal hold stays read-only to the child whatever its policy grants.
+	if err := holdConfinement(spec, &policy); err != nil {
+		release()
+		return nil, nil, none, nil, err
+	}
 	policy.ReadWrite = append(append([]string{}, policy.ReadWrite...), tmp)
 	// Snapshot the launch's explicit grants before inferring host PATH toolchain grants so
 	// personsCover, admitPersonsGrants, and homeInUncoveredRoot never treat an inferred tool
@@ -216,10 +224,27 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 	} else {
 		cmd, state, err = confine.CommandWithTruncateProtection(ctx, policy, spec.ConfinementRequireTruncateProtection, spec.Program, spec.Args...)
 	}
+	if err == nil && state.Mode == confine.ModeLandlock && len(spec.HeldFolders) > 0 && state.ABI >= 3 && (!spec.allowHeldWithoutMounts || holdMountsUnavailable() == nil) {
+		// Below ABI 3 the sealed paths, the held folders among them, are bound read-only with
+		// the command (the protection is required); from ABI 3 Landlock stops truncation, and
+		// the bind is what keeps modes, times and extended attributes as they are.
+		if binds := holdMounts(spec.HeldFolders, policy, spec.Dir); len(binds) > 0 {
+			if mountErr := wrapMounts(cmd, confine.Mounts{ReadOnly: binds}); mountErr != nil {
+				err = &confine.HostLimitError{Msg: fmt.Sprintf("this host could not bind the folder read-only for the program (%v); the program was not started", mountErr)}
+			}
+		}
+	}
+	noteSessionMounts()
+	if _, refused := restReadOnlyAnswer(); err == nil && strict && refused != nil {
+		err = &runErr{http.StatusBadGateway, "this server requires full session confinement (" + SessionConfinementEnv + "=required) and its host refuses the read-only mounts of a session (" + refused.Error() + "); the session was not started" + toAllow(refused)}
+	}
+	if refusal := SeveralPeopleNeedReadOnlyMounts(ctx); err == nil && state.Mode == confine.ModeLandlock && refusal != "" {
+		err = &runErr{http.StatusBadGateway, refusal + "; it was not started"}
+	}
 	if err == nil && state.Mode == confine.ModeLandlock {
 		gitMounts := spec.ConfinementMounts
-		isolate, over := slices.Clone(gitMounts.Isolate), slices.Clone(gitMounts.Over)
-		gitMounts.Isolate, gitMounts.Over = nil, nil
+		isolate, over, own := slices.Clone(gitMounts.Isolate), slices.Clone(gitMounts.Over), slices.Clone(gitMounts.Own)
+		gitMounts.Isolate, gitMounts.Over, gitMounts.Own = nil, nil, nil
 		// Every root of people's homes on this server is covered but the child's own entry
 		// (persons_cover.go); a child given more of one than that is not started. The child is
 		// counted from now on: a root that is named, or whose directory changes, after this is
@@ -301,12 +326,22 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 				err = fmt.Errorf("sessions: put the Git guard in place: %w", overErr)
 			}
 		}
+		if err == nil && len(own) > 0 {
+			for i := range own {
+				own[i].In = tmp
+			}
+			// Where this host gives no mounts, nothing the copies stand for is mounted read-only
+			// either: the program works on the files themselves, and there is no limit to name.
+			if ownErr := wrapMounts(cmd, confine.Mounts{Own: own}); ownErr != nil && !errors.Is(ownErr, confine.ErrMountsUnavailable) {
+				err = fmt.Errorf("sessions: give the program copies of its own: %w", ownErr)
+			}
+		}
 		if err == nil && len(isolate) > 0 {
 			isoErr := wrapMounts(cmd, confine.Mounts{Isolate: isolate})
 			switch {
 			case errors.Is(isoErr, confine.ErrMountsUnavailable):
 				if strict || (spec.ConfinementRequired && !onePersonServer(ctx)) {
-					err = &runErr{http.StatusBadGateway, "this server cannot isolate personal folders in a mount namespace (it needs user and mount namespaces; the session-confinement check of olivares doctor names the cause); the child was not started"}
+					err = &runErr{http.StatusBadGateway, "this server cannot isolate personal folders in a mount namespace, which hides one person's folder from another's programs (" + isoErr.Error() + "); the child was not started" + toAllow(isoErr)}
 				} else {
 					state.Reason = joinReasons(state.Reason, unisolatedReason(persons, isoErr))
 				}
@@ -398,6 +433,22 @@ func onePersonServer(ctx context.Context) bool {
 	}
 	n, capped, err := (*count)(ctx, 1)
 	return err == nil && !capped && n <= 1
+}
+
+// SeveralPeopleNeedReadOnlyMounts is why a confined child is not started on a server of two or more
+// people whose host refuses the read-only mounts (confine.RestReadOnlyAnswer), and "" where it may
+// start: Landlock alone keeps one person's sessions as they were, and never stands alone between two.
+// A caller outside this package that confines a child itself (coreconfine.Wrap) asks it before the start.
+func SeveralPeopleNeedReadOnlyMounts(ctx context.Context) string {
+	_, refused := restReadOnlyAnswer()
+	if refused == nil || onePersonServer(ctx) {
+		return ""
+	}
+	why := "this server has more than one person, and its host refuses the read-only mounts that keep a session from changing what it may not write (" + refused.Error() + ")"
+	if check, ok := SessionMounts(); ok && check.Remedy != "" {
+		why += "; to allow them: " + check.Remedy
+	}
+	return why + "; the session-confinement check of olivares doctor reports the engine's own check"
 }
 
 // singlePersonProcessView is the confinement reason of a confined child on a server with a

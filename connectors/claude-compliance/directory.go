@@ -25,6 +25,7 @@ package claudecompliance
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strconv"
 	"time"
@@ -52,10 +53,42 @@ const (
 	groupSourceSCIM = "scim"
 )
 
-// organizationsResponse is GET /v1/compliance/organizations (no pagination; up to 1000
-// linked orgs under the parent). Only the org reference + name are read.
-type organizationsResponse struct {
-	Data []complianceOrg `json:"data"`
+// errMorePages says that max_pages ended a list before its last page: what was read is
+// good, and it is not everything.
+var errMorePages = errors.New("claude-compliance: the list has more pages than max_pages")
+
+// listPages reads a compliance list that is followed with page and next_page, and gives
+// each entry to each. It returns errMorePages when max_pages ends the list first.
+func listPages[T any](ctx context.Context, s *Source, path string, q url.Values, each func(T)) error {
+	for i := 0; i < s.maxPages; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var resp struct {
+			Data     []T    `json:"data"`
+			HasMore  bool   `json:"has_more"`
+			NextPage string `json:"next_page"`
+		}
+		if err := s.cakClient.GetJSON(ctx, path, q, &resp); err != nil {
+			return err
+		}
+		for _, entry := range resp.Data {
+			each(entry)
+		}
+		if !resp.HasMore || resp.NextPage == "" {
+			return nil
+		}
+		q.Set("page", resp.NextPage)
+	}
+	return errMorePages
+}
+
+// countText writes a count, with a plus sign when the list had more pages than were read.
+func countText(n int, more bool) string {
+	if more {
+		return strconv.Itoa(n) + "+"
+	}
+	return strconv.Itoa(n)
 }
 
 // complianceOrg is one org under the parent (uuid is the canonical id for joins).
@@ -63,36 +96,6 @@ type complianceOrg struct {
 	UUID      string `json:"uuid"`
 	Name      string `json:"name"`
 	CreatedAt string `json:"created_at"`
-}
-
-// rolesResponse is the per-org RBAC roles page (page/next_page token pagination).
-type rolesResponse struct {
-	Data     []complianceRole `json:"data"`
-	HasMore  bool             `json:"has_more"`
-	NextPage string           `json:"next_page"`
-}
-
-// complianceRole is one RBAC role (id + name are non-sensitive governance labels).
-type complianceRole struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// usersListResponse is the per-org users page. Only the COUNT is used (the email/role
-// PII is never surfaced — the roster lives in claude-console's identitysource graph).
-type usersListResponse struct {
-	Data []struct {
-		ID string `json:"id"`
-	} `json:"data"`
-	HasMore  bool   `json:"has_more"`
-	NextPage string `json:"next_page"`
-}
-
-// groupsListResponse is the parent-wide groups page. source_type is the SCIM signal.
-type groupsListResponse struct {
-	Data     []complianceGroup `json:"data"`
-	HasMore  bool              `json:"has_more"`
-	NextPage string            `json:"next_page"`
 }
 
 // complianceGroup is one RBAC/SCIM group. source_type ∈ {direct, scim} — "scim" is the
@@ -112,16 +115,18 @@ type complianceGroup struct {
 func (s *Source) gatherDirectory(ctx context.Context, sink sdk.Sink) error {
 	at := s.clock().UTC()
 
-	var orgs organizationsResponse
-	if err := s.cakClient.GetJSON(ctx, orgsPath, url.Values{}, &orgs); err != nil {
+	var orgs []complianceOrg
+	err := listPages(ctx, s, orgsPath, url.Values{}, func(o complianceOrg) { orgs = append(orgs, o) })
+	if err != nil && !errors.Is(err, errMorePages) {
 		return err
 	}
+	total := countText(len(orgs), err != nil)
 	// Topology evidence: parent + linked orgs (the multi-org reach the Activity Feed
 	// returns but the Admin API never enumerates).
 	if err := sink.Emit(ctx, s.directoryFinding(
 		"claude_compliance_directory", s.orgRef,
-		"Compliance directory: "+strconv.Itoa(len(orgs.Data))+" organization(s) under parent",
-		"orgs="+strconv.Itoa(len(orgs.Data)),
+		"Compliance directory: "+total+" organization(s) under parent",
+		"orgs="+total,
 		model.SeverityInfo, at)); err != nil {
 		return err
 	}
@@ -132,7 +137,7 @@ func (s *Source) gatherDirectory(ctx context.Context, sink sdk.Sink) error {
 	}
 
 	// Per-org roles + user count, bounded.
-	deepDive := orgs.Data
+	deepDive := orgs
 	truncated := false
 	if len(deepDive) > defaultMaxOrgs {
 		deepDive = deepDive[:defaultMaxOrgs]
@@ -153,8 +158,8 @@ func (s *Source) gatherDirectory(ctx context.Context, sink sdk.Sink) error {
 		// Honest cap: say what was NOT deep-dived rather than imply full coverage.
 		if err := sink.Emit(ctx, s.directoryFinding(
 			"claude_compliance_directory", s.orgRef,
-			"Compliance directory deep-dive (roles/users/settings) truncated at "+strconv.Itoa(defaultMaxOrgs)+" of "+strconv.Itoa(len(orgs.Data))+" orgs",
-			"deep_dive_cap="+strconv.Itoa(defaultMaxOrgs)+";total_orgs="+strconv.Itoa(len(orgs.Data)),
+			"Compliance directory deep-dive (roles/users/settings) truncated at "+strconv.Itoa(defaultMaxOrgs)+" of "+total+" orgs",
+			"deep_dive_cap="+strconv.Itoa(defaultMaxOrgs)+";total_orgs="+total,
 			model.SeverityInfo, at)); err != nil {
 			return err
 		}
@@ -187,42 +192,28 @@ func (s *Source) gatherDirectory(ctx context.Context, sink sdk.Sink) error {
 // is the governance prize — it resolves the SSO/SCIM blind spot the Admin API leaves.
 func (s *Source) gatherGroups(ctx context.Context, sink sdk.Sink, at time.Time) error {
 	var total, scim int
-	page := ""
-	for i := 0; i < s.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
+	err := listPages(ctx, s, groupsPath, url.Values{"limit": {defaultPageLimit}}, func(g complianceGroup) {
+		total++
+		if g.SourceType == groupSourceSCIM {
+			scim++
 		}
-		var resp groupsListResponse
-		q := url.Values{"limit": {defaultPageLimit}}
-		if page != "" {
-			q.Set("page", page)
-		}
-		if err := s.cakClient.GetJSON(ctx, groupsPath, q, &resp); err != nil {
-			return err
-		}
-		for _, g := range resp.Data {
-			total++
-			if g.SourceType == groupSourceSCIM {
-				scim++
-			}
-		}
-		if !resp.HasMore || resp.NextPage == "" {
-			break
-		}
-		page = resp.NextPage
+	})
+	if err != nil && !errors.Is(err, errMorePages) {
+		return err
 	}
+	more := err != nil
 	sev := model.SeverityInfo
-	title := "Compliance directory groups: " + strconv.Itoa(total) + " total, " +
+	title := "Compliance directory groups: " + countText(total, more) + " total, " +
 		strconv.Itoa(scim) + " SCIM-provisioned, " + strconv.Itoa(total-scim) + " direct"
 	if scim > 0 {
 		// A positive SCIM count is the concrete provisioning signal claude-console's
 		// Admin-API blind-spot finding could only mark "unknown-by-api".
-		title = "SCIM provisioning ACTIVE: " + strconv.Itoa(scim) + " of " + strconv.Itoa(total) +
+		title = "SCIM provisioning ACTIVE: " + strconv.Itoa(scim) + " of " + countText(total, more) +
 			" directory group(s) SCIM-sourced (resolves the Admin-API SCIM blind spot)"
 	}
 	return sink.Emit(ctx, s.directoryFinding(
 		"claude_compliance_groups", s.orgRef, title,
-		"groups_total="+strconv.Itoa(total)+";scim="+strconv.Itoa(scim),
+		"groups_total="+countText(total, more)+";scim="+strconv.Itoa(scim),
 		sev, at))
 }
 
@@ -230,16 +221,18 @@ func (s *Source) gatherGroups(ctx context.Context, sink sdk.Sink, at time.Time) 
 // user count is best-effort: it needs read:compliance_user_data, so a failure there is
 // surfaced as a scope note and does not lose the role (org_data) evidence.
 func (s *Source) gatherOrgDetail(ctx context.Context, sink sdk.Sink, o complianceOrg, at time.Time) error {
-	roleCount, err := s.countRoles(ctx, o.UUID)
-	if err != nil {
+	roles, err := s.countRoles(ctx, o.UUID)
+	if err != nil && !errors.Is(err, errMorePages) {
 		return err
 	}
-	userCount, userErr := s.countUsers(ctx, o.UUID)
-	detail := "org=" + o.UUID + ";roles=" + strconv.Itoa(roleCount)
-	title := "Compliance directory org: " + strconv.Itoa(roleCount) + " role(s)"
-	if userErr == nil {
-		detail += ";users=" + strconv.Itoa(userCount)
-		title += ", " + strconv.Itoa(userCount) + " user(s)"
+	roleCount := countText(roles, err != nil)
+	users, userErr := s.countUsers(ctx, o.UUID)
+	detail := "org=" + o.UUID + ";roles=" + roleCount
+	title := "Compliance directory org: " + roleCount + " role(s)"
+	if userErr == nil || errors.Is(userErr, errMorePages) {
+		userCount := countText(users, userErr != nil)
+		detail += ";users=" + userCount
+		title += ", " + userCount + " user(s)"
 	} else {
 		// Honest: the user count needs the extra user_data scope; say so, do not fake 0.
 		detail += ";users=unavailable(no read:compliance_user_data)"
@@ -248,56 +241,26 @@ func (s *Source) gatherOrgDetail(ctx context.Context, sink sdk.Sink, o complianc
 	return sink.Emit(ctx, s.directoryFinding("claude_compliance_org", o.UUID, title, detail, model.SeverityInfo, at))
 }
 
-// countRoles pages the org's RBAC roles and returns the count (labels not surfaced).
+// countRoles pages the org's RBAC roles and returns the count (labels not surfaced). With
+// errMorePages the count is what was read.
 func (s *Source) countRoles(ctx context.Context, orgUUID string) (int, error) {
-	n := 0
-	page := ""
-	for i := 0; i < s.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		var resp rolesResponse
-		q := url.Values{"limit": {defaultPageLimit}}
-		if page != "" {
-			q.Set("page", page)
-		}
-		if err := s.cakClient.GetJSON(ctx, orgsPath+"/"+url.PathEscape(orgUUID)+"/roles", q, &resp); err != nil {
-			return 0, err
-		}
-		n += len(resp.Data)
-		if !resp.HasMore || resp.NextPage == "" {
-			break
-		}
-		page = resp.NextPage
-	}
-	return n, nil
+	return s.countPages(ctx, orgsPath+"/"+url.PathEscape(orgUUID)+"/roles")
 }
 
-// countUsers pages the org's users and returns the count. It surfaces only the COUNT —
-// the email/role PII is never read into a finding (minimal-data); the full roster is
-// claude-console's identitysource graph, not this evidence stream.
+// countUsers pages the org's users and returns the count, as countRoles does. It surfaces
+// only the COUNT — the email/role PII is never read into a finding (minimal-data); the
+// full roster is claude-console's identitysource graph, not this evidence stream.
 func (s *Source) countUsers(ctx context.Context, orgUUID string) (int, error) {
+	return s.countPages(ctx, orgsPath+"/"+url.PathEscape(orgUUID)+"/users")
+}
+
+func (s *Source) countPages(ctx context.Context, path string) (int, error) {
 	n := 0
-	page := ""
-	for i := 0; i < s.maxPages; i++ {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		var resp usersListResponse
-		q := url.Values{"limit": {defaultPageLimit}}
-		if page != "" {
-			q.Set("page", page)
-		}
-		if err := s.cakClient.GetJSON(ctx, orgsPath+"/"+url.PathEscape(orgUUID)+"/users", q, &resp); err != nil {
-			return 0, err
-		}
-		n += len(resp.Data)
-		if !resp.HasMore || resp.NextPage == "" {
-			break
-		}
-		page = resp.NextPage
+	err := listPages(ctx, s, path, url.Values{"limit": {defaultPageLimit}}, func(struct{}) { n++ })
+	if err != nil && !errors.Is(err, errMorePages) {
+		return 0, err
 	}
-	return n, nil
+	return n, err
 }
 
 // gatherContentInventory enumerates provider-side content REFERENCES (chat/project ids
@@ -315,14 +278,11 @@ func (s *Source) countUsers(ctx context.Context, orgUUID string) (int, error) {
 // counts), never PII. An auditor reads "42 chats, 3 soft-deleted" and can correlate with
 // the retention window and the hold-gate without seeing a single chat title.
 func (s *Source) gatherContentInventory(ctx context.Context, sink sdk.Sink, at time.Time) error {
-	// List chats and projects WITHOUT user-scoping (empty userIDs) — the API requires
-	// user_ids for chats but not for projects. For the inventory we page projects only
-	// (the API supports un-scoped listing) and record chats as "scope-gated" when
-	// user_ids are not supplied.
-	var projects []ContentRef
-	var projErr error
-	projects, projErr = s.EnumerateProjects(ctx, nil)
-	if projErr != nil {
+	// The inventory lists projects only. Chats are enumerated per user, when an erasure
+	// asks for them.
+	projects, projErr := s.listProjects(ctx, nil)
+	more := errors.Is(projErr, errMorePages)
+	if projErr != nil && !more {
 		if isStatus(projErr, 403) {
 			return sink.Emit(ctx, s.directoryFinding(
 				"claude_compliance_content", s.orgRef,
@@ -340,12 +300,12 @@ func (s *Source) gatherContentInventory(ctx context.Context, sink sdk.Sink, at t
 			active++
 		}
 	}
-	title := "Provider content inventory: " + strconv.Itoa(len(projects)) + " project(s) enumerated (" +
+	title := "Provider content inventory: " + countText(len(projects), more) + " project(s) enumerated (" +
 		strconv.Itoa(active) + " active, " + strconv.Itoa(deleted) + " soft-deleted); " +
-		"chat inventory requires per-user enumeration (user_ids — available during RTBF execution, not bulk inventory)"
+		"chats are enumerated per user during an erasure, not in this inventory"
 	return sink.Emit(ctx, s.directoryFinding(
 		"claude_compliance_content", s.orgRef, title,
-		"projects_total="+strconv.Itoa(len(projects))+";projects_active="+strconv.Itoa(active)+
+		"projects_total="+countText(len(projects), more)+";projects_active="+strconv.Itoa(active)+
 			";projects_deleted="+strconv.Itoa(deleted)+";chats=per_user_only",
 		model.SeverityInfo, at))
 }

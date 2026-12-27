@@ -47,8 +47,11 @@ type OpenAIProvider struct {
 	tr      Transport
 }
 
-// Compile-time proof that OpenAIProvider satisfies the Provider contract.
-var _ Provider = (*OpenAIProvider)(nil)
+// Compile-time proof that OpenAIProvider satisfies the contracts it is used through.
+var (
+	_ Provider       = (*OpenAIProvider)(nil)
+	_ OfferExchanger = (*OpenAIProvider)(nil)
+)
 
 // NewOpenAI returns an OpenAI Realtime provider. A nil cfg.Transport falls back to a
 // real *http.Client with a bounded timeout.
@@ -189,6 +192,25 @@ func (p *OpenAIProvider) MintSession(ctx context.Context, policy SessionPolicy, 
 		ConnectCoords:       p.baseURL + openaiCallsPath,
 		ExpiresAt:           p.deadline(policy),
 	}, nil
+}
+
+// ExchangeOffer posts a browser's SDP offer to /v1/realtime/calls with the session's client
+// secret and returns the SDP answer. The address is the configured one, never the caller's.
+func (p *OpenAIProvider) ExchangeOffer(ctx context.Context, credential, offer string) (string, error) {
+	status, data, err := httpDo(ctx, p.tr, http.MethodPost, p.baseURL+openaiCallsPath, map[string]string{
+		"Authorization": "Bearer " + credential,
+		"Content-Type":  "application/sdp",
+	}, []byte(offer))
+	if err != nil {
+		return "", fmt.Errorf("openai: exchange offer: %w", err)
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("openai: realtime calls http %d", status)
+	}
+	if !strings.HasPrefix(string(data), "v=0") {
+		return "", fmt.Errorf("openai: realtime calls answered without an SDP answer")
+	}
+	return string(data), nil
 }
 
 // deadline derives the connector's own session deadline. It uses policy.MaxDuration

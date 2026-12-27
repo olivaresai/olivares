@@ -13,7 +13,9 @@ import (
 )
 
 // handlePdpPublish publishes and selects an authored policy revision. Cedar
-// editing requires Olivares AI Business; Community answers 501. OPA remains externally enforced.
+// editing requires Olivares AI Business; Community answers 501. A Cedar policy can permit
+// what a role does, so selecting one, here or by a rollback, asks a signed-in person for the
+// administrative step-up (afterStepUp). OPA remains externally enforced.
 func (m *Module) handlePdpPublish(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in pdpEngineSourceBody
 	if !decodeJSON(w, r, &in) {
@@ -32,7 +34,9 @@ func (m *Module) handlePdpPublish(w http.ResponseWriter, r *http.Request, mc api
 			return
 		}
 		in.Source = resolved
-		m.handleCedarPublish(w, r, mc, in)
+		afterStepUp(func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+			m.handleCedarPublish(w, r, mc, in)
+		})(w, r, mc)
 		return
 	}
 	if in.Tests != nil {
@@ -99,7 +103,9 @@ func (m *Module) handlePdpRollback(w http.ResponseWriter, r *http.Request, mc ap
 		return
 	}
 	if engine == surfaceCedar {
-		m.handleCedarRollback(w, r, mc, in)
+		afterStepUp(func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+			m.handleCedarRollback(w, r, mc, in)
+		})(w, r, mc)
 		return
 	}
 	if in.Revision <= 0 {

@@ -137,7 +137,7 @@ func fullDiskChild(t *testing.T, c string) {
 		if err := syscall.Statfs(mnt, &st); err != nil {
 			t.Fatal(err)
 		}
-		return int64(st.Bavail) * st.Bsize
+		return int64(st.Bavail) * int64(st.Bsize)
 	}
 	// Fill the disk, then give back what the case leaves free.
 	filler := filepath.Join(mnt, "filler")

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/ui/empty-state'
 import {
@@ -12,28 +12,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { consoleApi, consoleKeys } from '@/features/console/api'
 import { useAuth } from '@/lib/auth/context'
 import { useWorkspaceStore } from '@/stores/workspace'
 
-/**
- * THE EMPTY STATE OF A ROUTE THAT REFUSES TO GUESS A WORKSPACE.
- *
- * Six routes — the five communications doors and the protocol bindings — make no
- * request at all until a workspace is chosen, which is the right behaviour and is
- * deliberate. What they said about it was not: "Choose one in the workspace switcher"
- * names a control that is NOT ON THE SCREEN whenever the tenant holds one workspace,
- * because the switcher returns null below two of them. Measured on the seeded estate,
- * which has exactly one: the instruction could not be carried out.
- *
- * So the choice is offered here, where the reader is told it is needed. One workspace
- * is one button that selects it; several are a picker. The switcher keeps its own
- * rule — this is not a second switcher, it is the next action of THIS empty state,
- * and it disappears with the empty state as soon as a workspace is active.
- */
+/** The most rows one page of the list holds (`maxLimit`, sqlstore/generic.go). */
 const WORKSPACE_PAGE = 1000
 
+/**
+ * The state of a page that works in one workspace while the scope says «all». With one
+ * workspace there is nothing to ask: «all» and it are the same work, so it is taken and the
+ * page opens. A member who belongs to one is in it already. Only a choice between several is
+ * put to the person, here, where they are told it is needed; the switcher keeps its own rule.
+ */
 export function WorkspaceRequiredState({
   icon,
   title,
@@ -44,32 +36,32 @@ export function WorkspaceRequiredState({
   description: NonNullable<ReactNode>
 }) {
   const { t } = useTranslation('shared')
-  const { activeTenant } = useAuth()
+  const { activeTenant, can, confinedWorkspace } = useAuth()
   const setActiveWorkspace = useWorkspaceStore((s) => s.setActiveWorkspace)
-  const { data } = useQuery({
+  // The list is read by who may read the organization (the route's permission): asked for
+  // anyone else it is a refusal in their browser and nothing on the screen.
+  const mayList = !!activeTenant && !confinedWorkspace && can('tenant:read')
+  const { data, isLoading } = useQuery({
     queryKey: consoleKeys.workspaces(activeTenant, { limit: WORKSPACE_PAGE }),
     queryFn: () => consoleApi.listWorkspaces({ limit: WORKSPACE_PAGE }),
-    enabled: !!activeTenant,
+    enabled: mayList,
     staleTime: 60_000,
   })
-  const workspaces = data?.items ?? []
+  const workspaces = (data?.items ?? []).filter((w) => w.status === 'active')
+  const only =
+    workspaces.length === 1 && !data?.has_more ? workspaces[0] : undefined
+  const takenId = confinedWorkspace || only?.id
+  const takenName = only?.name
 
-  // Nothing to offer is not a reason to invent a control: the sentence stands on its
-  // own, exactly as it did before, and no dead button is drawn.
-  let action: ReactNode = null
-  if (workspaces.length === 1) {
-    const only = workspaces[0]
-    action = (
-      <Button
-        size="sm"
-        variant="primary"
-        onClick={() => setActiveWorkspace(only.id, only.name)}
-      >
-        {t('workspaceRequired.use', { name: only.name })}
-      </Button>
-    )
-  } else if (workspaces.length > 1) {
-    action = (
+  useEffect(() => {
+    if (takenId) setActiveWorkspace(takenId, takenName)
+  }, [takenId, takenName, setActiveWorkspace])
+
+  if (takenId || isLoading) return <Skeleton className="h-40 w-full" />
+
+  // Nothing to offer is not a reason to invent a control: the sentence stands on its own.
+  const action =
+    workspaces.length > 0 ? (
       <Select
         onValueChange={(id) => {
           const w = workspaces.find((x) => x.id === id)
@@ -90,8 +82,7 @@ export function WorkspaceRequiredState({
           ))}
         </SelectContent>
       </Select>
-    )
-  }
+    ) : null
 
   return (
     <EmptyState

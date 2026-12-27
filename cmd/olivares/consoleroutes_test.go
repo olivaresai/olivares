@@ -2151,12 +2151,20 @@ const (
 // the aligned block above keeps its columns.
 const withheldInheritanceFilters = "grant inheritance filters (features/console/roles-filters-*, Business) mount under Roles through the InheritanceFilters edition slot; the Community console holds neither the section nor its client"
 
+// withheldSessionSchedules is the reason of the five schedule routes the Schedules page calls.
+const withheldSessionSchedules = "the Schedules page (features/session-schedules, Engineer) lists, pauses, resumes, starts and deletes the recurring schedules of sessions"
+
 // consoleWithheldCallerRoutes declares each route of a namespace the Community console calls
 // whose only console caller sits in a folder the export withholds, as {route, reason}.
 // checkWithheldConsoleCallers fails on a lost route missing here, on an entry that is not lost
 // and on a route declared twice. One line per route and no aligned columns, so two changes that
 // add entries at different places merge without touching each other's lines.
 var consoleWithheldCallerRoutes = [][2]string{
+	{"GET /v1/m/sessions/schedules", withheldSessionSchedules},
+	{"DELETE /v1/m/sessions/schedules/{}", withheldSessionSchedules},
+	{"POST /v1/m/sessions/schedules/{}/pause", withheldSessionSchedules},
+	{"POST /v1/m/sessions/schedules/{}/resume", withheldSessionSchedules},
+	{"POST /v1/m/sessions/schedules/{}/run-now", withheldSessionSchedules},
 	{"GET /v1/m/sessions/work-items/{}/session-attachments", withheldWorkAttachments},
 	{"PUT /v1/m/sessions/work-items/{}/session-attachments/{}", withheldWorkAttachments},
 	{"DELETE /v1/m/sessions/work-items/{}/session-attachments/{}", withheldWorkAttachments},
@@ -2208,14 +2216,15 @@ var consoleWithheldCallerRoutes = [][2]string{
 	{"PUT /v1/console/mcp-gateway/servers/{}", withheldMCPServerWrites},
 	{"PUT /v1/console/mcp-gateway/session-tools", withheldMCPServerWrites},
 	{"POST /v1/m/sessions/provider-accounts", withheldSharedProviders},
+	{"GET /v1/m/sessions/providers/{}", "the source bindings form (features/sourcescope, Engineer) reads the provider key a binding names, to say that it is shared; the providers screen reads the list"},
 	{"GET /v1/agent-groups", withheldGroupManagement},
 	{"GET /v1/groups", withheldGroupManagement},
 	{"POST /v1/groups", withheldGroupManagement},
 	{"GET /v1/console/reach", "features/reach computes a person at Engineer; features/organization-reach computes groups and departments at Business (M6)"},
 	{"GET /v1/m/sessions/usage", "features/usage and features/models read totals across sessions at Engineer (U2)"},
 	{"GET /v1/m/sessions/usage/limits", "features/usage/limits.ts reads each person's limits for Usage › People and Usage › Accounts at Engineer (U3)"},
-	{"PUT /v1/m/sessions/usage/limits", "features/usage/limits.ts sets a person's limit at Engineer, another person's at Business (U3, U5)"},
-	{"DELETE /v1/m/sessions/usage/limits/{}", "features/usage/limits.ts removes a person's limit at Engineer (U3)"},
+	{"PUT /v1/m/sessions/usage/limits", "features/usage/limits.ts sets one's own limit at Engineer, another person's at Business (U3, U5)"},
+	{"DELETE /v1/m/sessions/usage/limits/{}", "features/usage/limits.ts removes one's own limit, and for an administrator any person's, at Engineer (U3)"},
 	{"POST /v1/m/governance/agents", "features/identity registers non-human identities in Business (M5)"},
 	{"POST /v1/m/governance/agents/{}/identity", "features/governance binds an identity at Engineer (M4)"},
 	{"GET /v1/m/sessions/connections", "features/console/edition-connections-api.ts lists the organization's connections at Business (X8)"},
@@ -2288,6 +2297,7 @@ var consoleWithheldCallerRoutes = [][2]string{
 	{"GET /v1/m/governance/nhi/{}", withheldNHILifecycle},
 	{"GET /v1/m/governance/nhi/{}/events", withheldNHILifecycle},
 	{"GET /v1/m/governance/nhi/posture", withheldNHILifecycle},
+	{"POST /v1/m/governance/nhi/{}/quarantine/lift", withheldNHILifecycle},
 	{"POST /v1/m/governance/nhi/{}/restore", withheldNHILifecycle},
 	{"POST /v1/m/governance/nhi/sweep", withheldNHILifecycle},
 	{"PUT /v1/m/governance/nhi/{}/ownership", withheldNHILifecycle},
@@ -2341,8 +2351,6 @@ var consoleDeferredOperatorSurface = map[string]string{
 		"`olivares policy replay`; its how-to says there is no console control in this increment",
 	"GET /v1/m/governance/decisions/{}/reconstruct": "same increment as decisions/replay: the console " +
 		"has no decision-detail screen that would show a reconstruction yet",
-	"GET /v1/m/sessions/providers/{}": "the providers screen lists, adds, tests, rotates and revokes; " +
-		"list and get return the same record, and there is no detail route that would read one",
 	// A route landed after the ratchet was last measured with a reason it has no console
 	// caller; the ratchet stays at 35 and the declaration names the reason. (Its companion,
 	// GET /v1/console/edition/summary, now has its caller: the Settings edition summary,
@@ -2463,18 +2471,13 @@ var consoleDeferredOperatorSurface = map[string]string{
 	"POST /v1/m/sessions/network-folders":      "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
 	"GET /v1/m/sessions/network-folders/{}":    "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
 	"DELETE /v1/m/sessions/network-folders/{}": "network folders ship as `olivares netfolder` CLI and REST/SDK; no console panel yet",
-	// K3 recurring session schedules and mission template schedule instantiation:
-	// managed via `olivares session schedule` / `olivares session template` CLI and REST/SDK
-	// until the console schedules panel lands.
-	"GET /v1/m/sessions/schedules":                          "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"POST /v1/m/sessions/schedules":                         "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"GET /v1/m/sessions/schedules/{}":                       "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"PATCH /v1/m/sessions/schedules/{}":                     "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"DELETE /v1/m/sessions/schedules/{}":                    "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"POST /v1/m/sessions/schedules/{}/pause":                "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"POST /v1/m/sessions/schedules/{}/resume":               "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"POST /v1/m/sessions/schedules/{}/run-now":              "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
-	"GET /v1/m/sessions/schedules/{}/runs":                  "recurring session schedules ship as `olivares session schedule` CLI and REST/SDK; no console panel yet",
+	// K3 recurring session schedules and mission template schedule instantiation: made,
+	// changed and read one by one via `olivares session schedule` / `olivares session template`
+	// CLI and REST/SDK.
+	"POST /v1/m/sessions/schedules":                         "the console's Schedules page lists, pauses, resumes, runs and deletes; this one ships as `olivares session schedule` CLI and REST/SDK",
+	"GET /v1/m/sessions/schedules/{}":                       "the console's Schedules page lists, pauses, resumes, runs and deletes; this one ships as `olivares session schedule` CLI and REST/SDK",
+	"PATCH /v1/m/sessions/schedules/{}":                     "the console's Schedules page lists, pauses, resumes, runs and deletes; this one ships as `olivares session schedule` CLI and REST/SDK",
+	"GET /v1/m/sessions/schedules/{}/runs":                  "the console's Schedules page lists, pauses, resumes, runs and deletes; this one ships as `olivares session schedule` CLI and REST/SDK",
 	"POST /v1/m/sessions/templates/{}/instantiate-schedule": "mission template schedule instantiation ships as `olivares session template` CLI and REST/SDK; no console panel yet",
 	// K3 + R18/R19 bidirectional external thread bridges: managed via `olivares session bridge`
 	// CLI and REST/SDK until a console thread-bridges panel lands.

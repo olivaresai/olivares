@@ -80,6 +80,11 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 	if err := m.confineLocalServerFor(ctx, tenant, &spec, true, row.EgressHosts...); err != nil {
 		return nil, newManagedStdioFailure("process_start", err, patterns)
 	}
+	// A test runs beside no session whose network the command could keep: without egress hosts it
+	// gets that of a session held to no host, the organization's and never this server's own.
+	if spec.NetworkPolicy == nil {
+		spec.NetworkPolicy = &sessionegress.Policy{Open: true}
+	}
 	if err := checkPinnedProgram(spec.Program, row.Pin); err != nil {
 		return nil, newManagedStdioFailure("process_start", err, patterns)
 	}
@@ -95,6 +100,7 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 			// from MCPProbePolicy, pinned by (Dev, Ino) in ConfinementJudgedDirs, and
 			// cannot reopen protected, person, or foreign paths.
 			readOnly := append([]string{}, spec.Confinement.ReadOnly...)
+			sealed := append([]string{}, spec.Confinement.Sealed...)
 			for _, path := range policy.ReadOnly {
 				cleanPath := filepath.Clean(path)
 				if !m.allowedMCPCodePathWith(&spec, check, cleanPath, true) {
@@ -107,14 +113,39 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 					if !slices.Contains(readOnly, cleanPath) {
 						readOnly = append(readOnly, cleanPath)
 					}
+					if !slices.Contains(sealed, cleanPath) {
+						sealed = append(sealed, cleanPath)
+					}
+					spec.ConfinementRequireTruncateProtection = true
+					held, herr := m.eng.sessionsMod.PathUnderLegalHold(ctx, tenant, cleanPath)
+					if herr != nil {
+						return nil, herr
+					}
+					if held && !slices.Contains(spec.HeldFolders, cleanPath) {
+						spec.HeldFolders = append(spec.HeldFolders, cleanPath)
+					}
 				}
 			}
 			policy.ReadOnly = readOnly
+			policy.Sealed = sealed
 			spec.Confinement = policy
+			var folders []string
+			for _, i := range packageArguments(row.Command, spec.Program, row.Args) {
+				if path, err := filepath.EvalSymlinks(row.Args[i]); err == nil && slices.Contains(readOnly, path) {
+					folders = append(folders, path)
+				}
+			}
+			ownPackagePrograms(&spec, folders)
 		}
 	}
 	client, err := launchManagedStdio(ctx, sessions.NewProcRunner(), spec, patterns)
 	if err != nil {
+		if len(spec.HeldFolders) > 0 {
+			var host *confine.HostLimitError
+			if errors.As(err, &host) {
+				return nil, sessions.HeldHostLimit(spec.HeldFolders, err)
+			}
+		}
 		return nil, err
 	}
 	defer client.Close()
@@ -143,7 +174,7 @@ func (m *mcpManagement) confineLocalServerFor(ctx context.Context, tenant model.
 func localServerLaunch(spec *sessions.LaunchSpec, egressHosts ...string) {
 	spec.ConfinementRequired = true
 	if len(egressHosts) > 0 {
-		spec.NetworkPolicy = &sessionegress.Policy{PublicOnly: true}
+		spec.NetworkPolicy = &sessionegress.Policy{PublicOnly: true, ListedOnly: true}
 		for _, host := range egressHosts {
 			spec.NetworkPolicy.Providers = append(spec.NetworkPolicy.Providers, "https://"+host)
 		}
@@ -182,13 +213,32 @@ func (m *mcpManagement) resolveLocalServerFor(ctx context.Context, tenant model.
 	if spec.PersonsRoots == nil {
 		spec.PersonsRoots = m.eng.sessionsMod.PersonsRoots()
 	}
-	rw := []string{spec.Dir}
-	spec.Confinement = m.eng.sessionsMod.ConfinementPolicy(rw, nil)
-	if spec.Confinement == nil {
+	if tenant != "" && spec.Dir != "" {
+		dirHeld, herr := m.eng.sessionsMod.PathUnderLegalHold(ctx, tenant, spec.Dir)
+		if herr != nil {
+			return herr
+		}
+		if dirHeld {
+			canonDir := filepath.Clean(spec.Dir)
+			if r, err := filepath.EvalSymlinks(canonDir); err == nil {
+				canonDir = r
+			}
+			if !slices.Contains(spec.HeldFolders, canonDir) {
+				spec.HeldFolders = append(spec.HeldFolders, canonDir)
+			}
+		}
+	}
+	// The server gets the session's access to its folder through the single child-policy
+	// builder, never more: a folder its session may only read (a read-only session, a folder a
+	// legal hold covers) stays read-only and sealed.
+	policy, readOnlyDir := m.eng.sessionsMod.LocalChildPolicy(spec)
+	if policy == nil {
 		return errMCPEgressUnconfined(spec)
 	}
-	// The server writes the folder too: it gets the same read-only Git hooks and configuration.
-	spec.ConfinementMounts, spec.ConfinementMountsNote = m.eng.sessionsMod.GitMounts(spec.Dir)
+	if !readOnlyDir {
+		// The server writes the folder too: it gets the same read-only Git hooks and configuration.
+		spec.ConfinementMounts, spec.ConfinementMountsNote = m.eng.sessionsMod.GitMounts(spec.Dir)
+	}
 	check := m.eng.sessionsMod.NewMCPPathCheck(ctx, tenant, m.eng.dataDir)
 	// Validate the executable itself and every directory confine.ProgramReadDirs
 	// will grant beside it (install dir, node_modules, sibling lib/<program>,
@@ -215,7 +265,9 @@ func (m *mcpManagement) resolveLocalServerFor(ctx context.Context, tenant model.
 			}
 		}
 	}
-	for _, arg := range spec.Args {
+	packages := packageArguments(rawProgram, resolved, spec.Args)
+	var folders []string // those of them that are folders outside the session's: the server may not write there
+	for i, arg := range spec.Args {
 		name := arg
 		if strings.HasPrefix(name, "-") {
 			var ok bool
@@ -240,11 +292,14 @@ func (m *mcpManagement) resolveLocalServerFor(ctx context.Context, tenant model.
 		if allowed && info.IsDir() && check != nil && !localServerFolderHolds(spec, path) {
 			allowed = check.AllowedDirectoryArg(path)
 		}
+		if !allowed && !info.IsDir() {
+			allowed = ownMCPServerFile(spec, path)
+		}
 		if !allowed {
 			if info.IsDir() {
 				continue
 			}
-			return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: name, Err: os.ErrPermission}, nil)
+			return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: name, Err: errClosedToMCPServers(spec, path)}, nil)
 		}
 		if localServerFolderHolds(spec, path) {
 			continue
@@ -254,6 +309,23 @@ func (m *mcpManagement) resolveLocalServerFor(ctx context.Context, tenant model.
 				if err := pinMCPJudgedDir(spec, path, true); err != nil {
 					return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: name, Err: os.ErrPermission}, nil)
 				}
+				cleanPath := filepath.Clean(path)
+				if spec.Confinement != nil && !slices.Contains(spec.Confinement.Sealed, cleanPath) {
+					spec.Confinement.Sealed = append(spec.Confinement.Sealed, cleanPath)
+				}
+				spec.ConfinementRequireTruncateProtection = true
+				if tenant != "" {
+					held, herr := m.eng.sessionsMod.PathUnderLegalHold(ctx, tenant, cleanPath)
+					if herr != nil {
+						return herr
+					}
+					if held && !slices.Contains(spec.HeldFolders, cleanPath) {
+						spec.HeldFolders = append(spec.HeldFolders, cleanPath)
+					}
+				}
+			}
+			if slices.Contains(packages, i) {
+				folders = append(folders, path)
 			}
 			continue
 		}
@@ -263,7 +335,61 @@ func (m *mcpManagement) resolveLocalServerFor(ctx context.Context, tenant model.
 			}
 		}
 	}
+	ownPackagePrograms(spec, folders)
 	return nil
+}
+
+// ownMCPServers are the commands of this program that serve MCP over stdio from files the
+// operator keeps in the engine's configuration directory, each with the flag that names the file
+// which says where that server connects. The edition that has such a command adds it.
+var ownMCPServers = map[string]string{}
+
+// ownMCPServerFile reports whether one of this program's own MCP servers may read path, a file
+// that an argument of spec names in the engine's configuration directory (serverConfigDir).
+// That directory is closed to every other program, because a program can show what it reads.
+// The file that says where the server connects must be there as well: only the operator writes
+// in that directory, so a certificate or a key kept there is never used at an address that
+// somebody else chose.
+func ownMCPServerFile(spec *sessions.LaunchSpec, path string) bool {
+	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
+	}
+	if err != nil || spec.Program != self || len(spec.Args) == 0 || !mcpPathContains(serverConfigDir, path) {
+		return false
+	}
+	flag, own := ownMCPServers[spec.Args[0]]
+	if !own {
+		return false
+	}
+	// Every value the command could take for the flag counts, so none can hide behind another.
+	named := false
+	for i, arg := range spec.Args {
+		value, ok := strings.CutPrefix(arg, "--"+flag+"=")
+		if arg == "--"+flag && i+1 < len(spec.Args) {
+			value, ok = spec.Args[i+1], true
+		}
+		if !ok {
+			continue
+		}
+		where, info, _, err := localServerPath(spec, value)
+		if err != nil || !info.Mode().IsRegular() || !mcpPathContains(serverConfigDir, where) {
+			return false
+		}
+		named = true
+	}
+	return named
+}
+
+// errClosedToMCPServers is why the file at path, which an argument of spec names, is refused. In
+// one of the engine's own directories no mode or owner of the file opens it, so say that.
+func errClosedToMCPServers(spec *sessions.LaunchSpec, path string) error {
+	for _, protected := range spec.Confinement.Protect {
+		if mcpPathContains(protected, path) {
+			return fmt.Errorf("%w: the server's own directories are closed to MCP servers", os.ErrPermission)
+		}
+	}
+	return os.ErrPermission
 }
 
 // pinMCPReadFile records a validated canonical regular file by (Dev, Ino) in

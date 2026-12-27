@@ -6,10 +6,12 @@ package sandboxrt
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,6 +86,9 @@ type egressProxy struct {
 	log     []EgressEvent
 	allowed int
 	denied  int
+	// failed is why the last destination was not reached, for the run's result: the instance
+	// that asked for it is only answered 403 or 502.
+	failed string
 	// conns tracks live tunnel/forward connections so Close() tears them down (a
 	// hijacked CONNECT conn is invisible to http.Server.Shutdown).
 	conns   map[net.Conn]struct{}
@@ -125,8 +130,9 @@ func startEgressProxy(policy EgressPolicy, res resolver) (*egressProxy, error) {
 		conns:  map[net.Conn]struct{}{},
 	}
 	p.srv = &http.Server{
-		Handler:           http.HandlerFunc(p.handle),
-		ReadHeaderTimeout: 10 * time.Second,
+		Handler: http.HandlerFunc(p.handle),
+		// The confined runner's connection is open before its process starts (confined.go).
+		ReadHeaderTimeout: 30 * time.Second,
 	}
 	go func() { _ = p.srv.Serve(ln) }()
 	return p, nil
@@ -175,6 +181,24 @@ func (p *egressProxy) counts() (allowed, denied int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.allowed, p.denied
+}
+
+// fail keeps why a destination was not reached, or gave no whole answer. An instance that gave up
+// its request first says why itself.
+func (p *egressProxy) fail(r *http.Request, what string, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.failed = what + ": " + err.Error()
+}
+
+// failure is why the last destination was not reached, "" when each one was.
+func (p *egressProxy) failure() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.failed
 }
 
 // trackConn registers a live connection so Close() can tear it down. If the proxy
@@ -232,8 +256,9 @@ func (p *egressProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy cannot hijack", http.StatusInternalServerError)
 		return
 	}
-	upstream, err := p.dialer.DialContext(r.Context(), "tcp", net.JoinHostPort(pinned.String(), strconv.Itoa(port)))
+	upstream, err := airgap.GuardDialer(p.dialer.DialContext)(r.Context(), "tcp", net.JoinHostPort(pinned.String(), strconv.Itoa(port)))
 	if err != nil {
+		p.fail(r, "no answer from the destination", err)
 		http.Error(w, "upstream unreachable", http.StatusBadGateway)
 		return
 	}
@@ -261,11 +286,19 @@ func (p *egressProxy) handleForward(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "egress denied", http.StatusForbidden)
 		return
 	}
+	// The request goes on to the target while its answer comes back. Go's HTTP/1 server otherwise
+	// ends the request before it starts the answer.
+	_ = http.NewResponseController(w).EnableFullDuplex()
 	// Build an outbound request that carries no proxy-only hop headers.
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
 	out.Header.Del("Proxy-Connection")
 	out.Header.Del("Proxy-Authorization")
+	// Whether the instance's connection closes is between it and the proxy. A target that is told
+	// to close may do so with the request unread, and the reset that follows cuts its answer. So the
+	// proxy closes the target's connection, once the answer is here.
+	out.Close = false
+	out.Header.Del("Connection")
 	// Dial the PINNED IP regardless of the address the transport derives from the
 	// URL — so the connection lands on exactly the IP matches() validated (no
 	// re-resolution). The Host header / authority are unchanged.
@@ -276,10 +309,11 @@ func (p *egressProxy) handleForward(w http.ResponseWriter, r *http.Request) {
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return guardedDial(ctx, network, pinnedAddr)
 		},
-		DisableKeepAlives: true,
 	}
+	defer tr.CloseIdleConnections()
 	resp, err := tr.RoundTrip(out)
 	if err != nil {
+		p.fail(r, "no answer from the destination", err)
 		http.Error(w, "upstream error", http.StatusBadGateway)
 		return
 	}
@@ -290,7 +324,29 @@ func (p *egressProxy) handleForward(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	answer := &targetAnswer{body: resp.Body}
+	_, _ = io.Copy(w, answer)
+	if answer.broke != nil {
+		// The connection closes without the end of the body: the instance sees an answer that was
+		// cut, never a shorter one that looks whole.
+		p.fail(r, "the destination's answer broke off", answer.broke)
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// targetAnswer reads a target's answer and keeps why reading it broke off. An instance that stops
+// listening is not that: writing to it fails, not this.
+type targetAnswer struct {
+	body  io.Reader
+	broke error
+}
+
+func (a *targetAnswer) Read(b []byte) (int, error) {
+	n, err := a.body.Read(b)
+	if err != nil && !errors.Is(err, io.EOF) {
+		a.broke = err
+	}
+	return n, err
 }
 
 // permit decides and LOGS a connection attempt and returns the validated IP to
@@ -311,6 +367,7 @@ func (p *egressProxy) permit(ctx context.Context, host string, port int) (bool, 
 		p.allowed++
 	} else {
 		p.denied++
+		p.failed = reason
 	}
 	p.mu.Unlock()
 	if allowed && len(ips) > 0 {
@@ -346,6 +403,9 @@ func (p *egressProxy) matches(ctx context.Context, host string, port int) (bool,
 	ips, err := p.resolveDest(ctx, host)
 	if err != nil || len(ips) == 0 {
 		return false, nil, "destination did not resolve"
+	}
+	if p.policy.noHostLocal && slices.ContainsFunc(ips, egress.NeverLiftable) {
+		return false, nil, "destination is a loopback or link-local address of this server: use the address it has on your network"
 	}
 	// 1) Exact host match (hostname or IP literal) — the red-team target case. The
 	// operator authorized this host by name; we still pin the resolved IPs so a

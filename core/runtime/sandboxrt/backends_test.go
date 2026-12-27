@@ -37,20 +37,20 @@ func (f *fakeCmd) look(name string) (string, error) {
 	return "/usr/bin/" + name, nil
 }
 
-func (f *fakeCmd) run(_ context.Context, dir string, _ []string, name string, args ...string) ([]byte, int, error) {
+func (f *fakeCmd) run(_ context.Context, dir string, _ []string, name string, args ...string) (stdout, stderr []byte, code int, err error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
 	switch {
 	case hasArg(args, "--version"):
-		return []byte("version 1.0"), f.versionExit, nil
+		return []byte("version 1.0"), nil, f.versionExit, nil
 	case hasArg(args, "delete"):
-		return nil, 0, nil
+		return nil, nil, 0, nil
 	case hasArg(args, "state"):
-		return nil, f.stateExit, nil
+		return nil, nil, f.stateExit, nil
 	case hasArg(args, "run"): // gVisor run
 		if b, err := os.ReadFile(filepath.Join(dir, "config.json")); err == nil {
 			f.capturedConfig = b
 		}
-		return []byte(f.runStdout), f.runExit, nil
+		return []byte(f.runStdout), nil, f.runExit, nil
 	case hasArg(args, "--config-file"): // firecracker boot
 		if b, err := os.ReadFile(filepath.Join(dir, "vmconfig.json")); err == nil {
 			f.capturedConfig = b
@@ -58,9 +58,9 @@ func (f *fakeCmd) run(_ context.Context, dir string, _ []string, name string, ar
 		if f.fcResult != "" {
 			_ = os.WriteFile(filepath.Join(dir, "result.json"), []byte(f.fcResult), 0o600)
 		}
-		return nil, f.runExit, nil
+		return nil, nil, f.runExit, nil
 	default: // jailer kill, etc.
-		return nil, 0, nil
+		return nil, nil, 0, nil
 	}
 }
 

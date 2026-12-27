@@ -170,6 +170,11 @@ describe('TOTP factor tab', () => {
     expect(
       totpErrorMessage(new ApiError(503, 'sealer_unavailable', ''), t),
     ).toBe('identity:totp.sealerUnavailable')
+
+    for (const code of ['rights_data_unavailable', 'policy_unavailable'])
+      expect(
+        totpErrorMessage(new ApiError(503, code, 'Try again shortly.'), t),
+      ).toBe('Try again shortly.')
   })
 })
 

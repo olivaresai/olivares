@@ -58,7 +58,8 @@ const (
 	// its route.
 	routeSocketName = "route.sock"
 	// routeTimeout bounds the stack's start: pasta returns once it has configured the namespace.
-	routeTimeout = 15 * time.Second
+	// It ends inside ReadinessTimeout, so a stack that hangs is refused as the route's failure.
+	routeTimeout = ReadinessTimeout - 15*time.Second
 )
 
 // router is a user-mode network stack this host has. lookRouters is a variable so a test can name them.

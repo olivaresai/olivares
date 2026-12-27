@@ -17,6 +17,10 @@ func authorizationRequiresBusiness(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotImplemented, errorBody("Editing custom policies, roles and grants requires Olivares AI Business."))
 }
 
+// afterStepUp asks nothing here: this build refuses every write it stands in front of, and a
+// person is not sent to a step-up for a request that would be refused after it.
+func afterStepUp(next api.ModuleHandler) api.ModuleHandler { return next }
+
 func (m *Module) handleCreateCustomRole(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) {
 	authorizationRequiresBusiness(w)
 }

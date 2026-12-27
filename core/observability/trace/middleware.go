@@ -33,7 +33,10 @@ func (p *Provider) HTTPMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := p.active()
 		ctx := p.propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
-		if !p.enabled {
+		if !p.exporting() {
+			if p.ownContext != nil {
+				ctx = p.ownContext(ctx)
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}

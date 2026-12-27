@@ -321,6 +321,11 @@ def main() -> int:
         for field in ("schema", "schema_version", "version", "source_date_epoch", "valid_until_epoch", "keys"):
             if stable_manifest.get(field) != security_manifest.get(field):
                 raise ContractError(f"stable/security renders disagree on {field}")
+        kept_stable, kept_security = (
+            dict(manifest.get("previous") or {}).get("version") for manifest in (stable_manifest, security_manifest)
+        )
+        if kept_stable != kept_security:
+            raise ContractError(f"stable/security renders disagree on the previous release: {kept_stable} and {kept_security}")
         if (args.stable / "security").exists() or (args.security / "stable").exists():
             raise ContractError("a rendered tree contains the other channel")
 

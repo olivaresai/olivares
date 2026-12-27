@@ -27,6 +27,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
@@ -498,7 +499,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 	m.mu.Unlock()
 	tmp := filepath.Join(cfg.HomeDir, "tmp")
 	for _, dir := range []string{cfg.ModelsDir, cfg.HomeDir, tmp} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := confine.MkdirToolHome(dir, 0o700); err != nil {
 			return errors.New("the directory for Ollama's models could not be created on this node")
 		}
 	}

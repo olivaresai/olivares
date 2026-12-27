@@ -83,10 +83,11 @@ def check(release, ci):
     if build.get('continue-on-error', False):
         errors.append('goreleaser is advisory')
     vulnerability = release['jobs'].get('vulnerability-gate', {})
-    gate = [s for s in vulnerability.get('steps', []) if s.get('run', '').strip() == 'bash scripts/govulncheck-gate.sh']
-    if (len(gate) != 1 or gate[0].get('continue-on-error', False) or 'if' in gate[0]
-            or vulnerability.get('continue-on-error', False)):
-        errors.append('missing or advisory vulnerability gate (scripts/govulncheck-gate.sh)')
+    for command in ('bash scripts/govulncheck-gate.sh', 'bash scripts/npm-vuln-gate.sh --release'):
+        gate = [s for s in vulnerability.get('steps', []) if s.get('run', '').strip() == command]
+        if (len(gate) != 1 or gate[0].get('continue-on-error', False) or 'if' in gate[0]
+                or vulnerability.get('continue-on-error', False)):
+            errors.append(f'missing or advisory vulnerability gate ({command})')
     policy = release['jobs'].get('release-environment-policy', {})
     tag_policy = [s for s in policy.get('steps', []) if 'scripts/check-release-environment-tag-policy.sh' in s.get('run', '')]
     # Each check runs in the production repository (its only condition) and its exit status stops the job.

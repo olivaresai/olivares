@@ -70,8 +70,7 @@ function BusinessNotice() {
 /**
  * A bookmark of a page of a console folder placed above Community (route-census.json
  * `edition_paths`) where this console does not mount it: the page's heading names the
- * view or edition, and the edition line shows once per capability before settling to
- * the quiet edition tag.
+ * view or edition, and the whole edition line stands under it on every visit.
  */
 function EditionPageNotice({
   edition,
@@ -101,9 +100,9 @@ function EditionPageNotice({
       {/* In the shell the line knows who may add a license; a visitor with no shell is
           signed out, and is asked to ask an administrator. */}
       {embedded ? (
-        <EditionRefusalNote refusal={refusal} />
+        <EditionRefusalNote refusal={refusal} whole />
       ) : (
-        <EditionNote refusal={refusal} canAddLicense={false} />
+        <EditionNote refusal={refusal} canAddLicense={false} whole />
       )}
     </div>
   )

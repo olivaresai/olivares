@@ -54,7 +54,7 @@ sin una release del motor.
 :::note[Ver el grafo de acceso es una acción privilegiada — por diseño]
 El access map R/RW del módulo III es el activo más sensible del producto: un mapa
 de lo que cada agente puede tocar es una hoja de ruta de reconocimiento para un atacante. Por eso **leer el
-grafo de acceso es una acción privilegiada**, concedida desde el **rol editor en adelante — nunca
+grafo de acceso es una acción privilegiada**, concedida desde el **rol admin en adelante — nunca
 el viewer más bajo**. Tiene **alcance de tenant** (una lectura solo puede ver el grafo de un tenant),
 y **cada lectura se escribe en el audit ledger** — quién miró el acceso de quién, y
 cuándo. Privilegio, alcance de tenant y autoauditoría se superponen deliberadamente; véase el
@@ -76,27 +76,31 @@ El motor externo es una capacidad de Olivares AI Business. Una compilación Oliv
 Ambos motores se sientan tras un único seam, y el seam tiene un invariante que gobierna cómo
 debes razonar sobre él:
 
-:::tip[El PDP solo puede quitar acceso, nunca añadirlo]
-El seam de política compone como **RBAC ∩ ABAC nativo ∩ PDP externo**, intersecados. Un PDP
-**solo restringe; nunca amplía** lo que RBAC ya permitió. No puedes usar una política Cedar
-u OPA para *conceder* acceso que el modelo de roles deniega — solo para denegar acceso que el
-modelo de roles permitiría de otro modo. Esto se aplica, no es una convención.
+:::tip[El PDP externo solo puede quitar acceso, nunca añadirlo]
+El seam de política compone como **RBAC ∩ ABAC nativo ∩ PDP externo**, intersecados.
+El PDP externo (`OLIVARES_PDP_ENGINE`) **solo restringe; nunca amplía** lo que RBAC ya
+permitió. No puedes usarlo para *conceder* acceso que el modelo de roles deniega —
+solo para denegar acceso que el modelo de roles permitiría de otro modo. Esto se
+aplica, no es una convención.
+
+Una política Cedar que publicas (Olivares AI Business) se decide antes que los roles y
+puede hacer ambas cosas: un `permit` en ella da su acción a todas las personas que
+nombra, sea cual sea su rol.
 :::
 
 Los dos adaptadores preservan ese invariante de formas distintas, y escribes política
 en consecuencia:
 
 - **Cedar (embebido, primario, pure-Go).** Escribes reglas `forbid`. Una regla que coincide
-  es una restricción; un conjunto de reglas vacío significa que la decisión de RBAC se mantiene. Un `permit` en Cedar
-  nunca puede ampliar la decisión.
+  es una restricción; un conjunto de reglas vacío significa que la decisión de RBAC se mantiene. Un `permit` en esta
+  capa no añade nada.
 - **OPA (sobre HTTP).** Tu Rego debe ser **permit-by-default** (`default allow := true`,
   con cláusulas `allow := false` para tus denegaciones). Un resultado `true` significa sin restricción;
   `false`, un resultado ausente, o cualquier error de transporte o no-2xx **falla cerrado** — la
   solicitud se deniega.
 
-Una **configuración de PDP inválida deshabilita solo el PDP externo** y registra el hecho —
-ABAC nativo y RBAC siguen gobernando. Un motor de política mal configurado nunca deja
-solicitudes sin gobernar y nunca tumba el motor. **Cada restricción que el
+Con una **configuración de PDP inválida, el servidor se niega a arrancar** y registra el
+motivo: nunca funciona sin el motor de política que configuraste. **Cada restricción que el
 PDP aplica se audita.**
 
 ## Lo que la plataforma muestra para que actúes
@@ -204,7 +208,7 @@ del access map, que es parte de Olivares AI Engineer. La última sección del
 [tutorial de la primera hora](/es/tutorials/zero-to-graph/) muestra cómo leerlo en un servidor con una
 licencia Engineer; la superficie del módulo de access-map
 está sujeta al mismo RBAC deny-by-default, alcance de tenant y auditoría por lectura que
-todo lo demás, razón por la que leerlo es una acción de editor-en-adelante.
+todo lo demás, razón por la que leerlo es una acción de admin en adelante (su drift, de editor en adelante).
 
 ## A dónde ir después
 

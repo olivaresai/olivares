@@ -106,12 +106,12 @@ rather than appearing healthy).
 | `claude-console` | Claude org IAM → SSO/SCIM posture findings (identity roster + source) | Olivares AI Business: Identity & Scale |
 | `claude-wif` | Anthropic non-human-identity / workload-identity roster + permitted-scope edges | Olivares AI Business: Identity & Scale; models operator-declared federation; flags static-key footguns |
 | `claude-managed-agents` | Claude managed-agents inventory + thread events (webhook receiver + GET pollers) | Streaming source (`poll_seconds: 0`); offline it is a no-op |
-| `claude-projects` | Claude Organization Projects inventory (membership / API keys) + operator-declared project policy | Admin-API read-only; a no-op offline |
+| `claude-projects` | Claude Organization Projects inventory (membership / API keys) + operator-declared project policy | Does not work with Anthropic's public API in this version; a rewrite is planned. Admin-API read-only; a no-op offline |
 | `claude-apps-gateway` | Claude apps-gateway posture, declared model grants and audit-event ingest → topology + findings | Reads an existing `gateway.yaml` and optional JSONL audit export |
-| `claude-batch` | Anthropic Message Batches + Files API inventory, batch policy enforcement, upload retention expiry | Never reads payloads or file content; an offline finding without an admin key |
-| `claude-routines` | Claude Code Routines (scheduled triggers) inventory → edges + cadence/review findings | GET-only; prompt content is only hashed; streaming (`poll_seconds: 0`) |
+| `claude-batch` | Anthropic Message Batches + Files API inventory, batch line limit, upload retention expiry | Never reads payloads or file content. `admin_key` takes a Claude API key of the workspace: an Admin key cannot list batches or files |
+| `claude-routines` | Claude Code Routines (scheduled triggers) inventory → edges + cadence/review findings | Anthropic currently documents only how to start a routine, and has no public API that lists them. GET-only; prompt content is only hashed; streaming (`poll_seconds: 0`) |
 | `cowork` | Claude Cowork OTLP/HTTP logs receiver → activity evidence | Out-of-process plugin (OTel-proto dependency isolation) |
-| `cowork-analytics` | Claude Cowork engagement analytics | In-process (modelprovider client only) |
+| `cowork-analytics` | Claude Cowork engagement analytics, for the latest day that is ready | Needs a Claude Enterprise key with the `read:analytics` scope |
 | `codex` | OpenAI Codex cost samples, usage/auth/admin-audit evidence, adoption findings | Admin-API read-only; sales-gated surfaces degrade to a posture finding |
 | `cursor` | Cursor Admin-API billed cost, team audit logs, member inventory, budget posture | Plan-gated 403/404 degrades to a finding, never fails |
 
@@ -522,6 +522,8 @@ email; the module redacts the body before persisting).
 }
 ```
 
+Remove the `//` comments before you save the file: JSON has no comments, and the engine does not start with a file it cannot read.
+
 ## Output destinations (not coverage)
 
 Output connectors **deliver** findings and notifications; they observe nothing and have
@@ -564,6 +566,10 @@ The R/RW differential connectors are wired into the default binary, but two carr
   socket (`docker_socket`, **off by default**: read access to `docker.sock` is
   root-equivalent; opt in deliberately, ideally via a GET-allowlisted socket proxy) and/or
   the Kubernetes API (in-cluster ServiceAccount by default). Mount only what you enable.
+- **`cloudqueue`** with `provider=gcp` takes the JSON key file of a Google service account in
+  `access_token` and renews its access by itself. An access token also works, for the hour
+  Google gives it. The source needs `roles/pubsub.viewer`; the destination needs
+  `roles/pubsub.publisher`.
 - **`gcp-audit`** authenticates as a GCP service account (key JSON or a WIF/ADC-issued
   `access_token`) and needs only **read-only management** roles:
   `roles/resourcemanager.organizationViewer` + `roles/iam.serviceAccountViewer` +

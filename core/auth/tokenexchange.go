@@ -66,16 +66,33 @@ var (
 	ErrAgentBlocked = errors.New("auth: agent identity blocked or invalid for delegation")
 )
 
-// AgentLifecycleChecker validates an agent identity's lifecycle status for
-// token exchange. The governance module satisfies this interface. When nil,
-// agent-OBO is unavailable (requested_actor is rejected).
+// AgentLifecycleChecker answers for an agent identity's lifecycle status. The
+// governance module satisfies this interface. When nil, agent-OBO is unavailable
+// (requested_actor is rejected, and a token issued to an agent is not admitted).
 type AgentLifecycleChecker interface {
 	// CheckAgentForExchange validates that the named agent:
-	// (1) exists with kind=agent, (2) is not blocked/orphaned,
+	// (1) exists with kind=agent, (2) is not blocked/offboarded/orphaned,
 	// (3) has sponsorRef matching the given sponsor external_id.
 	// Returns nil if the agent is valid for delegation.
 	CheckAgentForExchange(ctx context.Context, tenant model.TenantID, agentRef, sponsorRef string) error
+	// AgentStanding reads what the lifecycle says of agentRef now, for a credential that was
+	// issued to it. registered says it is an agent identity. stopped is why it may no longer
+	// act, "" while it may: what CheckAgentForExchange refuses an agent for. heldBy names the
+	// people the credential was made for, by external_id: the agent is stopped for a credential
+	// none of whose people is its sponsor, and stopped is then AgentOfAnotherSponsor. nil asks
+	// nothing about the sponsor's identity.
+	AgentStanding(ctx context.Context, tenant model.TenantID, agentRef string, heldBy []string) (registered bool, stopped string, err error)
+	// AgentStopped is why nothing may act under the name agentRef any more, "" while it may:
+	// a decision about the agent, not a block that the lifecycle set by itself. It is asked
+	// for what runs as the agent without a credential of the agent's own.
+	//
+	// Both word their answer to follow the agent's name ("is offboarded"). An error means the
+	// lifecycle could not be read, never that the agent may not act.
+	AgentStopped(ctx context.Context, tenant model.TenantID, agentRef string) (why string, err error)
 }
+
+// AgentOfAnotherSponsor is what stops an agent only for people who do not sponsor it.
+const AgentOfAnotherSponsor = "is sponsored by another person"
 
 // SetAgentLifecycleChecker wires the governance module's agent validation
 // into the token exchange. Nil disables agent-OBO.
@@ -100,7 +117,9 @@ type ExchangeRequest struct {
 	// Audiences are RFC 8693 logical audience names.
 	Audiences []string
 	// Scope is the requested authority as verb tiers (read/write/admin); the
-	// granted scope is the intersection with the subject's authority.
+	// granted scope is the intersection with the subject's authority. Without one the
+	// token keeps the subject's authority, except a token that acts as an agent: that
+	// one reads.
 	Scope []string
 	// RequestedTokenType is OPTIONAL and never required; only access tokens issue.
 	RequestedTokenType string
@@ -112,6 +131,13 @@ type ExchangeRequest struct {
 	// orphaned, and the subject IS the agent's human sponsor. The minted token
 	// carries the agent reference.
 	RequestedActorRef string
+	// RPID is the relying party of the address the request came to, "" when that
+	// address cannot be one: where a passkey counts for the administrative step-up
+	// (AdminChangeStepUp).
+	RPID string
+	// Authorizer is the server's: it knows what the token's owner was granted
+	// (GrantsAdminister). Without one a token administers only by its role.
+	Authorizer *Authorizer
 }
 
 // ExchangeResult is the RFC 8693 §2.2.1 successful response plus the stored
@@ -200,7 +226,8 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 	subjectRole, _ := subject.RoleIn(tenant)
 
 	// a token exchange must not launder a workspace-confined principal into an
-	// unconfined child token (a bound token is tenant-wide and carries no confinement). The
+	// unconfined child token (a bound token is tenant-wide and stores no confinement: it is
+	// confined only while its people are). The
 	// child acts for the SUBJECT (impersonation) or under the ACTOR (delegation), so if the
 	// relevant principal is confined in the tenant, refuse — the same deny-closed posture as
 	// IssueToken (defense-in-depth: a confined principal cannot mint the parent token either).
@@ -208,9 +235,12 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 		return ExchangeResult{}, ErrWorkspaceConfined
 	}
 
-	// 4. Delegation vs impersonation.
-	ownerUser := subject.UserID
-	var actAs model.ID
+	// 4. Delegation vs impersonation. The child acts as the agent, and for the person,
+	// that the acting credential does: exchanged without naming them, an agent's token
+	// would otherwise yield a token that answers for no agent.
+	owner := subject
+	agentRef := subject.AgentIdentity
+	actAs, _ := subject.ActAs()
 	if req.ActorToken != "" {
 		actor, aerr := a.Authenticate(ctx, req.ActorToken)
 		if aerr != nil {
@@ -227,39 +257,62 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 		if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
 			return ExchangeResult{}, ErrWorkspaceConfined // a confined actor cannot delegate a tenant-wide token
 		}
-		ownerUser = actor.UserID
+		if actor.AgentIdentity != "" && req.RequestedActorRef != "" && req.RequestedActorRef != actor.AgentIdentity {
+			return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "requested_actor names another agent than the one actor_token acts as")
+		}
+		owner = actor
+		agentRef = actor.AgentIdentity
 		actAs = subject.UserID
+	}
+
+	// A role outside the verb tiers (a member) has no child role to delegate. It is refused
+	// before the agent is looked at: such a role reads no identities, so it learns nothing of one.
+	if verbTierForRole(subjectRole) == 0 {
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "role %q cannot be exchanged", subjectRole)
 	}
 
 	// 4b. Agent-OBO: if requested_actor names an agent, validate its
 	// lifecycle and bind the minted token to it.
-	var agentRef string
 	if req.RequestedActorRef != "" {
 		if a.agentChecker == nil {
 			return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "agent-OBO unavailable (no lifecycle checker configured)")
 		}
-		// The subject of the exchange must be the agent's human sponsor.
-		// We resolve the subject's external_id from the user record — this is
-		// the SCIM externalId set by the IdP and stored as the convergence anchor
-		// in the NHI lifecycle row's sponsor_ref column.
-		sponsorRef, serr := a.resolveUserExternalID(ctx, subject.UserID, tenant)
-		if serr != nil {
-			return ExchangeResult{}, fmt.Errorf("%w: cannot resolve sponsor identity: %v", ErrAgentBlocked, serr)
+		why, err := a.checkAgentSponsor(ctx, tenant, req.RequestedActorRef, subject.UserID)
+		if err != nil {
+			return ExchangeResult{}, err
 		}
-		if err := a.agentChecker.CheckAgentForExchange(ctx, tenant, req.RequestedActorRef, sponsorRef); err != nil {
-			return ExchangeResult{}, fmt.Errorf("%w: %v", ErrAgentBlocked, err)
+		if why != "" {
+			return ExchangeResult{}, ClientErrorf(ErrAgentBlocked, "agent %q %s", req.RequestedActorRef, why)
 		}
 		agentRef = req.RequestedActorRef
 	}
 
-	// 5. Down-scope: clamp the child role to min(requested tier, subject tier). A
-	// role outside the verb tiers (a member) has no child role to delegate.
-	if verbTierForRole(subjectRole) == 0 {
-		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "role %q cannot be exchanged", subjectRole)
+	// 5. Down-scope: clamp the child role to min(requested tier, subject tier).
+	scope := req.Scope
+	if len(scope) == 0 && agentRef != "" {
+		// What an agent may do is asked for by name. Nothing named is the least: it reads.
+		scope = []string{VerbRead}
 	}
-	grantedTier, narrowed := downscopeTier(subjectRole, req.Scope)
+	grantedTier, narrowed := downscopeTier(subjectRole, scope)
 	childRole := roleForTier(grantedTier)
 	grantedScope := scopeForTier(grantedTier)
+
+	// 5b. A person's session exchanged for a token that administers meets the
+	// administrative step-up, as issuing that token does. The child keeps its
+	// subject's role and its owner's grants, so each is asked of the person whose
+	// session gives it. Any other exchange of a session, and an API token in either
+	// place, asks nothing more. Resolved before the transaction: the reads are
+	// their own views.
+	if subject.Kind == KindUser && AdministrativeToken(childRole, false) {
+		if err := a.AdminChangeRefusal(ctx, subject, req.RPID); err != nil {
+			return ExchangeResult{}, err
+		}
+	}
+	if owner.Kind == KindUser {
+		if err := a.AdminChangeRefusal(ctx, owner, req.RPID); err != nil && req.Authorizer.GrantsAdminister(ctx, owner.UserID, tenant, childRole) {
+			return ExchangeResult{}, err
+		}
+	}
 
 	// 6. Mint inside one transaction with the audit event, clamping the expiry to
 	// the subject's own expiry so a child never outlives its subject.
@@ -292,12 +345,17 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 		}
 		ce := model.NewTimestamp(childExp)
 		t, e := as.Tokens().Create(ctx, model.APIToken{
-			Name: name, UserID: ownerUser, Selector: cred.Selector, SecretHash: cred.SecretHash,
+			Name: name, UserID: owner.UserID, Selector: cred.Selector, SecretHash: cred.SecretHash,
 			BoundTenantID: tenant, Role: childRole, IsSuperadmin: false, ExpiresAt: &ce,
 			Audience: audience, ActAsUserID: actAs, ParentTokenID: parentTokenID,
 			Scope: strings.Join(grantedScope, " "), AgentRef: agentRef,
 		})
 		if e != nil {
+			return e
+		}
+		if _, e := agentsBehindToken(ctx, as, t); errors.Is(e, ErrUnauthenticated) {
+			return ClientErrorf(ErrInvalidExchange, "the subject token is already the result of %d exchanges in a row", maxExchangeDepth)
+		} else if e != nil {
 			return e
 		}
 		stored = t
@@ -481,18 +539,23 @@ func (a *Authenticator) resolveUserExternalID(ctx context.Context, userID model.
 		return "", nil
 	}
 	var ref string
-	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		u, err := as.Users().Get(ctx, userID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil // no user row: no externalId
-			}
-			return err
-		}
-		ref = u.ExternalID
-		return nil
+	err := a.st.AuthView(ctx, func(as store.AuthScope) (err error) {
+		ref, err = externalIDOf(ctx, as, userID)
+		return err
 	})
 	return ref, err
+}
+
+// externalIDOf reads a user's external_id: "" for no user, or for a row that is gone.
+func externalIDOf(ctx context.Context, as store.AuthScope, userID model.ID) (string, error) {
+	if userID.IsZero() {
+		return "", nil
+	}
+	u, err := as.Users().Get(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	return u.ExternalID, err
 }
 
 // downscopeTier computes the granted verb tier as min(requested, subject), and

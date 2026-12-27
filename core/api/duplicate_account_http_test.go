@@ -50,7 +50,7 @@ func TestDuplicateAccountCreationHTTP(t *testing.T) {
 		if errBody["code"] != "conflict" {
 			t.Error("duplicate changed the public conflict code")
 		}
-		if errBody["message"] != "An account with that email already exists in this organization." {
+		if errBody["message"] != "An account with that email already exists on this server. To add the person to an organization: People › Invite a person, or olivares members grant." {
 			t.Errorf("duplicate does not show the plain sentence")
 		}
 		for _, internal := range []string{"constraint", "users.tenant_id", "2067", "UNIQUE", "SQLITE"} {

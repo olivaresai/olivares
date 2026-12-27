@@ -63,6 +63,12 @@ const EDITION_VIEW_LIST: readonly EditionViewMeta[] = [
     capability: 'work-items',
   },
   {
+    id: 'sessionSchedules',
+    path: '/sessions/schedules',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
     id: 'sandbox',
     path: '/sandbox',
     minEdition: 'engineer',

@@ -27,6 +27,16 @@ func (forbidsAsRoleDeny) Scoped(context.Context, auth.Request) (auth.ScopedDecis
 
 func (f forbidsAsRoleDeny) RoleDenies(context.Context, auth.Request) bool { return f.roleDeny }
 
+// confines is a scoped engine whose forbid is the person's placement in a department.
+type confines struct{ forbidsAsRoleDeny }
+
+func (confines) ConfinementRefuses(context.Context, auth.Request) bool { return true }
+
+// ruled is a scoped engine whose forbid is a rule an administrator named.
+type ruled struct{ forbidsAsRoleDeny }
+
+func (ruled) RefusingRule(context.Context, auth.Request) string { return "no-changes-on-fridays" }
+
 // A refusal names what the route asks and what refused the caller, not only what the
 // permission's lowest role holds. A route that asks a scoped grant refuses a holder of every
 // built-in role but the owner, a route that raises the role floor refuses the roles below it,
@@ -69,6 +79,27 @@ func TestAdmitRefusalNamesTheRouteRequirementAndTheDeny(t *testing.T) {
 		{"another forbid of an editor", auth.NewAuthorizer(nil, auth.WithScopedGrants(forbidsAsRoleDeny{})), editor, "agent:write",
 			auth.RouteMetadata{}, ungovernedRoute,
 			`This needs the "agent:write" permission in this organization. Your role (editor) includes it, but a rule of this organization refuses it to you here; an administrator of this organization can say which rule and change it.`},
+		// A rule with a name is told by it, so an administrator finds the one to change.
+		{"a named rule", auth.NewAuthorizer(nil, auth.WithScopedGrants(ruled{})), editor, "agent:write",
+			auth.RouteMetadata{}, ungovernedRoute,
+			`This needs the "agent:write" permission in this organization. Your role (editor) includes it, but the rule "no-changes-on-fridays" of this organization refuses it to you here; an administrator of this organization can change that rule.`},
+		{"a named rule and a role below the permission", auth.NewAuthorizer(nil, auth.WithScopedGrants(ruled{})), viewer, "agent:write",
+			auth.RouteMetadata{}, ungovernedRoute,
+			`This needs the "agent:write" permission in this organization (built-in roles: editor and above).`},
+		// The placement in a department is a rule the sentence can name, and only for a caller
+		// whose role includes the permission; a role's deny still comes first.
+		{"a placement in a department", auth.NewAuthorizer(nil, auth.WithScopedGrants(confines{})), editor, "agent:write",
+			auth.RouteMetadata{}, ungovernedRoute,
+			`This needs the "agent:write" permission in this organization. Your role (editor) includes it, but you are placed in a department, and a person placed in a department changes only what belongs to that department. An administrator of this organization can do it for you or change your placement.`},
+		{"a placement in a department that refuses a read", auth.NewAuthorizer(nil, auth.WithScopedGrants(confines{})), viewer, content,
+			auth.RouteMetadata{}, ungovernedRoute,
+			`This needs the "sessions:workspace-content:read" permission in this organization. Your role (viewer) includes it, but you are placed in a department, and this reads the whole organization. An administrator of this organization can do it for you or change your placement.`},
+		{"a placement in a department of a role below the permission", auth.NewAuthorizer(nil, auth.WithScopedGrants(confines{})), viewer, "agent:write",
+			auth.RouteMetadata{}, ungovernedRoute,
+			`This needs the "agent:write" permission in this organization (built-in roles: editor and above).`},
+		{"a role's deny of a person placed in a department", auth.NewAuthorizer(nil, auth.WithScopedGrants(confines{forbidsAsRoleDeny{roleDeny: true}})), viewer, content,
+			auth.RouteMetadata{}, ungovernedRoute,
+			`This needs the "sessions:workspace-content:read" permission, which a role you hold in this organization denies you; an administrator of this organization can remove the deny or the grant that carries it.`},
 		// A caller whose role does not include it is still told the lowest role that does.
 		{"a role below the permission", auth.NewAuthorizer(nil), viewer, "agent:write",
 			auth.RouteMetadata{}, ungovernedRoute,

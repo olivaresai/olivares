@@ -12,7 +12,7 @@ soit un modèle local.
 
 ## 1. Installer et ouvrir la console
 
-Suivez l’[installation décrite dans le README](https://github.com/olivaresai/olivares#install).
+Suivez [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose).
 Elle sélectionne explicitement l’image de publication, monte votre projet hôte
 sur `/project`, et affiche une adresse de console ainsi qu’un jeton de
 configuration à usage unique de remplacement. Utilisez-y les instructions
@@ -74,7 +74,7 @@ peut utiliser son modèle par défaut natif.
 2. Choisissez un outil prêt. Le formulaire affiche un dossier et le remplit pour
    vous. Laissez-le tel quel pour une session dans son propre dossier, ou choisissez
    **Modifier le dossier** et saisissez `/project` pour utiliser le dossier hôte
-   monté par l’installation décrite dans le README.
+   monté par l’installation décrite dans le [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose).
 3. Laissez **Premier message** vide et appuyez sur **Démarrer**. Vous pouvez saisir
    votre message dans la conversation une fois celle-ci ouverte. Le moteur renseigne
    le profil et les chemins de répertoire personnel ; vous n’avez pas besoin de les

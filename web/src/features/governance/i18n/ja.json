@@ -127,6 +127,7 @@
     "rejectedCount": "却下 {{count}} 件",
     "rejectedCount_other": "却下 {{count}} 件",
     "escalatedBadge": "エスカレーション済み",
+    "escalatedTo": "{{group}} にエスカレーション済み",
     "escalatedHint": "この要求はエスカレーションの期限を過ぎたため、エスカレーションされました。",
     "filterStatus": "ステータス",
     "statusAll": "すべてのステータス",
@@ -158,6 +159,7 @@
     "rejected": "却下",
     "canceled": "キャンセル済み",
     "expired": "期限切れ",
+    "closedByRestart": "再起動により終了",
     "approvedNotUsed": "承認済み、未使用",
     "approvedUsed": "承認済み、使用済み"
   },
@@ -231,6 +233,7 @@
     "decisionReject": "却下",
     "reenableNeedsAdmins": "ほかの管理者アカウント 2 つの承認が必要です。「アイデンティティとアクセス」または `olivares users create` で作成してください。",
     "openPeople": "「ユーザー」を開く",
+    "closedByRestart": "このリクエストの待機中にサーバーが再起動したため、リクエストは終了し、呼び出しは実行されませんでした。まだ必要な場合は、セッションがもう一度リクエストします。",
     "cannotDecideOwn": "自分のリクエストは承認できません。別の管理者が判断する必要があります。",
     "ownRequest": "自分のリクエストは承認できません。",
     "launchedBy": "起動したユーザー",
@@ -317,7 +320,10 @@
     "updated": "ポリシーを更新しました",
     "credentialWarning": "これはクレデンシャルの値のように見えます。ポリシールールが保持するのは参照とセレクターのみであり、シークレットを含めることはできません。",
     "expiresIn": "有効期限",
-    "escalateIn": "エスカレーションまで"
+    "escalateIn": "エスカレーションまで",
+    "fallbackGroup": "その後に依頼するグループ",
+    "fallbackGroupHint": "この時間が過ぎると、このグループの人に通知され、判断できるようになります。",
+    "fallbackGroupNone": "ほかには依頼しない"
   },
   "policyRemove": {
     "title": "このポリシーを削除しますか？",

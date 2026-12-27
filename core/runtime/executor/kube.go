@@ -195,6 +195,9 @@ type kubeMetadata struct {
 	Name      string            `json:"name"`
 	Namespace string            `json:"namespace"`
 	Labels    map[string]string `json:"labels,omitempty"`
+	// UID, on an update, is the object the plan looked at: the API server refuses the apply when
+	// another one has taken the name since, or none is there any more.
+	UID string `json:"uid,omitempty"`
 }
 
 type kubeSpec struct {
@@ -288,6 +291,9 @@ func (k *KubeBackend) buildManifest(d Desired, c kubeConn) kubeManifest {
 		"app.kubernetes.io/managed-by": kubeFieldManager,
 		"app.kubernetes.io/name":       c.name,
 	}
+	if d.Tenant != "" {
+		labels[ownerMark] = d.Tenant
+	}
 	var env []kubeEnvVar
 	for _, b := range d.EnvRefs {
 		name, key, ok := kubeParseSecretRef(b.Name, b.SecretRef)
@@ -335,8 +341,10 @@ func kubeManifestHandle(m kubeManifest) (string, error) {
 
 type kubeLiveDeployment struct {
 	Metadata struct {
-		Name      string `json:"name"`
-		Namespace string `json:"namespace"`
+		Name      string            `json:"name"`
+		Namespace string            `json:"namespace"`
+		UID       string            `json:"uid"`
+		Labels    map[string]string `json:"labels"`
 	} `json:"metadata"`
 	Spec struct {
 		Replicas *int `json:"replicas"`
@@ -434,8 +442,9 @@ func kubeDiffers(d Desired, live kubeLiveDeployment) bool {
 
 // getDeployment GETs the Deployment. It returns (live, found, error): found=false
 // on a 404 (the object is absent), error on any non-2xx-non-404 status or a
-// transport failure (an honest gap, never a faked present/absent).
-func (k *KubeBackend) getDeployment(ctx context.Context, cred Credential, c kubeConn) (kubeLiveDeployment, bool, error) {
+// transport failure (an honest gap, never a faked present/absent). Plan, DestroyPlan
+// and Observe all read here, so here one that is not d's organization's is refused.
+func (k *KubeBackend) getDeployment(ctx context.Context, cred Credential, c kubeConn, d Desired) (kubeLiveDeployment, bool, error) {
 	client, err := k.httpClient()
 	if err != nil {
 		return kubeLiveDeployment{}, false, err
@@ -458,6 +467,9 @@ func (k *KubeBackend) getDeployment(ctx context.Context, cred Credential, c kube
 		if jerr := json.Unmarshal(body, &live); jerr != nil {
 			return kubeLiveDeployment{}, false, errors.New("executor: kube API returned a malformed Deployment")
 		}
+		if oerr := checkOwner(d, "deployment "+strconv.Quote(c.kubeRef()), live.Metadata.Labels[ownerMark]); oerr != nil {
+			return kubeLiveDeployment{}, false, oerr
+		}
 		return live, true, nil
 	default:
 		return kubeLiveDeployment{}, false, fmt.Errorf("executor: kube API GET deployment returned status %d", code)
@@ -472,12 +484,13 @@ func (k *KubeBackend) Plan(ctx context.Context, d Desired, cred Credential) (Pla
 	if err != nil {
 		return Plan{}, err
 	}
-	manifest := k.buildManifest(d, c)
-	handle, err := kubeManifestHandle(manifest)
+	live, found, err := k.getDeployment(ctx, cred, c, d)
 	if err != nil {
 		return Plan{}, err
 	}
-	live, found, err := k.getDeployment(ctx, cred, c)
+	manifest := k.buildManifest(d, c)
+	manifest.Metadata.UID = live.Metadata.UID
+	handle, err := kubeManifestHandle(manifest)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -502,7 +515,7 @@ func (k *KubeBackend) DestroyPlan(ctx context.Context, d Desired, cred Credentia
 	if err != nil {
 		return Plan{}, err
 	}
-	_, found, err := k.getDeployment(ctx, cred, c)
+	live, found, err := k.getDeployment(ctx, cred, c, d)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -513,7 +526,7 @@ func (k *KubeBackend) DestroyPlan(ctx context.Context, d Desired, cred Credentia
 	// The destroy handle carries the resource path (non-secret) so Apply knows what
 	// to DELETE without re-deriving from a Desired it no longer has.
 	diff := NewDiff(nil, nil, []ChangeItem{item}, false, "re-apply the deployment manifest to recreate it", "delete deployment "+c.kubeRef())
-	return Plan{Runtime: k.Kind(), Intent: IntentDestroy, Diff: diff, Handle: c.kubeDeploymentPath()}, nil
+	return Plan{Runtime: k.Kind(), Intent: IntentDestroy, Diff: diff, Handle: c.kubeDeploymentPath(), payload: live.Metadata.UID}, nil
 }
 
 // Apply executes a SAVED plan. For IntentApply it Server-Side Applies the saved
@@ -569,6 +582,25 @@ func (k *KubeBackend) applyForward(ctx context.Context, p Plan, cred Credential)
 	return Result{Applied: p.Diff.Items(), Detail: p.Diff.Summary}, nil
 }
 
+// kubeDeleteBody asks the API server to delete only the object with this uid: one that has
+// taken its name since the plan is left alone. The server reads the options from the body or
+// from the query, never from both, so the propagation policy is repeated here.
+func kubeDeleteBody(p Plan, propagation string) (body []byte, contentType string) {
+	uid, _ := p.payload.(string)
+	if uid == "" {
+		return nil, ""
+	}
+	options := map[string]any{
+		"apiVersion": "v1", "kind": "DeleteOptions",
+		"preconditions": map[string]string{"uid": uid},
+	}
+	if propagation != "" {
+		options["propagationPolicy"] = propagation
+	}
+	body, _ = json.Marshal(options) // strings only: it cannot fail
+	return body, "application/json"
+}
+
 // applyDestroy performs the Foreground-propagation DELETE of the saved path handle.
 // The resource path is the saved (non-secret) handle; the API base URL is the
 // backend's configured server (a destroy handle carries no base).
@@ -585,12 +617,15 @@ func (k *KubeBackend) applyDestroy(ctx context.Context, p Plan, cred Credential)
 	if err != nil {
 		return Result{}, err
 	}
+	body, contentType := kubeDeleteBody(p, "Foreground")
 	code, _, err := doAPI(ctx, client, apiRequest{
-		method:  http.MethodDelete,
-		baseURL: baseURL,
-		path:    path + "?propagationPolicy=Foreground",
-		bearer:  cred.Token,
-		accept:  "application/json",
+		method:      http.MethodDelete,
+		baseURL:     baseURL,
+		path:        path + "?propagationPolicy=Foreground",
+		bearer:      cred.Token,
+		body:        body,
+		contentType: contentType,
+		accept:      "application/json",
 	}, maxAPIBody)
 	if err != nil {
 		return Result{}, err
@@ -619,14 +654,17 @@ func kubeForwardPath(handle string) (string, error) {
 // Observe reads the REAL Deployment and the desired-vs-real drift. 404 =>
 // Exists:false, Observable:true, InSync:false, Drift=[create]. A reachable, equal
 // object => InSync. An unreachable API => Observable:false (an honest gap, never a
-// faked in-sync). Never mutates.
+// faked in-sync). One that is not d's organization's is refused. Never mutates.
 func (k *KubeBackend) Observe(ctx context.Context, d Desired, cred Credential) (RealState, error) {
 	c, err := k.conn(d)
 	if err != nil {
 		// A misconfigured connection is a gap, not a crash of the drift loop.
 		return RealState{Observable: false, Detail: "kube connection not resolvable"}, nil
 	}
-	live, found, gerr := k.getDeployment(ctx, cred, c)
+	live, found, gerr := k.getDeployment(ctx, cred, c, d)
+	if errors.Is(gerr, ErrNotOwned) {
+		return RealState{}, gerr
+	}
 	if gerr != nil {
 		// Unreachable / non-404 error: an honest gap.
 		return RealState{Observable: false, Detail: "kube Deployment " + c.kubeRef() + " unobservable"}, nil

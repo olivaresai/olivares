@@ -107,6 +107,9 @@ type FieldSpec struct {
 	// Every TEXT, JSON, BYTES and UUID column carries one; the completeness check,
 	// the write seam and the retirement steps all read this same declaration.
 	Principal *ColumnDecl
+	// Held says how the column may change while a legal hold covers its row. It counts
+	// only on preservation material (held_change.go).
+	Held HeldChange `json:"-"`
 }
 
 // WorkspaceLineageEncoding says what a lineage column's value CONTAINS, because
@@ -250,8 +253,9 @@ type EntityDescriptor struct {
 	// the registered disposition authority before a destructive mutation.
 	Preservation PreservationRole
 	// PreservesMaterialOnUpdate recognizes updates that leave a material
-	// projection and its ownership intact. Nil treats every update as a
-	// potential replacement. The store always evaluates deletion.
+	// projection and its ownership intact where that depends on several columns at
+	// once; FieldSpec.Held says it for one column. Nil leaves the columns to decide.
+	// The store always evaluates deletion.
 	PreservesMaterialOnUpdate func(old, next Record) bool `json:"-"`
 	// Kind is the unique, namespaced entity kind.
 	Kind Kind

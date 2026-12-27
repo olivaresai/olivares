@@ -13,7 +13,6 @@ import (
 
 	cedar "github.com/cedar-policy/cedar-go"
 
-	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -34,7 +33,7 @@ var errCorruptPolicy = errors.New("governance: enabled abac policy has an unpars
 // tenants, so the per-tenant cache keyed on the EXACT req.Tenant is the whole
 // isolation boundary; it is safe for concurrent use.
 type evaluator struct {
-	data  api.ModuleData
+	data  dataView // with the engine's authority (engineAuthorityView): who asks may not read the rules that bind them
 	mu    sync.RWMutex
 	cache map[model.TenantID]*compiledSet
 }
@@ -55,10 +54,10 @@ func allowDecision(reason string) auth.Decision { return auth.Decision{Allow: tr
 
 // Evaluate decides whether the request survives the tenant's abac deny-rules. It
 // short-circuits the system/zero tenant (superadmin and system-tenant operations
-// are never further-restricted, and a zero-tenant store read would fail closed),
-// fails OPEN on a transient policy-load error (not enforcing a restriction cannot
-// escalate, whereas denying every request would be an outage), and fails CLOSED on
-// a corrupt enabled policy (tamper defense).
+// are never further-restricted, and a zero-tenant store read would fail closed) and
+// fails CLOSED on a corrupt enabled policy (tamper defense) and on rules it could
+// not read: it returns the error, and whoever asked refuses. That error is not kept,
+// so the next request reads the rules again.
 func (e *evaluator) Evaluate(ctx context.Context, req auth.Request) (auth.Decision, error) {
 	if req.Tenant.IsZero() || req.Tenant.IsSystem() {
 		auth.CaptureAuthorizationInputs(ctx, false, "none-v1", struct{}{})
@@ -71,9 +70,7 @@ func (e *evaluator) Evaluate(ctx context.Context, req auth.Request) (auth.Decisi
 	set, loadErr := e.compiledFor(ctx, req.Tenant)
 	if loadErr != nil {
 		auth.IncompleteAuthorizationInputs(ctx)
-		// Store unavailable: ABAC only restricts, so leaving the restriction
-		// temporarily unenforced cannot grant anything the RBAC layer did not.
-		return allowDecision("policy load unavailable"), nil
+		return auth.Decision{}, loadErr // -> Authorizer denies (fail closed)
 	}
 	if set.err != nil {
 		return auth.Decision{}, set.err // -> Authorizer denies (fail closed)
@@ -119,7 +116,7 @@ func (e *evaluator) compiledFor(ctx context.Context, tenant model.TenantID) (*co
 // load reads the tenant's enabled abac policies and compiles their deny-rules.
 // A policy whose stored spec cannot be parsed sets the set's err (deny-all for the
 // tenant until a write invalidates the cache). A store error is returned so the
-// caller fails open rather than caching a wrong empty set.
+// caller refuses rather than caching a wrong empty set.
 func (e *evaluator) load(ctx context.Context, tenant model.TenantID) (*compiledSet, error) {
 	cs := &compiledSet{}
 	err := e.data.View(ctx, tenant, func(sc store.Scope) error {

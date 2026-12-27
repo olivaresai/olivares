@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-// The machine's fully qualified name, as `hostname -f` gives it: the package prints
-// https://<that name>:8443/setup after install, so the server's own certificate must carry it.
+// The machine's fully qualified name, as `hostname -f` gives it: people open the server by it, and
+// the package prints it after install where the machine has no address, so the server's own
+// certificate must carry it.
 // A short host name is qualified the way the C library does: its canonical name in /etc/hosts
 // (the first name of the line that lists it), else the resolver's canonical name for it with
 // the system's search domains, asked once with a short bound so a start never waits on DNS.
@@ -87,7 +88,7 @@ func qualifies(host, name string) string {
 }
 
 // MachinePasskeyName is the name of this machine a passkey can hold when the server declares no
-// address: its fully qualified name (the one the package prints after install), else, for a host
+// address: its fully qualified name, else, for a host
 // name of one label, its mDNS name, <host>.local. Both are on the leaf the server makes for
 // itself (machineTLSNames). "" when the machine has neither (no host name, or localhost).
 func MachinePasskeyName() string {

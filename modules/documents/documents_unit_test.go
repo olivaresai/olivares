@@ -222,3 +222,24 @@ func TestOCRModuleMetadataLifecycleAndValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleUnavailableReasonMatchesRuntimeAvailability(t *testing.T) {
+	m := New()
+	if conversion.Available() {
+		if got := m.UnavailableReason(); got != "" {
+			t.Fatalf("UnavailableReason() = %q, want empty when converter is installed", got)
+		}
+		if got := m.UnavailableCode(); got != "" {
+			t.Fatalf("UnavailableCode() = %q, want empty when converter is installed", got)
+		}
+		return
+	}
+	got := m.UnavailableReason()
+	if got != conversion.UnavailableReason() {
+		t.Fatalf("UnavailableReason() = %q, want %q", got, conversion.UnavailableReason())
+	}
+	code := m.UnavailableCode()
+	if code != conversion.UnavailableCode() || code == "" {
+		t.Fatalf("UnavailableCode() = %q, want non-empty %q", code, conversion.UnavailableCode())
+	}
+}

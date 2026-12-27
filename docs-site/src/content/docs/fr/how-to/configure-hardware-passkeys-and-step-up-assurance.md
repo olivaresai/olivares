@@ -30,7 +30,7 @@ La politique globale `admin_step_up` détermine ce que les actions administrativ
 
 | Valeur | Exigence pour les actions privilégiées | Protection anti-verrouillage |
 |---|---|---|
-| `none` | Session humaine active (`AAL1`+) ; les jetons API restent refusés sur les routes step-up | Tant qu'aucune politique n'a été enregistrée (`default: true`), `default_asks` sollicite tout de même le passkey des administrateurs qui en détiennent déjà un valide à l'adresse actuelle de la console. |
+| `none` | Session humaine active (`AAL1`+) ; les routes réservées à une personne refusent les jetons API quelle que soit la valeur de la politique | Tant qu'aucune politique n'a été enregistrée (`default: true`), `default_asks` sollicite tout de même le passkey des administrateurs qui en détiennent déjà un valide à l'adresse actuelle de la console. |
 | `totp` | Session ouverte avec TOTP, élevée sur place via `POST /v1/auth/totp/step-up`, MFA SSO `AAL2` vérifié ou `AAL3` récent | Activer `totp` exige que la session appelante ait déjà prouvé le TOTP (`409 totp_sign_in_required` sinon). |
 | `passkey` | Step-up `AAL3` récent par passkey matériel ou PIV dans la fenêtre de 15 minutes (`StepUpTTL`) | Activer `passkey` exige un passkey enregistré (`409 passkey_not_enrolled`) et une preuve récente à l'adresse actuelle de la console (`403 step_up_required`). |
 
@@ -122,7 +122,11 @@ Lorsque `admin_step_up` vaut `passkey`, `DELETE /v1/auth/webauthn/credentials/{i
 | Coffre et secrets scellés | `PUT /v1/console/secrets`, `DELETE /v1/console/secrets` | `AAL3` obligatoire en écriture |
 | Politiques de step-up et TOTP | `PUT /v1/auth/step-up-policy`, `DELETE /v1/auth/totp` | Step-up / `AAL3` obligatoire ; audité en `auth.stepup.policy` |
 | Fédération / posture SSO | `DELETE /v1/console/sso/require-sso` | Superadmin + step-up |
-| Membres, rôles et invitations | `DELETE /v1/members/{id}`, `DELETE /v1/invites/{id}` | Step-up administratif |
+| Membres, rôles et invitations | `POST /v1/memberships`, `DELETE /v1/members/{id}`, `DELETE /v1/invites/{id}` | Step-up administratif de la personne connectée ; un jeton API agit dans les limites de son rôle |
+| Groupes, octrois, rôles personnalisés et politiques Cedar (Olivares AI Business) | `PUT /v1/groups/{id}/role`, `PUT /v1/groups/{id}/members/{user_id}`, `PUT /v1/m/governance/rbac/roles/{name}`, publication, restauration ou désactivation d'une politique Cedar | Step-up administratif de la personne connectée ; un jeton API agit dans les limites de son rôle. `POST /v1/m/governance/rbac/grants` ne le demande que si l'octroi permet d'administrer |
+| Personnes et groupes via SCIM (Olivares AI Business) | `POST /v1/scim/v2/Users`, `PUT`, `PATCH` ou `DELETE /v1/scim/v2/Users/{id}`, `PUT` ou `PATCH /v1/scim/v2/Groups/{id}` | Step-up administratif de la personne connectée ; le jeton API du fournisseur d'identité agit dans les limites de son rôle |
+| Partage d'un coffre (Olivares AI Business) | `PUT /v1/m/governance/vaults/{id}/shares` | Step-up administratif ; les jetons API sont refusés |
+| Jetons API capables d'administrer (`admin`, `owner` ou superadmin) | `POST /v1/tokens`, `POST /v1/tokens/{id}/rotate`, `POST /v1/auth/token-exchange` | Step-up administratif de la personne connectée qui obtient le jeton |
 | Adresse serveur, TLS et ACME | `PUT /v1/server/address`, `PUT /v1/server/certificate`, `PUT /v1/server/acme` | Admin système + step-up `totp`/`passkey` (`409 address_strands_passkeys` évite d'isoler les passkeys) |
 | Sauvegardes DR et authentificateurs | `DELETE /v1/console/dr/backups/{id}`, `DELETE /v1/auth/webauthn/credentials/{id}` | Step-up / `AAL3` obligatoire ; audité |
 
@@ -130,10 +134,10 @@ Lorsque `admin_step_up` vaut `passkey`, `DELETE /v1/auth/webauthn/credentials/{i
 
 Si un administrateur perd son unique passkey matériel alors que `admin_step_up` vaut `passkey`, récupérez son compte localement sur l'hôte du moteur sans jamais affaiblir la politique globale :
 
-1. **Sur SQLite, arrêtez d'abord le service `olivares`** (sur PostgreSQL, la récupération locale est sûre moteur en marche) :
+1. **Arrêtez d'abord le service `olivares`.** Le magasin n'a qu'un seul écrivain, sur SQLite comme sur PostgreSQL :
 
    ```bash
-   sudo systemctl stop olivares   # SQLite uniquement
+   sudo systemctl stop olivares
    ```
 
 2. **Exécutez la récupération locale des passkeys** avec un opérateur et un motif explicites :
@@ -148,7 +152,7 @@ Si un administrateur perd son unique passkey matériel alors que `admin_step_up`
 
    En une seule transaction auditée (`auth.webauthn.recover`), cette commande supprime tous les passkeys de la personne et révoque toutes ses sessions actives. La politique de step-up, les autres utilisateurs, le mot de passe et les jetons API restent intacts, et les ID de jetons actifs sont affichés pour révocation immédiate via `olivares tokens revoke <token-id>` en cas de compromission.
 
-3. **Redémarrez le moteur** (s'il avait été arrêté pour SQLite). L'administrateur se connecte par mot de passe, enrôle un nouveau passkey matériel et effectue le step-up.
+3. **Redémarrez le moteur.** L'administrateur se connecte par mot de passe, enrôle un nouveau passkey matériel et effectue le step-up.
 
 4. **Vérifiez la piste d'audit infalsifiable** :
 
@@ -159,8 +163,13 @@ Si un administrateur perd son unique passkey matériel alors que `admin_step_up`
 
    Vérifiez que `auth.webauthn.register`, `auth.stepup`, `auth.stepup.policy` et (après un exercice) `auth.webauthn.recover` apparaissent dans le journal système et que `olivares audit verify` confirme une chaîne intacte.
 
-:::caution[Ne contournez jamais le step-up avec des jetons API]
-Les jetons API portent `AAL 0` et sont refusés en permanence sur les routes administratives protégées par step-up, que `admin_step_up` soit réglé sur `none`, `totp` ou `passkey`. Conservez des sessions humaines interactives avec passkeys matériels pour tout changement administratif.
+:::caution[Obtenez les jetons API d'administration depuis une session élevée]
+Un jeton API porte `AAL 0` et ne satisfait jamais un step-up, que `admin_step_up` vaille `none`, `totp` ou `passkey`. Ce qu'il peut faire dépend de la route :
+
+- **Les routes réservées à une personne** refusent tout jeton API avec `403 step_up_required` : par exemple l'accueil de nouvelles personnes et la réinitialisation des mots de passe, la configuration SSO, les connecteurs et les secrets, la licence et les mises à jour, l'adresse et le certificat du serveur, ainsi que le téléchargement, la restauration et la suppression des sauvegardes.
+- **Les routes ouvertes aussi à l'automatisation** acceptent un jeton API dans les limites du rôle avec lequel il a été émis et ne demandent le step-up qu'aux personnes : par exemple changer un rôle, retirer un membre ou annuler une invitation et, dans Olivares AI Business, donner un rôle ou un membre à un groupe.
+
+Dans le second cas, le step-up intervient donc à l'obtention du jeton. Une personne connectée qui émet ou renouvelle un jeton doté du rôle `admin` ou `owner` ou un jeton superadmin, ou qui échange sa session contre un tel jeton, doit d'abord satisfaire le step-up administratif. Les jetons d'un rôle inférieur n'en demandent pas, sauf ceux d'une personne qui administre grâce à un octroi (Olivares AI Business) : un jeton conserve les octrois de son titulaire. Les jetons déjà émis continuent de fonctionner. Listez-les avec `olivares tokens ls` et révoquez ceux dont vous n'avez plus besoin avec `olivares tokens revoke <token-id>`.
 :::
 
 ## Dépannage opérationnel
@@ -171,6 +180,7 @@ Les jetons API portent `AAL 0` et sont refusés en permanence sur les routes adm
 | WebAuthn renvoie HTTP `503` à l'enrôlement ou à la connexion | L'adresse de la console est une IP ou un hôte à étiquette unique qui ne peut pas être une relying party | Accédez à la console via un nom de domaine DNS et définissez `OLIVARES_PUBLIC_URL=https://<domain>`. |
 | `PUT /v1/auth/step-up-policy` renvoie `409 passkey_not_enrolled` ou `403 step_up_required` | La garde anti-verrouillage exige un passkey enrôlé et une cérémonie `AAL3` récente à l'adresse actuelle | Enrôlez un passkey matériel, complétez `POST /v1/auth/webauthn/authenticate` et relancez la mise à jour dans les 15 minutes. |
 | Une écriture privilégiée renvoie `403 step_up_required` après avoir fonctionné | La fenêtre `StepUpTTL` de 15 minutes a expiré (retour à `AAL1`) ou un jeton porteur API a été utilisé | Relancez le step-up sur place depuis une session navigateur interactive (sans nouvelle connexion). |
+| Émettre, renouveler ou échanger un jeton renvoie `403 step_up_required` | Le jeton pourrait administrer (`admin`, `owner` ou superadmin, ou n'importe quel rôle si vous administrez grâce à un octroi) et votre session n'a pas satisfait le step-up administratif | Effectuez le step-up et répétez la requête, ou demandez un rôle inférieur (`scope=write` ou `scope=read` pour un échange). |
 | `PUT /v1/server/address` renvoie `409 address_strands_passkeys` | Le changement de nom d'hôte invaliderait les passkeys existants sous la politique `passkey` | Figez `OLIVARES_WEBAUTHN_RPID` sur un domaine parent enregistrable partagé ou enrôlez des passkeys valides pour le domaine cible avant la bascule. |
 | Une route step-up renvoie `503 policy_unavailable` | Le moteur n'a pas pu lire le magasin de politiques dans le délai de 2 secondes et a échoué en mode fermé | Vérifiez la santé et la latence du stockage puis réessayez une fois rétabli ; aucune configuration n'a été modifiée. |
 

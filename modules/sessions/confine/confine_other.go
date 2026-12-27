@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"runtime"
 
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
@@ -23,6 +24,9 @@ func probe() State {
 func sessionPolicy(p Policy, _ string) coreconfine.Policy {
 	return coreconfine.Policy{ReadWrite: p.ReadWrite, ReadOnly: p.ReadOnly, Protect: p.Protect, Sealed: p.Sealed}
 }
+
+// showResolver does nothing: this build has no SELinux policy that keeps a child out of a folder.
+func showResolver(*exec.Cmd) error { return nil }
 
 // defaultWritable is empty: this build grants nothing by default.
 func defaultWritable() []string { return nil }

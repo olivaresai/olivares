@@ -50,6 +50,11 @@ func (s *Server) stallDeadlines(next http.Handler) http.Handler {
 	})
 }
 
+// WithStallDeadlines is stallDeadlines for a handler that has a server of
+// NewHTTPServer to itself, outside the API router, and answers that can take
+// longer than its WriteTimeout.
+func (s *Server) WithStallDeadlines(next http.Handler) http.Handler { return s.stallDeadlines(next) }
+
 // stallBody moves the connection's read deadline before each read of the body.
 type stallBody struct {
 	io.ReadCloser

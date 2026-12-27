@@ -36,8 +36,8 @@ func TestTheAdoptedReadyIsClosedWhenTheStageInFrontGivesItsOwn(t *testing.T) {
 	if _, err := Wrap(cmd, Policy{ReadOnly: []string{"/bin", "/lib", "/lib64", "/usr"}, Ready: wrapReady}); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(cmd.ExtraFiles); got != 1 {
-		t.Fatalf("Wrap passed %d files, want only its ready (fd 3)", got)
+	if got := len(cmd.ExtraFiles); got != 2 || cmd.ExtraFiles[0] != wrapReady {
+		t.Fatalf("Wrap passed %d files, want its ready (fd 3) and the mount layer", got)
 	}
 	stageFD := 3 + len(cmd.ExtraFiles)
 	cmd.Args = append([]string{cmd.Path, "__owned_stage_ready_helper", strconv.Itoa(stageFD)}, cmd.Args[2:]...)

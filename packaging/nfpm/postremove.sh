@@ -268,6 +268,17 @@ case "$1" in
     fi ;;
 esac
 
+case "$action" in
+  abort-install|abort-upgrade|failed-upgrade|remove|purge|disappear)
+    # "dpkg -i" of a package that replaces this one runs that package's preinst before this postrm: its record stays.
+    if [ -z "${DPKG_MAINTSCRIPT_PACKAGE-}" ] || grep -Fqx "package=$DPKG_MAINTSCRIPT_PACKAGE" /run/olivares.pkg-deb-install 2>/dev/null; then
+      rm -f /run/olivares.pkg-deb-install
+    fi ;;
+esac
+case "$action" in
+  abort-install|purge)
+    rm -f /run/olivares.pkg-swap-state ;;
+esac
 if [ "$action" = abort-upgrade ]; then
   rm -f /run/olivares.pkg-upgrade-state
 fi
@@ -292,10 +303,16 @@ fi
 # owns the enablement and the start. A removal of the product (the unit is gone) leaves neither
 # record behind.
 replaced=/run/olivares.pkg-replaced
+replaced_path=/run/olivares.pkg-replaced-path
 erased=/run/olivares.pkg-erased
 olivares_kept=no
 if [ "$format" = rpm ] && [ "$action" = remove ]; then
-  if [ -e /usr/lib/systemd/system/olivares.service ]; then olivares_kept=yes; else rm -f "$replaced"; fi
+  if [ -e /usr/lib/systemd/system/olivares.service ]; then
+    olivares_kept=yes
+    rm -f /run/olivares.pkg-swap-state
+  else
+    rm -f "$replaced" "$replaced_path"
+  fi
 fi
 # olv_same_transaction FILE: written by a scriptlet of this transaction, which the same package
 # manager process runs: the same parent pid, started at the same time.
@@ -309,12 +326,14 @@ if [ "$olivares_kept" = yes ]; then
   if olv_record_ok replaced "$replaced" && grep -qx 'stage=postinstall' "$replaced" && olv_same_transaction "$replaced"; then
     : # That package's %posttrans restores the state at the end of this transaction.
   elif olv_record_ok erased "$erased" && olv_same_transaction "$erased"; then
-    rm -f "$replaced"
+    rm -f "$replaced" "$replaced_path"
     erased_enabled=$(sed -n 's/^enabled=//p' "$erased")
     erased_active=$(sed -n 's/^active=//p' "$erased")
     erased_linger=$(sed -n 's/^linger=//p' "$erased")
     case "$erased_enabled" in ''|*[!a-z-]*) erased_enabled=unknown ;; esac
     case "$erased_active" in ''|*[!a-z-]*) erased_active=unknown ;; esac
+    # Between two tries of Restart=on-failure systemd says activating: the service was not stopped.
+    case "$erased_active" in activating|reloading|refreshing) erased_active=active ;; esac
     olv_prior=$(olv_active "$erased_active")
     if [ "$erased_linger" = yes ] && command -v loginctl >/dev/null 2>&1; then
       if ! olv_linger=$(loginctl enable-linger olivares 2>&1); then
@@ -364,7 +383,7 @@ if [ "$olivares_kept" = yes ]; then
       *) echo "  olivares was $erased_enabled/$erased_active before this erase and stays stopped; start it with: sudo systemctl start olivares" ;;
     esac
   else
-    rm -f "$replaced"
+    rm -f "$replaced" "$replaced_path"
     echo "  The state olivares had before this erase was not recorded; check it, and start it if it should run: systemctl status olivares" >&2
   fi
 fi
@@ -385,7 +404,7 @@ case "$format:$action:$olivares_kept" in
   deb:purge:no|unknown:purge:no|rpm:remove:no|apk:remove:no)
     if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ] &&
       [ "$(stat -c %u "$package_state_dir" 2>/dev/null)" = "$(id -u)" ]; then
-      for olv_name in scripts-contract install-state install-state.tmp install-manifest.json.new \
+      for olv_name in scripts-contract install-state install-state.tmp install-manifest.json.new removed-state removed-state.tmp \
         .mv-probe-a .mv-probe-b upgrade-snapshot edition-switch-path-configured; do
         rm -f "$package_state_dir/$olv_name" 2>/dev/null || true
       done

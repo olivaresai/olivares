@@ -21,6 +21,16 @@ Olivares AI 的备份比大多数备份的任务更艰巨：它必须带着其**
 
 服务器的许可证也会与验证它的信任文档一起密封在包中。在创建该包的服务器上恢复时，许可证会随之恢复并继续有效；该服务器当前持有的许可证会被保留。服务器通过其机器 ID（`/etc/machine-id`）识别：以相同机器 ID 克隆的虚拟机会被视为同一台服务器并取回许可证，因此在向克隆恢复之前，请先为它生成自己的 ID（`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`）。许可证一次只在一台服务器上有效，由许可证服务负责迁移，因此在另一台服务器上恢复的包只带回信任文档：恢复在开始前和最后一行都会说明服务器恢复后没有有效许可证，并给出在该服务器上激活它的命令（`sudo olivares activate --transfer`，许可证文件则用 `sudo olivares license install <file>`）。1.0.0<!-- release-fixed --> 和 1.0.1<!-- release-fixed --> 创建的包不含许可证，在付费版本上恢复时会说明这一点。部署通过 `OLIVARES_LICENSE_PATH` 或 `OLIVARES_LICENSE` 提供的许可证仍归部署所有：备份会将其列在未包含的内容中。
 
+## 备份包含与不包含的内容
+
+数据目录中的每个条目都有明确规则：捆绑包要么携带它，要么按声明的原因将其排除。
+
+- **包含：** 主存储（SQLite 使用 `VACUUM INTO`，PostgreSQL 使用 `pg_dump`）以及在数据目录中声明的所有模块存储——包括 Olivares AI Engineer 和 Business 上的 `session-cockpit`（SQLite 上以 `VACUUM INTO` 快照携带；PostgreSQL 上数据库转储携带数据行，`session-cockpit` 携带节点密钥与证书）；签名密钥、封装密钥、本地通信密钥环、`execution-environment-id`、数据目录中的 TLS 文件、ACME 续期文件（`acme.json`、`acme-account.key`、`acme-credential-namespace`）、SFTP 主机密钥（`sftp-host-key`）、离线激活审计日志（`enterprise-activation.audit.jsonl`、`enterprise-activation.audit.draining.jsonl`）、强制回滚审计日志（`upgrade-audit.log`）以及许可证保管文件；数据目录树（`profile-homes`、`tool-logins`、`tools`、`tools.jobs`、`session-skill-homes`、`accounts`、`gitpublish`、`skills`、`enterprise-activation.d`、`session-checkpoints`、`outside-stores`、`session-cockpit`）；以及除标记为 `backup: false` 之外的所有已注册文件夹。
+- **按规则排除（列于 `not_included`）：** 消息附件（`session-attachments`）、会话 Git 工作树及其中所有未提交的改动（`session-worktrees`）、终端输出历史（`terminal-history`）、许可证服务绑定目录 `connect/`（其身份文件在同一主机上通过许可证保管携带，主机锁文件留在原主机；迁移到其他主机时请重新激活以绑定）、未指定已注册文件夹的会话工作目录（`session-workspaces`，以及 Engineer 与 Business 上的 `local-node-workspaces`——如需保留这些工作，请在已注册文件夹中运行会话，或在每次备份旁自行复制这些目录）、临时文件、运行时文件、锁文件、日志（`olivares.log`）与主机指标、已下载的模型权重（`ollama`、`model-servers`）、`backups/` 与 `dr-recovery.key`、擦除墓碑文件（`erasure-tombstones.jsonl`、`erasure-tombstone.key`，绝不离开主机）以及挂载点条目（`lost+found`、配额文件、`.snapshots`、`.snapshot`、`.zfs`）。
+- **符号链接：** 已注册文件夹的路径或父目录变为符号链接时会被拒绝并列于 `not_included`（请按真实路径重新注册或使用绑定挂载）。数据目录顶层子树根为符号链接时（如 `profile-homes`、`session-cockpit`），备份会跟随链接，恢复时还原为真实目录（子树内部的符号链接保持为符号链接）。常规保管与状态文件（`*.key`、TLS、ACME、`sftp-host-key`、`upgrade-audit.log`）使用 `O_NOFOLLOW` 打开，符号链接文件不会被复制并会列在 `not_included` 中。
+- **未知文件或文件夹（CLI 退出码 `7`，API 状态 `failed`）：** 对数据目录顶层的每个文件与文件夹逐一判定（不会由通配符静默跳过）。如果存在服务器任何版本都未声明的文件或文件夹，CLI 与 API 仍会写出并保留不含该内容的捆绑包，并在清单 `not_included`（类型 `unknown`）中列出每个路径；`olivares dr backup`、`dr verify` 与 `dr drill --from` 以 `7` 退出，控制台与定时备份及定时校验则以 `failed` 结束并附带 `failure_reason: "unknown_content"` 与省略路径。请将自有文件移出数据目录，或在 `OLIVARES_DR_LEAVE_OUT` 中以逗号分隔列出其顶层名称，使后续备份将其记录为已排除并以 `0` 退出；服务器自身维护的名称绝不会被该变量排除。如果某个文件夹既包含已注册文件夹又包含其他内容，也按同样方式判定，其原因会列出这些其他内容。
+- **1.0.0<!-- release-fixed --> 至 1.0.5<!-- release-fixed --> 生成的捆绑包：** 仍可正常恢复。由于这些版本未记录 `edition`，在 Engineer 或 Business 上缺少 `session-cockpit` 时，`dr restore` 和 `dr verify` 会在写入任何文件前发出警告（涵盖 SQLite 以及 PostgreSQL 上的节点密钥与证书）。新版本的捆绑包会在清单中记录 `edition`，因此将 Community 捆绑包恢复到 Business 上不会出现误报警告。1.0.0<!-- release-fixed --> 至 1.0.5<!-- release-fixed --> 的捆绑包未携带 `acme.json`、`acme-account.key`、`acme-credential-namespace`、`sftp-host-key`、`upgrade-audit.log` 和 `session-cockpit`；在 1.0.5<!-- release-fixed --> 上请在每次备份旁保留这些副本，在 `dr restore` 之后、首次启动之前放回 `/var/lib/olivares/`（文件权限 `0600`，属主 `olivares:olivares`，SELinux 系统运行 `restorecon`）。`dr restore`、`dr verify` 以及从控制台恢复时的备注会用一条警告列出这些文件；`session-cockpit` 除外，它在 Olivares AI Engineer 和 Olivares AI Business 上有单独的警告。如果目标服务器已有自己的 ACME 文件，恢复会将其保留在原处，因为捆绑包中没有可替换它们的文件。
+
 ## 备份
 
 引擎运行期间，`olivares dr backup` 会通过引擎将此次备份记录到审计账本中。请先用运行备份的同一账号登录一次 CLI（`sudo` 以 `root` 身份运行，因此只用你自己的非 root 账号登录不够），或传入 `--token-file <file>`（或设置 `OLIVARES_TOKEN`）：
@@ -242,7 +252,7 @@ sudo find /srv/larkspur/platform-api -xdev -gid 989 -exec chgrp -h olivares {} +
 
 ## 在容器中
 
-按 README 用 `docker run` 启动的服务器把数据保存在 `olivares-data` 卷中，并以镜像自己的
+按 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) 用 `docker run` 启动的服务器把数据保存在 `olivares-data` 卷中，并以镜像自己的
 用户（UID 65532）运行。请用同一镜像的一次性容器挂载该卷来备份和恢复，使每个文件都以该用户
 写入；口令和备份包放在归该用户所有的主机目录中。
 
@@ -270,7 +280,7 @@ docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro 
 把 `/srv/olivares-backups/olivares-dr.drbundle` 复制到服务器之外，并把
 `/srv/olivares-dr/passphrase` 与它分开保存。
 
-要在第二台机器上恢复，先在那里按 README 启动一个服务器（在它自己的 `olivares-data`
+要在第二台机器上恢复，先在那里按 [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) 启动一个服务器（在它自己的 `olivares-data`
 卷上的一个新的空服务器）。把备份包和口令复制过去，放到该服务器的用户能读取的位置：
 
 ```bash

@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import {
   actionAuthority,
   refusalKey,
+  secretWayOut,
   stateTone,
   type GovernedAction,
   type PublicationOutcome,
@@ -188,6 +189,11 @@ export function OutcomePanel({
                 )
               : t(refusalKey(outcome.code))}
           </p>
+          {outcome.secret ? (
+            <p className="break-words text-foreground">
+              {secretWayOut(outcome.secret, t)}
+            </p>
+          ) : null}
           {outcome.detail ? (
             <p className="font-mono text-caption break-words text-foreground">
               {outcome.detail}

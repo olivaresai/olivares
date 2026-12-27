@@ -7,13 +7,17 @@
     "note": {
       "contractName": "Olivares AI Enterprise (契約)",
       "line": "{{capability}} は {{edition}} に含まれます。<0>設定 > エディション</0> でライセンスを追加するか、<1>{{destination}}</1> をご覧ください。",
+      "lineSeveral": "{{capability}} は {{edition}} に含まれます。<0>設定 > エディション</0> でライセンスを追加するか、<1>{{destination}}</1> をご覧ください。",
       "lineUnnamed": "この機能は {{edition}} に含まれます。<0>設定 > エディション</0> でライセンスを追加するか、<1>{{destination}}</1> をご覧ください。",
       "lineAsk": "{{capability}} は {{edition}} に含まれます。管理者にお問い合わせください。",
+      "lineAskSeveral": "{{capability}} は {{edition}} に含まれます。管理者にお問い合わせください。",
       "lineUnnamedAsk": "この機能は {{edition}} に含まれます。管理者にお問い合わせください。",
       "notActivated": "このライセンスは有効ですが、このサーバーではアクティベートされていません。このサーバーで次のコマンドを実行してアクティベートしてください:",
       "notActivatedAsk": "このライセンスは有効ですが、このサーバーではアクティベートされていません。管理者にお問い合わせください。",
       "readsBelow": "保存済みのデータは引き続き閲覧とエクスポートができます。",
-      "tag": "{{edition}} に含まれます"
+      "tag": "{{edition}} に含まれます",
+      "lineHeld": "{{capability}}：{{edition}} に含まれます。このサーバーのエディションは {{held}} です。<1>{{destination}}</1> をご覧ください。",
+      "lineUnnamedHeld": "この機能は {{edition}} に含まれます。このサーバーのエディションは {{held}} です。<1>{{destination}}</1> をご覧ください。"
     },
     "capabilities": {
       "connections": "接続の登録と付与",
@@ -84,6 +88,11 @@
     "learnMore": "詳細を見る",
     "openMenu": "メニューを開く",
     "help": "このビューのドキュメントを開く"
+  },
+  "kept": {
+    "unsent": "ここに入力した文章は送信されていません。",
+    "restore": "元に戻す",
+    "discard": "破棄"
   },
   "states": {
     "loading": "読み込み中…",

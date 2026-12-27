@@ -118,6 +118,21 @@ type Policy struct {
 	// launcher under ManagedToolsRoot points to an unrecognized vendor script, instead of
 	// falling back to the original script.
 	RefuseLauncherMismatch bool `json:",omitempty"`
+	// WithoutRestReadOnly leaves out KeepRestReadOnly, which every other child gets: a server
+	// plugin, which an administrator installs and the engine starts on hosts without namespaces.
+	WithoutRestReadOnly bool `json:"-"`
+	// HandedFiles is how many of cmd.ExtraFiles, from the first, the caller hands to the program itself:
+	// its descriptors 3 and on. Every other descriptor is closed when the program starts.
+	HandedFiles int `json:",omitempty"`
+}
+
+// handed are the descriptors HandedFiles names.
+func (p Policy) handed() []int {
+	var fds []int
+	for i := range p.HandedFiles {
+		fds = append(fds, 3+i)
+	}
+	return fds
 }
 
 // ReadFile is a file the caller checked: the path where it really is, and the device and inode it
@@ -160,6 +175,14 @@ func (s State) String() string {
 		return fmt.Sprintf("landlock (ABI %d)", s.ABI)
 	}
 	return "none: " + s.Reason
+}
+
+// addReason adds limit to what the child runs without.
+func (s *State) addReason(limit string) {
+	if s.Reason != "" && limit != "" {
+		s.Reason += "; "
+	}
+	s.Reason += limit
 }
 
 func Probe() State { return probe() }
@@ -278,6 +301,7 @@ func Wrap(cmd *exec.Cmd, p Policy) (State, error) {
 		marker = offlinePolicyArg
 	}
 	argv := append([]string{self, HelperArg, marker, string(payload), "--"}, cmd.Args...)
+	program, args, files := cmd.Path, cmd.Args, cmd.ExtraFiles
 	cmd.Path, cmd.Args = self, argv
 	cmd.ExtraFiles = append(cmd.ExtraFiles, p.SealedFiles...)
 	if p.Folder != nil {
@@ -285,6 +309,14 @@ func Wrap(cmd *exec.Cmd, p Policy) (State, error) {
 	}
 	if p.Ready != nil {
 		cmd.ExtraFiles = append(cmd.ExtraFiles, p.Ready)
+	}
+	if !p.WithoutRestReadOnly && !p.changesNothing() {
+		limit, err := KeepRestReadOnly(cmd, p)
+		if err != nil {
+			cmd.Path, cmd.Args, cmd.ExtraFiles = program, args, files
+			return state, err
+		}
+		state.addReason(limit)
 	}
 	return state, nil
 }
@@ -479,15 +511,27 @@ func (p Policy) validate() error {
 	return nil
 }
 
+// changesNothing reports an offline child with no writable filesystem grant, whose seccomp filter
+// refuses every call that changes a file (denyNetwork): it needs no read-only mounts. A writable
+// device such as /dev/null must not switch that filter off, and does not count.
+func (p Policy) changesNothing() bool {
+	return p.Offline && len(p.ReadWrite) == 0 && len(p.NoDelete) == 0 && len(p.KeepWritable) == 0 && len(p.OwnTemp) == 0
+}
+
 // HostLimitError is a refusal because this host cannot give a child the confinement it needs. Its
-// text is fixed, names the cause and holds nothing of the launch, so a person may be shown it.
-type HostLimitError struct{ Msg string }
+// text names the cause in fixed words and may name a path of this server; it holds no argument,
+// environment or output of the launch, so the person who started it may be shown it.
+type HostLimitError struct {
+	Msg   string
+	Cause error
+}
 
 func (e *HostLimitError) Error() string { return e.Msg }
+func (e *HostLimitError) Unwrap() error { return e.Cause }
 
 func (p Policy) validateHeldABI(state State) error {
 	if len(p.SealedFiles) > 0 && (state.Mode != ModeLandlock || state.ABI < 3) && (state.Mode != ModeLandlock || !p.SealedByMounts) {
-		return &HostLimitError{"this kernel's Landlock cannot block truncation of existing files in read-only folders, and they are not bound read-only for the session; use a kernel with Landlock ABI 3 or later (Linux 6.2), allow unprivileged user and mount namespaces for the engine, or remove the extra read-only folders"}
+		return &HostLimitError{Msg: "this kernel's Landlock cannot block truncation of existing files in read-only folders, and they are not bound read-only for the session; use a kernel with Landlock ABI 3 or later (Linux 6.2), allow unprivileged user and mount namespaces for the engine, or remove the extra read-only folders"}
 	}
 	return nil
 }
@@ -506,14 +550,14 @@ func (p Policy) validateHeldMounted(state State) error {
 			kept = SealedKept(path)
 		}
 		if !kept {
-			return &HostLimitError{"the read-only path " + path + " is not bound read-only for the session, and this kernel's Landlock cannot block truncation of its files"}
+			return &HostLimitError{Msg: "the read-only path " + path + " is not bound read-only for the session, and this kernel's Landlock cannot block truncation of its files"}
 		}
 	}
 	for _, file := range p.SealedFiles {
 		held, err := file.Stat()
 		named, nerr := os.Stat(file.Name())
 		if err != nil || nerr != nil || !os.SameFile(held, named) || !ReadOnlyMounted(file.Name()) {
-			return &HostLimitError{"the read-only folder " + file.Name() + " is not bound read-only for the session, and this kernel's Landlock cannot block truncation of its files"}
+			return &HostLimitError{Msg: "the read-only folder " + file.Name() + " is not bound read-only for the session, and this kernel's Landlock cannot block truncation of its files"}
 		}
 	}
 	return nil

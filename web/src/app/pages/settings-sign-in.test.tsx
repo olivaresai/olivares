@@ -733,4 +733,15 @@ describe('the sign-in sections People held', () => {
       else expect(keys).toBeNull()
     },
   )
+
+  // An API key acts in the whole organization: the engine refuses their list to an admin
+  // placed in a department, so the page does not open the section on that refusal.
+  it('shows no API keys to an admin placed in a department', async () => {
+    state.admin = false
+    state.tenantAdmin = true
+    state.department = true
+    await openSignInSettings()
+    expect(await screen.findByText('My laptop')).toBeInTheDocument()
+    expect(document.getElementById('api-keys')).toBeNull()
+  })
 })

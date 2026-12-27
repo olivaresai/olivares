@@ -145,24 +145,36 @@ func (m *Module) snapshot(rec model.Record, tenant model.TenantID) liveSnapshot 
 
 // timelineDTO is one replayable event in a session's history.
 type timelineDTO struct {
-	At          string `json:"at"`
-	Kind        string `json:"kind"`
-	ToolRef     string `json:"tool_ref,omitempty"`
-	ResourceRef string `json:"resource_ref,omitempty"`
-	Mode        string `json:"mode,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Title       string `json:"title,omitempty"`
+	At               string `json:"at"`
+	Kind             string `json:"kind"`
+	ToolRef          string `json:"tool_ref,omitempty"`
+	ResourceRef      string `json:"resource_ref,omitempty"`
+	Mode             string `json:"mode,omitempty"`
+	Source           string `json:"source,omitempty"`
+	Title            string `json:"title,omitempty"`
+	Project          string `json:"project,omitempty"`
+	PreviousProject  string `json:"previous_project,omitempty"`
+	Posture          string `json:"posture,omitempty"`
+	PreviousPosture  string `json:"previous_posture,omitempty"`
+	ModelRef         string `json:"model_ref,omitempty"`
+	PreviousModelRef string `json:"previous_model_ref,omitempty"`
 }
 
 func toTimelineDTO(rec model.Record) timelineDTO {
 	return timelineDTO{
-		At:          rec.String(colTLAt),
-		Kind:        rec.String(colTLKind),
-		ToolRef:     rec.String(colTLToolRef),
-		ResourceRef: rec.String(colTLResource),
-		Mode:        rec.String(colTLMode),
-		Source:      rec.String(colTLSource),
-		Title:       rec.String(colTLTitle),
+		At:               rec.String(colTLAt),
+		Kind:             rec.String(colTLKind),
+		ToolRef:          rec.String(colTLToolRef),
+		ResourceRef:      rec.String(colTLResource),
+		Mode:             rec.String(colTLMode),
+		Source:           rec.String(colTLSource),
+		Title:            rec.String(colTLTitle),
+		Project:          rec.String(colTLProject),
+		PreviousProject:  rec.String(colTLPrevProject),
+		Posture:          rec.String(colTLPosture),
+		PreviousPosture:  rec.String(colTLPrevPosture),
+		ModelRef:         rec.String(colTLModelRef),
+		PreviousModelRef: rec.String(colTLPrevModelRef),
 	}
 }
 

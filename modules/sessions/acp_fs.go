@@ -39,8 +39,10 @@ import (
 // present), and emits a per-path audit event via DriverSessionConfig.OnFileWrite before
 // writing to disk.
 //
-// Whole-file writes happen in place because a rename would break a write-without-delete
-// folder. A path is compared as written on Linux filesystems.
+// An existing file gets its new content in one step, from a new file that takes its name
+// (namedEntry.write). It is written in place in a write-without-delete folder, where a
+// rename would break the rule, and where the session may write the file and not its folder.
+// A path is compared as written on Linux filesystems.
 
 // maxQueuedFileWrites bounds the writes waiting for the one that runs. The engine's
 // memory holds each request until its turn, and the child sends them as fast as the
@@ -64,6 +66,8 @@ type fileScope struct {
 	// gitGuarded keeps every Git directory of the folder out of reach (gitControlPath): the
 	// folder is one other people may write (resolvedWorkspace.shared).
 	gitGuarded bool
+	// inPlace keeps every write off rename: the folder is write-without-delete.
+	inPlace bool
 
 	// queue counts the writes running or waiting; mu lets one run at a time, so two
 	// requests for one file do not interleave.
@@ -72,10 +76,9 @@ type fileScope struct {
 	// afterJudged runs between the look at the path and the open; a test swaps a
 	// folder for a link there. Nil in production.
 	afterJudged func()
-	// guardOverwrite, when set, runs truncating and overwriting an existing file inside
-	// the store's disposition barrier so a covering legal hold or folder retention period
-	// refuses the overwrite before any byte is truncated.
-	guardOverwrite func(ctx context.Context, absPath string, write func(context.Context) error) error
+	// guardOverwrite, when set, runs write, which replaces the file at entry, once nothing the
+	// organization keeps stands there (Module.onEntries).
+	guardOverwrite func(ctx context.Context, entry *namedEntry, write func(context.Context) error) error
 }
 
 // newFileScope is nil, which keeps every file request refused, when the session may
@@ -94,6 +97,7 @@ func newFileScope(dir string, container bool, preset string, ws *resolvedWorkspa
 		scope.allow = append([]string(nil), ws.allowSubpaths...)
 		scope.denied = append(scope.denied, ws.readOnlyFolders...)
 		scope.gitGuarded = ws.shared()
+		scope.inPlace = ws.mountMode == mountNoDelete
 	}
 	if policy != nil {
 		scope.denied = append(scope.denied, policy.Protect...)
@@ -119,37 +123,22 @@ func (m *Module) attachFileScopeHoldGuard(scope *fileScope, tenant model.TenantI
 	if scope == nil || m == nil {
 		return
 	}
-	wsRef := ""
+	var own *resolvedWorkspace
 	if ws != nil {
-		wsRef = ws.ref
+		// The launch closes its handle before the session ends: the registered path is opened.
+		own = &resolvedWorkspace{ref: ws.ref, rootReal: ws.rootReal, retentionDays: ws.retentionDays}
 	}
-	scope.guardOverwrite = func(ctx context.Context, absPath string, write func(context.Context) error) error {
-		return m.underLegalHolds(ctx, tenant, "acp-write", func(ctx context.Context) error {
-			if runRef != "" {
-				if err := m.guardRunOrSessionHold(ctx, tenant, runRef, "the session's files",
-					"this session is under a legal hold; existing files cannot be overwritten until the hold is released"); err != nil {
-					return err
-				}
-			}
-			if wsRef != "" {
-				if cur, rerr := m.resolveLaunchWorkspace(ctx, tenant, wsRef); rerr == nil && cur != nil {
-					defer cur.close()
-					if err := m.guardRecords(ctx, tenant, cur, absPath); err != nil {
-						return err
-					}
-				} else {
-					if err := m.guardFolderHold(ctx, tenant, wsRef); err != nil {
-						return err
-					}
-					if err := m.guardPathRecordsHold(ctx, tenant, nil, absPath); err != nil {
-						return err
-					}
-				}
-			} else if err := m.guardPathRecordsHold(ctx, tenant, nil, absPath); err != nil {
-				return err
-			}
-			holdWindow("acp-write", "destroy")
-			return write(ctx)
+	session := func(ctx context.Context) error {
+		if runRef == "" {
+			return nil
+		}
+		return m.guardRunOrSessionHold(ctx, tenant, runRef, "the session's files",
+			"this session is under a legal hold; existing files cannot be overwritten until the hold is released")
+	}
+	scope.guardOverwrite = func(ctx context.Context, entry *namedEntry, write func(context.Context) error) error {
+		entries := []*namedEntry{entry}
+		return m.onEntries(ctx, tenant, "acp-write", own, session, entries, func(ctx context.Context) error {
+			return m.whileTaken(ctx, tenant, own, entries, func() error { return write(ctx) })
 		})
 	}
 }
@@ -207,74 +196,66 @@ func (f *fileScope) writeFileExpected(path, expectedCanonical, content string, l
 		return fileRefusal("the session's folder is no longer the folder the session was started in")
 	}
 
-	// Folders this write makes, deepest first, to take away again if it fails.
-	var made []string
-	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
-		if _, err := root.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		made = append(made, dir)
-	}
-	created, done := false, false
+	// The file's folder, made when it is missing, following no link: the write is done in
+	// this open directory (workspace_entry.go).
+	dir, made, err := openDirBelow(root, filepath.Dir(rel), true)
+	done := false
 	defer func() {
-		if done {
-			return
-		}
-		if created {
-			_ = root.Remove(rel)
-		}
-		for _, dir := range made {
-			_ = root.Remove(dir)
+		if !done {
+			for _, dir := range made {
+				_ = root.Remove(dir)
+			}
 		}
 	}()
-	if dir := filepath.Dir(rel); dir != "." {
-		if err := root.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
+	if errors.Is(err, errTraversal) {
+		return fileRefusal("the path is outside the session folder or runs through a symbolic link")
 	}
-	file, created, err := openForWrite(root, rel)
 	if err != nil {
 		return asRefusal(err)
 	}
-	defer file.Close()
-	// The answer to "is this the file I judged" comes from the descriptor, after a
-	// swap of a folder for a link could have happened. O_NONBLOCK keeps a pipe the
-	// session made from holding the open; only a regular file is written.
-	info, err := file.Stat()
-	if err != nil {
+	entry := &namedEntry{root: root, dir: dir, dirAbs: filepath.Dir(wantCanonical), base: filepath.Base(rel), abs: wantCanonical, name: rel}
+	defer entry.close()
+	entry.noRename = f.inPlace || f.judge(rootReal, filepath.Join(entry.dirAbs, asideName())) != nil
+	if dirIs(dir, entry.dirAbs) != nil {
+		return fileRefusal("the opened folder does not match the approved path")
+	}
+	if err := f.judge(rootReal, wantCanonical); err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return fileRefusal("the path is not a regular file")
-	}
-	opened, err := openedPath(file)
-	if err == nil {
-		err = f.judge(rootReal, opened)
-	}
-	if err == nil && opened != wantCanonical {
-		err = fileRefusal("the opened file does not match the approved path")
-	}
-	if err != nil {
-		return err
-	}
-	commit := func(_ context.Context) error {
-		if err := file.Truncate(0); err != nil {
-			return err
+	// A new file destroys nothing, so nothing is asked; what stands at a taken name is judged.
+	err = entry.look()
+	taken := entry.exists
+	if err == nil && !taken {
+		if err = entry.write([]byte(content), true); nameTaken(err) {
+			taken, err = true, entry.look()
 		}
-		if _, err := file.WriteString(content); err != nil {
-			return err
-		}
-		return file.Close()
 	}
-	if !created && f.guardOverwrite != nil {
-		if err := f.guardOverwrite(context.Background(), opened, commit); err != nil {
-			return err
+	if err == nil && taken {
+		if entry.exists && !entry.isRegular() {
+			return fileRefusal("the path is not a regular file")
 		}
-	} else if err := commit(context.Background()); err != nil {
-		return err
+		replace := func(context.Context) error { return entry.write([]byte(content), false) }
+		if f.guardOverwrite != nil {
+			err = f.guardOverwrite(context.Background(), entry, replace)
+		} else {
+			entry.rule = recordsRule{judged: true} // a scope with no organization behind it
+			err = replace(context.Background())
+		}
 	}
-	done = true
-	return nil
+	var refused *runErr
+	var changed *versionErr
+	switch {
+	case err == nil:
+		done = true
+		return nil
+	case errors.As(err, new(*codedRunErr)):
+		return err // a hold's or a retention period's own answer
+	case errors.As(err, &refused):
+		return fileRefusal(refused.msg)
+	case errors.As(err, &changed):
+		return fileRefusal(changed.msg)
+	}
+	return asRefusal(err)
 }
 
 // target judges the path the agent named and returns the session folder and the
@@ -334,17 +315,6 @@ func (f *fileScope) judge(rootReal, resolved string) error {
 		return fileRefusal("the path is in a Git directory of a folder other people work in, which a session does not change through file requests")
 	}
 	return nil
-}
-
-// openForWrite opens the file without truncating it. A missing file is created
-// exclusively, which does not follow a link planted at its name.
-func openForWrite(root *os.Root, rel string) (file *os.File, created bool, err error) {
-	file, err = root.OpenFile(rel, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		file, err = root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NONBLOCK, 0o644)
-		created = err == nil
-	}
-	return file, created, err
 }
 
 // asRefusal makes a request the filesystem cannot take (a directory where a file is
@@ -422,7 +392,8 @@ func (s *acpSession) recordApprovedWritePaths(turn string, singleUse bool, group
 	var canonical []string
 	for _, group := range groups {
 		for _, p := range group {
-			p = strings.TrimSpace(p)
+			// The path is the one that was approved, as given: a name with a space at
+			// either end is that name, never the one without it (cleanRel).
 			if p == "" {
 				continue
 			}
@@ -626,6 +597,8 @@ func (s *acpSession) writeTextFile(id json.RawMessage, raw json.RawMessage) {
 		refuse(acpErrInvalidParams, "was refused: "+string(refusal), string(refusal))
 	case isLegalHoldErr(err):
 		refuse(acpErrInvalidParams, "was refused: legal hold", "this folder or session is under a legal hold; existing files cannot be overwritten")
+	case isRetentionErr(err):
+		refuse(acpErrInvalidParams, "was refused: retention period", "this folder has an active retention period; existing files cannot be overwritten")
 	case isLegalHoldUnavailableErr(err):
 		refuse(acpErrInternal, "was refused: legal-hold check unavailable", "legal-hold check unavailable; the file was not changed")
 	case err != nil:

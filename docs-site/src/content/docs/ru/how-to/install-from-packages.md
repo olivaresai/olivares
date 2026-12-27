@@ -113,6 +113,10 @@ sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
 
+В Alpine пакет, установленный из файла, остаётся на своей версии: `apk upgrade olivares` выводит `OK` и ничего не меняет.
+Чтобы обновляться из подписанного репозитория, добавьте его, как показано ниже, и один раз выполните от имени root
+`apk add olivares`. Установленная версия сохранится, и с этого момента `apk upgrade olivares` будет её обновлять.
+
 Пакет Arch Linux публикуется только для `amd64` и отсутствует в репозиториях Arch и в AUR. Он содержит тот же
 бинарный файл и systemd-юнит `/usr/lib/systemd/system/olivares.service`, создаёт `/etc/olivares/olivares.env`
 из поставляемого примера, если такого файла нет, зависит от `git` и `passt` и никогда не запускает службу.
@@ -348,7 +352,7 @@ sudo -u olivares olivares sources validate --name pg-prod --kind pgaudit \
   --config log_path=/var/log/postgresql/postgresql.log \
   --data-dir /var/lib/olivares
 
-# does it actually answer? (opens the source for real)
+# Открыть источник с его настройками; ответ сообщает, обращались ли к нему
 sudo -u olivares olivares sources test --name pg-prod --kind pgaudit \
   --tenant <your-tenant-id> \
   --config log_path=/var/log/postgresql/postgresql.log \
@@ -389,7 +393,7 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 
 Подписанные репозитории APT (`deb822`), DNF (`rpm-md`) и APK работают по адресу
 `https://packages.olivares.ai`. Хост с подключённым репозиторием получает каждый релиз Olivares AI
-вместе со штатными обновлениями операционной системы. `apt` проверяет подписанные метаданные
+теми же командами, что и обновления операционной системы, когда вы их запускаете. `apt` проверяет подписанные метаданные
 репозитория, содержащие хеш каждого пакета; `dnf` проверяет эти метаданные и подпись каждого
 пакета; `apk` проверяет подписанный ключом RSA индекс `APKINDEX.tar.gz`. В репозитории публикуются
 `amd64` и `arm64` для apt и `x86_64` и `aarch64` для dnf и apk. Для apt скачиваемый файл `.sources`
@@ -406,6 +410,11 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 # Alpine Linux (as root)
 apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
+```
+
+```bash
+# openSUSE Leap 16
+sudo install -d -m 0755 /etc/pki/rpm-gpg && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo && sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares && sudo systemctl enable --now olivares
 ```
 
 Выполняйте команду в POSIX-совместимой оболочке (`bash`, `sh` или `zsh`, но не `fish`). Если проверка SHA-256 завершается ошибкой, команда останавливается и удаляет файл по этому пути (при уже существующей установке это безопасно для `dnf`, так как ключ уже импортирован, а для `apt` удаляет `/etc/apt/sources.list.d/olivares.sources` до следующего успешного запуска).
@@ -437,22 +446,93 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 перейти на новый ключ, сверьте его отпечаток и замените файл вручную. После этого
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` и
 (от имени root) `apk upgrade olivares`
-обновляют хост до последнего релиза, а `dnf-automatic` делает это по расписанию. Используйте
+обновляют хост до последнего релиза. Используйте
 именно эту команду apt, а не `apt-get upgrade`: когда релиз добавляет новую зависимость (git,
 начиная с 1.0), `apt-get upgrade` удерживает пакет, и хост остаётся на старой версии.
-`unattended-upgrades` принимает только явно разрешённые источники; добавьте Olivares AI с
-привязкой к адресу через drop-in:
 
-```text
-// /etc/apt/apt.conf.d/52olivares
-Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
-```
+На хосте Alpine, где был установлен файл `.apk`, сначала один раз выполните `apk add olivares`; иначе
+`apk upgrade olivares` выведет `OK` и ничего не изменит.
 
 Используйте один способ обновления на хост. Хост, установленный из пакета или из репозитория,
 обновляется своим менеджером пакетов (`apt`, `dnf`, `apk` или новым пакетом); `olivares upgrade`
 отказывается заменять двоичный файл, которым владеет пакет, как описано в следующем разделе.
 
 На хостах deb и rpm с systemd обновления пакета и смена редакции делают снимок перед миграцией в `/var/lib/olivares/backups/pre-upgrade/` до любой миграции схемы и хранят 3 последних завершённых снимка (если том данных заполнен, запуск отказывает до миграции и называет этот каталог). На PostgreSQL установите `pg_dump` и задайте `--admin-dsn=file:<path>` в `OLIVARES_EXTRA_ARGS` файла `/etc/olivares/olivares.env` до обновления или перехода на `olivares-business`: обычное обновление корректно отказывает до распаковки, если чего-то не хватает; смена редакции через консоль или CLI отказывает до вызова менеджера пакетов и оставляет Community работающей; ручная смена через менеджер пакетов оставляет `olivares-business` установленным, PostgreSQL нетронутой, а `olivares` остановленным, пока вы не добавите недостающее и не выполните `sudo systemctl start olivares`. Переустановка той же версии и редакции (`apt install --reinstall`, `apt remove && apt install` или `dnf remove && dnf install`) не выполняет миграций, не требует снимка и не отклоняется.
+
+### Автоматические обновления
+
+**В системе с настройками поставки ни один релиз Olivares AI не устанавливается сам, в том числе релиз
+безопасности.** Пакет ничего не включает: служба перезапускается сама только там, где об этом попросил
+администратор. До этого выполняйте команду обновления выше после каждого релиза.
+
+Для этих шагов на хосте нужен репозиторий пакетов Olivares AI. Если вы устанавливали из загруженного файла,
+сначала добавьте его: [apt, dnf, zypper и apk](#из-репозитория-пакетов-apt-dnf-и-apk). При лицензии Olivares AI Engineer или
+Business вместо него `olivares activate` добавляет [лицензированный канал пакетов](/ru/how-to/install-a-license/).
+
+Включается это средством самого менеджера пакетов. Тогда релиз устанавливается в час этого средства, по часам
+хоста, и работающая служба сразу после этого перезапускается:
+
+| Система | Как включить | Установка и перезапуск |
+|---|---|---|
+| Debian, Ubuntu | `sudo apt-get install -y unattended-upgrades` и первый файл ниже | С 06:00 до 07:00 |
+| AlmaLinux, Rocky Linux, RHEL | Команда для ключа ниже и `sudo dnf install -y dnf-automatic && sudo systemctl enable --now dnf-automatic-install.timer` | С 06:00 до 07:00 |
+| Fedora | Команда для ключа ниже, `sudo dnf install -y dnf5-plugin-automatic`, второй файл ниже и `sudo systemctl enable --now dnf5-automatic.timer` | С 06:00 до 07:00 |
+| openSUSE Leap | Команда для ключа ниже и `sudo zypper install -y os-update && sudo systemctl enable --now os-update.timer` | С 00:00 до 02:00 |
+| Alpine Linux | От имени root: `apk add apk-cron && rc-update add crond default && rc-service crond start` | С 02:00 до 04:00 |
+| Arch Linux | `pacman` сам ничего не устанавливает | Когда вы перезапускаете службу |
+| Olivares AI Server | Его ночные обновления AlmaLinux пропускают `olivares*`. [Обновите его сами](/ru/explanation/the-server-for-the-sysadmin/) | Когда вы запускаете обновление |
+
+В AlmaLinux, Rocky Linux, RHEL, Fedora и openSUSE выполните также один раз эту команду. Средство,
+работающее по расписанию, не может принять за вас ключ подписи репозитория: если у rpm его нет, например
+после установки из загруженного файла, ни один релиз Olivares AI не устанавливается, а в Fedora средство
+всё равно может завершиться успешно:
+
+```bash
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+```
+
+В Debian и Ubuntu `unattended-upgrades` берёт только указанные источники. Вторая строка — канал лицензии
+Olivares AI Engineer или Business:
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Olivares AI,suite=stable,site=packages.olivares.ai";
+    "origin=Olivares AI,suite=entitled-stable,site=licenses.olivares.ai";
+};
+```
+
+В Fedora это средство с настройками поставки загружает обновления и не устанавливает ни одного:
+
+```ini
+# /etc/dnf/automatic.conf
+[commands]
+apply_updates = yes
+```
+
+- В Debian и Ubuntu релиз, которому нужен системный пакет из источника не из списка, удерживается. Какой это
+  пакет, сказано в `/var/log/unattended-upgrades/`.
+- Остальные средства устанавливают все обновления включённых репозиториев, а не только Olivares AI. В AlmaLinux,
+  Rocky Linux, RHEL и Fedora `upgrade_type = security` не берёт ни одного релиза Olivares AI. `os-update` также
+  перезагружает хост, когда этого требует обновление, если в `/etc/os-update.conf` нет `REBOOT_CMD=none`.
+- Хост, выключенный в этот час, обновляется после следующего запуска в Debian, Ubuntu, AlmaLinux, Rocky Linux,
+  RHEL и Fedora и следующей ночью в openSUSE и Alpine.
+- Перезапуск останавливает работающие сессии; потом их можно возобновить. На PostgreSQL обновление отклоняется,
+  пока не выполнены оба условия, названные [выше](#из-репозитория-пакетов-apt-dnf-и-apk).
+
+Чтобы выбрать час на хосте с systemd, выполните `sudo systemctl edit` с именем таймера
+(`apt-daily-upgrade.timer`, `dnf-automatic-install.timer`, `dnf5-automatic.timer` или `os-update.timer`). Эти
+строки задают воскресенье, 03:00; `systemctl list-timers` показывает следующий запуск:
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=Sun *-*-* 03:00
+RandomizedDelaySec=0
+```
+
+В Alpine час указан в строке `daily` файла `/etc/crontabs/root`, и `apk-cron` начинает работу в течение двух
+часов после него.
 
 ### `olivares upgrade` при установке из пакета
 
@@ -543,7 +623,7 @@ OpenRC-пакетах `.apk`, собранных из этого исходно�
   Проверка подписи лицензии выполняется локально с помощью Ed25519, и никакой лицензионный ключ
   не ограничивает и не ухудшает сборку AGPL Olivares AI Community. Self-serve лицензия
   Olivares AI Engineer или Olivares AI Business требует однократной онлайн-активации в
-  `licenses.olivares.ai` (`olivares license connect start`) и продлевает 72-часовую аренду примерно каждые
+  `licenses.olivares.ai` (`olivares activate` с ключом активации или `olivares license connect start` с файлом лицензии) и продлевает 72-часовую аренду примерно каждые
   12 часов и при запуске движка, пока служба доступна; `apt-refresh`, `dnf-refresh` и
   `olivares upgrade` также обращаются к службе при запуске. Чтобы работать без исходящих обращений
   к Olivares AI, используйте Olivares AI Community или офлайн-лицензию по договору Olivares AI

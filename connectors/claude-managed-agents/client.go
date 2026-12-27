@@ -5,6 +5,7 @@ package claudemanagedagents
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -63,10 +64,47 @@ func (c *client) getJSON(ctx context.Context, path string, query url.Values, out
 	return c.http.GetJSON(ctx, path, query, out)
 }
 
+// errListPageLimit says that a list has more than max_pages pages. What was read is returned
+// with it: the caller reports it and says that the rest was not observed.
+var errListPageLimit = errors.New("claude-managed-agents: the list has more pages than max_pages allows; the rest was not read (raise max_pages)")
+
+// listPage is the CMA list envelope: the rows and the next_page cursor, sent back as `page`.
+// The data/has_more/last_id envelope (cursor `after_id`) is what these endpoints answered
+// before; it is still followed when an answer carries no next_page.
+type listPage[T any] struct {
+	Data     []T    `json:"data"`
+	NextPage string `json:"next_page"`
+	HasMore  bool   `json:"has_more"`
+	LastID   string `json:"last_id"`
+}
+
+// listAll walks every page of a CMA list, bounded by maxPages (errListPageLimit).
+func listAll[T any](ctx context.Context, c *client, path string) ([]T, error) {
+	var out []T
+	key, cursor := "", ""
+	for i := 0; i < c.maxPages; i++ {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		var p listPage[T]
+		if err := c.getJSON(ctx, path, listQuery(key, cursor), &p); err != nil {
+			return out, err
+		}
+		out = append(out, p.Data...)
+		switch {
+		case p.NextPage != "":
+			key, cursor = "page", p.NextPage
+		case p.HasMore && p.LastID != "":
+			key, cursor = "after_id", p.LastID
+		default:
+			return out, nil
+		}
+	}
+	return out, errListPageLimit
+}
+
 // listQuery builds the standard list query with a page-size of 100 and an optional cursor
-// under the given cursor key (CMA list endpoints differ: the control-plane resources use
-// after_id over a data/has_more/last_id envelope; the an internal design note (not shipped) family uses
-// an opaque page cursor over a data/next_page envelope). Passing an empty cursor omits it.
+// under the given cursor key. Passing an empty cursor omits it.
 func listQuery(cursorKey, cursor string) url.Values {
 	q := url.Values{"limit": {"100"}}
 	if cursor != "" && cursorKey != "" {

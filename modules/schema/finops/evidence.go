@@ -80,11 +80,17 @@ type AlertEvidenceContext struct {
 	ScopeResolved bool   `json:"scope_resolved"`
 	ScopeColumn   string `json:"scope_column,omitempty"`
 	ScopeValue    string `json:"scope_value,omitempty"`
-	// ScopeValues is present only for a department subtree. ScopeValue keeps the
-	// authored anchor; this sorted set records the exact workspace predicate read.
+	// ScopeValues is present only for a department subtree and for a provider whose spend
+	// is recorded under more than one name. ScopeValue keeps the authored anchor; this
+	// sorted set records the exact predicate read. A directory group's budget names the group
+	// in ScopeValue and never its people.
 	ScopeValues []string `json:"scope_values,omitempty"`
-	EvaluatedAt string   `json:"evaluated_at"`
-	SampleAt    string   `json:"sample_occurred_at"`
+	// ScopeTokens is present only when the subject is a person or a group of people:
+	// the read also took what their API tokens spent, whose rows name the person. An
+	// envelope without it read the scope column alone.
+	ScopeTokens bool   `json:"scope_tokens,omitempty"`
+	EvaluatedAt string `json:"evaluated_at"`
+	SampleAt    string `json:"sample_occurred_at"`
 	// ReadConsistency states exactly what the enumeration can and cannot promise. It
 	// is not a claim of a transactional snapshot.
 	ReadConsistency string `json:"read_consistency"`

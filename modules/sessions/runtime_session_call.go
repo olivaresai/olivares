@@ -94,6 +94,7 @@ func (lr *liveRun) beginSessionTurn(ctx context.Context) error {
 	}
 	lr.sessionCallsEnded = false
 	if lr.session == nil {
+		lr.inputAcceptedLocked()
 		lr.claudePendingTurns++
 		if lr.claudeTurnDone == nil {
 			lr.claudeTurnDone = make(chan struct{})
@@ -238,11 +239,21 @@ func (lr *liveRun) setDriverTurnEnded(ended bool) (previous bool) {
 
 // noteClaudeOutput records turn output from Claude: it speaks only inside a turn, so a
 // turn that no input started (a background task finishing) is still a turn. The next
-// result frame closes it (endCredentialRefusal).
-func (lr *liveRun) noteClaudeOutput() {
+// result frame closes it (endCredentialRefusal). byItself reports the first output of such
+// a turn, with which turn it is.
+//
+// Output after a confirmed interrupt is the last of the turn it ended, until that turn's
+// result. An interrupt that ended no turn, such as one while only a background agent
+// worked, brings no result: output later than any interrupt takes is then a turn again.
+func (lr *liveRun) noteClaudeOutput() (turn selfTurn, byItself bool) {
 	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	if lr.claudeResultOwed && time.Since(lr.claudeOwedSince) < claudeInterruptWait {
+		return selfTurn{}, false
+	}
+	byItself = !lr.claudeOutputOpen && lr.claudePendingTurns == 0 && (lr.claudeTurnsEnded > 0 || lr.resumedAtRest)
 	lr.claudeOutputOpen = true
-	lr.mu.Unlock()
+	return selfTurn{ended: lr.claudeTurnsEnded, inputs: lr.inputsAccepted}, byItself
 }
 
 // noteClaudeInputRead records Claude's replay of an input it read: the next result ends
@@ -305,7 +316,8 @@ func (lr *liveRun) interruptClaudeTurns(turn uint64) []model.ID {
 		var inputs int
 		inputs, ended = lr.takeClaudeTurnsLocked()
 		lr.claudePendingTurns = max(0, lr.claudePendingTurns-inputs)
-		lr.claudeResultOwed, lr.claudeOwedTurnKey = true, ""
+		lr.claudeResultOwed, lr.claudeOwedTurnKey, lr.claudeOwedSince = true, "", time.Now()
+		lr.claudeOutputOpen = false
 		if n := len(ended); n > 0 {
 			lr.claudeOwedTurnKey = string(ended[n-1])
 		}

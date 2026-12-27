@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/api"
 	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
@@ -176,7 +178,7 @@ func (t restoreTarget) replacesAnEstate(ctx context.Context) (bool, string) {
 		return true, "the data dir holds this estate's signing keys"
 	}
 	if p := restoreStorePath(t.engineKind, t.dsn, t.dataDir); p != "" {
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+		if info, err := statRestoreStore(p, t.dataDir); err == nil && !info.IsDir() {
 			return true, "the SQLite store file " + p + " already exists"
 		}
 	}
@@ -207,6 +209,17 @@ func restoreStorePath(engineKind, dsn, dataDir string) string {
 		return dsn
 	}
 	return filepath.Join(dataDir, "olivares.db")
+}
+
+// statRestoreStore is os.Stat of p, the store file of restoreStorePath. In the data directory a link that leads
+// to nothing is there too: the disk it leads to may not be mounted, and the restore does not make the store
+// where it leads, as the engine's account can have put it there. A path of --dsn elsewhere is followed.
+func statRestoreStore(p, dataDir string) (os.FileInfo, error) {
+	info, err := os.Stat(p)
+	if errors.Is(err, os.ErrNotExist) && dataowner.Inside(p, dataDir) {
+		return os.Lstat(p)
+	}
+	return info, err
 }
 
 // recordRestoreDeclaration seals the declaration into the RESTORED estate's audit

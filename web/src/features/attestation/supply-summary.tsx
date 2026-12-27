@@ -8,7 +8,8 @@
 // /v1/attestation/components). The console verifies nothing itself and claims nothing the
 // engine did not verify: a component whose evidence was not read, could not be verified or
 // did not match says so, and only verified records count in the figures. An unread
-// vulnerability scan is never a zero.
+// vulnerability scan is never a zero. The engine leaves the MCP servers out for a person
+// placed in a department, and the figure's caption says what it counts.
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -30,7 +31,7 @@ const isVerified = (c: EvidenceComponent) =>
 /** The engine's read of every component, where the person may read it. */
 export function SupplyChain() {
   const { t } = useTranslation('attestation')
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, confinedWorkspace } = useAuth()
   // The page's own permission: whoever can open the page reads its table.
   const canRead = can('observability:attestation:read')
   const query = useQuery({
@@ -48,10 +49,17 @@ export function SupplyChain() {
       />
     )
   if (!query.data) return null
-  return <SupplySummary data={query.data} />
+  return <SupplySummary data={query.data} department={!!confinedWorkspace} />
 }
 
-export function SupplySummary({ data }: { data: ComponentEvidence }) {
+export function SupplySummary({
+  data,
+  department = false,
+}: {
+  data: ComponentEvidence
+  /** The reader is placed in a department: the answer leaves the MCP servers out. */
+  department?: boolean
+}) {
   const { t, i18n } = useTranslation('attestation')
   // An answer missing its list or its trust (a proxy's page, an older engine) renders as
   // nothing read and no trust established, never as a crash of the page.
@@ -85,7 +93,11 @@ export function SupplySummary({ data }: { data: ComponentEvidence }) {
         <MetricStat
           label={t('supply.figures.components')}
           value={String(total)}
-          caption={t('supply.figures.componentsCaption')}
+          caption={t(
+            department
+              ? 'supply.figures.componentsCaptionDepartment'
+              : 'supply.figures.componentsCaption',
+          )}
         />
         <MetricStat
           label={t('supply.figures.signature')}

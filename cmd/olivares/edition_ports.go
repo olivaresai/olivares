@@ -139,7 +139,7 @@ type editionPorts struct {
 	// nil never enforces: a stored require_sso / CIDR posture is inert dead data.
 	loginPolicy func(getenv func(string) string, fed *auth.FederationService, log *slog.Logger) auth.LoginPolicy
 	// nil pushes no CAEP event; the receiver is separately wired by the Identity & Scale edition seam.
-	caepTransmitter func(getenv func(string) string, log *slog.Logger) (caepTransmitter, error)
+	caepTransmitter func(getenv func(string) string, log *slog.Logger) (caepTransmitter, error) //nolint:unused // used by cmd/olivares/caeptransmitgate.go (//go:build enterprise)
 	// nil refuses a configured "conjur" source kind at startup, naming Business, like the Business
 	// observation kinds (claude-compliance, kmip, oracle-audit, servicenow-cmdb): sources_business.go.
 	inProcSource func(kind string) (sdk.SourceConnector, bool)
@@ -184,6 +184,11 @@ type editionPorts struct {
 	// server's data and is refused (sessions.WithServerDataEntries). The Business overlay
 	// names every one it keeps; nil adds none.
 	serverDataEntries []string
+	// drEntryRules say how a backup treats each name of serverDataEntries: carried, with what it
+	// holds, or left out, with why (drEntryRule). A store the census declares in one
+	// (store.OutsidePresence.SQLiteEntry) is carried whatever the rule says; its rule says what
+	// it holds. TestEveryNameOfTheDataDirectoryHasABackupRule fails on a name without one.
+	drEntryRules map[string]drEntryRule
 	// nil makes hooks attest and conform answer that the capability is not in this edition.
 	hookHardening editionPort[hookHardeningEngine]
 	// nil plants no decoy credentials and watches for none. An edition that has the add-on
@@ -340,8 +345,8 @@ type editionPorts struct {
 	// edition the loaded license entitles ("community" when there is none) and must name a
 	// module only when that edition holds it: a module in the selection runs and fills for
 	// everyone, whatever its routes refuse. It decides the selection a NEW installation saves,
-	// and what a license applied to an installation still on its default selection adds; an
-	// administrator's own selection is never changed.
+	// and what the first license of an edition adds to an existing one (offerEditionModules):
+	// once, so a module an administrator turns off afterwards stays off.
 	freshInstallModules func(licensed string) []string
 	// Optional selection defaults when an activation changes; never forced requirements.
 	activationDefaults func(before, after *ActivationManifest) []string

@@ -1773,6 +1773,31 @@ describe('a terminal whose shell ended before it took any input', () => {
   })
 })
 
+describe('a terminal the server closed for a legal hold', () => {
+  // A legal hold placed on the folder closes its open terminals with the code "legal_hold";
+  // the console translates the code in the user's locale rather than showing raw engine text.
+  it('shows the translated legal-hold message and asks the server nothing on close', async () => {
+    const user = await openIt()
+    act(() =>
+      push(
+        `event: exit\ndata: ${JSON.stringify({ code: -1, reason: 'legal_hold' })}\n\n`,
+      ),
+    )
+    expect(
+      await screen.findByText(
+        'The terminal ended because a legal hold was placed on this folder. Its files cannot be changed, and a terminal opened now can read them.',
+      ),
+    ).toHaveAttribute('role', 'status')
+    expect(screen.queryByText(/exit -1/)).toBeNull()
+    // The server forgot this terminal when it closed it: there is nothing to forget.
+    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    expect(
+      await screen.findByRole('button', { name: 'Open terminal' }),
+    ).toBeInTheDocument()
+    expect(agentOpsApi.closeTerminal).not.toHaveBeenCalled()
+  })
+})
+
 describe('closing a terminal', () => {
   it('keeps the terminal and says so when the server did not end the shell', async () => {
     const user = await openIt()

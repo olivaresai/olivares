@@ -16,6 +16,7 @@ import (
 
 	cedar "github.com/cedar-policy/cedar-go"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -138,6 +139,9 @@ type scopedGrant struct {
 	ExpiresAt   string
 	Remind14At  string
 	Remind1At   string
+	// AtVault is read from the scope, not stored: the grant is a share of a vault
+	// (markVaultShares).
+	AtVault bool
 }
 
 // --- store I/O ----------------------------------------------------------------------
@@ -411,6 +415,13 @@ func isAdminCapableGrant(g scopedGrant, roles map[string]customRole, groups map[
 	return false
 }
 
+// opensDelegation reports whether a grant also lets the people it names reach the delegation
+// API, for the whole organization: an admin-capable grant does, except a share of a vault,
+// whose owner administers that vault through its own routes and delegates nothing else.
+func opensDelegation(g scopedGrant, roles map[string]customRole, groups map[string]permGroup) bool {
+	return !g.AtVault && delegatingSubject(g.SubjectKind) && isAdminCapableGrant(g, roles, groups)
+}
+
 // --- the delegation ceiling ---------------------------------------------------------
 
 // delegationDomain is one (scope, grantable-perms) pair an actor may delegate within.
@@ -462,6 +473,13 @@ func actorDomains(actor auth.Principal, tenant model.TenantID, allGrants []scope
 		}
 		domains = append(domains, delegationDomain{scope: scopeSpec{Tree: scopeTenant}, perms: perms})
 	}
+	return append(domains, grantDomains(actor, tenant, allGrants, roles, groups)...)
+}
+
+// grantDomains is the part of actorDomains that grants give: each admin-capable scoped
+// grant that applies to the actor.
+func grantDomains(actor auth.Principal, tenant model.TenantID, allGrants []scopedGrant, roles map[string]customRole, groups map[string]permGroup) []delegationDomain {
+	var domains []delegationDomain
 	for _, g := range allGrants {
 		if !grantAppliesToActor(g, actor, tenant) || !isAdminCapableGrant(g, roles, groups) {
 			continue
@@ -526,10 +544,14 @@ func canDelegateAt(ctx context.Context, sc store.Scope, actor auth.Principal, te
 // AdministersWorkspace reports whether actor administers the department workspace:
 // one of its delegation domains (tenant admin/owner, or an admin-capable scoped grant
 // with no class filter) contains it, the definition canDelegate and requireNodeAdmin
-// use. Core asks it before creating a department under that parent
-// (api.WorkspaceAdministration). An unknown workspace is ErrNotFound.
+// use. The role of a person placed in a department is no tenant domain, whatever its
+// rank: for them only a grant counts. Core asks it before creating a department under
+// that parent (api.WorkspaceAdministration). An unknown workspace is ErrNotFound.
 func (m *Module) AdministersWorkspace(ctx context.Context, actor auth.Principal, tenant model.TenantID, workspace model.ID) (bool, error) {
-	if actor.Superadmin {
+	domainsOf := actorDomains
+	if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
+		domainsOf = grantDomains
+	} else if actor.Superadmin {
 		return true, nil
 	}
 	if m.data == nil {
@@ -546,7 +568,7 @@ func (m *Module) AdministersWorkspace(ctx context.Context, actor auth.Principal,
 			return err
 		}
 		node := scopeSpec{Tree: scopeWorkspace, Ref: ws.Slug}
-		for _, d := range actorDomains(actor, tenant, state.grants, state.roles, state.groups) {
+		for _, d := range domainsOf(actor, tenant, state.grants, state.roles, state.groups) {
 			if admin, err = scopeContains(ctx, sc, d.scope, node); err != nil || admin {
 				return err
 			}
@@ -636,8 +658,8 @@ func findAgentGroupBySlug(ctx context.Context, sc store.Scope, slug string) (mod
 
 // projectManagedCedar generates the `cedar-managed` policy text from a tenant's
 // structured rows: one permit per grant (subject in scope → its role's actions), plus a
-// tenant-wide rbac:read/admin permit for each admin-capable subject (so a scoped-admin
-// can reach the delegation API and sub-delegate within its ceiling). Deterministic
+// tenant-wide rbac:read/admin permit for each subject whose grant opensDelegation (so a
+// scoped-admin can reach the delegation API and sub-delegate within its ceiling). Deterministic
 // (sorted) so an unchanged rowset re-projects to identical bytes.
 func projectManagedCedar(grants []scopedGrant, roles map[string]customRole, groups map[string]permGroup) string {
 	return projectManagedCedarAt(grants, roles, groups, time.Now())
@@ -703,7 +725,8 @@ func projectManagedCedarVersion(grants []scopedGrant, roles map[string]customRol
 		//     member authors is clamped to THAT grant's scope and permission subset.
 		// A ROLE subject ("every editor in W") deliberately stays access-only: auto-opening
 		// the delegation console to every holder of a built-in role is over-broad and
-		// redundant with the tenant-admin authority that role already carries.
+		// redundant with the tenant-admin authority that role already carries. So does a
+		// share of a vault (opensDelegation).
 		//
 		// THE SUBTRACTION BINDS HERE TOO. These two permissions are not drawn from
 		// the role's permission set; they are synthesized from the fact that the grant is
@@ -712,7 +735,7 @@ func projectManagedCedarVersion(grants []scopedGrant, roles map[string]customRol
 		// through this permit — the exclusion silently ignored on a path the operator
 		// cannot see. A subtraction that does not bite everywhere is worse than no
 		// subtraction, because the operator believes they capped something they did not.
-		if delegatingSubject(g.SubjectKind) && isAdminCapableGrant(g, roles, groups) {
+		if opensDelegation(g, roles, groups) {
 			if _, seen := delegators[subj]; !seen {
 				delegators[subj] = map[string]bool{}
 				delegOrder = append(delegOrder, subj)
@@ -762,16 +785,27 @@ func projectManagedCedarVersion(grants []scopedGrant, roles map[string]customRol
 }
 
 // managedProjectionWithGrantIDs upgrades a recognized machine projection in
-// memory, including pre-split session actions and missing grant annotations. A
-// divergent policy or mismatched stored grant ID is never replaced from rows.
+// memory, including pre-split session actions, missing grant annotations and the
+// delegation that a share of a vault used to open. A divergent policy or mismatched
+// stored grant ID is never replaced from rows.
 func managedProjectionWithGrantIDs(current string, state managedProjectionState) string {
 	projected := projectManagedCedar(state.grants, state.roles, state.groups)
-	legacy := projectManagedCedarVersion(state.grants, state.roles, state.groups, false)
-	matches := func(source string) bool { return current == source || current == withoutGrantIDAnnotations(source) }
-	if !matches(projected) && !matches(legacy) && !matches(legacyManagedSessionSource(legacy)) {
-		return current
+	if matchesGrantAnnotations(current, projected) {
+		return projected
 	}
-	return projected
+	unmarked := slices.Clone(state.grants)
+	for i := range unmarked {
+		unmarked[i].AtVault = false
+	}
+	for _, grants := range [][]scopedGrant{state.grants, unmarked} {
+		legacy := projectManagedCedarVersion(grants, state.roles, state.groups, false)
+		for _, earlier := range []string{projectManagedCedar(grants, state.roles, state.groups), legacy, legacyManagedSessionSource(legacy)} {
+			if matchesGrantAnnotations(current, earlier) {
+				return projected
+			}
+		}
+	}
+	return current
 }
 
 // Some stored projections were rendered before the newest grant received its
@@ -800,13 +834,6 @@ func managedCedarForEvaluation(ctx context.Context, sc store.Scope, managed stri
 	state, err := loadManagedProjectionState(ctx, sc)
 	if err != nil {
 		return "", err
-	}
-	if strings.Contains(managed, sessionAnnotationPrefix) {
-		projected := projectManagedCedar(state.grants, state.roles, state.groups)
-		if matchesGrantAnnotations(managed, projected) {
-			return projected, nil
-		}
-		return managed, nil
 	}
 	return managedProjectionWithGrantIDs(managed, state), nil
 }
@@ -931,7 +958,34 @@ func loadManagedProjectionState(ctx context.Context, sc store.Scope) (managedPro
 	if err != nil {
 		return managedProjectionState{}, err
 	}
-	return managedProjectionState{roles: roles, groups: groups, grants: grants}, nil
+	state := managedProjectionState{roles: roles, groups: groups, grants: grants}
+	return state, markVaultShares(ctx, sc, state)
+}
+
+// markVaultShares marks the grants of state that are shares of a vault. It looks the vaults
+// up only when a grant on a folder would open the delegation API.
+func markVaultShares(ctx context.Context, sc store.Scope, state managedProjectionState) error {
+	onFolder, delegated := map[string][]int{}, false
+	for i, g := range state.grants {
+		if g.Scope.Tree == scopeFolder {
+			onFolder[g.Scope.Ref] = append(onFolder[g.Scope.Ref], i)
+			delegated = delegated || opensDelegation(g, state.roles, state.groups)
+		}
+	}
+	if !delegated {
+		return nil
+	}
+	return store.WalkPages(ctx, sc.Resources().List, model.Query{Filters: []model.Filter{
+		{Column: "kind", Op: model.OpEq, Value: "folder"},
+		{Column: "uri", Op: model.OpLike, Value: auth.SharedVaultURIPrefix + "%"},
+	}, Limit: 500}, store.UnboundedRows, func(vaults []model.Resource) error {
+		for _, vault := range vaults {
+			for _, i := range onFolder[vault.ID.String()] {
+				state.grants[i].AtVault = true
+			}
+		}
+		return nil
+	})
 }
 
 // managedProjectionPlan is fully prepared before the epoch CAS. Besides the exact
@@ -951,6 +1005,10 @@ type managedProjectionPlan struct {
 // scope and opens no View/Mutate of its own. A broken union fails before the epoch CAS or
 // any base-row write, so the previously committed authority remains intact.
 func planManagedProjection(ctx context.Context, sc store.Scope, state managedProjectionState) (managedProjectionPlan, error) {
+	// The caller may have added a share to the grants it loaded, or loaded them itself.
+	if err := markVaultShares(ctx, sc, state); err != nil {
+		return managedProjectionPlan{}, err
+	}
 	managed := projectManagedCedar(state.grants, state.roles, state.groups)
 	current, found, err := latestActiveContent(ctx, sc, surfaceCedarManaged)
 	if err != nil {
@@ -1199,8 +1257,13 @@ func observeCedarDurableSnapshot(
 // one immutable state under the engine mutex. A late G reload cannot replace G+1.
 //
 // It opens its OWN View (the single-connection SQLite caveat in boot.go applies: never
-// call it while another transaction is open on the same connection).
+// call it while another transaction is open on the same connection), and reads with the
+// engine's authority. The first question of an organization created while the server runs
+// loads it (ensureEvidenceRuntime), and when a handler asks it for a person confined to a
+// department, their request cannot read the policies: the organization would be left
+// unavailable to everybody.
 func (m *Module) reloadTenantGrants(ctx context.Context, tenant model.TenantID) error {
+	ctx = api.DetachRequestContext(ctx)
 	if m.grants == nil {
 		return errors.New("governance: reload tenant grants requires scoped grant evaluator")
 	}
@@ -1278,7 +1341,26 @@ func mergeCedarSources(free, managed string) string {
 	}
 }
 
-// reloadTenantGrantsLogged calls reloadTenantGrants and logs (never returns) a failure.
+// UseFolderRightsChanged wires what runs after an act that may change who reaches a folder:
+// a grant or a role written, removed or expired, a policy published or disabled, an
+// inheritance filter. It runs after the commit and the engine's reload, so what is asked then
+// is answered with the change: the sessions whose person lost their folder are stopped
+// (modules/sessions StopForLostFolders). nil runs nothing. The composition root calls it
+// before the module serves.
+func (m *Module) UseFolderRightsChanged(changed func(ctx context.Context, tenant model.TenantID)) {
+	m.folderRightsChanged = changed
+}
+
+// afterFolderRightsChanged runs it on a context the request's end does not cancel: the stops
+// it starts must not depend on the administrator's connection.
+func (m *Module) afterFolderRightsChanged(ctx context.Context, tenant model.TenantID) {
+	if m.folderRightsChanged != nil {
+		m.folderRightsChanged(context.WithoutCancel(ctx), tenant)
+	}
+}
+
+// reloadTenantGrantsLogged calls reloadTenantGrants and logs (never returns) a failure, then
+// says that who reaches a folder may have changed (afterFolderRightsChanged).
 // Freshness was already persisted in the originating Mutate; reload reads it alongside
 // selection+epoch and installs all facts together. The parameter stays for the C2 caller
 // contract, but is intentionally not used as a second, potentially stale cache write.
@@ -1289,13 +1371,12 @@ func (m *Module) reloadTenantGrantsLogged(ctx context.Context, tenant model.Tena
 				"tenant", tenant.String(), "err", err)
 		}
 	}
+	m.afterFolderRightsChanged(ctx, tenant)
 }
 
 // sessionExactAnnotation marks a managed rule that lists exactly the session
 // permissions of sessionSplitVersion. Earlier projections carry "exact" (version 1).
 var sessionExactAnnotation = fmt.Sprintf(`@olivares_session_permissions("%d")`, sessionSplitVersion) + "\n"
-
-const sessionAnnotationPrefix = `@olivares_session_permissions(`
 
 func hasSessionPermission(permissions []string) bool {
 	for _, permission := range permissions {

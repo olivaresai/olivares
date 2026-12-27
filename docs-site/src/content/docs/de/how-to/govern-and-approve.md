@@ -54,7 +54,7 @@ Oberfläche ein, ohne ein Engine-Release.
 :::note[Den Access-Graph anzusehen ist eine privilegierte Aktion — beabsichtigt]
 Die R/RW Access Map von Modul III ist das mit Abstand sensibelste Asset im Produkt: eine Map
 dessen, was jeder Agent berühren kann, ist eine Recon-Roadmap für einen Angreifer. Daher ist **das Lesen des
-Access-Graphs eine privilegierte Aktion**, gewährt ab der **Editor-Rolle aufwärts — niemals
+Access-Graphs eine privilegierte Aktion**, gewährt ab der **Admin-Rolle aufwärts — niemals
 dem niedrigsten Viewer**. Es ist **Tenant-gescopt** (ein Read kann nur den Graphen eines Tenants sehen),
 und **jeder Read wird in das Audit-Ledger geschrieben** — wer wessen Zugriff angesehen hat, und
 wann. Privileg, Tenant-Scoping und Self-Audit sind bewusst geschichtet; siehe das
@@ -76,28 +76,32 @@ Die externe Engine ist eine Olivares AI Business-Funktion. Ein Olivares AI Commu
 Beide Engines sitzen hinter einer Naht, und die Naht hat eine Invariante, die bestimmt, wie Sie
 über sie nachdenken müssen:
 
-:::tip[Der PDP kann Zugriff nur wegnehmen, niemals hinzufügen]
-Die Policy-Naht komponiert als **RBAC ∩ native ABAC ∩ externer PDP**, geschnitten. Ein PDP
-**schränkt nur ein; er erweitert niemals**, was RBAC bereits erlaubt hat. Sie können keine Cedar-
-oder OPA-Policy verwenden, um Zugriff zu *gewähren*, den das Rollenmodell verweigert — nur um Zugriff zu verweigern, den das
-Rollenmodell andernfalls erlauben würde. Dies wird durchgesetzt, es ist keine Konvention.
+:::tip[Der externe PDP kann Zugriff nur wegnehmen, niemals hinzufügen]
+Die Policy-Naht komponiert als **RBAC ∩ native ABAC ∩ externer PDP**, geschnitten. Der
+externe PDP (`OLIVARES_PDP_ENGINE`) **schränkt nur ein; er erweitert niemals**, was
+RBAC bereits erlaubt hat. Sie können ihn nicht verwenden, um Zugriff zu *gewähren*,
+den das Rollenmodell verweigert — nur um Zugriff zu verweigern, den das Rollenmodell
+andernfalls erlauben würde. Dies wird durchgesetzt, es ist keine Konvention.
+
+Eine Cedar-Policy, die Sie veröffentlichen (Olivares AI Business), wird vor den Rollen
+entschieden und kann beides: Ein `permit` darin gibt allen, die es nennt, seine
+Aktion, unabhängig von der Rolle.
 :::
 
 Die zwei Adapter wahren diese Invariante auf unterschiedliche Weise, und Sie autorieren Policy
 entsprechend:
 
 - **Cedar (embedded, primär, pure-Go).** Sie schreiben `forbid`-Regeln. Eine Regel, die matcht,
-  ist eine Einschränkung; ein leerer Regelsatz bedeutet, dass die RBAC-Entscheidung bestehen bleibt. Ein `permit` in Cedar
-  kann die Entscheidung niemals erweitern.
+  ist eine Einschränkung; ein leerer Regelsatz bedeutet, dass die RBAC-Entscheidung bestehen bleibt. Ein `permit` in dieser
+  Schicht bewirkt nichts.
 - **OPA (über HTTP).** Ihr Rego muss **permit-by-default** sein (`default allow := true`,
   mit `allow := false`-Klauseln für Ihre Verweigerungen). Ein `true`-Ergebnis bedeutet keine Einschränkung;
   `false`, ein fehlendes Ergebnis oder ein beliebiger Transport- oder Non-2xx-Fehler **fällt geschlossen** — die
   Anfrage wird verweigert.
 
-Eine **ungültige PDP-Konfiguration deaktiviert nur den externen PDP** und loggt die Tatsache —
-native ABAC und RBAC steuern weiter. Eine fehlkonfigurierte Policy-Engine lässt niemals
-Anfragen ungesteuert und legt die Engine niemals lahm. **Jede Einschränkung, die der
-PDP anwendet, wird auditiert.**
+Mit einer **ungültigen PDP-Konfiguration verweigert der Server den Start** und loggt den
+Grund: Er läuft niemals ohne die Policy-Engine, die Sie konfiguriert haben. **Jede
+Einschränkung, die der PDP anwendet, wird auditiert.**
 
 ## Was die Oberflächen Ihnen zum Handeln nennen
 
@@ -204,7 +208,7 @@ Ergebnis der Access Map, die zu Olivares AI Engineer gehört. Der letzte Abschni
 [Tutorials für die erste Stunde](/de/tutorials/zero-to-graph/) zeigt, wie Sie es auf einem Server mit
 Engineer-Lizenz lesen; die Access-Map-Modul-Oberfläche
 unterliegt demselben Deny-by-Default-RBAC, Tenant-Scoping und Per-Read-Auditing wie
-alles andere, weshalb das Lesen davon eine Editor-und-aufwärts-Aktion ist.
+alles andere, weshalb das Lesen davon eine Aktion ab der Admin-Rolle ist (ihr Drift ab der Editor-Rolle).
 
 ## Wohin als Nächstes
 

@@ -72,7 +72,7 @@ func (m *Module) handleEmail(w http.ResponseWriter, r *http.Request, mc api.Modu
 	}
 	address, err := mailer.Address(r.Context(), mc.Principal.UserID.String())
 	if err != nil {
-		m.warnf("sessions: could not read a person's mail address", "err", redactErr(err))
+		api.LogRequestFailed(r.Context(), err)
 		writeJSON(w, http.StatusInternalServerError, errorBody("could not read your account's address"))
 		return
 	}
@@ -80,9 +80,9 @@ func (m *Module) handleEmail(w http.ResponseWriter, r *http.Request, mc api.Modu
 	writeJSON(w, http.StatusOK, map[string]string{"address": address})
 }
 
-// deliverMail mails one session event to its launcher when their Email column allows it
-// now. No choice reader mails nothing: email is opt-in.
-func (m *Module) deliverMail(ctx context.Context, mailer SessionMailer, tenant model.TenantID, owner, kind string, run model.Record) {
+// deliverMail mails one event to a person when their Email column allows it now: kind is the
+// event of that column. No choice reader mails nothing: email is opt-in.
+func (m *Module) deliverMail(ctx context.Context, mailer SessionMailer, tenant model.TenantID, owner, kind string, mail AttentionMail) {
 	if m.rt.EmailAllowed == nil {
 		return
 	}
@@ -94,7 +94,6 @@ func (m *Module) deliverMail(ctx context.Context, mailer SessionMailer, tenant m
 	if !allowed {
 		return
 	}
-	mail := AttentionMail{Kind: kind, Name: mailName(run), URL: noticePath(run)}
 	if err := mailer.Send(ctx, tenant, owner, mail); err != nil {
 		m.warnf("sessions: a session mail was not delivered", "err", redactErr(err))
 	}

@@ -85,6 +85,20 @@ it('uses neither control nor controls outside explicit technical and framework t
   expect(failures).toEqual([])
 })
 
+// A page tells a person what they can do, not which route the console calls or which part
+// of the product is unfinished.
+const developerText =
+  /\b(?:GET|POST|PUT|PATCH|DELETE) \/|\b[Ss]eam\b|\bpost-v1\b/
+
+it('names no route of the API and no internal part of the product', () => {
+  const failures = Object.entries(bundleFiles).flatMap(([file, value]) =>
+    entries(value, resolveNamespace(file))
+      .filter(([, text]) => developerText.test(text))
+      .map(([key, text]) => `${file} ${key}: ${text}`),
+  )
+  expect(failures).toEqual([])
+})
+
 // Swept namespaces must stay free of localized control/controls jargon across all 11 locales.
 const sweptNamespaces = new Set([
   'claude-policy',

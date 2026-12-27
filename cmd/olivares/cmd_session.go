@@ -69,8 +69,8 @@ func newSessionCmd() *cobra.Command {
 		Use:         "session",
 		Aliases:     []string{"sessions"},
 		Short:       "Start, follow, send to, stop and resume agent sessions",
-		Long: "Run an agent tool (Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI and others)\n" +
-			"in a folder on the engine's host and talk to it from here. Sessions keep running when this\n" +
+		Long: "Run an AI tool (Claude Code, Antigravity, OpenCode, Codex and others)\n" +
+			"in a folder on the server and talk to it from here. Sessions keep running when this\n" +
 			"terminal closes. Refer to a session by its name or its id.",
 		Example: "  olivares session start . \"fix the failing test\"\n" +
 			"  olivares session send my-app \"now run the linter\"\n" +
@@ -387,9 +387,10 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			}
 			// 202: the launch needs a person's approval; the session exists and waits.
 			_, b, err := cfg.do(ctx, "POST", sessionRunsPath, body, http.StatusCreated, http.StatusAccepted)
-			// The engine keeps a name unique among the sessions of the folder, and some of
-			// them may be another person's, which this caller cannot list: a name it refuses
-			// as held is taken, so the next one is tried, as --name says (-2, -3 … when taken).
+			// The engine keeps a name unique among the caller's sessions, and the list above
+			// may lack one (older than its page, started since, or another person's on an
+			// engine that counted those): a name it refuses as held is taken, so the next one
+			// is tried, as --name says (-2, -3 … when taken).
 			// The refusal comes before anything starts, so a retry leaves nothing behind.
 			for tries := 1; tries < maxSessionNameTries && heldSessionNameRefusal(err, runName); tries++ {
 				runName = nextName()
@@ -926,7 +927,7 @@ func freeSessionNames(base string, taken map[string]string) func() string {
 }
 
 // maxSessionNameTries bounds the names `session start` offers the engine when each
-// one is held by a session the caller cannot list.
+// one is held by a session the list did not show.
 const maxSessionNameTries = 20
 
 // heldSessionName is the engine's refusal of a name a session holds
@@ -986,6 +987,11 @@ func printSessionStarted(w io.Writer, run map[string]any) error {
 	_, err := fmt.Fprintf(w, "Started %s (%s) in %s\n  send:    olivares session send %s \"<text>\"\n"+
 		"  follow:  olivares session follow %s\n  stop:    olivares session stop %s\n",
 		name, sessionDriver(run), where, shellWord(name), shellWord(name), shellWord(name))
+	// A secret the person was granted that this session does not have: said now, before the
+	// work that needs it fails.
+	if notice := termSafe(str(run, "secret_grant_notice")); err == nil && notice != "" {
+		_, err = fmt.Fprintf(w, "  %s\n", notice)
+	}
 	return err
 }
 
@@ -2561,8 +2567,9 @@ func (c *agentClientConfig) listRuns(ctx context.Context, filter url.Values) ([]
 }
 
 // findSession resolves a session by id or by name. A name two sessions hold is
-// refused, never resolved to the newer one; `start` and `rename` keep names unique
-// among sessions that are not cleaned, and the engine refuses a held name now.
+// refused, never resolved to the newer one; the engine keeps a name unique among one
+// person's sessions that are not cleaned, so only somebody who lists several people's
+// sessions meets one twice, and names the session by its id.
 func (c *agentClientConfig) findSession(ctx context.Context, arg string) (map[string]any, error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {

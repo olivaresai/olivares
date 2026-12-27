@@ -48,7 +48,8 @@ export function SignInSettings() {
   // How people sign in to this installation is this page's (CONCEPT §4.14): single sign-on,
   // privileged login and the API keys pipelines sign in with left People for it, each for
   // whom People showed it. An organization admin sets single sign-on up and keeps the keys;
-  // anyone else reads its live state and sets up their own factors.
+  // anyone else reads its live state and sets up their own factors. An API key acts in the
+  // whole organization, so an admin placed in a department is not shown them.
   const tenantAdmin = can('tenant:admin')
   // Single sign-on is Business: the identity folder fills the
   // edition seam with its set-up and its live state; a licensed build still shows its stored
@@ -231,7 +232,7 @@ export function SignInSettings() {
           <TOTPTab />
         </div>
       </div>
-      {tenantAdmin ? (
+      {tenantAdmin && can('token:read') ? (
         <div id={SIGN_IN_ANCHORS.apiKeys} className="scroll-mt-4">
           <ApiKeysTab />
         </div>

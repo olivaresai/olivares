@@ -15,9 +15,10 @@
 # Cells, each against an unrelated victim file where one applies:
 #   W  the write: a link, a FIFO or a directory at the record's name, a link planted again
 #      just before root's final operation, and a hard link swapped in after root placed the
-#      record; the staging directory's safety, filesystem and rename refusals.
+#      record; the staging directory's safety and rename refusals; the data directory on its
+#      own filesystem, where the product's helper places the record.
 #   M  the migration: account-ownership claims in a record the service account can replace
-#      are never imported; root's own record carries them.
+#      are never imported; root's own record carries them, and goes with the package.
 #   R  the readers: when the engine refuses the record (link, FIFO, directory, untrusted),
 #      pre_remove still completes with the safe stop and touches no victim.
 #   C  the service env file: post_install and post_upgrade leave it root:olivares with a
@@ -150,6 +151,16 @@ STUB
 	cat >"$box/usr/bin/olivares" <<'STUB'
 #!/bin/sh
 printf 'olivares %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+# __place-install-manifest STAGE TARGET: the model of the product's placement helper, which writes a
+# temporary file inside TARGET's directory and renames it there, then prints the placed inode and mtime.
+if [ "$1" = __place-install-manifest ]; then
+  [ ! -f "$OLIVARES_TEST_BOX/state/place-refused" ] || exit 1
+  if [ -f "$OLIVARES_TEST_BOX/state/place-output" ]; then cat "$OLIVARES_TEST_BOX/state/place-output"; exit 0; fi
+  /usr/bin/cp -p "$2" "$3.olv-place" && /usr/bin/mv -T "$3.olv-place" "$3" || exit 1
+  printf '%s %s\n' "$(/usr/bin/stat -c %i "$3")" "$(/usr/bin/stat -c %y "$3" | tr ' ' '_')"
+  [ ! -f "$OLIVARES_TEST_BOX/state/place-extra-line" ] || echo 'a notice the script must not accept'
+  exit 0
+fi
 [ "$1" = uninstall ] || exit 0
 m="$OLIVARES_TEST_BOX/var/lib/olivares/install-manifest.json"
 if [ -L "$m" ] || [ ! -f "$m" ] || [ -f "$OLIVARES_TEST_BOX/state/record-untrusted" ]; then
@@ -335,13 +346,53 @@ for how in link writable file parent; do
 	else ok "$case_id"; fi
 done
 
-case_id="W7 the staging directory on another filesystem refuses by name"
-new_box w7; installed
-: >"$box/state/stage-other-fs"
-run post_install 26.10.0-1
-if [[ "$last_rc" -eq 0 ]] || ! grep -Fq 'refused: manifest-staging-cross-filesystem' "$last_out.stderr"; then not_ok "$case_id: rc=$last_rc $(err)"
-elif [[ -e "$box/$M" ]]; then not_ok "$case_id: a record was put in place anyway"
-else ok "$case_id: refused; nothing renamed across filesystems"; fi
+# The data directory on its own volume or btrfs subvolume: root's stage cannot be renamed into it, so the
+# product's helper places the record. The same install and upgrade on one filesystem never call it.
+S=var/lib/olivares-package
+# placed ID FS: the last run left the record, as FS (same|other) places it, and root's own state.
+placed() {
+	local id=$1 fs=$2 helper
+	helper="$(grep -c "^olivares __place-install-manifest $box/$S/install-manifest.json.new $box/$M\$" "$box/calls" || true)"
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$id: rc=$last_rc $(err)"
+	elif ! record_ok; then not_ok "$id: no record in place"
+	elif [[ "$(stat -c %a "$box/$M")" != 640 ]]; then not_ok "$id: the record's mode is $(stat -c %a "$box/$M"), want 640"
+	elif ! grep -qx "chown root:$(id -g) $box/$S/install-manifest.json.new" "$box/calls"; then not_ok "$id: the record was not given to root:olivares"
+	elif [[ ! -f "$box/$S/install-state" ]]; then not_ok "$id: root's install-state was not written"
+	elif [[ -e "$box/$S/install-manifest.json.new" ]]; then not_ok "$id: the stage was left behind"
+	elif [[ "$fs" == other && "$helper" -ne 1 ]]; then not_ok "$id: the product's helper ran $helper times, want 1"
+	elif [[ "$fs" == other ]] && grep -q "^mv .*$box/$M\$" "$box/calls"; then not_ok "$id: root renamed the stage across filesystems"
+	elif [[ "$fs" == same && "$helper" -ne 0 ]]; then not_ok "$id: the helper ran on one filesystem"
+	else ok "$id"; fi
+}
+for fs in same other; do
+	new_box "w7-$fs"
+	[[ "$fs" == same ]] || : >"$box/state/stage-other-fs"
+	run post_install 26.10.0-1
+	placed "W7 post_install with the data directory on the $fs filesystem places the record" "$fs"
+	before="$(stat -c %i "$box/$M" 2>/dev/null || true)"
+	: >"$box/calls"
+	run post_upgrade 26.10.1-1 26.10.0-1
+	case_id="W7 post_upgrade with the data directory on the $fs filesystem places a new record"
+	if [[ "$last_rc" -eq 0 && "$(stat -c %i "$box/$M")" == "$before" ]]; then not_ok "$case_id: the old record is still there"
+	elif [[ "$last_rc" -eq 0 ]] && ! grep -q '"user_created": true' "$box/$M"; then not_ok "$case_id: the record of the created account is lost"
+	else placed "$case_id" "$fs"; fi
+done
+
+for how in refused extra-line empty no-mtime; do
+	case_id="W7b a placement helper that fails ($how) refuses by name"
+	new_box "w7b-$how"; installed
+	: >"$box/state/stage-other-fs"
+	case "$how" in
+	refused | extra-line) : >"$box/state/place-$how" ;;
+	empty) : >"$box/state/place-output" ;;
+	no-mtime) printf '42\n' >"$box/state/place-output" ;;
+	esac
+	run post_install 26.10.0-1
+	if [[ "$last_rc" -eq 0 ]] || ! grep -Fq 'refused: manifest-placement-failed' "$last_out.stderr"; then not_ok "$case_id: rc=$last_rc $(err)"
+	elif [[ -e "$box/$S/install-manifest.json.new" ]]; then not_ok "$case_id: the stage was left behind"
+	elif [[ -e "$box/$S/install-state" ]]; then not_ok "$case_id: the step went on after the refusal"
+	else ok "$case_id"; fi
+done
 
 case_id="W8 an mv without -T refuses by name before any rename"
 new_box w8; installed
@@ -379,6 +430,58 @@ elif ! grep -q '^groupadd ' "$box/calls" || ! grep -q '^useradd ' "$box/calls"; 
 elif ! grep -q '"user_created": true' "$box/$M" || ! grep -q '"group_created": true' "$box/$M"; then
 	not_ok "$case_id: the second install lost root's own record of the account"
 else ok "$case_id: created, then carried by root's own record"; fi
+
+# reinstall_case ID FS: the package creates the account and is removed; the administrator removes the
+# account and makes it again by hand; the package is installed again.
+reinstall_case() {
+	local id=$1 fs=$2 first removed
+	new_box "m3-$fs"
+	[[ "$fs" == same ]] || : >"$box/state/stage-other-fs"
+	run post_install 26.10.0-1
+	first=$last_rc
+	grep -qx 'user_created=true' "$box/$S/install-state" 2>/dev/null || { not_ok "$id: the first install (rc=$first) did not record the account: $(err)"; return; }
+	run pre_remove 26.10.0-1
+	run post_remove 26.10.0-1
+	removed=$last_rc
+	if [[ "$removed" -ne 0 ]]; then not_ok "$id: the removal failed, rc=$removed $(err)"; return; fi
+	if [[ -e "$box/$S" ]]; then not_ok "$id: the removal left $(find "$box/$S" | sed "s|$box||" | tr '\n' ' ')"; return; fi
+	if [[ ! -f "$box/$M" || ! -f "$box/etc/olivares/olivares.env" ]]; then not_ok "$id: the removal took the data or the env file"; return; fi
+	: >"$box/calls"
+	run post_install 26.10.0-1
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$id: rc=$last_rc $(err)"
+	elif grep -Eq '^(user|group)add ' "$box/calls"; then not_ok "$id: the account was created again"
+	elif ! grep -q '"user_created": false, "group_created": false' "$box/$M"; then not_ok "$id: the record claims the account made by hand"
+	elif ! grep -qx 'user_created=false' "$box/$S/install-state"; then not_ok "$id: root's own record claims the account made by hand"
+	else ok "$id"; fi
+}
+reinstall_case "M3 after a removal, an account made by hand is not claimed by the next install (same filesystem)" same
+reinstall_case "M3 after a removal, an account made by hand is not claimed by the next install (other filesystem)" other
+
+case_id="M4 a removal follows no link at the package state directory"
+new_box m4-link; installed
+mkdir -p "$box/elsewhere"; printf 'x\n' >"$box/elsewhere/install-state"
+ln -s "$box/elsewhere" "$box/$S"
+run post_remove 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif [[ ! -f "$box/elsewhere/install-state" ]]; then not_ok "$case_id: the removal followed the link"
+else ok "$case_id"; fi
+
+case_id="M5 a removal takes only the package's own names"
+new_box m5-other; installed
+mkdir -p "$box/$S"; printf 'x\n' >"$box/$S/kept-by-the-administrator"; : >"$box/$S/install-state"
+run post_remove 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif [[ -e "$box/$S/install-state" || ! -f "$box/$S/kept-by-the-administrator" ]]; then not_ok "$case_id: want install-state gone and the other file kept"
+else ok "$case_id"; fi
+
+case_id="M6 a removal leaves a package state directory that another user owns"
+new_box m6-owner; installed
+mkdir -p "$box/$S"; : >"$box/$S/install-state"
+printf '#!/bin/sh\necho $(( $(/usr/bin/id "$1") + 1 ))\n' >"$box/bin/id"
+run post_remove 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif [[ ! -e "$box/$S/install-state" ]]; then not_ok "$case_id: the removal deleted a file in it"
+else ok "$case_id"; fi
 
 # --- C: the service env file ----------------------------------------------------------------
 E=etc/olivares/olivares.env

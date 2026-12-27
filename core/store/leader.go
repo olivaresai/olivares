@@ -112,6 +112,37 @@ type EpochFencer interface {
 	FencedEpoch(ctx context.Context) (uint64, error)
 }
 
+// Leadership is what a node knows of who leads the deployment.
+type Leadership int
+
+const (
+	// LeadershipLost: this node led and does not any more, and it has not seen another node lead
+	// since. The database may be out of reach for every node.
+	LeadershipLost Leadership = iota
+	// LeadershipHere: this node leads (IsLeader).
+	LeadershipHere
+	// LeadershipElsewhere: another node has led since this one lost leadership.
+	LeadershipElsewhere
+)
+
+// LeadershipWatcher is an OPTIONAL LeaderElector capability (asserted like EpochFencer) for what a
+// node keeps running only because it leads, such as processes on its own machine: it says when
+// leadership begins here, when it is lost and when another node is seen to lead.
+//
+// OnPromote is not that seam. It holds one callback, which runs before leadership is established
+// and may refuse it, and nothing calls it when leadership ends. An elector whose role never changes
+// (the single-node one) does not implement this capability.
+type LeadershipWatcher interface {
+	// WatchLeadership calls fn at each change from now on, in the order they happen: with
+	// LeadershipHere once Active and IsLeader say so, and with LeadershipLost as soon as they no
+	// longer do. A node that leads again after another one did is told LeadershipElsewhere first, so
+	// LeadershipHere right after LeadershipLost means that nobody else led in between. fn runs on the
+	// elector's own goroutine, so it must return at once. What held before the call is not told
+	// again: ask Active after it. Resign tells nobody, because the node that resigns is stopping.
+	// stop ends the calls.
+	WatchLeadership(fn func(Leadership)) (stop func())
+}
+
 // ResignOnCloseBound bounds the leadership resignation a store's Close makes: it releases the
 // advisory lock so a standby takes over at once. Past it, Close goes on and reports the
 // resignation's error; the lock then ends with the process. It is part of serve's stop, which a

@@ -85,8 +85,10 @@ func TestFindingReportJSONOmitEmptyAndTaxonomyRoundTrip(t *testing.T) {
 			t.Fatalf("marshal: %v", err)
 		}
 		text := string(raw)
-		if strings.Contains(text, "ObservedPermissionMode") || strings.Contains(text, "BudgetEvidence") {
-			t.Errorf("empty optional fields should be omitted: %s", text)
+		for _, field := range []string{"ObservedPermissionMode", "BudgetEvidence", "SessionRef", "AgentRef"} {
+			if strings.Contains(text, field) {
+				t.Errorf("empty optional field %s should be omitted: %s", field, text)
+			}
 		}
 	})
 
@@ -97,6 +99,8 @@ func TestFindingReportJSONOmitEmptyAndTaxonomyRoundTrip(t *testing.T) {
 			Severity:               model.SeverityHigh,
 			SubjectKind:            "budget",
 			SubjectRef:             "budget-1",
+			SessionRef:             "osn_1",
+			AgentRef:               "agent-1",
 			Title:                  "Budget threshold crossed",
 			DetailHash:             strings.Repeat("b", 64),
 			BudgetEvidence: &model.BudgetAlertEvidenceSummary{
@@ -121,6 +125,9 @@ func TestFindingReportJSONOmitEmptyAndTaxonomyRoundTrip(t *testing.T) {
 		}
 		if out.ObservedPermissionMode != in.ObservedPermissionMode {
 			t.Errorf("ObservedPermissionMode = %q, want %q", out.ObservedPermissionMode, in.ObservedPermissionMode)
+		}
+		if out.SessionRef != in.SessionRef || out.AgentRef != in.AgentRef {
+			t.Errorf("session and agent = %q, %q, want %q, %q", out.SessionRef, out.AgentRef, in.SessionRef, in.AgentRef)
 		}
 		if out.BudgetEvidence == nil || out.BudgetEvidence.AlertID != "alert-1" {
 			t.Fatalf("BudgetEvidence lost: %+v", out.BudgetEvidence)

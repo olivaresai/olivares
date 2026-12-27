@@ -366,7 +366,7 @@ func machineTLSNames() ([]string, []net.IP) {
 		if !strings.Contains(host, ".") {
 			dns = append(dns, host+".local")
 		}
-		// The address the package prints after install is the machine's fully qualified name.
+		// People open the server by the machine's fully qualified name too.
 		if fqdn := machineFQDN(); fqdn != "" && !slices.Contains(dns, fqdn) {
 			dns = append(dns, fqdn)
 		}

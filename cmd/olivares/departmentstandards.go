@@ -28,6 +28,7 @@ import (
 type departmentScopes interface {
 	DepartmentOf(ctx context.Context, tenant model.TenantID, principal auth.Principal) (string, error)
 	AssignedTo(ctx context.Context, tenant model.TenantID, principal auth.Principal, departments []string, sourceType string) ([]string, error)
+	AssignedToGroups(ctx context.Context, tenant model.TenantID, groups, departments []string, sourceType string) ([]string, error)
 	IsAssigned(ctx context.Context, tenant model.TenantID, template string) (bool, error)
 	DepartmentExists(ctx context.Context, tenant model.TenantID, department string) (bool, error)
 	ADRFolder(ctx context.Context, tenant model.TenantID, department string) (string, error)
@@ -67,9 +68,13 @@ func (d departmentStandards) DepartmentsOfAccount(ctx context.Context, tenant mo
 // DepartmentsOf is the organization-tree departments of the authenticated caller of a launch:
 // the one an acting agent lives in or a confined membership names, and the workspace each of the
 // caller's directory groups, and the groups above them, is filed in (PUT /v1/groups/{id}/workspace).
-// That filing is organization only and no authorization decision reads it; it is how the
-// organization says which department a group of people is.
+// Filing a group is how the organization says which department a group of people is.
 func (d departmentStandards) DepartmentsOf(ctx context.Context, tenant model.TenantID, principal auth.Principal) ([]string, error) {
+	return d.departmentsOf(ctx, tenant, principal, principal.GroupsIn(tenant))
+}
+
+// departmentsOf is DepartmentsOf with groups as the caller's directory groups.
+func (d departmentStandards) departmentsOf(ctx context.Context, tenant model.TenantID, principal auth.Principal, groups []string) ([]string, error) {
 	var slugs []string
 	own, err := d.scopes.DepartmentOf(ctx, tenant, principal)
 	if err != nil {
@@ -78,7 +83,6 @@ func (d departmentStandards) DepartmentsOf(ctx context.Context, tenant model.Ten
 	if own != "" {
 		slugs = append(slugs, own)
 	}
-	groups := principal.GroupsIn(tenant)
 	if len(groups) == 0 {
 		return slugs, nil
 	}
@@ -122,9 +126,30 @@ func (d departmentStandards) DepartmentsOf(ctx context.Context, tenant model.Ten
 }
 
 // AssignedTo lists the template ids assigned to the caller and the departments under kind, least
-// specific first.
+// specific first. What a department or a group imposes on a person (its instructions, its
+// mandatory template) binds the API tokens that speak for them too, by the groups the token is
+// bound by without being in them; a default template is imposed on nobody. What stands for the
+// token itself stays after it: one of those groups never lifts it.
 func (d departmentStandards) AssignedTo(ctx context.Context, tenant model.TenantID, principal auth.Principal, departments []string, kind string) ([]string, error) {
-	return d.scopes.AssignedTo(ctx, tenant, principal, departments, kind)
+	refs, err := d.scopes.AssignedTo(ctx, tenant, principal, departments, kind)
+	groups := principal.RestrictingGroupsIn(tenant)
+	if err != nil || kind == schemasourcescope.SourceTemplate || len(groups) == len(principal.GroupsIn(tenant)) {
+		return refs, err
+	}
+	places, err := d.departmentsOf(ctx, tenant, principal, groups)
+	if err != nil {
+		return nil, err
+	}
+	imposed, err := d.scopes.AssignedToGroups(ctx, tenant, groups, places, kind)
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range refs {
+		if !slices.Contains(imposed, ref) {
+			imposed = append(imposed, ref)
+		}
+	}
+	return imposed, nil
 }
 
 // IsAssigned reports whether a department or group is given the template.

@@ -1167,7 +1167,8 @@ function ConversationBody({
               {items.length === 0 &&
               pending.length === 0 &&
               delegated.all.length === 0 &&
-              !hostBoundaryBlocked(run) &&
+              // A run that failed says why above; that it has no messages says nothing more.
+              run.state !== 'failed' &&
               status !== 'error' &&
               status !== 'connecting' &&
               // The composer draws its field, and with it the words, only for a person who may write.

@@ -9,6 +9,7 @@ package sessions
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -569,16 +570,9 @@ func TestManagedStopRefusesAMovedClaimInTransaction(t *testing.T) {
 // TestManagedStopActionsAreDeclared: an action the module never declared is
 // deny-closed at the engine, so declaring them IS the capability.
 func TestManagedStopActionsAreDeclared(t *testing.T) {
-	got := New().Actions()
-	want := map[auth.CedarAction]bool{actionRunStop: false, actionLeaseStop: false}
-	for _, a := range got {
-		if _, ok := want[a]; !ok {
-			t.Fatalf("undeclared action %q", a)
-		}
-		want[a] = true
-	}
-	for action, seen := range want {
-		if !seen {
+	declared := New().Actions()
+	for _, action := range []auth.CedarAction{actionRunStop, actionLeaseStop} {
+		if !slices.Contains(declared, action) {
 			t.Fatalf("action %q is not declared", action)
 		}
 	}

@@ -70,9 +70,13 @@ type runDTO struct {
 	// SourceURL is the page of the GitHub issue or pull request the session was started
 	// from (session_source_item.go), shown on the session as a link. Empty for a session
 	// started any other way.
-	SourceURL       string `json:"source_url,omitempty"`
-	TemplateID      string `json:"template_id,omitempty"`
-	TemplateVersion int64  `json:"template_version,omitempty"`
+	SourceURL string `json:"source_url,omitempty"`
+	// StartedBySchedule is the recurring session schedule that started this session for
+	// the person who owns it: its id and its name at that start. Absent for a session a
+	// person started.
+	StartedBySchedule *runScheduleDTO `json:"started_by_schedule,omitempty"`
+	TemplateID        string          `json:"template_id,omitempty"`
+	TemplateVersion   int64           `json:"template_version,omitempty"`
 	// SecretEnv names the vault secrets this session receives as environment
 	// variables. Names only: no read of a run ever returns a value.
 	SecretEnv []SecretEnvRef `json:"secret_env,omitempty"`
@@ -250,6 +254,10 @@ type runDTO struct {
 	// CoreSessionID is the core Session of the current launch attempt, the row the
 	// session cockpit lists. Empty before a first launch and on old runs.
 	CoreSessionID string `json:"core_session_id,omitempty"`
+	// AuditTargetID is how the ledger names this run: the target_id of its own entries
+	// (target_kind sessions.run). Its tool calls name it by CanonicalSID instead (actor
+	// "session:<sid>"), so a reader joins the two through this row.
+	AuditTargetID string `json:"audit_target_id,omitempty"`
 
 	// The six facts a console shows about a session (session_facts.go). They ride
 	// the list and the detail read only; a control reply omits them.
@@ -282,6 +290,7 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		WorktreeBranch:         rec.String(colRunWorktreeBranch),
 		HandoffOf:              rec.String(colRunHandoffOf),
 		SourceURL:              rec.String(colRunSourceURL),
+		StartedBySchedule:      runScheduleOf(rec),
 		TemplateID:             rec.String(colTemplateID),
 		TemplateVersion:        rec.Int(colTemplateVersion),
 		SecretEnv:              ungrantedSecretEnv(storedSecretEnvNames(rec)),
@@ -340,6 +349,7 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		out.CanonicalSID = sid
 	}
 	out.CoreSessionID = rec.String(colRunCoreSessionID)
+	out.AuditTargetID = rec.String(model.ColID)
 	if m.usesOwnToolLogin(model.TenantID(rec.String(model.ColTenantID)), out.ProviderDriver, out.ProviderAuthSource, rec.String(colRunProfileConfigHome)) {
 		out.ProviderInstance = driverfacts.OlivaresLoginInstance(out.ProviderDriver)
 	}
@@ -662,3 +672,17 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // decodeOptionalJSONBody here. The retained version guarded a nil or zero-length
 // body before decoding and used errors.Is(err, io.EOF) instead of direct equality
 // to recognize wrapped EOF errors. The removed copy covered no additional case.
+
+// runScheduleDTO names the recurring session schedule that started a session.
+type runScheduleDTO struct {
+	ScheduleID string `json:"schedule_id"`
+	Name       string `json:"name"`
+}
+
+func runScheduleOf(rec model.Record) *runScheduleDTO {
+	id := rec.String(colRunScheduleRef)
+	if id == "" {
+		return nil
+	}
+	return &runScheduleDTO{ScheduleID: id, Name: rec.String(colRunScheduleName)}
+}

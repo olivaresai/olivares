@@ -177,19 +177,22 @@ export function ShellHeaderSlot({
   fallback?: ReactNode
 }) {
   const hosts = useContext(HostContext)
-  // The title is the bar's one bold line: 15 px, 17 px and heavier on a phone. A secondary
-  // button is flat inside the bar: no fill at rest, the hover and pressed layers on use; a
-  // pressed or selected toggle keeps its fill.
+  // The title is the bar's one bold line: 15 px, 17 px and heavier on a phone, where it takes
+  // the width its controls leave and is cut short there: a long name never sends the controls
+  // to a second line. A secondary button is flat inside the bar: no fill at rest, the hover
+  // and pressed layers on use; a pressed or selected toggle keeps its fill.
   return (
     <div
       data-slot={part === 'title' ? 'topbar-title' : 'topbar-actions'}
       className={
         part === 'title'
-          ? 'flex min-w-0 items-center gap-2 truncate text-body-l font-bold max-[760px]:text-heading max-[760px]:font-extrabold [&:has(h1:not(.sr-only))>[data-fallback]]:hidden [&_h1]:truncate [&_h1]:font-sans [&_h1]:text-body-l [&_h1]:font-bold max-[760px]:[&_h1]:text-heading max-[760px]:[&_h1]:font-extrabold'
+          ? 'flex min-w-0 items-center gap-2 truncate text-body-l font-bold max-[760px]:flex-[1_1_6rem] max-[760px]:text-heading max-[760px]:font-extrabold [&_div]:min-w-0 [&:has(h1:not(.sr-only))>[data-fallback]]:hidden [&_h1]:truncate [&_h1]:font-sans [&_h1]:text-body-l [&_h1]:font-bold max-[760px]:[&_h1]:text-heading max-[760px]:[&_h1]:font-extrabold'
           : 'flex min-w-0 items-center gap-1.5 [&_button.bg-active:not([aria-pressed=true],[data-state=on])]:bg-transparent [&_button.bg-active:not([aria-pressed=true],[data-state=on]):hover]:bg-hover [&_button.bg-active:not([aria-pressed=true],[data-state=on]):active]:bg-[var(--pressed)]'
       }
     >
-      <span data-fallback>{fallback}</span>
+      <span data-fallback className="min-w-0 truncate">
+        {fallback}
+      </span>
       <span
         className="contents"
         ref={(el) => {

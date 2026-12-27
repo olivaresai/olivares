@@ -257,9 +257,10 @@ func TestCollectDecodedAggregateChargesRepeatedWork(t *testing.T) {
 	}
 }
 
-// The fixed dispositions of the four independent derived-work limits.
+// The fixed dispositions of the five independent derived-work limits.
 var decodedLimitRefs = []string{
-	"decoded/input-limit", "decoded/output-limit", "arguments/token-limit", "decoded/channel-limit",
+	"decoded/input-limit", "decoded/output-limit", "arguments/token-limit", "declared/token-limit",
+	"decoded/channel-limit",
 }
 
 func anyChannelRef(c CollectedContent, ref string) bool {
@@ -561,8 +562,8 @@ func repeatedBlocks(b ContentBlock, n int) []ContentBlock {
 // fixtures larger than the 16 MiB HTTP request body, a separately bounded surface.
 func TestCollectDecodedWorkLimitsFireIndependently(t *testing.T) {
 	// 512,000 decoded bytes per occurrence, which the legacy 1 MiB bound still admits when
-	// repeated: 64 occurrences fit, and a 2 MiB argument string on top of them exceeds the
-	// output bound that decodings and arguments share.
+	// repeated: 60 occurrences and the text joined from their boundaries fit, and a 2 MiB
+	// argument string on top of them exceeds the output bound that all of them share.
 	decoded := strings.Repeat("benign fixture line\n", 25600)
 	encoded := TextBlock(base64.StdEncoding.EncodeToString([]byte(decoded)))
 	outputBlock, outputRaw := rawToolBlock(t, ChannelToolUse, `{"a":"`+strings.Repeat("x ", 1<<20)+`"}`)
@@ -583,9 +584,9 @@ func TestCollectDecodedWorkLimitsFireIndependently(t *testing.T) {
 		name, ref, kind, raw string
 		blocks               []ContentBlock
 	}{
-		{"output/below", "", ChannelMessageText, encoded.Text, repeatedBlocks(encoded, 64)},
+		{"output/below", "", ChannelMessageText, encoded.Text, repeatedBlocks(encoded, 60)},
 		{"output/above", "decoded/output-limit", ChannelToolUse, outputRaw,
-			append(repeatedBlocks(encoded, 64), outputBlock)},
+			append(repeatedBlocks(encoded, 60), outputBlock)},
 		{"input/below", "", ChannelToolUse, "fixture-tool {}", repeatedBlocks(inputBlock, 62)},
 		{"input/above", "decoded/input-limit", ChannelToolUse, "fixture-tool {}", repeatedBlocks(inputBlock, 66)},
 		{"tokens/below", "", ChannelToolUse, tokensBelowRaw, []ContentBlock{tokensBelow}},

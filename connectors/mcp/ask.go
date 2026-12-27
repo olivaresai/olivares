@@ -279,7 +279,7 @@ func (rs *ResourceServer) authorizeAsk(ctx context.Context, c gatedCall, rc bool
 		consumer = id
 	}
 	dec, gerr := rs.gate.Authorize(ctx, ToolApprovalRequest{
-		Tenant: rs.tenant, Subject: c.tok.Subject, Tool: c.tool,
+		Tenant: rs.tenant, Issuer: c.tok.Issuer, Subject: c.tok.Subject, Tool: c.tool,
 		Scope: policy.RequiredScope, PlanHash: plan, RequestedBy: c.tok.Subject, Rule: c.row.RuleID,
 		Arguments:  append(json.RawMessage(nil), canon.Args...),
 		ConsumerID: consumer,

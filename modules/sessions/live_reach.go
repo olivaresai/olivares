@@ -18,9 +18,9 @@ import (
 // readableRuns; GET /live/.../timeline under contentRuns). Other modules read the same rows
 // through this module for a person who called one of their routes: the evals monitor
 // (SampleLiveFor, behavioral signals only, asked the owner rule) and the sandbox replay and
-// compare (ReplayTimelineFor and ReachesObservedSessionFor, carrying tools and resources,
-// asked the content rule readsContent), so a door in another module answers a person what
-// this module's own routes answer them.
+// compare (ObservedSessionFor, ReplayTimelineFor and ReachesObservedSessionFor, carrying
+// tools and resources, asked the content rule readsContent), so a door in another module
+// answers a person what this module's own routes answer them.
 
 // SessionReader is the person a read of observed sessions answers, as the route that serves
 // the read authenticated them.
@@ -132,65 +132,146 @@ func (m *Module) SampleLiveFor(ctx context.Context, tenant model.TenantID, reade
 	return kept, nil
 }
 
-// ReplayTimelineFor is ReplayTimeline (sessionRef, the legacy row of that external id) or
-// ReplayTimelineByLiveRef (liveRef) for a person. A session reader does not reach answers
-// as one that is not there: no action and no error.
+// ReplayTimelineFor is the replay timeline of the session sessionRef or liveRef names, for a
+// person (ObservedSessionFor). A session reader does not reach answers as one that is not
+// there: no action and no error.
 func (m *Module) ReplayTimelineFor(ctx context.Context, tenant model.TenantID, reader SessionReader, sessionRef, liveRef string, limit int) ([]ReplayEvent, bool, error) {
-	reached, err := m.ReachesObservedSessionFor(ctx, tenant, reader, sessionRef, liveRef)
+	session, reached, err := m.ObservedSessionFor(ctx, tenant, reader, sessionRef, liveRef)
 	if err != nil || !reached {
 		return nil, false, err
 	}
-	if liveRef != "" {
-		return m.ReplayTimelineByLiveRef(ctx, tenant, liveRef, limit)
+	if session.LiveRef != "" {
+		return m.ReplayTimelineByLiveRef(ctx, tenant, session.LiveRef, limit)
 	}
-	return m.ReplayTimeline(ctx, tenant, sessionRef, limit)
+	return m.ReplayTimeline(ctx, tenant, session.SessionRef, limit)
 }
 
-// ReachesObservedSessionFor reports whether reader reaches the content of the observed
-// session sessionRef (the legacy row of that external id) or liveRef names, by the session
-// content rule asked of the run the row belongs to (liveReach.content, matching contentRuns
-// on GET /live/.../timeline). Another person's launched run stays its launcher's even when
-// oversight is enabled. What another module stored from a session (a sandbox replay's steps
-// and outputs, or a session comparison) is read under this answer. A session with no observed
-// row names nobody's session, and nobody reaches it.
+// ReachesObservedSessionFor reports whether reader reaches the content of the session
+// sessionRef or liveRef names (ObservedSessionFor). What another module stored from a session
+// (a sandbox replay's steps and outputs, or a session comparison) is read under this answer.
 func (m *Module) ReachesObservedSessionFor(ctx context.Context, tenant model.TenantID, reader SessionReader, sessionRef, liveRef string) (bool, error) {
+	_, reached, err := m.ObservedSessionFor(ctx, tenant, reader, sessionRef, liveRef)
+	return reached, err
+}
+
+// ObservedSession names one observed session: the live row LiveRef, or, with none, the
+// events recorded on the legacy channel under SessionRef.
+type ObservedSession struct {
+	SessionRef string
+	LiveRef    string
+}
+
+// ObservedSessionFor resolves the session a person names to the one observed session whose
+// content they reach. liveRef is the opaque id of a live row. sessionRef is any id Olivares
+// shows for a session: the run, its core session, its canonical ID or its live row, or the
+// tool's own id of an observed session. It answers false for an id that names nothing and for
+// a session reader does not reach, alike, by the session content rule asked of the run the
+// session belongs to (liveReach.content, matching contentRuns on GET /live/.../timeline):
+// another person's launched run stays its launcher's even when oversight is enabled.
+func (m *Module) ObservedSessionFor(ctx context.Context, tenant model.TenantID, reader SessionReader, sessionRef, liveRef string) (ObservedSession, bool, error) {
 	if m.Data == nil {
-		return false, errNoData
+		return ObservedSession{}, false, errNoData
 	}
-	var runRef string
-	found := false
+	var named []namedSession
 	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		var err error
 		if liveRef != "" {
-			id, ok := parseLiveRef(liveRef)
-			if !ok {
-				return nil
-			}
-			rec, err := findLiveByID(ctx, sc, id)
-			if errors.Is(err, store.ErrNotFound) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			runRef, found = rec.String(colLiveRunRef), true
-			return nil
+			named, err = liveRowNamed(ctx, sc, liveRef)
+		} else {
+			named, err = sessionsNamed(ctx, sc, sessionRef)
 		}
-		repo, err := sc.Ext(liveKind)
-		if err != nil {
-			return err
-		}
-		recs, _, err := repo.List(ctx, model.Query{Filters: liveKeyFilters(sessionRef, ""), Limit: 1})
-		if err != nil {
-			return err
-		}
-		if len(recs) == 1 {
-			runRef, found = recs[0].String(colLiveRunRef), true
-		}
-		return nil
+		return err
 	})
-	if err != nil || !found {
-		// No observed row: nothing names whose session this was, so nobody reaches it.
-		return false, err
+	if err != nil {
+		return ObservedSession{}, false, err
 	}
-	return m.liveReachOf(tenant, reader).content(ctx, runRef)
+	reach := m.liveReachOf(tenant, reader)
+	for _, n := range named {
+		if reached, err := reach.content(ctx, n.runRef); err != nil || reached {
+			return n.session, reached, err
+		}
+	}
+	return ObservedSession{}, false, nil
+}
+
+// namedSession is a session an id names, with the run it belongs to ("" for one the plane
+// only observes).
+type namedSession struct {
+	session ObservedSession
+	runRef  string
+}
+
+// sessionsNamed lists what ref may name, best first. An id the plane minted names one run,
+// and the run's own live row holds its actions. The tool's own id is not unique (two homes
+// may announce it), so on its own it names the row of the legacy channel, else the only live
+// row that carries it.
+func sessionsNamed(ctx context.Context, sc store.Scope, ref string) ([]namedSession, error) {
+	if ref == "" {
+		return nil, nil
+	}
+	runs, err := sc.Ext(runKind)
+	if err != nil {
+		return nil, err
+	}
+	lives, err := sc.Ext(liveKind)
+	if err != nil {
+		return nil, err
+	}
+	var named []namedSession
+	for _, column := range []string{colRunRef, colRunCoreSessionID, colRunClaimSID} {
+		rec, err := newestRun(ctx, runs, eq(column, ref)) // a resumed session keeps its canonical ID
+		if err != nil {
+			return nil, err
+		}
+		if rec == nil {
+			continue
+		}
+		run := namedSession{runRef: rec.String(colRunRef)}
+		run.session.SessionRef = run.runRef
+		rows, _, err := lives.List(ctx, model.Query{Filters: []model.Filter{eq(colLiveRunRef, run.runRef)}, Sort: []model.Sort{{Column: model.ColID, Desc: true}}, Limit: 1})
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 1 {
+			run.session = ObservedSession{LiveRef: rows[0].String(model.ColID)}
+		}
+		named = append(named, run)
+		break
+	}
+	legacy, _, err := lives.List(ctx, model.Query{Filters: liveKeyFilters(ref, ""), Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range legacy {
+		named = append(named, namedSession{session: ObservedSession{SessionRef: ref}, runRef: row.String(colLiveRunRef)})
+	}
+	rows, err := liveRowNamed(ctx, sc, ref)
+	if err != nil {
+		return nil, err
+	}
+	named = append(named, rows...)
+	scoped, _, err := lives.List(ctx, model.Query{Filters: []model.Filter{eq(colSessionRef, ref), {Column: colObservationScope, Op: model.OpNotNull}}, Limit: 2})
+	if err != nil {
+		return nil, err
+	}
+	if len(scoped) == 1 {
+		named = append(named, namedSession{session: ObservedSession{LiveRef: scoped[0].String(model.ColID)}, runRef: scoped[0].String(colLiveRunRef)})
+	}
+	return named, nil
+}
+
+// liveRowNamed is the live row whose opaque id is ref, or none.
+func liveRowNamed(ctx context.Context, sc store.Scope, ref string) ([]namedSession, error) {
+	id, ok := parseLiveRef(ref)
+	if !ok {
+		return nil, nil
+	}
+	rec, err := findLiveByID(ctx, sc, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []namedSession{{session: ObservedSession{LiveRef: id.String()}, runRef: rec.String(colLiveRunRef)}}, nil
 }

@@ -22,7 +22,10 @@ import (
 // Cache-Control: no-store), NOT the core API envelope, so a standard OAuth client
 // can drive it. The caller must itself be authenticated (the bearer that
 // authorizes calling the endpoint); the authority to down-scope comes from
-// possession of the subject_token, which can only ever yield a lesser token.
+// possession of the subject_token, which can only ever yield a lesser token. A
+// person's session exchanged for a token that administers meets the
+// administrative step-up first (403 step_up_required), as issuing one does; an
+// API token is exchanged without it.
 func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	caller := mc.Principal
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
@@ -47,6 +50,8 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc 
 		RequestedTokenType: r.PostForm.Get("requested_token_type"),
 		Name:               r.PostForm.Get("name"),
 		RequestedActorRef:  r.PostForm.Get("requested_actor"),
+		RPID:               s.requestRPID(r),
+		Authorizer:         s.authz,
 	}
 	// The edition is decided before anything is read or minted: what the exchange asks for
 	// names it, so the route admits every edition and this handler refuses the paid branch.
@@ -70,13 +75,15 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc 
 	res, err := s.authr.ExchangeToken(r.Context(), caller, req)
 	if err != nil {
 		status, code, internal := classifyExchangeError(err)
+		if status == http.StatusServiceUnavailable {
+			w.Header().Set("Retry-After", "5")
+		}
 		if internal {
 			s.log.Error("api: token-exchange failed", "err", err, "request_id", requestID(r.Context()))
 			writeOAuthError(w, status, code, "internal error")
 			return
 		}
-		writeOAuthError(w, status, code, s.sentinelText(r, err, auth.ErrInvalidTarget, auth.ErrInvalidSubjectToken,
-			auth.ErrInvalidExchange, auth.ErrRoleCeiling, auth.ErrAgentBlocked, auth.ErrWorkspaceConfined))
+		writeOAuthError(w, status, code, s.exchangeRefusalText(r, err))
 		return
 	}
 
@@ -193,6 +200,17 @@ func classifyExchangeError(err error) (status int, code string, internal bool) {
 		// The store could not be read: not the caller's token. Retryable
 		// and never described to the client; the cause is logged.
 		return http.StatusServiceUnavailable, "temporarily_unavailable", true
+	case errors.Is(err, auth.ErrStepUpPolicyUnavailable):
+		// The administrative step-up could not be decided: the policy, or the age of the
+		// account's rights data (auth.ErrRightsDataUnavailable), was not read. Retryable.
+		return http.StatusServiceUnavailable, "temporarily_unavailable", false
+	case errors.Is(err, auth.ErrRightsDataStale):
+		// Before the step-up, which this one also matches: no ceremony would help.
+		return http.StatusForbidden, "access_denied", false
+	case errors.Is(err, auth.ErrStepUpRequired):
+		// The core envelope's own code: a client that steps up for an administrative
+		// request steps up for this one, and repeats it.
+		return http.StatusForbidden, "step_up_required", false
 	case errors.Is(err, auth.ErrInvalidTarget):
 		return http.StatusBadRequest, "invalid_target", false
 	case errors.Is(err, auth.ErrInvalidSubjectToken),
@@ -208,6 +226,18 @@ func classifyExchangeError(err error) (status int, code string, internal bool) {
 	default:
 		return http.StatusInternalServerError, "server_error", true
 	}
+}
+
+// exchangeRefusalText is the error_description of a refusal of the exchange. The administrative
+// step-up says what it says on every other route: which read failed, or the remedy the saved
+// policy asks for.
+func (s *Server) exchangeRefusalText(r *http.Request, err error) string {
+	if errors.Is(err, auth.ErrStepUpRequired) || errors.Is(err, auth.ErrStepUpPolicyUnavailable) {
+		_, _, message := stepUpAnswer(r.Context(), err)
+		return message
+	}
+	return s.sentinelText(r, err, auth.ErrInvalidTarget, auth.ErrInvalidSubjectToken,
+		auth.ErrInvalidExchange, auth.ErrRoleCeiling, auth.ErrAgentBlocked, auth.ErrWorkspaceConfined)
 }
 
 // writeOAuthError writes an RFC 6749 §5.2 OAuth error JSON body (NOT the core API

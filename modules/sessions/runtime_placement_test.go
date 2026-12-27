@@ -7,8 +7,12 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -194,6 +198,7 @@ func TestRunOnRefusesCentralLaunchHandles(t *testing.T) {
 		"open files":     {ConfinementFiles: []*os.File{nil}},
 		"checked files":  {ConfinementReadFiles: []confine.ReadFile{{Path: "/run/broker/service"}}},
 		"no-delete":      {ConfinementNoDelete: []string{"/work"}},
+		"engine service": {NetworkPolicy: &egress.Policy{Listeners: []*egress.Listener{{Address: "127.0.0.2:40100"}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			spec.RunOn = "node-remote"
@@ -228,11 +233,79 @@ func TestRunOnLostNodeNamesTheUnavailableNode(t *testing.T) {
 }
 
 func TestRunOnPlacementUnavailableNodeIsConflict(t *testing.T) {
-	m := New(WithRunPlacement(&fakeRunPlacement{err: ErrRunNodeUnavailable}))
-	_, err := m.checkRunPlacement(t.Context(), model.TenantID("tenant"), "node-remote", auth.Principal{})
-	var re *runErr
-	if !errors.As(err, &re) || re.status != http.StatusConflict {
-		t.Fatalf("offline node = %v, want 409", err)
+	for verdict, want := range map[error]string{ErrRunNodeUnavailable: "enrolled and online", ErrRunNodeOutdated: "Update Olivares AI on that node"} {
+		m := New(WithRunPlacement(&fakeRunPlacement{err: verdict}))
+		_, err := m.checkRunPlacement(t.Context(), model.TenantID("tenant"), "node-remote", auth.Principal{})
+		var re *codedRunErr
+		if !errors.As(err, &re) || re.status != http.StatusConflict || re.code != "node_unavailable" || !strings.Contains(re.msg, want) {
+			t.Fatalf("%v = %v, want 409 node_unavailable saying %q", verdict, err, want)
+		}
+	}
+}
+
+// The folders of this server are on no other node. A session there that was told to cover or hold
+// one could not start: its node cannot open it.
+func TestRunOnMountsNoFolderOfThisServer(t *testing.T) {
+	files := filepath.Join(t.TempDir(), "files")
+	if err := os.Mkdir(files, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	local, remote := &fakeRunner{initSID: "local"}, &fakeRunner{initSID: "remote"}
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(local), WithRunPlacement(&fakeRunPlacement{runner: remote}), WithCredentialSource(staticCred()))
+	if err := m.UsePersonalFilesRoot(files); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range []string{"", "node-remote"} {
+		if _, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{RunOn: node, Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "user:u1", ActorKind: model.ActorUser}); err != nil {
+			t.Fatalf("run on %q: %v", node, err)
+		}
+	}
+	if got := local.lastSpec().ConfinementMounts.Isolate; len(got) != 1 || got[0].Root != resolvedPath(files) {
+		t.Fatalf("a session on this server covers %+v, want the people's folders", got)
+	}
+	if got := remote.lastSpec().ConfinementMounts; !reflect.DeepEqual(got, confine.Mounts{}) {
+		t.Fatalf("a session on another node mounts %+v, want no folder of this server", got)
+	}
+}
+
+// A session its node did not start says why, in the answer, in the run and in the journal: the
+// node's own reason, without the launch's credentials, or that the node left.
+func TestRunOnSaysWhyTheNodeDidNotStartTheSession(t *testing.T) {
+	refused := &RemoteLaunchError{Reason: networkBoundaryErrPrefix + "confine: open /srv/files: permission denied\nwith tok-secret"}
+	said := "node node-remote did not start the session; it says: confine: open /srv/files: permission denied with "
+	ended := &fakeProc{out: make(chan OutputFrame), stopped: make(chan struct{})}
+	for name, c := range map[string]struct {
+		runner Runner
+		want   string
+	}{
+		"no process":         {&fakeRunner{launchErr: fmt.Errorf("fleet: %w", refused)}, said},
+		"process that ended": {&launchBoundaryRunner{proc: ended, err: refused}, said},
+		"node that left": {&fakeRunner{launchErr: fmt.Errorf("fleet: %w", ErrRemoteNodeUnavailable)},
+			"node node-remote lost its connection to this server before it started the session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _, tenant, _ := newRuntimeHarness(t, WithRunPlacement(&fakeRunPlacement{runner: c.runner}), WithCredentialSource(staticCred()))
+			lines := new(launchLines)
+			m.log = slog.New(lines)
+			_, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{RunOn: "node-remote", Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "user:u1", ActorKind: model.ActorUser})
+			var re *runErr
+			if !errors.As(err, &re) || re.status != http.StatusBadGateway {
+				t.Fatalf("launch = %v, want 502", err)
+			}
+			rec := onlyRunRecord(t, m, tenant)
+			if rec.String(colState) != stateFailed {
+				t.Fatalf("the run is %s, want failed", rec.String(colState))
+			}
+			journal := lines.take()
+			if len(journal) != 1 {
+				t.Fatalf("the journal has %d lines of the launch, want one", len(journal))
+			}
+			for _, text := range append(journal, re.msg, rec.String(colReason)) {
+				if !strings.Contains(text, c.want) || strings.Contains(text, "tok-secret") {
+					t.Errorf("said %q, want %q and no credential", text, c.want)
+				}
+			}
+		})
 	}
 }
 

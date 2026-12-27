@@ -128,13 +128,16 @@ type codexHookDecider struct {
 	// tenant is the single tenant this endpoint governs. The hint header is CHECKED
 	// against it, never trusted to select it: letting an inbound header choose the tenant
 	// would let a hook attribute its own decisions wherever it liked.
-	tenant   model.TenantID
-	authr    principalAuthenticator
-	eval     auth.PolicyEvaluator // nil ⇒ no external overlay
-	sessions codexSessionResolver
-	store    store.Store
-	clock    func() time.Time
-	log      *slog.Logger
+	tenant model.TenantID
+	authr  principalAuthenticator
+	eval   auth.PolicyEvaluator // nil ⇒ no external overlay
+	// suspended is the circuit breaker's answer about the agent the credential proves; nil
+	// suspends nobody.
+	suspended sessions.TurnSuspended
+	sessions  codexSessionResolver
+	store     store.Store
+	clock     func() time.Time
+	log       *slog.Logger
 }
 
 var _ session.Decider = (*codexHookDecider)(nil)
@@ -204,9 +207,21 @@ func (d *codexHookDecider) Decide(ctx context.Context, req session.Request, bear
 		// the two questions into one field and made the distinction unrecoverable.
 		Enforced: true,
 	}
-	if forbidden, reason := d.pdpForbidsCodex(ctx, principal, req); forbidden {
+	// The circuit breaker before the policy: an agent it suspended calls no tool, not even one the
+	// policy allows. This refusal names no agent, so the breaker never counts its own.
+	suspended := ""
+	if d.suspended != nil {
+		suspended = d.suspended(ctx, d.tenant, principal.AgentIdentity, principal.SessionIdentity)
+	}
+	if suspended != "" {
+		dec.Verdict = session.VerdictDeny
+		dec.Reason = suspended
+	} else if forbidden, reason, class := d.pdpForbidsCodex(ctx, principal, req); forbidden {
 		dec.Verdict = session.VerdictDeny
 		dec.Reason = reason
+		if class == auth.ClassPolicy {
+			dec.AgentRef = principal.AgentIdentity
+		}
 	}
 
 	// 5. Anchor. This is the only ledger writer on the Codex session path.
@@ -260,9 +275,9 @@ func (d *codexHookDecider) principalOf(ctx context.Context, bearer string) (auth
 
 // pdpForbidsCodex consults the SAME composed PDP the rest of the plane uses, under the
 // Codex capability. The evaluator is restrict-only: it can never widen.
-func (d *codexHookDecider) pdpForbidsCodex(ctx context.Context, p auth.Principal, req session.Request) (bool, string) {
+func (d *codexHookDecider) pdpForbidsCodex(ctx context.Context, p auth.Principal, req session.Request) (bool, string, auth.DecisionClass) {
 	if d.eval == nil {
-		return false, ""
+		return false, "", auth.ClassInvariant
 	}
 	r := auth.Request{
 		Principal:  p,
@@ -278,19 +293,26 @@ func (d *codexHookDecider) pdpForbidsCodex(ctx context.Context, p auth.Principal
 				"event":  req.Event,
 			},
 		},
+		// The policy engine logs a refusal: its log names the program, not the command's text.
+		EvidenceRedactor: func(text string) string {
+			if text == req.ResourceRef {
+				return req.RecordedRef()
+			}
+			return text
+		},
 	}
 	dec, err := d.eval.Evaluate(ctx, r)
 	if err != nil {
-		return true, "policy evaluation error (deny-closed)" // fail closed
+		return true, "policy evaluation error (deny-closed)", auth.ClassInvariant // fail closed
 	}
 	if !dec.Allow {
 		reason := dec.Reason
 		if reason == "" {
 			reason = "denied by policy"
 		}
-		return true, reason
+		return true, reason, dec.Class
 	}
-	return false, ""
+	return false, "", auth.ClassInvariant
 }
 
 // anchorCodexDecision records the terminal verdict on the ledger and applies the rule the

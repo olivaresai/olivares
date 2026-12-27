@@ -113,8 +113,12 @@ export interface DRJob {
   /** 0–100 integer percentage. */
   progress: number
   error?: string
+  /** Machine-readable reason when status is `failed` (e.g. `unknown_content`). */
+  failure_reason?: string
   /** Engine custody and preservation receipt; contains no key material. */
   notes?: string
+  /** Paths of the data directory that no version of the server declares and the bundle does not carry. */
+  unknown_content?: string[]
   created_at: string
   finished_at?: string
 }
@@ -152,12 +156,20 @@ export interface DRSchedule {
   last_run?: string
   last_run_status?: string
   last_run_error?: string
+  /** Machine-readable reason when `last_run_status` is `failed` (e.g. `unknown_content`). */
+  last_run_failure_reason?: string
+  /** The paths of the data directory the last scheduled backup's bundle does not carry. */
+  last_run_unknown_content?: string[]
   /** The offsite bucket's S3 Object Lock as the last scheduled copy read it.
    *  Only `compliance` keeps the engine's copies from a stolen server credential. */
   offsite_lock?: 'compliance' | 'governance' | 'no_default' | 'none' | 'unknown'
   last_verify?: string
   last_verify_status?: string
   last_verify_error?: string
+  /** Machine-readable reason when `last_verify_status` is `failed` (e.g. `unknown_content`). */
+  last_verify_failure_reason?: string
+  /** The paths of the data directory the bundle the last restore test checked does not carry. */
+  last_verify_unknown_content?: string[]
   /** The copy (file name) the last restore test checked. */
   last_verify_bundle?: string
   /** How long the last completed restore test took, in milliseconds. */

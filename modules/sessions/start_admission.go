@@ -21,6 +21,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // STARTS ARE ADMITTED, NOT STAMPEDED.
@@ -29,26 +30,44 @@ import (
 // them all. Each approval used to spawn its tool at once: on a small server eight OpenCode
 // processes initialized together in one profile home, migrated its database twice at the same
 // moment («duplicate column name»), answered from their built-in catalog after 25 seconds,
-// and every session stopped. Two things now hold every session start, create and resume
-// alike, between the moment its spec is final and the moment its tool has initialized:
+// and every session stopped. Three things now hold a start, create and resume alike, once its
+// spec is final:
 //
+//   - A place to launch, for every tool: at most startsAtOnce starts put their process, its
+//     confinement and its network boundary together at the same time (hostStartWidth, or
+//     OLIVARES_SESSION_STARTS_AT_ONCE). That work is the engine's own, it is the processor's,
+//     and it has a deadline (egress.ReadinessTimeout): twenty starts at once on two processors
+//     made thirteen of them miss it. The place is given back as soon as the launch returns,
+//     so a start waits here for others to be launched, never for a tool to initialize.
 //   - A gate per tool home: two processes of one tool never initialize in the same home at
-//     once (startGateKey). A tool's first start in a home may migrate its database, write its
-//     configuration or refresh a sign-in, and the tools do not guard that against themselves.
-//   - A host width: at most startsAtOnce tools initialize at the same time on this server
-//     (hostStartWidth, or OLIVARES_SESSION_STARTS_AT_ONCE), so N approvals become a queue
-//     and not N processes.
+//     once (startGateKey). A tool's start in a home may migrate its database, write its
+//     configuration or refresh a sign-in, and these tools do not guard that against themselves.
+//     The gate remembers nothing: every start of the tool takes it, so another version of the
+//     tool, a home restored or emptied, or a first start that failed needs no case of its own.
+//   - A host width: at most startsAtOnce tools initialize at the same time on this server, so N
+//     approvals become a queue and not N processes. It bounds what one person's starts do
+//     together, never a person's first: a person with nothing initializing does not wait for
+//     the tools of others.
+//
+// The gate and the width end when the tool answers its handshake (and its configuration is in
+// effect: the driver's own check runs inside the handshake). A start whose handshake fails holds
+// them until its process has ended: a tool that refused, or was given up on, may still be writing
+// in its home. Every admission is released by startHoldCeiling at the latest, so a tool that
+// cannot be ended never holds a home forever.
+//
+// Claude Code takes only the place to launch: its handshake, which confirms the hooks of its
+// tool calls (claude_tool_hooks.go), holds neither a home nor a slot. It needs no gate: it keeps
+// no database in its home, and it locks its configuration, its credentials and its sign-in
+// refresh against its other processes itself (locksItsOwnHome). Holding its home for a fixed
+// time instead made twenty sessions of one person start one every six seconds.
 //
 // The queue is one list, served in turn between people: each waiter belongs to the person it
 // starts for (its tenant and the session's launcher), and a free slot goes to the first
-// waiter of the person served longest ago, so one person approving many starts never makes
-// another wait behind all of them. A person's own starts keep their order in each home. A
-// waiter is admitted when the host has a free slot and no folder of its home is held; a start
-// for another home passes a blocked one, so two homes interleave. A start holds its admission until its tool answered
-// its handshake (and its configuration is in effect: the driver's own check runs inside the
-// handshake), or, for a tool the engine holds no handshake with, until its first output or its
-// exit, at most startSettle after the spawn. Every admission is released by startHoldCeiling
-// at the latest, so a tool that hangs never holds a home forever.
+// waiter of the person served longest ago. A person's own starts keep their order in each
+// home, except that the resumes the engine makes by itself after a restart wait behind what
+// the person asks for (enqueueLocked). A waiter is admitted when it may take a slot and no
+// folder of its home is held; a start for another home passes a blocked one, so two homes
+// interleave.
 //
 // A waiter keeps its launch's lease (the claim it took before the row was written) renewed
 // while it waits, shows its place on the run (runDTO.StartQueue), is canceled by a stop
@@ -71,12 +90,9 @@ import (
 // would, for as long as a start may.
 
 const (
-	// startSettle is how long a start without a handshake holds its home after the spawn
-	// when its tool writes nothing earlier.
-	startSettle = 5 * time.Second
 	// startHoldCeiling releases an admission whatever its holder did: the handshake budget
-	// and the time to tear a refused start down.
-	startHoldCeiling = driverHandshakeBudget + 30*time.Second
+	// after the longest wait for the network boundary, and the time to tear a refused start down.
+	startHoldCeiling = egress.ReadinessTimeout + driverHandshakeBudget + 30*time.Second
 	// startQueueCeiling is the longest a start waits for its turn. The launch's runtime
 	// credentials live 30 minutes and are renewed in their last ten once the session runs.
 	startQueueCeiling = 20 * time.Minute
@@ -124,14 +140,18 @@ type startQueueDTO struct {
 // startAdmission is the engine's start queue (see above). The zero value is not usable;
 // newStartAdmission builds it.
 type startAdmission struct {
-	mu     sync.Mutex
-	width  int
-	active int
+	mu    sync.Mutex
+	width int
+	// launching counts the starts whose launch has not returned, active those whose tool has
+	// not initialized; width bounds each.
+	launching, active int
 	// held maps each folder token of a home with an admitted start or read (gateTokens) to
 	// the person it is admitted for.
-	held  map[string]string
-	queue []*startWaiter
-	byRun map[string]*startWaiter
+	held map[string]string
+	// starting counts, per person, the starts that hold a slot of the width.
+	starting map[string]int
+	queue    []*startWaiter
+	byRun    map[string]*startWaiter
 	// reserved holds a resume's waiter from the moment it holds its run's lock until it joins
 	// the queue (reserve): a stop that comes in between cancels it there.
 	reserved map[string]*startWaiter
@@ -145,9 +165,8 @@ type startAdmission struct {
 	closing bool // the engine is stopping: no start waits any more
 	now     func() time.Time
 	after   func(time.Duration, func()) runTimer
-	// settle, holdCeiling and readWait are startSettle, startHoldCeiling and
-	// startReadHomeWait; tests shorten them.
-	settle, holdCeiling, readWait time.Duration
+	// holdCeiling and readWait are startHoldCeiling and startReadHomeWait; tests shorten them.
+	holdCeiling, readWait time.Duration
 }
 
 type startWaiter struct {
@@ -155,7 +174,9 @@ type startWaiter struct {
 	tokens   []string // gateTokens(key)
 	run      string
 	person   string // the tenant and launcher it starts for (startPerson)
-	slot     bool   // a start, which takes a slot of the width; a read takes none
+	start    bool   // a start, which takes a place to launch; a read takes none
+	slot     bool   // a start that also takes a slot of the width; one without a gate does not
+	engine   bool   // the engine's own resume, which waits behind what its person asks for
 	since    time.Time
 	ready    chan struct{} // closed when admitted
 	canceled chan struct{} // closed by cancel or shutdown
@@ -177,6 +198,8 @@ type startWaiter struct {
 type startTicket struct {
 	a      *startAdmission
 	tokens []string
+	person string
+	launch bool // it holds a place to launch (guarded by a.mu)
 	slot   bool // it holds a slot of the width
 	once   sync.Once
 	// mu guards timer: the ceiling's callback may release the ticket as the timer is set.
@@ -190,12 +213,12 @@ func newStartAdmission(width int) *startAdmission {
 	}
 	return &startAdmission{
 		width: width, held: map[string]string{}, byRun: map[string]*startWaiter{}, ending: map[string]*startWaiter{},
-		reserved: map[string]*startWaiter{}, served: map[string]uint64{},
-		now: time.Now, after: realAfterFunc, settle: startSettle, holdCeiling: startHoldCeiling, readWait: startReadHomeWait,
+		reserved: map[string]*startWaiter{}, served: map[string]uint64{}, starting: map[string]int{},
+		now: time.Now, after: realAfterFunc, holdCeiling: startHoldCeiling, readWait: startReadHomeWait,
 	}
 }
 
-// setWidth changes how many starts may initialize at once; a wider queue admits at once.
+// setWidth changes how many starts may launch, and how many may initialize, at once; a wider queue admits at once.
 func (a *startAdmission) setWidth(width int) {
 	if width < 1 {
 		width = 1
@@ -215,6 +238,8 @@ func (a *startAdmission) wait(ctx context.Context, run, key string, interval tim
 // and returns once admitted. keepAlive runs every interval while the start waits (the launch
 // renews its lease there); an error from it ends the wait with that error. ctx ends the wait
 // too. onHang runs when the admission is released by holdCeiling rather than by its holder.
+// A start without a key (startGateKey: its tool needs no gate) waits only for its place to
+// launch, and holds nothing once its launch has returned (launched).
 func (a *startAdmission) waitAs(ctx context.Context, run, person, key string, interval time.Duration, keepAlive func(context.Context) error, onHang func()) (*startTicket, error) {
 	a.mu.Lock()
 	w := a.reserved[run]
@@ -222,7 +247,8 @@ func (a *startAdmission) waitAs(ctx context.Context, run, person, key string, in
 		w = &startWaiter{canceled: make(chan struct{}), done: make(chan struct{})}
 	}
 	delete(a.reserved, run)
-	w.key, w.tokens, w.run, w.person, w.slot, w.since = key, gateTokens(key), run, person, true, a.now()
+	w.key, w.tokens, w.run, w.person, w.start, w.slot, w.since = key, gateTokens(key), run, person, true, key != "", a.now()
+	_, w.engine = engineResumeFrom(ctx)
 	w.ready = make(chan struct{})
 	if a.closing {
 		w.cancelWith(errEngineStopping)
@@ -233,7 +259,7 @@ func (a *startAdmission) waitAs(ctx context.Context, run, person, key string, in
 		// A stop before the start joined, or an engine that stops: it never takes a turn.
 		precanceled = true
 	default:
-		a.queue = append(a.queue, w)
+		a.enqueueLocked(w)
 		if run != "" {
 			a.byRun[run] = w
 		}
@@ -248,7 +274,7 @@ func (a *startAdmission) waitAs(ctx context.Context, run, person, key string, in
 		a.mu.Unlock()
 		if admitted {
 			// Admitted in the same instant the wait ended: give the slot back.
-			(&startTicket{a: a, tokens: w.tokens, slot: true}).release()
+			w.ticket(a).release()
 		}
 		if run == "" {
 			w.doneOnce.Do(func() { close(w.done) })
@@ -280,7 +306,7 @@ func (a *startAdmission) waitAs(ctx context.Context, run, person, key string, in
 			a.removeLocked(w)
 			a.mu.Unlock()
 			w.doneOnce.Do(func() { close(w.done) })
-			t := &startTicket{a: a, tokens: w.tokens, slot: true}
+			t := w.ticket(a)
 			t.mu.Lock()
 			t.timer = a.after(a.holdCeiling, func() {
 				if onHang != nil {
@@ -308,6 +334,24 @@ func (a *startAdmission) waitAs(ctx context.Context, run, person, key string, in
 	}
 }
 
+// ticket is w's admission.
+func (w *startWaiter) ticket(a *startAdmission) *startTicket {
+	return &startTicket{a: a, tokens: w.tokens, person: w.person, launch: w.start, slot: w.slot}
+}
+
+// enqueueLocked puts w in the queue: last, or, for a start its person asked for, before the
+// resumes of that person the engine makes by itself. After a restart the engine resumes every
+// session it stopped, and a session a person starts meanwhile does not wait behind them.
+func (a *startAdmission) enqueueLocked(w *startWaiter) {
+	at := len(a.queue)
+	if !w.engine {
+		if i := slices.IndexFunc(a.queue, func(x *startWaiter) bool { return x.engine && !x.admitted && x.person == w.person }); i >= 0 {
+			at = i
+		}
+	}
+	a.queue = slices.Insert(a.queue, at, w)
+}
+
 // cancelWith ends w's wait with why; the first reason wins. The caller holds a.mu.
 func (w *startWaiter) cancelWith(why error) {
 	w.stopOnce.Do(func() {
@@ -326,9 +370,10 @@ func (a *startAdmission) isClosing() bool {
 var errStartQueueFull = errors.New("the server was busy starting other sessions for 20 minutes")
 
 // dispatchLocked admits every waiter that may start now. Each round takes, of each person,
-// the first waiter that may start (none of its home's folders held, a slot free for a
-// start, no earlier waiter of the same person for the same home), and admits the one whose
-// person was served longest ago; queue order breaks a tie.
+// the first waiter that may start (none of its home's folders held, a free place to launch for
+// a start, a slot of the width, free or that person's first, no earlier waiter of the same
+// person for the same home), and admits
+// the one whose person was served longest ago; queue order breaks a tie.
 func (a *startAdmission) dispatchLocked() {
 	for {
 		var best *startWaiter
@@ -347,7 +392,7 @@ func (a *startAdmission) dispatchLocked() {
 			for _, t := range w.tokens {
 				mine[t] = true
 			}
-			if after || took[w.person] || (w.slot && a.active >= a.width) || a.heldLocked(w.tokens) {
+			if after || took[w.person] || (w.start && a.launching >= a.width) || (w.slot && a.active >= a.width && a.starting[w.person] > 0) || a.heldLocked(w.tokens) {
 				continue
 			}
 			took[w.person] = true
@@ -362,8 +407,12 @@ func (a *startAdmission) dispatchLocked() {
 		for _, t := range best.tokens {
 			a.held[t] = best.person
 		}
+		if best.start {
+			a.launching++
+		}
 		if best.slot {
 			a.active++
+			a.starting[best.person]++
 		}
 		a.seq++
 		a.served[best.person] = a.seq
@@ -400,6 +449,21 @@ func (a *startAdmission) removeLocked(w *startWaiter) {
 	a.dispatchLocked()
 }
 
+// launched gives the place to launch back: the start's launch has returned. Its home and its
+// slot stay until release.
+func (t *startTicket) launched() {
+	if t == nil || t.a == nil {
+		return
+	}
+	t.a.mu.Lock()
+	defer t.a.mu.Unlock()
+	if t.launch {
+		t.launch = false
+		t.a.launching--
+		t.a.dispatchLocked()
+	}
+}
+
 // release gives the admission back: the home is free and, for a start, the host has one
 // more slot.
 func (t *startTicket) release() {
@@ -418,8 +482,15 @@ func (t *startTicket) release() {
 		for _, tok := range t.tokens {
 			delete(a.held, tok)
 		}
-		if t.slot && a.active > 0 {
+		if t.launch {
+			t.launch = false
+			a.launching--
+		}
+		if t.slot {
 			a.active--
+			if a.starting[t.person]--; a.starting[t.person] <= 0 {
+				delete(a.starting, t.person)
+			}
 		}
 		a.dispatchLocked()
 		a.mu.Unlock()
@@ -471,7 +542,7 @@ func (a *startAdmission) shutdown() {
 	defer a.mu.Unlock()
 	a.closing = true
 	for _, w := range a.queue {
-		if !w.admitted && (w.slot || w.startRead) {
+		if !w.admitted && (w.start || w.startRead) {
 			w.cancelWith(errEngineStopping)
 		}
 	}
@@ -514,7 +585,7 @@ func (a *startAdmission) position(run string) *startQueueDTO {
 	}
 	pos, ownHomeAhead := 0, false
 	for _, x := range a.queue {
-		if x.admitted || x.gone || (!x.slot && x != w) || x.person != w.person {
+		if x.admitted || x.gone || (!x.start && x != w) || x.person != w.person {
 			continue
 		}
 		pos++
@@ -573,7 +644,8 @@ func (a *startAdmission) holdHome(ctx context.Context, key string, maxWait time.
 			a.byRun[sr.run] = w
 		}
 	}
-	a.queue = append(a.queue, w)
+	_, w.engine = engineResumeFrom(ctx)
+	a.enqueueLocked(w)
 	a.dispatchLocked()
 	a.mu.Unlock()
 	timer := time.NewTimer(maxWait)
@@ -593,7 +665,7 @@ wait:
 			a.removeLocked(w)
 			a.mu.Unlock()
 			w.doneOnce.Do(func() { close(w.done) })
-			return &startTicket{a: a, tokens: w.tokens}, nil
+			return w.ticket(a), nil
 		case <-ctx.Done():
 			err = ctx.Err()
 			if forStart && a.isClosing() {
@@ -633,7 +705,7 @@ wait:
 	}
 	a.mu.Unlock()
 	if admitted {
-		(&startTicket{a: a, tokens: w.tokens}).release()
+		w.ticket(a).release()
 	}
 	if ownRun {
 		run := w.run
@@ -693,8 +765,10 @@ type reservedStartKey struct{}
 // startsOwnRead marks ctx for a read that p's start makes of its own tool home before it
 // joins the queue: a create or a resume of Claude Code in fast mode reads the model catalog
 // first (validateLaunchSpeed). A start that was asked for is never refused because the server
-// is busy, so that read waits its turn as the start would (holdHome). It waits before the
-// start's admission, not inside it: inside, it would wait on the home its own start holds.
+// is busy, so that read waits as the start would (holdHome): not at all for Claude Code, whose
+// home has no gate, and it ends with a stop of the run or of the engine as its start does. It
+// waits before the start's admission, not inside it: inside, it would wait on the home its own
+// start holds.
 func startsOwnRead(ctx context.Context, tenant model.TenantID, p CreateRunParams) context.Context {
 	run, _ := ctx.Value(reservedStartKey{}).(string)
 	return context.WithValue(ctx, startReadKey{}, startRead{person: startPerson(tenant, p), run: run, resuming: p.resuming})
@@ -756,14 +830,19 @@ func withHomeReader(ctx context.Context, tenant model.TenantID, actor string) co
 // RetryAfter, never a failure of the read.
 func IsToolHomeBusy(err error) bool { return errors.Is(err, errToolHomeBusy) }
 
-// RetryAfter is when a refusal for a busy tool home may be asked again, in whole seconds
-// (the read's own wait, startReadHomeWait), and whether err is one. Every surface that
-// answers the refusal takes its Retry-After from here.
+// RetryAfter is when a refusal that passes by itself may be asked again, in whole seconds, and
+// whether err is one: a tool home that a start keeps busy, or a server that is taking over
+// (takingOverErr). What was refused has already waited that long. Every surface that answers such a
+// refusal takes its Retry-After from here.
 func RetryAfter(err error) (int, bool) {
-	if !IsToolHomeBusy(err) {
-		return 0, false
+	var taking *takingOverErr
+	switch {
+	case IsToolHomeBusy(err):
+		return int(startReadHomeWait / time.Second), true
+	case errors.As(err, &taking):
+		return int(leaderGateWait / time.Second), true
 	}
-	return int(startReadHomeWait / time.Second), true
+	return 0, false
 }
 
 // toolHomeBusyErr is a read of a tool home refused because a session's start kept it busy;
@@ -775,8 +854,11 @@ func (e *toolHomeBusyErr) Is(target error) bool { return target == errToolHomeBu
 
 // gateTokens are the folders of key's home (startGateKey), each with its tool: two homes
 // that share any folder of the same tool hold each other. A key that names no folder is
-// one token.
+// one token; no key (startGateKey) is none.
 func gateTokens(key string) []string {
+	if key == "" {
+		return nil
+	}
 	parts := strings.Split(key, "\x00")
 	if len(parts) < 2 {
 		return []string{key}
@@ -793,12 +875,23 @@ func gateTokens(key string) []string {
 	return out
 }
 
+// locksItsOwnHome says that several processes of driver may initialize in one home at once.
+// Claude Code keeps no database there, and takes a lock of its own to write its configuration
+// (.claude.json), its credentials and to refresh its sign-in; it reads the file again under the
+// lock. TestRealClaudeCodeFirstStartsShareAHome starts twenty of it at once in a new home. A
+// tool added here must be shown to do the same.
+func locksItsOwnHome(driver string) bool { return driver == providerDriverClaude }
+
 // startGateKey names the tool home a start initializes in: the tool and every folder its
 // state lives in as the launch's environment names them (toolFilesOf), else its HOME. Two
 // starts with the same key share a home; a launch that names none shares the tool's. Only the
 // environment counts, not the folders the launch works in, so a session's start and a read
-// of the same home (holdHome) name it alike.
+// of the same home (holdHome) name it alike. It is empty for a tool whose starts and reads
+// need no gate (locksItsOwnHome).
 func startGateKey(driver string, spec LaunchSpec) string {
+	if locksItsOwnHome(driver) {
+		return ""
+	}
 	tf := toolFilesOf(driver, LaunchSpec{Env: spec.Env}, time.Time{})
 	homes := append(slices.Clone(tf.roots), tf.files...)
 	if len(homes) == 0 {
@@ -896,7 +989,7 @@ func hostMemoryMiBFrom(meminfo, selfCgroup, root string) int64 {
 	return total
 }
 
-// WithStartsAtOnce sets how many session tools may initialize at once on this server
+// WithStartsAtOnce sets how many session tools may be launched, and how many may initialize, at once on this server
 // (OLIVARES_SESSION_STARTS_AT_ONCE). 0 keeps the width the host gives (hostStartWidth).
 func WithStartsAtOnce(n int) Option {
 	return func(m *Module) {
@@ -914,11 +1007,11 @@ func (m *Module) admitStart(ctx context.Context, tenant model.TenantID, runRef s
 	resuming := p.resuming
 	key := startGateKey(driver, spec)
 	keepAlive := m.startKeepAlive(tenant, runRef, p)
-	if m.rt.starts.peekBusy(key) {
+	if m.rt.starts.peekBusy(startPerson(tenant, *p), key) {
 		m.debugf("sessions: a session start waits for its turn", "run_ref", runRef, "tool", driver)
 	}
 	onHang := func() {
-		m.warnf("sessions: a session start held its tool home past the start timeout; the next start in that home goes ahead",
+		m.warnf("sessions: a session start held its turn past the start timeout; the starts that wait for it go ahead",
 			"run_ref", runRef, "tool", driver)
 	}
 	ticket, err := m.rt.starts.waitAs(ctx, liveKey(tenant, runRef), startPerson(tenant, *p), key, m.rt.credentialHeartbeatInterval, keepAlive, onHang)
@@ -995,11 +1088,12 @@ func (m *Module) startKeepAlive(tenant model.TenantID, runRef string, p *CreateR
 	}
 }
 
-// peekBusy reports whether a start for key would wait now.
-func (a *startAdmission) peekBusy(key string) bool {
+// peekBusy reports whether a start of person for key would wait now.
+func (a *startAdmission) peekBusy(person, key string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.active >= a.width || a.heldLocked(gateTokens(key)) || slices.ContainsFunc(a.queue, func(w *startWaiter) bool { return !w.admitted && !w.gone })
+	return a.launching >= a.width || key != "" && a.active >= a.width && a.starting[person] > 0 || a.heldLocked(gateTokens(key)) ||
+		slices.ContainsFunc(a.queue, func(w *startWaiter) bool { return w.person == person && !w.admitted && !w.gone })
 }
 
 // startPerson is whom a start is for in the queue's turns and places: its tenant and the
@@ -1064,61 +1158,6 @@ func (e *engineStopErr) Unwrap() error { return e.runErr }
 type startCanceledErr struct{ *runErr }
 
 func (e *startCanceledErr) Unwrap() error { return e.runErr }
-
-// releaseStartWhenInitialized releases lr's admission once its tool has initialized: at once
-// after a handshake (the caller ran it), else at its first output, its exit or startSettle
-// after the spawn, whichever comes first.
-func (m *Module) releaseStartWhenInitialized(lr *liveRun, ticket *startTicket) {
-	if ticket == nil {
-		return
-	}
-	if lr == nil || lr.session != nil {
-		ticket.release()
-		return
-	}
-	settle := m.rt.starts.settle
-	go func() {
-		timer := time.NewTimer(settle)
-		defer timer.Stop()
-		select {
-		case <-lr.firstOutput.wait():
-		case <-lr.finalizedCh:
-		case <-timer.C:
-		}
-		ticket.release()
-	}()
-}
-
-// outputSignal is closed at a process's first output frame. The zero value is ready to use.
-type outputSignal struct {
-	mu    sync.Mutex
-	ch    chan struct{}
-	fired bool
-}
-
-func (s *outputSignal) wait() <-chan struct{} {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ch == nil {
-		s.ch = make(chan struct{})
-		if s.fired {
-			close(s.ch)
-		}
-	}
-	return s.ch
-}
-
-func (s *outputSignal) fire() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.fired {
-		return
-	}
-	s.fired = true
-	if s.ch != nil {
-		close(s.ch)
-	}
-}
 
 // launchEndOf is how a launch that did not start ends its run, and the reason the run keeps:
 // stopped when a person's stop canceled it while it waited for its turn, stopped with

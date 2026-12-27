@@ -26,14 +26,14 @@ func TestExternalKeysAccessorReturnsTheCollectedInventory(t *testing.T) {
 		t.Fatalf("keys = %d, want 1", len(keys))
 	}
 	k := keys[0]
-	if k.ID != "ekey_prod_kms" || k.Provider != "aws_kms" || k.Name != "prod-cmek" {
+	if k.ID != "ekey_prod_kms" || k.Provider != "aws" || k.Name != "prod-cmek" {
 		t.Errorf("key = %+v", k)
 	}
-	if k.State != "active" || !k.InUse {
-		t.Errorf("state = %q in_use = %v, want active/true", k.State, k.InUse)
+	if !k.InUse {
+		t.Error("a key attached to a workspace must be in use")
 	}
-	if k.LastValidatedAt.IsZero() || k.CreatedAt.IsZero() {
-		t.Errorf("timestamps not parsed: validated=%v created=%v", k.LastValidatedAt, k.CreatedAt)
+	if k.CreatedAt.IsZero() {
+		t.Error("created_at not parsed")
 	}
 }
 

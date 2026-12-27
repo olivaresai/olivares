@@ -13,30 +13,38 @@ package coworkanalytics
 // they are ignored. user.email_address is modeled so a forward-compatible decode is
 // total, but it is NEVER read into an observation (PII; docs/SECURITY-HARDENING.md).
 //
-// The list ENVELOPE (data / has_more / next_page) and the cursor query param (page)
-// are the verified shape of the org-analytics API family (mirrors
-// connectors/claude-api usage_report/claude_code, same API surface); data_refreshed_at
-// is the documented freshness watermark. For the /skills and /connectors feeds REF
-// documents cursor pagination via next_page (null when exhausted) but does not
-// spell out data/has_more/data_refreshed_at field-by-field — those envelopes are
-// decoded tolerantly (absent keys decode to zero values) and pagination loops on
-// next_page alone.
+// The list ENVELOPE is data / next_page (null when exhausted) with the cursor query param
+// page; has_more and data_refreshed_at are not in the reference of these endpoints and are
+// decoded tolerantly (absent keys decode to zero values). Pagination loops on next_page
+// alone.
 
 // summariesResponse is GET /v1/organizations/analytics/summaries — org-wide activity
 // summaries including the Cowork DAU/WAU/MAU counts.
+//
+// The rows are in `summaries` under anthropic-version 2023-06-01 (the default) and in `data`
+// from 2026-10-21 on (platform.claude.com/docs/en/api/versioning, read 2026-12-22).
 type summariesResponse struct {
 	Data            []summaryRow `json:"data"`
+	Summaries       []summaryRow `json:"summaries,omitempty"`
 	HasMore         bool         `json:"has_more"`
 	NextPage        string       `json:"next_page"`
 	DataRefreshedAt string       `json:"data_refreshed_at"`
 }
 
+// rows returns the day series under either name.
+func (r summariesResponse) rows() []summaryRow {
+	if len(r.Data) > 0 {
+		return r.Data
+	}
+	return r.Summaries
+}
+
 // summaryRow is one activity-summary bucket. The cowork_* fields are the Cowork
 // active-user counts; the un-prefixed counts are org-wide across every Claude surface.
-// REF (AsOf 2026-06-10) documents the row keyed by starting_date + ending_date
-// (ending_date EXCLUSIVE, UTC); Date is kept for tolerance against an older/shifted
-// emitter, and the day-match in fetchSummary tries starting_date first, then date.
+// The API reference (read 2026-12-22) keys the row by starting_at + ending_at (RFC 3339,
+// UTC); starting_date and date are the names of earlier references and are still read.
 type summaryRow struct {
+	StartingAt                   string `json:"starting_at,omitempty"`
 	StartingDate                 string `json:"starting_date"`
 	EndingDate                   string `json:"ending_date"`
 	Date                         string `json:"date"`
@@ -48,6 +56,16 @@ type summaryRow struct {
 	CoworkDailyActiveUserCount   int64  `json:"cowork_daily_active_user_count"`
 	CoworkWeeklyActiveUserCount  int64  `json:"cowork_weekly_active_user_count"`
 	CoworkMonthlyActiveUserCount int64  `json:"cowork_monthly_active_user_count"`
+}
+
+// day is the UTC day of the row (YYYY-MM-DD), "" when it names none.
+func (r summaryRow) day() string {
+	for _, v := range []string{r.StartingAt, r.StartingDate, r.Date} {
+		if len(v) >= len(dateLayout) {
+			return v[:len(dateLayout)]
+		}
+	}
+	return ""
 }
 
 // usersResponse is GET /v1/organizations/analytics/users — per-user engagement,

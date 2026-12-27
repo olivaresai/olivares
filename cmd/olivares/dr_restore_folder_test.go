@@ -211,7 +211,7 @@ func TestDRRestoreFolderPrecheckUnwritableAndSELinuxRefusal(t *testing.T) {
 		labeledFolders = append([]string(nil), folders...)
 		return true, nil
 	}
-	restoreSELinuxLabels = func(_ string, paths []string) (bool, error) {
+	restoreSELinuxLabels = func(paths []string) (bool, error) {
 		relabeledPaths = append([]string(nil), paths...)
 		return true, nil
 	}

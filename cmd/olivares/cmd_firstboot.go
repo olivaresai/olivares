@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,7 +151,7 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 	if os.IsNotExist(stateErr) {
 		return exitcode.New(exitcode.Usage, fmt.Errorf(
 			"no engine has recorded a console address in %s. Either no engine has started with this data directory, or it is not the directory the engine uses: start it (`olivares serve --data-dir %s`), or pass the right --data-dir",
-			dataDir, dataDir))
+			dataDir, shellQuote(dataDir)))
 	}
 	// A token this process cannot even stat (the package data directory is 0750
 	// olivares, and a normal user cannot search it) is a state it does not know, and it
@@ -236,6 +238,13 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 		"    --setup-token-file - \\\n"+
 		"    --email you@example.com --password-file <file> --save-context\n",
 		firstBootConsoleOrPlaceholder(state, stateErr), filepath.Join(dataDir, "tls.crt"))
+	if !newToken && state.SetupTokenFrom != "" {
+		fmt.Fprintf(out, "\nThe token is the one this deployment sets in %s.\n"+
+			"This engine stores only its SHA-256, so read it where the deployment keeps it. To\n"+
+			"use another one, change it there and start the engine again.\n"+
+			"=======================================\n", state.SetupTokenFrom)
+		return withReportFailure(out, nil)
+	}
 	if !newToken {
 		fmt.Fprintf(out, "\nThe token cannot be shown again: this engine stores only its SHA-256, so the\n"+
 			"original exists nowhere. It was printed ONCE, when the engine first started —\n"+
@@ -244,7 +253,7 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 			"If it is gone, mint a replacement — safe while no administrator exists, and the\n"+
 			"running engine accepts it at once:\n\n"+
 			"  olivares first-boot --data-dir %s --new-token\n"+
-			"=======================================\n", dataDir)
+			"=======================================\n", shellQuote(dataDir))
 		return withReportFailure(out, nil)
 	}
 
@@ -270,8 +279,15 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 		return fmt.Errorf("a replacement setup token was not minted; the previous one has been retired, so run this command again, as root or as the engine's own account, to mint a fresh one")
 	}
 	fmt.Fprintf(out, "\nA replacement one-time token has been minted. The previous one no longer\n"+
-		"works. This is shown ONCE and is single-use:\n\n         %s\n\n"+
-		"=======================================\n", plaintext)
+		"works. This is shown ONCE and is single-use:\n\n         %s\n\n", plaintext)
+	if stateErr == nil {
+		writeSetupNextStep(out, dataDir, state, plaintext)
+	}
+	if state.SetupTokenFrom != "" {
+		fmt.Fprintf(out, "\nThis deployment sets its own token in %s: the next start of\n"+
+			"the engine puts that one back in force.\n", state.SetupTokenFrom)
+	}
+	fmt.Fprint(out, "=======================================\n")
 	// The token was minted and the previous one retired. If the bytes were not
 	// accepted, the operator has no token on screen: say so loudly rather than
 	// exit 0. Minting again is safe while no administrator exists, and the
@@ -361,6 +377,54 @@ func writeLocalCA(out io.Writer, dataDir, console string) {
 		"                (the server's own certificate authority: the file a second machine\n"+
 		"                downloads from /trust must show the same)\n",
 		strings.TrimRight(console, "/"), fingerprint, secure.SHA1Fingerprint(caPEM))
+}
+
+// writeSetupNextStep says where the token goes, as the last lines on the terminal: the
+// setup page at an address another computer can open, with the token already in it, and that
+// the browser will warn, which is said here because this is what is read just before. The
+// link is the startup panel's `Setup:` one (cmd_serve.go): its fragment reaches no access log
+// and no Referer, and the page takes it out of the address before it loads.
+func writeSetupNextStep(out io.Writer, dataDir string, state consoleState, token string) {
+	addr, remote := setupAddress(state)
+	switch {
+	case state.Container && !state.Declared:
+		fmt.Fprint(out, "Next: on your computer, open /setup at the host's address and the port you\n"+
+			"published for this container, and paste the token there.\n")
+	case !remote:
+		fmt.Fprintf(out, "Next: open this page in a browser on this machine. It has the token already:\n\n"+
+			"  %s/setup#token=%s\n\n", addr, token)
+	default:
+		fmt.Fprintf(out, "Next: open this page in the browser of your own computer. It has the token\n"+
+			"already:\n\n  %s/setup#token=%s\n\n", addr, token)
+		if !state.Declared && len(state.Addresses) > 1 {
+			fmt.Fprint(out, "If it does not open, use another of the Console addresses above in its place.\n")
+		}
+	}
+	if _, _, ok := secure.LocalCAOfFile(filepath.Join(dataDir, "tls.crt")); ok && !state.Insecure {
+		fmt.Fprint(out, "The browser warns the first time, because this server made its own certificate.\n"+
+			"The /trust page at the same address says how to install it on your computer; its\n"+
+			"SHA-256 must be the one above.\n")
+	}
+}
+
+// setupAddress is the first recorded address another computer can open, or the one for
+// this machine (remote false) when the engine answers on loopback only.
+func setupAddress(state consoleState) (addr string, remote bool) {
+	addresses := state.Addresses
+	if state.Declared || len(addresses) == 0 {
+		addresses = []string{state.Browse}
+	}
+	for _, a := range addresses {
+		u, err := url.Parse(a)
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		ip := net.ParseIP(u.Hostname())
+		if u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return strings.TrimRight(a, "/"), true
+		}
+	}
+	return strings.TrimRight(state.Browse, "/"), false
 }
 
 // firstBootConsoleOrPlaceholder is the address to put in the printed command.

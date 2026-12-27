@@ -12,7 +12,13 @@
     "heading": "Komponenten",
     "healthy": "Alles funktioniert.",
     "healthyConfigured": "Alles Konfigurierte funktioniert. Nicht konfiguriert: {{list}}.",
-    "attention": "Braucht Aufmerksamkeit: {{list}}."
+    "attention": "Braucht Aufmerksamkeit: {{list}}.",
+    "dataDirectory": {
+      "apart": "Die Server dieser Installation nutzen kein gemeinsames Datenverzeichnis. Dateien, Anmeldungen der Werkzeuge und Schlüssel, die auf einem von ihnen gespeichert sind, fehlen auf den anderen.",
+      "inUse": "Ein anderer Server verwendet das Datenverzeichnis noch. Sitzungen starten hier, sobald er es freigibt.",
+      "unlocked": "Dieser Server kann das Datenverzeichnis nicht sperren. Sitzungen starten hier, sobald er es kann. Die Ursache steht im Protokoll des Servers.",
+      "guide": "So wird es gemeinsam genutzt"
+    }
   },
   "host": {
     "heading": "Host",
@@ -110,7 +116,10 @@
       "store": "Datenbank",
       "connectors": "Konnektoren",
       "ingest": "Datenaufnahme",
-      "audit_spool": "Audit-Spool"
+      "audit_spool": "Audit-Spool",
+      "data_directory": "Gemeinsames Datenverzeichnis",
+      "agents": "Agenten",
+      "mcp_servers": "MCP-Server"
     },
     "status": {
       "operational": "Betriebsbereit",
@@ -118,7 +127,9 @@
       "degraded": "Beeinträchtigt",
       "outage": "Ausfall"
     },
-    "refresh": "Aktualisieren"
+    "refresh": "Aktualisieren",
+    "openIncidents_one": "{{count}} offener Vorfall",
+    "openIncidents_other": "{{count}} offene Vorfälle"
   },
   "figures": {
     "live": "Laufende Sitzungen",
@@ -130,6 +141,10 @@
     "disk": "Freier Speicherplatz",
     "diskCaption": "von {{total}} auf {{mount}}",
     "backup": "Letzte Sicherung",
+    "database": "Datenbank",
+    "databaseDamaged": "Beschädigt",
+    "databaseIntact": "Keine Schäden gefunden",
+    "databaseUnchecked": "Noch nicht geprüft",
     "noBackup": "Noch keine",
     "noBackupCaption": "Auf diesem Server lief noch keine Sicherung",
     "backupOld": "Älter als Ihr Sicherungsziel",

@@ -5,8 +5,8 @@
 """Offline battery of scripts/package-repository-index.py.
 
 It renders the pages of a publish tree laid out as the 1.0.0 repository is (stable and security, apt, rpm and apk, the
-keys and the two files a host adds the repository with) with this repository's own README, and holds them to what a
-person needs: the root page says what the repository is and carries the README's install commands byte for byte, every
+keys and the two files a host adds the repository with) with this repository's own docs/INSTALL-OTHER-WAYS.md, and holds them to what a
+person needs: the root page says what the repository is and carries its install commands byte for byte, every
 folder has a page whose links reach its files and folders, and every page is well-formed HTML with a viewport, light and
 dark, and no external asset. publish runs against a loopback stub of Cloudflare's R2 REST API, check against a stubbed
 fetch. Nothing here reaches the network.
@@ -37,7 +37,7 @@ SCRIPT = ROOT / "scripts/package-repository-index.py"
 spec = importlib.util.spec_from_file_location("package_repository_index", SCRIPT)
 pri = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pri)
-README = (ROOT / "README.md").read_text(encoding="utf-8")
+README = (ROOT / "docs/INSTALL-OTHER-WAYS.md").read_text(encoding="utf-8")
 ACCOUNT = "0" * 31 + "1"
 
 TREE = [
@@ -218,7 +218,7 @@ class Render(unittest.TestCase):
     def test_the_cli_writes_pages_and_keys_and_the_root_goes_last(self):
         out = Path(self.tmp.name) / "out"
         run = subprocess.run([sys.executable, "-I", str(SCRIPT), "render", "--tree", str(self.tree), "--readme",
-                              str(ROOT / "README.md"), "--out", str(out)], capture_output=True, text=True)
+                              str(ROOT / "docs/INSTALL-OTHER-WAYS.md"), "--out", str(out)], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         rows = [row.split("\t") for row in (out / "keys.tsv").read_text().splitlines()]
         self.assertIn(["index.html", "index.html", "text/html; charset=utf-8"], rows)

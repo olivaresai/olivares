@@ -6,6 +6,7 @@ package entraagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,10 @@ func TestTokenErrorRedactsReflectedSecret(t *testing.T) {
 			_, err := source.token(context.Background())
 			if err == nil || !strings.Contains(err.Error(), "status 401") {
 				t.Fatal("provider rejection lost")
+			}
+			var answered interface{ UpstreamStatus() int }
+			if !errors.As(err, &answered) || answered.UpstreamStatus() != http.StatusUnauthorized {
+				t.Fatal("the error lost the status the provider answered")
 			}
 			if strings.Contains(err.Error(), "form-") || strings.Contains(err.Error(), "credential-canary") {
 				t.Fatal("token error retained complete or partial synthetic secret")

@@ -12,6 +12,7 @@
     "figures": {
       "components": "Componenti",
       "componentsCaption": "Il motore, i suoi connettori, gli strumenti di sessione e i server MCP di questa organizzazione",
+      "componentsCaptionDepartment": "Il motore, i suoi connettori e gli strumenti di sessione",
       "signature": "Firma verificata",
       "sbom": "Con SBOM",
       "vulnerabilities": "Vulnerabilità",
@@ -128,7 +129,7 @@
     "provenance": "Provenienza",
     "sbom": "SBOM",
     "scorecard": "Scorecard",
-    "remediation": "SLA di remediation",
+    "remediation": "Obiettivi di remediation",
     "airgap": "Isolamento dalla rete"
   },
   "artifacts": {
@@ -211,8 +212,8 @@
     }
   },
   "sla": {
-    "title": "SLA di remediation delle CVE",
-    "description": "Obiettivi di remediation dal momento in cui una correzione è disponibile a monte per una vulnerabilità raggiungibile negli artefatti che distribuiamo. Hanno effetto dalla prima release con tag.",
+    "title": "Obiettivi di remediation delle CVE",
+    "description": "Obiettivi di remediation dal momento in cui una correzione è disponibile a monte per una vulnerabilità raggiungibile negli artefatti che distribuiamo. Sono in vigore dalla prima release firmata. Sono obiettivi della nostra pratica di ingegneria, non un SLA.",
     "cadenceTitle": "Cadenza della patch-velocity",
     "schedule": "Pianificazione",
     "columns": {

@@ -54,10 +54,10 @@ package auth
 // of nature instead of a missing input.
 //
 // confined removes what workspace confinement forbids a principal REGARDLESS of
-// what the action targets (ConfinementRemoves): the tenant-wide access-MATRIX recon reads
-// (IsAccessGraphReconPerm), which have no per-workspace view to fall back to, and the own
-// provider account and the profile set-up, which every route that asks them refuses a
-// confined person (confinedRefusedPerms).
+// what the action targets (ConfinementRemoves): the reads of the whole organization
+// (IsOrganizationWideRead), which have no per-workspace view to fall back to, and the
+// profile set-up and the organization's keys, which act on what belongs to the whole
+// organization (confinedRefusedPerms).
 //
 // It does NOT remove everything confinement denies, and the boundary is narrower than
 // "the rest is target-dependent" — an adversarial review corrected that claim and it is

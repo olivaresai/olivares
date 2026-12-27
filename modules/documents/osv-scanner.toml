@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# osv-scanner reads this file for the requirements.txt next to it (OpenSSF Scorecard's
+# Vulnerabilities check runs osv-scanner). Each entry is one advisory that does not affect the
+# document converter, with the measured reason.
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+reason = "Not affected: only the integer divide and modulo of Pillow's ImageMath crash, and the converter never uses ImageMath. No package that requirements.txt installs names it outside PIL/ImageMath.py, and the converter's helper (core/runtime/documents/convert.go) only opens, shrinks, converts to RGB and saves images. The advisory has no fixed version."

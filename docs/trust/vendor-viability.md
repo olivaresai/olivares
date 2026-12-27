@@ -5,40 +5,42 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # Single-vendor risk: the viability objection, answered
 
-> The first objection a procurement team raises against Olivares AI is not
-> technical: *"this is a single-maintainer vendor competing with venture-funded
-> platforms: what happens to us if it disappears?"* It deserves a structural
-> answer, not reassurance. The headline: **bus factor is 1 today**, and the
-> product is deliberately built so that fact costs you as little as possible.
+> One person maintains Olivares AI today. This page answers the question that
+> follows: what happens to you if the vendor disappears?
 
 ## 1. The AGPL survival guarantee (structural, not contractual)
 
 The core product (core, modules, web console) is **AGPL-3.0-only** (`LICENSING.md`):
 the public binary, Olivares AI Community, runs with no license check; the edition is
 the build you run (`docs/editions.md`). Olivares AI Engineer and Olivares AI Business
-add the capabilities that `docs/editions.md` places above Community: some are modules in
-the public tree that the Community binary refuses below their edition, the rest is
-separate private code. A license is both an AGPL *license exception* and the entitlement
+add the capabilities that `docs/editions.md` places above Community; their code is private
+and is not in the public repository. A license is both an AGPL *license exception* and the entitlement
 to those editions. What changed for a Community server at 1.0 is the entry "Upgrading a
-Community server" under 1.0 in `CHANGELOG.md`. Consequences if Olivares AI vanished tomorrow:
+Community server" under 1.0 in `CHANGELOG.md`.
 
-- You already possess the complete, buildable source of everything you run.
-- Your right to run, patch, fork and even commission third-party maintenance is a
-  **license fact**, not a promise that dies with the vendor.
-- License ENFORCEMENT is **offline** (Ed25519): validating an installed license makes
-  no mandatory outbound call, and nothing bricks when the vendor's infrastructure goes
-  away. Issuance, renewal and CRL distribution do reach the vendor: that is the
-  licensing model, not a dependency of the running system.
+**If you run Olivares AI Community and Olivares AI disappears tomorrow:**
 
-This is materially stronger than source escrow at a closed-source vendor: there is
-no escrow trigger to litigate: you have the source on day one.
+- You already have the complete source of everything you run, and you can build it.
+- The license lets you run, patch and fork it, and pay somebody else to maintain it.
+  That right does not end with the vendor.
+- Nothing stops. Olivares AI Community needs no license key and never calls the vendor.
+
+**If you run a paid edition:**
+
+- Olivares AI Engineer and Olivares AI Business bought online renew a 72-hour lease with
+  `licenses.olivares.ai`. If that service disappears, the paid capabilities stop when the
+  current lease ends.
+- The server, the Community capabilities and your stored data keep working.
+- An Olivares AI Enterprise contract can include a license that your server verifies
+  locally, without a call to the vendor.
+
+`LICENSING.md` describes each case.
 
 ## 2. Escrow, scoped to where it actually applies
 
-Escrow only matters for the commercial `enterprise/` modules (additive features).
-Position: **offered on request for enterprise contracts**, agent selection and
-cost are a pending founder decision (see end). For everything AGPL, escrow is
-redundant by construction (§1).
+Escrow only matters for the private code of the commercial editions. It is **offered on
+request in an Olivares AI Enterprise contract**; no escrow agent is contracted today. For
+everything under the AGPL, escrow adds nothing (§1).
 
 ## 3. You can verify and rebuild what we ship
 
@@ -51,39 +53,32 @@ redundant by construction (§1).
 - A single static Go binary on a conventional stack (Go, Postgres/SQLite,
   React): the maintenance market for these skills is as deep as it gets.
 
-## 4. No operational dependency on the vendor
+## 4. What depends on the vendor
 
-Self-hosted: you run the server and its stores. There is no
-vendor-side service in the production path, no mandatory telemetry, no outbound calls to the vendor by default and no remote kill; what crosses your perimeter is what you
-configure to cross it: calls to your model APIs, the SIEM/webhook outputs you wire,
-an external embedding provider if you provision one.
+You run the server and its stores. No request of yours passes through the vendor, and
+there is no mandatory telemetry. Olivares AI Community makes no call to the vendor and has
+no remote kill switch. A paid edition bought online calls `licenses.olivares.ai` to
+activate and to renew its lease (§1). Everything else that leaves your network is what you
+configure: calls to your model APIs, the SIEM and webhook outputs that you set, and an
+external embedding provider if you add one.
 Data is in standard stores (SQLite/Postgres) with documented schema and
 migrations, and exports in open formats (JSON, CSV, OSCAL, CycloneDX, SPDX, CEF/
 syslog/OTLP/OCSF): exit was designed in, not bolted on.
 
 ## 5. Continuity engineering (the bus-factor mitigations that exist today)
 
-- **The repository is the institutional memory:** architecture and decision docs
-  (`docs/`, ADRs), contribution and
-  governance process (`CONTRIBUTING.md`, `GOVERNANCE.md`) are maintained as
-  first-class artifacts: a competent team could take over from the repo alone,
-  and that is a stated design goal of how the project is run.
+- **The repository holds what another team needs to continue:** the architecture
+  documents (`docs/`), how to contribute (`CONTRIBUTING.md`) and how decisions are made
+  (`GOVERNANCE.md`).
 - **Quality gates are automated** (lint/SPDX/license-boundary/build/test, vuln +
   secret scanning, reproducible release pipeline): continuity does not depend on
-  the founder's memory of how to ship safely.
-- **Public process:** CVE SLA, advisories (GHSA→OSV), coordinated disclosure, all
-  published and survivable.
+  one person's memory of how to ship safely.
+- **Public process:** vulnerability remediation targets, advisories (GHSA→OSV) and
+  coordinated disclosure, all published and survivable.
 
 ## 6. What we will not pretend
 
-- Bus factor **is 1**. There is no 24×7 follow-the-sun team behind the SLA, and
-  the support model says so (`SUPPORT.md`).
-- A funded competitor can outspend us on integrations and marketing. The bet we
-  ask you to underwrite is narrower than "the company thrives": it is "the
-  software keeps working and remains maintainable", which §1–§4 make true even in
-  the worst case.
-
-> **Founder decisions required:** (a) escrow agent + terms for enterprise modules;
-> (b) a written discontinuation pledge (e.g. final license-exception grant /
-> relicense of `enterprise/` on wind-down), recommended addition to enterprise
-> contracts; (c) long-term: second maintainer / maintenance-partner agreement.
+- The bus factor **is 1**. There is no 24×7 team and no SLA, and the support policy says
+  so (`SUPPORT.md`).
+- A larger company can spend more on integrations. What §1–§4 give you is software that
+  keeps working and that others can maintain. For the paid capabilities, read §1 first.

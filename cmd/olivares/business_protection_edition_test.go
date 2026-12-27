@@ -30,6 +30,7 @@ import (
 // path, or true for the two switches the Business readers parse with strconv.ParseBool,
 // or a value the Business reader takes (a listen address, a duration, a count).
 var businessProtectionInputs = []struct{ key, on string }{
+	{"OLIVARES_APPROVAL_ESCALATION_CONFIG", businessProtectionPath},
 	{"OLIVARES_SERVERTOOL_EGRESS_CONFIG", businessProtectionPath},
 	{"OLIVARES_CONTENT_FIREWALL_CONFIG", businessProtectionPath},
 	{"OLIVARES_HOOK_FIREWALL_CONFIG", businessProtectionPath},

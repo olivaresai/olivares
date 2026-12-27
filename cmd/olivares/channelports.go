@@ -283,9 +283,7 @@ func (m *protocolBindingReconcileMux) route(
 	reconciler := m.routes[protocol]
 	m.mu.RUnlock()
 	if reconciler == nil {
-		return nil, fmt.Errorf(
-			"protocol binding reconcile: protocol %q has no composed adapter", protocol,
-		)
+		return nil, fmt.Errorf("protocol binding reconcile: %q: %w", protocol, sessions.ErrProtocolBindingNoGateway)
 	}
 	return reconciler, nil
 }

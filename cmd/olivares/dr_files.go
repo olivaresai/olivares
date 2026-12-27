@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -38,7 +39,7 @@ const drActivationConfigTree = "enterprise-activation.d"
 // child of its own (dr_tree_child.go).
 const drAccountsTree = "accounts"
 
-var drDataTrees = []string{"profile-homes", toolLoginsDir, "tools", "session-skill-homes", drAccountsTree, "gitpublish", "skills", drActivationConfigTree, sessionCheckpointDirName, store.OutsideStoreDir}
+var drDataTrees = []string{"profile-homes", toolLoginsDir, "tools", "tools.jobs", "session-skill-homes", drAccountsTree, "gitpublish", "skills", drActivationConfigTree, sessionCheckpointDirName, store.OutsideStoreDir, "session-cockpit"}
 
 // drDataTreesLeftOut are subtrees that exist but are deliberately not carried.
 var drDataTreesLeftOut = []struct{ name, reason string }{
@@ -76,51 +77,142 @@ var drSkippedTreeReasons = map[string]string{
 	"podman-client":               "the engine account's rootless container client",
 }
 
-// drSkippedDataTrees names every folder of the data directory dataDir a backup does not
-// carry: not one of drDataTrees or drDataTreesLeftOut and holding no registered folder it
-// carries, each with what it holds. "Left out" then counts every tree the backup skips.
-func drSkippedDataTrees(dataDir string, sources []dr.TreeSource) []dr.NotIncluded {
+// drSkippedDataTrees gives every entry of the data directory dataDir that this bundle does not
+// carry one of two ends: left out by a rule, with its reason (Kind dr.TreeKindData), or unknown
+// (Kind dr.NotIncludedUnknown), which ends the backup with exit 7 and the API's job as failed. An
+// entry is carried when it is a data tree (drCarriedTrees), a file the backup sealed or its store
+// (carriedFiles), or a registered folder of sources; named are the entries the caller already
+// lists as left out. Nothing is passed over: a directory that cannot be read is an error, and a
+// folder that holds a registered folder is listed when it holds anything beside it.
+func drSkippedDataTrees(dataDir string, sources []dr.TreeSource, named []dr.NotIncluded, carriedFiles map[string]bool) ([]dr.NotIncluded, error) {
 	entries, err := os.ReadDir(dataDir)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list the data directory to say what the backup leaves out: %w", err)
 	}
-	known := map[string]bool{}
-	for _, name := range drDataTrees {
-		known[name] = true
+	own := drAdministratorsOwn()
+	carriedTrees := drCarriedTrees()
+	listed := map[string]bool{}
+	var folders []string
+	for _, n := range named {
+		listed[n.Path] = true
+		if n.Kind == dr.TreeKindFolder && n.Path != dataDir {
+			folders = append(folders, filepath.Clean(n.Path))
+		}
 	}
-	for _, l := range drDataTreesLeftOut {
-		known[l.name] = true
+	for _, src := range sources {
+		if src.Kind == dr.TreeKindFolder {
+			folders = append(folders, filepath.Clean(src.Path))
+		}
 	}
 	var left []dr.NotIncluded
 	for _, e := range entries {
 		name := e.Name()
-		if !e.IsDir() || known[name] {
+		path := filepath.Join(dataDir, name)
+		if listed[path] {
 			continue
 		}
-		path := filepath.Join(dataDir, name)
-		holdsFolder := false
-		for _, src := range sources {
-			if src.Kind == dr.TreeKindFolder {
-				if rel, err := filepath.Rel(path, src.Path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-					holdsFolder = true
-					break
-				}
+		folder, what := e.IsDir(), "a file"
+		if e.Type()&fs.ModeSymlink != 0 {
+			// A link to a folder is that folder here too: the backup follows a data tree's own
+			// root (dr.PackTree), and an administrator links backups or models to another disk.
+			info, err := os.Stat(path)
+			folder = err == nil && info.IsDir()
+		}
+		if folder {
+			what = "a folder"
+			if slices.Contains(carriedTrees, name) {
+				continue
+			}
+		} else if carriedFiles[name] {
+			continue
+		}
+		leaveOut := func(reason string) {
+			left = append(left, dr.NotIncluded{Kind: dr.TreeKindData, Name: name, Path: path, Reason: reason + "; a backup does not carry it"})
+		}
+		unknown := func(reason string) {
+			left = append(left, dr.NotIncluded{Kind: dr.NotIncludedUnknown, Name: name, Path: path, Reason: reason + "; a backup does not carry it"})
+		}
+		beside := ""
+		if folder {
+			// A registered folder is stored at its real path, so its folder here is resolved too.
+			at, err := filepath.EvalSymlinks(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // removed since the data directory was listed: the server is running
+			}
+			if err != nil {
+				return nil, fmt.Errorf("list the data directory to say what the backup leaves out: %w", err)
+			}
+			rest, holds, err := drBesideFolders(at, folders)
+			if err != nil {
+				return nil, fmt.Errorf("list what %s holds beside the registered folders: %w", path, err)
+			}
+			if holds && len(rest) == 0 {
+				continue
+			}
+			if holds {
+				beside = ", which holds this beside the registered folders in it: " + strings.Join(rest, ", ")
 			}
 		}
-		if holdsFolder {
-			continue
-		}
-		reason, ok := drSkippedTreeReasons[name]
+		external, supplied := drExternalCustodyReason(dataDir, name)
+		reason, ruled := drLeftOutRule(dataDir, name, folder)
 		switch {
-		case ok:
-		case strings.HasPrefix(name, "."):
-			reason = "a hidden folder of the data directory, where a tool keeps its own login when the data directory is the engine account's home"
+		case !folder && supplied:
+			leaveOut(external)
+		case !folder && drIsCustodyFile(dataDir, name) && !e.Type().IsRegular():
+			if _, tls := tlsCustodyFile(name); tls {
+				leaveOut("a TLS file that is not a regular file (a link is not followed)")
+			} else {
+				leaveOut("a file the bundle carries only when it is a regular file: a link is not followed")
+			}
+		case !folder && drIsCustodyFile(dataDir, name):
+			unknown("a file the bundle carries, which appeared while the backup ran: take the backup again")
+		case ruled:
+			leaveOut(reason + beside)
+		case folder && drHoldsOnlyAuditArchive(path):
+			leaveOut("the audit archive that " + auditArchiveDirEnv + " names, which the operator keeps under its own retention: copy it on its own" + beside)
+		case folder && name == personalFilesDirName:
+			leaveOut("people's own folders, each carried when it is registered" + beside)
+		case own[name]:
+			leaveOut(what + " the administrator keeps in the data directory" + beside + ", left out by " + drLeaveOutVariable)
+		case folder && drHoldsOnlyOperatorSigningKeys(path):
+			leaveOut("a folder that holds only signing key files the server's variables name, which the operator holds: keep it with the bundles")
 		default:
-			reason = "a folder of the data directory a backup does not know"
+			unknown(what + " of the data directory that no version of the server declares" + beside)
 		}
-		left = append(left, dr.NotIncluded{Kind: dr.TreeKindData, Name: name, Path: path, Reason: reason + "; a backup does not carry it"})
 	}
-	return left
+	return left, nil
+}
+
+// drHoldsOnlyAuditArchive reports whether dir, a folder of the data directory, is the audit
+// archive OLIVARES_AUDIT_ARCHIVE_DIR names, or holds it and nothing else. The operator chooses the
+// folder and may reach it through a link, so the folders are compared, not their paths. The
+// archive is a copy of the ledger, which the bundle carries with the store and nothing prunes.
+func drHoldsOnlyAuditArchive(dir string) bool {
+	configured := strings.TrimSpace(osGetenv(auditArchiveDirEnv))
+	if configured == "" {
+		return false
+	}
+	archive, err := os.Stat(configured)
+	if err != nil {
+		return false
+	}
+	var holds func(at string) bool
+	holds = func(at string) bool {
+		if info, err := os.Stat(at); err == nil && os.SameFile(info, archive) {
+			return true
+		}
+		entries, err := os.ReadDir(at)
+		if err != nil || len(entries) == 0 {
+			return false
+		}
+		for _, e := range entries {
+			if !e.IsDir() || !holds(filepath.Join(at, e.Name())) {
+				return false
+			}
+		}
+		return true
+	}
+	return holds(dir)
 }
 
 // drStoreSnapshot names the store snapshot a bundle carries, so the backup reads
@@ -132,6 +224,9 @@ type drStoreSnapshot struct {
 	path string
 	// pgRestore is the pg_restore that reads a PostgreSQL dump ("" is the one on PATH).
 	pgRestore string
+	// carriedFiles are the names of the files at the top of the data directory this bundle
+	// carries (drCarriedFileSet).
+	carriedFiles map[string]bool
 }
 
 // drTreeSources lists what a backup carries beside the store: the data
@@ -143,13 +238,22 @@ func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([
 		return nil, nil, err
 	}
 	var sources []dr.TreeSource
-	var left []dr.NotIncluded
-	for _, name := range drDataTrees {
+	left := unwholeSealerFiles(abs)
+	for _, name := range drCarriedTrees() {
 		src := dr.TreeSource{Kind: dr.TreeKindData, Name: name, Path: filepath.Join(abs, name)}
 		if name == "tools" {
 			src.Skip = drToolsSkip
 		}
 		sources = append(sources, src)
+	}
+	// Not one of them: this is not the data directory of a server that has worked, and without a
+	// word the bundle would look as if that server had no files.
+	if !slices.ContainsFunc(sources, func(src dr.TreeSource) bool {
+		_, err := os.Stat(src.Path)
+		return !errors.Is(err, fs.ErrNotExist)
+	}) {
+		left = append(left, dr.NotIncluded{Kind: dr.TreeKindData, Name: "data-directory", Path: abs,
+			Reason: "it has none of the folders a server keeps its files in (" + strings.Join(drDataTrees, ", ") + "), so this bundle has none of them; where several servers have one database, take the backup with the data directory they share"})
 	}
 	for _, l := range drDataTreesLeftOut {
 		if _, err := os.Stat(filepath.Join(abs, l.name)); err == nil {
@@ -163,7 +267,8 @@ func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([
 		// archive, so there is no snapshot here to read the registry from.
 		left = append(left, dr.NotIncluded{Kind: dr.TreeKindFolder, Name: "registered-folders", Path: abs,
 			Reason: "a PITR companion carries no store snapshot to read the folder registry from; copy the registered folders with the base backup, or take a pg_dump backup, which carries them"})
-		return sources, append(left, drSkippedDataTrees(abs, sources)...), nil
+		skipped, err := drSkippedDataTrees(abs, sources, left, snap.carriedFiles)
+		return sources, append(left, skipped...), err
 	case snap.engine == store.EnginePostgres:
 		folders, err = pgDumpFolders(ctx, snap.pgRestore, snap.path)
 	default:
@@ -187,7 +292,8 @@ func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([
 		}
 		sources = append(sources, dr.TreeSource{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath})
 	}
-	return sources, append(left, drSkippedDataTrees(abs, sources)...), nil
+	skipped, err := drSkippedDataTrees(abs, sources, left, snap.carriedFiles)
+	return sources, append(left, skipped...), err
 }
 
 // drFolderRootMovedReason is the sentence a backup gives for a folder whose stored path
@@ -243,7 +349,7 @@ func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, tar
 	}
 	for _, target := range targets {
 		if target.Tree.Kind == dr.TreeKindData && target.Tree.Name == drActivationConfigTree {
-			if err := relocateRestoredConfigurationFiles(target); err != nil {
+			if err := relocateRestoredConfigurationFiles(target, rep.Wrote); err != nil {
 				return rep, fmt.Errorf("the configuration files were restored but their managed paths could not be relocated: %w", err)
 			}
 		}
@@ -251,6 +357,9 @@ func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, tar
 	drNote(cmd, fmt.Sprintf("restored %d files (%d bytes) from %d folders", rep.Files, rep.Bytes, len(targets)))
 	if made := drParentsMade(rep); made != "" {
 		drNote(cmd, made)
+	}
+	for _, link := range rep.LinksLeft {
+		drNote(cmd, "note: "+dr.LinkLeftNote(link))
 	}
 	if rep.OwnerSkipped > 0 || rep.ACLSkipped > 0 {
 		drNote(cmd, fmt.Sprintf("note: %d owners and %d ACLs were not restored (run the restore as root on a filesystem with ACLs to keep them)", rep.OwnerSkipped, rep.ACLSkipped))
@@ -327,7 +436,9 @@ func drTreesSummary(m *dr.Manifest) string {
 
 // relocateRestoredActivation reads the verified database snapshot, never a newer
 // node cache. The existing settings writer records only changed managed paths.
-func relocateRestoredActivation(ctx context.Context, settings *productSettings, targets []dr.TreeTarget) error {
+// With keyRetired it signs nothing: the node's file alone gets the changed paths, newer than the
+// record, and the next start records it (reconcileActivation).
+func relocateRestoredActivation(ctx context.Context, settings *productSettings, targets []dr.TreeTarget, keyRetired bool) error {
 	doc, _, err := settings.load(ctx)
 	if err != nil {
 		return err
@@ -354,6 +465,15 @@ func relocateRestoredActivation(ctx context.Context, settings *productSettings, 
 	}
 	if !changed {
 		return SaveActivationManifest(settings.dataDir, manifest, activationTime(manifest))
+	}
+	if keyRetired {
+		// In whole seconds, as the file keeps it, and also where this clock is behind the one
+		// of the server that made the record.
+		at := settings.now().Truncate(time.Second)
+		if recorded := activationTime(manifest); !at.After(recorded) {
+			at = recorded.Add(time.Second)
+		}
+		return SaveActivationManifest(settings.dataDir, manifest, at)
 	}
 	actor, err := auth.NewSystemOperator("dr/activation-relocation", "restore carried add-on configuration at its destination")
 	if err != nil {
@@ -450,7 +570,7 @@ func restoredHomes(dataDir string) ([]sessions.RestoredTree, func(), error) {
 	}
 	trees := make([]sessions.RestoredTree, 0, len(rec.Trees))
 	for _, t := range rec.Trees {
-		if !slices.Contains(drDataTrees, t.Name) {
+		if !slices.Contains(drCarriedTrees(), t.Name) {
 			return nil, nil, fmt.Errorf("%s names %q, which is no subtree of the data directory", path, t.Name)
 		}
 		trees = append(trees, sessions.RestoredTree{From: t.From, To: filepath.Join(abs, t.Name)})
@@ -474,8 +594,9 @@ func relocatedActivationPath(value, source, dest string) string {
 }
 
 // Only carried JSON configuration and its managed upload references are edited.
-// Root confines every read/write; files retain their owner, ACL and exact mode.
-func relocateRestoredConfigurationFiles(target dr.TreeTarget) error {
+// Root confines every read/write; files retain their owner, ACL and exact mode. wrote is what the
+// restore wrote, by the names the files have: the manifest's list has another for one that is not UTF-8.
+func relocateRestoredConfigurationFiles(target dr.TreeTarget, wrote []string) error {
 	dest, err := filepath.Abs(target.Dest)
 	if err != nil || dest == target.Tree.Path {
 		return err
@@ -485,11 +606,19 @@ func relocateRestoredConfigurationFiles(target dr.TreeTarget) error {
 		return err
 	}
 	defer root.Close()
-	for _, file := range target.Tree.Files {
-		if !strings.EqualFold(filepath.Ext(file.Path), ".json") {
+	for _, full := range wrote {
+		file, err := filepath.Rel(target.Dest, full)
+		if err != nil || !filepath.IsLocal(file) || !strings.EqualFold(filepath.Ext(file), ".json") {
 			continue
 		}
-		raw, err := root.ReadFile(file.Path)
+		info, err := root.Lstat(file)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		raw, err := root.ReadFile(file)
 		if err != nil {
 			return err
 		}
@@ -522,12 +651,12 @@ func relocateRestoredConfigurationFiles(target dr.TreeTarget) error {
 		if err != nil {
 			return err
 		}
-		mode := fs.FileMode(file.Mode).Perm()
-		if err := root.Chmod(file.Path, mode|0200); err != nil {
+		mode := info.Mode().Perm()
+		if err := root.Chmod(file, mode|0200); err != nil {
 			return err
 		}
-		writeErr := root.WriteFile(file.Path, append(raw, '\n'), mode)
-		if err := errors.Join(writeErr, root.Chmod(file.Path, mode)); err != nil {
+		writeErr := root.WriteFile(file, append(raw, '\n'), mode)
+		if err := errors.Join(writeErr, root.Chmod(file, mode)); err != nil {
 			return err
 		}
 	}
@@ -638,7 +767,7 @@ func maskToolHomes(ctx context.Context, sources []dr.TreeSource, dataDir string,
 			}
 			sources[i].MaskValues = forChild
 		default:
-			sources[i].Substitute = masker.Copy
+			sources[i].Substitute = drStoreSnapshotSubstitute(ctx, sources[i], masker.Copy)
 		}
 	}
 	for _, v := range values {

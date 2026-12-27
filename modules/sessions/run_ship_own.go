@@ -1021,7 +1021,7 @@ func snapshotChanges(ctx context.Context, repo, a, b string) (map[string]treeCha
 	if a == b {
 		return out, nil
 	}
-	ctx, cancel := context.WithTimeout(checkpointGit(ctx), worktreeGitTimeout)
+	ctx, cancel := context.WithTimeout(checkpointGit(ctx, repo), worktreeGitTimeout)
 	defer cancel()
 	cmd, release, err := gitCommand(ctx, repo, "", "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", a, b)
 	if err != nil {
@@ -1185,7 +1185,7 @@ func (m *Module) headAgainst(ctx context.Context, local gitpublish.LocalReposito
 
 // readCheckpointBlob reads the raw bytes of blob id from the session's bare checkpoint repo.
 func readCheckpointBlob(ctx context.Context, repo, id string) ([]byte, error) {
-	content, code, stderr, err := gitRunCapped(checkpointGit(ctx), repo, "", shipBlobLimit, "cat-file", "blob", id)
+	content, code, stderr, err := gitRunCapped(checkpointGit(ctx, repo), repo, "", shipBlobLimit, "cat-file", "blob", id)
 	switch {
 	case err != nil:
 		return nil, err
@@ -1209,7 +1209,7 @@ type blobBatch struct {
 }
 
 func startBlobBatch(ctx context.Context, repo string) (*blobBatch, error) {
-	ctx = checkpointGit(ctx)
+	ctx = checkpointGit(ctx, repo)
 	cmd, release, err := gitCommand(ctx, repo, "", "cat-file", "--batch")
 	if err != nil {
 		return nil, err

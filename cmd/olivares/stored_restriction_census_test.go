@@ -71,6 +71,8 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 	"core/api/module_selection.go:moduleAboveEdition":           {readerAuthoring, "a module selection above the edition is not written"},
 	// modules/eventing: subscription edition placement.
 	"modules/eventing/subscription.go:ModuleEditionRefusal": {readerAddsRestriction, "an eventing subscription to a module above the running edition is refused naming it"},
+	// modules/observability: the ingestion health table.
+	"modules/observability/ingestion.go:exportStatus": {readerView, "says in the ingestion table whether the server can send telemetry and the ledger to another system; it opens no export"},
 	// modules/governance: folder grants, policies, approvals and secrets.
 	"modules/governance/access_adoption.go:AdoptsFolderAccess":                  {readerAddsRestriction, "adoption makes folders default-deny; below the edition nothing is adopted and a stored adoption holds (FolderGuarded reads the store)"},
 	"modules/governance/access_adoption.go:AdoptFolderAccess":                   {readerAddsRestriction, "adopts a tenant only where the edition authors grants"},
@@ -80,19 +82,24 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 	"modules/governance/rbac_authoring_noenterprise.go:handleCreateScopedGrant": {readerAuthoring, "Community writes no folder grant"},
 	"modules/governance/rbac_grant_subjects.go:grantRulesAt":                    {readerAuthoring, "what the grant route authors at an edition"},
 	"modules/governance/session_secrets.go:sessionSecretRules":                  {readerAddsRestriction, "a secret grant gives nothing below the edition that authors its shape"},
+	"modules/governance/session_secrets.go:SessionSecretsBelowTheirEdition":     {readerView, "lists the granted secrets that need a higher edition, so a session can name them; it delivers none"},
 	"modules/recording/handlers.go:handleAck":                                   {readerAddsRestriction, "opening a recording session is refused below Business"},
 	"modules/recording/recorder.go:recordsBusinessLive":                         {readerAddsRestriction, "opening new Business recording sessions requires live Business coverage; stored consent=required holds below Business until lifted"},
 	"modules/recording/recorder.go:ensureSession":                               {readerAddsRestriction, "below Business no new recording session opens while existing open sessions and stored consent=required keep holding until explicitly lifted"},
-	// modules/sessions: the providers fact and the restrictions view.
-	"modules/sessions/provider_assignment_fact.go:providersEditionLive":     {readerAddsRestriction, "true applies the edition's own rule; the stored fact holds without it (providersGranted)"},
-	"modules/sessions/provider_assignment_fact.go:providersGranted":         {readerGuard, "the edition in force applies its own rule (true); the license port is read last, only when the store answered that nothing was stored for the tenant"},
-	"modules/sessions/provider_assignment_fact.go:recordProviderAssignment": {readerAddsRestriction, "records the stored fact under the edition; it never removes one"},
-	"modules/sessions/provider_assignment_fact.go:LiftProviderAssignment":   {readerAddsRestriction, "the lift is refused where the edition is in force"},
-	"modules/sessions/restriction_lift.go:folderRestriction":                {readerView, "edition_in_force of GET /restrictions/folders"},
-	"modules/sessions/restriction_lift.go:providerRestriction":              {readerView, "edition_in_force of GET /restrictions/providers"},
-	"modules/sessions/schedule_worker.go:RunOnce":                           {readerAddsRestriction, "stored recurring schedules do not fire below Engineer"},
-	"modules/sessions/schedule_worker.go:recordEditionPaused":               {readerView, "records the live edition in the audit event when recurring schedules pause below Engineer"},
-	"modules/sessions/bridge_store.go:bridgeEditionCovers":                  {readerAddsRestriction, "bidirectional thread bridges refuse inbound delivery below Engineer and cross-user steering below Business"},
+	// modules/sessions: the providers edition presentation and the restrictions view.
+	// Provider access restrictions are now enforced per key, profile, and tool directly from
+	// stored sourcescope bindings (storedProfileAccess.MayUse, which reads no live license),
+	// replacing the legacy tenant-wide sessions_provider_assignment blanket row.
+	"modules/sessions/provider_profile_access.go:profileNotAssignedErr":  {readerView, "chooses whether the 403 refusal text mentions a department admin (Business) or an administrator or owner (below Business); decides no access"},
+	"modules/sessions/provider_assignment_fact.go:providersEditionLive":  {readerView, "reports whether Business is live for refusal wording and GET /restrictions/providers edition_in_force; never lifts a stored binding"},
+	"modules/sessions/provider_assignment_fact.go:adoptPerKeySharing":    {readerAddsRestriction, "at the upgrade a key Business held closed is stored as closed; the license opens nothing"},
+	"modules/sessions/restriction_lift.go:folderRestriction":             {readerView, "edition_in_force of GET /restrictions/folders"},
+	"modules/sessions/restriction_lift.go:providerRestriction":           {readerView, "edition_in_force of GET /restrictions/providers"},
+	"modules/sessions/restriction_lift.go:handleLiftProviderRestriction": {readerView, "edition_in_force in the response of POST /restrictions/providers/lift when clearing a legacy row"},
+	"modules/sessions/schedule_worker.go:RunOnce":                        {readerAddsRestriction, "stored recurring schedules do not fire below Engineer"},
+	"modules/sessions/schedule_worker.go:recordEditionPaused":            {readerView, "records the live edition in the audit event when recurring schedules pause below Engineer"},
+	"modules/sessions/bridge_store.go:bridgeEditionCovers":               {readerAddsRestriction, "bidirectional thread bridges refuse inbound delivery below Engineer and cross-user steering below Business"},
+	"modules/sessions/session_secret_grants.go:secretWithheldBelow":      {readerView, "names the edition of a secret that is withheld, in the session's notice and its record"},
 	// cmd/olivares: the composition root.
 	"cmd/olivares/assigned_provider_records.go:providersEditionLive":               {readerAddsRestriction, "the providers edition in force applies its own rule"},
 	"cmd/olivares/assigned_provider_records.go:providersRuleOn":                    {readerGuard, "asked only where a tenant stored no fact: Business by either answer keeps the rule on (true), so two answers that disagree never open; a stored fact holds without it"},
@@ -106,6 +113,7 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 	"cmd/olivares/inferenceproxy_edition.go:inferenceProxyEdition":                 {readerAddsRestriction, "the inference proxy listener follows the edition: below it, it closes"},
 	"cmd/olivares/inferenceproxy_edition.go:inferenceProxyIncluded":                {readerAddsRestriction, "the inference proxy is served only in an edition that includes it"},
 	"cmd/olivares/internal/agenttoolsapi/signin.go:admitOperatorSignIn":            {readerAddsRestriction, "a shared account's sign-in is refused below Engineer"},
+	"cmd/olivares/license_modules.go:offerEditionModules":                          {readerAuthoring, "adds, once for each edition, the modules the licensed edition runs by default to the stored selection; it removes none, and a module a person turned off after the offer stays off"},
 	"cmd/olivares/mcpmanagement_reach.go:mcpTargetOffered":                         {readerAddsRestriction, "a target kind above the edition reaches nobody"},
 	"cmd/olivares/mcpmanagement_reach.go:refuseUnofferedTargets":                   {readerAuthoring, "a target above the edition is not written"},
 	"cmd/olivares/mcpmanagement_session.go:reachesSession":                         {readerAddsRestriction, "a stored target above the edition matches nothing: the server reaches fewer sessions"},
@@ -113,6 +121,9 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 	"cmd/olivares/reach.go:departmentsAnswered":                                    {readerView, "the departments list of a person's reach is answered under Business"},
 	"cmd/olivares/recording.go:recordingEditionOptions":                            {readerAddsRestriction, "wires the live grant edition into the recording module so new Business recording sessions open only under Business"},
 	"cmd/olivares/stored_controls.go:registerStoredControls":                       {readerAddsRestriction, "reports whether live Business enforces recording so an administrator can lift a stored recording restriction below Business without automatic opening"},
+	"cmd/olivares/skillssessions.go:personGroupTargets":                            {readerAddsRestriction, "a stored assignment of a skill to a group of people delivers nothing below the edition; it withholds a skill and lifts no restriction"},
+	"cmd/olivares/skillstargets.go:refuseUnofferedSkillsTarget":                    {readerAuthoring, "a new assignment to a target above the edition is not written; a stored one stays listed, movable and removable"},
+	"cmd/olivares/statuscomponents.go:list":                                        {readerAddsRestriction, "the public status page leaves out what a module watches below the edition that carries it; it shows states and counts, and lifts no stored restriction"},
 	"cmd/olivares/secretwire.go:secretUsesRecorded":                                {readerAddsRestriction, "the record of a secret's use is kept under Engineer and Business"},
 	"cmd/olivares/sessiongov.go:preparedAccountsEdition":                           {readerAddsRestriction, "preparing a person's own sign-in is refused below Business"},
 	"cmd/olivares/sessionmcp_autonomy.go:autonomySurface":                          {readerAddsRestriction, "the session tools are withheld below their edition"},
@@ -126,7 +137,6 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 	"cmd/olivares/sessionmcp_prwatch.go:callPRWatchTool":                           {readerAddsRestriction, "the PR watch tools are refused below their edition"},
 	"cmd/olivares/sessionmcp_prwatch.go:prWatchTools":                              {readerAddsRestriction, "the PR watch tools are withheld below their edition"},
 	"cmd/olivares/wire_models_enterprise.go:modelsBusinessGate":                    {readerAddsRestriction, "gates Business-only P13 model governance writes and reference views; below Business they fail closed while stored records stay readable"},
-	"cmd/olivares/wire_sourcescope_enterprise.go:newSourcescopeWiring":             {readerAddsRestriction, "under Business an organization provider key nobody was assigned stays closed by default: the read only keeps a key closed, never opens one"},
 	"cmd/olivares/sessionmcp_prwatch.go:sessionMCPEditionCovers":                   {readerAddsRestriction, "a session tool is offered only in its edition"},
 	"cmd/olivares/sessionmcp_schedules.go:callSchedule":                            {readerAddsRestriction, "the schedule tools are refused below their edition"},
 	"cmd/olivares/sessionmcp_schedules.go:fireSessionScheduleRow":                  {readerAddsRestriction, "a stored schedule does not fire below its edition"},
@@ -139,8 +149,10 @@ var liveLicenseReaders = map[string]liveLicenseRead{
 var storedRestrictionGuards = map[string][]string{
 	// Folders reached only through a grant.
 	"modules/governance/folder_guard.go": {"FolderGuarded", "folderNamedByGrant", "keepFolderGuarded"},
-	// The organization's providers reached only by their assignees.
-	"modules/sessions/provider_assignment_fact.go": {"providersGranted"},
+	// Note: the legacy tenant-wide providersGranted blanket row was replaced by per-key,
+	// per-profile, and per-tool sourcescope bindings enforced unconditionally from the store
+	// by storedProfileAccess.MayUse (cmd/olivares/wire_sourcescope_noenterprise.go), which
+	// never reads the live license.
 	// The controls stored under Business that this build cannot enforce (stored_controls.go).
 	"modules/sessions/stored_controls.go": {"StoredControlInForce", "storedControlLifted"},
 	"cmd/olivares/stored_controls.go":     {"Verify", "departmentPolicyRefusal", "departmentPolicyReaches", "refused", "Gate"},
@@ -327,8 +339,13 @@ func callsAddonGate(x ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	id, ok := call.Fun.(*ast.Ident)
-	return ok && (id.Name == "addonGate" || id.Name == "rowGate" || id.Name == "profileAssignmentGate")
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		return fn.Name == "addonGate" || fn.Name == "rowGate" || fn.Name == "profileAssignmentGate"
+	case *ast.SelectorExpr:
+		return callsAddonGate(fn.X)
+	}
+	return false
 }
 
 // opensUnderLiveEdition reports whether an if whose condition reads the live license returns

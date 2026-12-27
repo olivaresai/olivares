@@ -12,7 +12,7 @@
 #   amplitude moat. A breach here is a licensing defect, not a style nit.
 #
 # HOW: for the `sdk` and `connectors` modules we ask the Go toolchain for the
-# FULL transitive import set of every package (`go list -deps ./...`) and fail
+# FULL transitive import set of every package (`go list -deps`) and fail
 # if any dependency is under github.com/olivaresai/olivares/core. `go list`
 # sees through the go.work workspace and the local `replace` directives, so this
 # is the real build graph, not a textual grep that misses indirect imports.
@@ -65,12 +65,14 @@ BOUNDARY_ERR="$(mktemp "${TMPDIR:-/tmp}/check-boundary.XXXXXX")" || {
 }
 trap 'rm -f "${BOUNDARY_ERR}"' EXIT
 
-list_pkgs() { # list_pkgs <dir> — prints packages; returns go list's status
+# `-deps` although only the packages of <dir> are printed: without it `go list` cuts .Deps short at a dependency it
+# cannot load and still exits 0. The dependencies print an empty line, which the caller skips.
+list_graphs() { # list_graphs <dir> — one line per package: the package, then its whole transitive import set
 	local dir="$1" out rc=0
-	out="$(cd "${dir}" && go list ./... 2>"${BOUNDARY_ERR}")" || rc=$?
+	out="$(cd "${dir}" && go list -deps -f '{{if not .DepOnly}}{{.ImportPath}}{{range .Deps}} {{.}}{{end}}{{end}}' ./... 2>"${BOUNDARY_ERR}")" || rc=$?
 	[ "${rc}" -eq 0 ] || return "${rc}"
 	# Empty stdout is a successful look that found no packages. Do not emit a
-	# blank line; the caller treats empty pkgs as "no Go sources".
+	# blank line; the caller treats it as "no Go sources".
 	[ -n "${out}" ] || return 0
 	printf '%s\n' "${out}"
 }
@@ -114,13 +116,13 @@ for m in "${FORBIDDEN_MODULES[@]}"; do
   # All packages in the module. An empty list is only legitimate when the module has
   # no Go sources at all; otherwise the toolchain saw something we did not, and the
   # gate must say so instead of skipping the module in silence.
-  pkgs=""
-  list_pkgs_rc=0
-  pkgs="$(list_pkgs "${m}")" || list_pkgs_rc=$?
-  if [ "${list_pkgs_rc}" -ne 0 ]; then
-    die_unverified "'go list ./...'" "${m}" "${list_pkgs_rc}" "$(cat "${BOUNDARY_ERR}")"
+  graphs=""
+  list_graphs_rc=0
+  graphs="$(list_graphs "${m}")" || list_graphs_rc=$?
+  if [ "${list_graphs_rc}" -ne 0 ]; then
+    die_unverified "'go list -deps ./...'" "${m}" "${list_graphs_rc}" "$(cat "${BOUNDARY_ERR}")"
   fi
-  if [ -z "${pkgs}" ]; then
+  if [ -z "${graphs}" ]; then
     if [ -n "$(find "${m}" -name '*.go' -not -path '*/vendor/*' -print -quit)" ]; then
       echo "check-boundary: ${m} has Go sources but 'go list ./...' returned no packages;" >&2
       echo "  the licence boundary is UNVERIFIED for it." >&2
@@ -130,27 +132,19 @@ for m in "${FORBIDDEN_MODULES[@]}"; do
     continue
   fi
 
-  # For each package, list its transitive deps and look for a core import. The grep
-  # reads a variable rather than a pipe: under pipefail a piped `go list` failure would
-  # mask a grep MATCH, i.e. hide the very violation this gate exists to find.
-  while IFS= read -r pkg; do
+  # Each package's transitive deps, all read by the one `go list` above: a core import is a violation.
+  while read -r pkg deps; do
     [ -n "${pkg}" ] || continue
     inspected=$((inspected + 1))
     apache_inspected=$((apache_inspected + 1))
-    deps=""
-    list_deps_rc=0
-    deps="$(list_deps "${m}" "${pkg}")" || list_deps_rc=$?
-    if [ "${list_deps_rc}" -ne 0 ]; then
-      die_unverified "'go list -deps ${pkg}'" "${m}" "${list_deps_rc}" "$(cat "${BOUNDARY_ERR}")"
-    fi
-    hits="$(printf '%s\n' "${deps}" | grep "^${CORE_PREFIX}\(/\|$\)" || true)"
+    hits="$(printf '%s\n' ${deps} | grep "^${CORE_PREFIX}\(/\|$\)" || true)"
     if [ -n "${hits}" ]; then
       echo "    BOUNDARY VIOLATION: ${pkg} transitively imports ${CORE_PREFIX}"
       echo "      offending deps:"
       printf '%s\n' "${hits}" | sed 's/^/        /'
       rc=1
     fi
-  done <<<"${pkgs}"
+  done <<<"${graphs}"
 done
 
 # The reverse layering rule: the AGPL engine (/core) depends only INWARD (core + sdk).

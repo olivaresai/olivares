@@ -104,6 +104,64 @@ func TestARestoreNotRunAsRootNamesTheLabelsItCannotGive(t *testing.T) {
 	}
 }
 
+// /srv holds the folders of every program: a restore names it with the way out, gives no command that labels it and, run
+// as root, does not label it either. A host whose rules already give it the workspaces' type is as it was.
+func TestARestoreDoesNotLabelASystemFolder(t *testing.T) {
+	for _, euid := range []int{0, 994} {
+		standSELinuxHost(t, euid)
+		err := planRestoreOutside(t.TempDir(), []dr.TreeTarget{folderTarget("/srv")}, nil)
+		if exitcode.From(err) != exitcode.Conflict {
+			t.Fatalf("euid %d: err = %v, want exit %d", euid, err, exitcode.Conflict)
+		}
+		if msg := err.Error(); !strings.Contains(msg, "/srv: it holds the files of other programs") || !strings.Contains(msg, "--files-root <directory>") ||
+			strings.Contains(msg, "semanage") || strings.Contains(msg, "make each writable") {
+			t.Errorf("euid %d: the refusal:\n%s", euid, msg)
+		}
+		standSELinuxHost(t, euid, "/srv")
+		if err := planRestoreOutside(t.TempDir(), []dr.TreeTarget{folderTarget("/srv")}, nil); err != nil {
+			t.Errorf("euid %d: /srv with the workspaces' rule: %v", euid, err)
+		}
+	}
+	// A folder inside it is as before: root's restore goes ahead and labels it, another account's names the command.
+	const team = "/srv/olivares-test-team"
+	standSELinuxHost(t, 0)
+	if err := planRestoreOutside(t.TempDir(), []dr.TreeTarget{folderTarget(team)}, nil); err != nil {
+		t.Errorf("root's restore into %s was refused: %v", team, err)
+	}
+	standSELinuxHost(t, 994)
+	if err := planRestoreOutside(t.TempDir(), []dr.TreeTarget{folderTarget(team)}, nil); err == nil || !strings.Contains(err.Error(), sessions.FolderLabelRuleCommand(team)) {
+		t.Errorf("the refusal of %s to an account that is not root = %v, want the command that labels it", team, err)
+	}
+}
+
+// The command that labels a folder takes it, and all it holds, from the service whose type it has. So the restore names
+// such a folder with its type and the way out, and no command for it.
+func TestARestoreGivesNoCommandForAnotherServicesFolder(t *testing.T) {
+	standSELinuxHost(t, 994)
+	site, repo := t.TempDir(), t.TempDir()
+	old := folderTakenType
+	folderTakenType = func(path string) string {
+		if path == site {
+			return "httpd_sys_content_t"
+		}
+		return ""
+	}
+	t.Cleanup(func() { folderTakenType = old })
+	err := planRestoreOutside(t.TempDir(), []dr.TreeTarget{folderTarget(site), folderTarget(repo)}, nil)
+	if exitcode.From(err) != exitcode.Conflict {
+		t.Fatalf("err = %v, want exit %d", err, exitcode.Conflict)
+	}
+	msg := err.Error()
+	for _, want := range []string{site + ": its SELinux type is httpd_sys_content_t", "--files-root <directory>", sessions.FolderLabelCommand(repo)} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the refusal lacks %q:\n%s", want, msg)
+		}
+	}
+	if strings.Contains(msg, sessions.FolderLabelCommand(site)) {
+		t.Errorf("the refusal takes the folder from the web server:\n%s", msg)
+	}
+}
+
 // Run as root, a restore whose folder cannot be written names the folder, the path that blocks it and
 // the cause, and no command: root lacks no permission a command could give it, and no command makes a
 // folder on a read-only filesystem. An account that is not root still gets the command that makes a

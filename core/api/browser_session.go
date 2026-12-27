@@ -83,7 +83,7 @@ func SessionEnvelope(w http.ResponseWriter, r *http.Request, token string, sess 
 func (s *Server) handleBrowserSession(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	if !BrowserSameOrigin(r) {
-		s.writeError(w, r, errForbidden)
+		s.writeError(w, r, s.originRefusal(r))
 		return
 	}
 	if r.Method == http.MethodPost {

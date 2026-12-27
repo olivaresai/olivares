@@ -469,6 +469,13 @@ func cloneEvidencePrincipal(principal Principal) Principal {
 		}
 		principal.groups = groups
 	}
+	if principal.restricting != nil {
+		restricting := make(map[model.TenantID][]string, len(principal.restricting))
+		for tenant, ids := range principal.restricting {
+			restricting[tenant] = append([]string(nil), ids...)
+		}
+		principal.restricting = restricting
+	}
 	if principal.confined != nil {
 		confined := make(map[model.TenantID]model.ID, len(principal.confined))
 		for tenant, workspace := range principal.confined {

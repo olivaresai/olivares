@@ -80,6 +80,10 @@ func SecretKind(scope model.TenantID, name string) string {
 type secretsListDTO struct {
 	Secrets         []secretDTO `json:"secrets"`
 	SealerAvailable bool        `json:"sealer_available"`
+	// SealerRemedy and SealerRemedyKey say, as an error's remedy and remedy_key do, why
+	// the sealer is off and what to do, when the server knows (its key is lost).
+	SealerRemedy    string `json:"sealer_remedy,omitempty"`
+	SealerRemedyKey string `json:"sealer_remedy_key,omitempty"`
 }
 
 // secretInput is the PUT/DELETE payload. On PUT a blank value keeps the stored
@@ -240,6 +244,9 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request, mc Mo
 		return
 	}
 	out := secretsListDTO{Secrets: make([]secretDTO, 0, len(views)), SealerAvailable: svc.SealerWired()}
+	if c := svc.SealerRemedyCase(); c != "" {
+		out.SealerRemedy, out.SealerRemedyKey = errorRemedyCase[c].Remedy, c
+	}
 	// Whether the caller administers the tenant matters only to its mcp/, env/ and credential/ names,
 	// so it is asked when the first one shows up.
 	var tenantAdmin, adminKnown bool

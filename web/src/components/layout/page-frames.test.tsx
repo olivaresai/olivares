@@ -12,8 +12,9 @@
 // into a red cell.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { ReactNode } from 'react'
 import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   columnFor,
   ConsolePage,
@@ -109,6 +110,39 @@ describe('the frames themselves', () => {
     expect(frame.className).not.toContain('h-full')
   })
 
+  it('a long page with nothing to focus is a named tab stop, and no other page is', () => {
+    // jsdom has no layout: the page's own box is 400 px of a 900 px content.
+    const spies = [
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get'),
+      vi.spyOn(Element.prototype, 'clientHeight', 'get'),
+    ]
+    const page = (height: number, children: ReactNode) => {
+      spies[0].mockReturnValue(height)
+      spies[1].mockReturnValue(400)
+      const { container, unmount } = render(
+        <ConsolePage>{children}</ConsolePage>,
+      )
+      const el = container.querySelector('[data-slot="console-page"]')!
+      const seen = [
+        el.getAttribute('tabindex'),
+        el.getAttribute('role'),
+        el.getAttribute('aria-label'),
+      ]
+      unmount()
+      return seen
+    }
+    expect(page(900, <h1>Rate limits</h1>)).toEqual([
+      '0',
+      'region',
+      'Rate limits',
+    ])
+    expect(page(900, 'text')).toEqual(['0', null, null])
+    // It fits, or something in it takes the focus and scrolls with it.
+    expect(page(400, <h1>Rate limits</h1>)).toEqual([null, null, null])
+    expect(page(900, <a href="/models">Models</a>)).toEqual([null, null, null])
+    for (const spy of spies) spy.mockRestore()
+  })
+
   it('the work frame carries no padding of its own and cannot grow the shell', () => {
     const { container } = render(<WorkPane>panes</WorkPane>)
     const frame = container.querySelector(
@@ -175,7 +209,7 @@ describe('the document column of AI tools', () => {
   })
 
   it('ConsolePage takes the column from its caller and defaults to the page width', () => {
-    const body = (column?: 'page' | 'doc') => {
+    const body = (column?: 'page' | 'doc' | 'full') => {
       const { container, unmount } = render(
         <ConsolePage column={column}>content</ConsolePage>,
       )
@@ -187,6 +221,10 @@ describe('the document column of AI tools', () => {
     }
     expect(body()).toMatch(/\bmax-w-page\b/)
     expect(body('doc')).toMatch(/\bmax-w-doc\b/)
+    // A board of cards takes the width there is, with the gutters a document has.
+    expect(body('full')).toMatch(/(^| )max-w-none\b/)
+    expect(body('full')).not.toMatch(/\bmax-w-page\b/)
+    expect(body('full')).toMatch(/\bpx-4\b/)
   })
 
   it('names the width once, in the token source: 920 px, emitted as max-w-doc', () => {

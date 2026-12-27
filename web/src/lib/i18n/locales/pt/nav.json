@@ -286,7 +286,7 @@
     "more": "Mais",
     "searchCommands": "Pesquisa e comandos",
     "search": "Pesquisar",
-    "searchGo": "Pesquisar ou ir para…",
+    "searchGo": "Pesquisar ou ir…",
     "stopAll": "Parar tudo",
     "workspaceCount": "Espaços de trabalho: {{count}}",
     "rail": {
@@ -321,9 +321,11 @@
       "checking": "A verificar o motor",
       "ready": "Motor pronto",
       "unreachable": "Motor inacessível",
+      "damaged": "Base de dados danificada",
       "offline": "Offline desde {{time}}",
       "line": {
         "unreachable": "O motor está inacessível. O que vê no ecrã foi carregado antes; as ações ficam desativadas até ele responder.",
+        "damaged": "A base de dados do servidor está danificada. Um administrador tem de parar o servidor, guardar uma cópia do ficheiro da base de dados e restaurar a última cópia de segurança em bom estado.",
         "offline": "Está offline. O que vê no ecrã foi carregado antes; as ações ficam desativadas até voltar a ter ligação."
       },
       "actionOff": {

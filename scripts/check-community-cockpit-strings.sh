@@ -301,7 +301,12 @@ def strip_literal(text, lit):
             return ''.join(out)
         end = j + len(lit)
         nxt = text[end:end + 1]
-        if nxt and CONTINUATION.match(nxt):
+        # Go's .rodata packs equal-length string literals without delimiters, so an
+        # allowlisted 8-byte literal like `/cockpit` can sit immediately before a
+        # Go error prefix such as `: chdir `. A permission continuation (`:read`,
+        # `:input:write`) never puts a space after the colon; FORBIDDEN already
+        # catches `session-cockpit[^A-Za-z0-9]input` before subtraction runs.
+        if nxt and CONTINUATION.match(nxt) and text[end:end + 2] != ': ':
             # Part of a longer, cockpit-qualified name: leave it standing so the marker
             # survives into the residue and the run is judged.
             out.append(text[i:end])

@@ -223,8 +223,8 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 → reload a running engine to apply: POST /v1/console/runtime/reload, or `kill -HUP <pid>` (it also applies at next boot)
 ```
 
-С SQLite выполняйте изменения реестра офлайн при остановленном движке; с PostgreSQL они могут
-выполняться параллельно. Для изменений SQLite на ходу рекомендуется консоль.
+Выполняйте изменения реестра офлайн при остановленном движке, и с SQLite, и с PostgreSQL. Для
+изменений на ходу рекомендуется консоль.
 
 ### Проверка соединения и её пределы
 
@@ -239,7 +239,7 @@ sudo -u olivares olivares sources test \
 
 ```text
 configuration: VALID (everything that can be decided without the network)
-source "codex-demo" (codex): ANSWERED — the connector opened with this configuration and was closed again
+source "codex-demo" (codex): SETTINGS COMPLETE — the connector opened with this configuration and was closed again; nothing was contacted
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
@@ -330,4 +330,4 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 
 Завершение накопительное: источник должен быть перезагружен, первый `Gather` должен вернуть
 enterprise-данные, системная политика должна быть проверена, доверенный хук должен наблюдаться,
-а `PreToolUse` — доказуемо запрещён. `ANSWERED` охватывает только первую часть `Open`.
+а `PreToolUse` — доказуемо запрещён. `SETTINGS COMPLETE` охватывает только первую часть `Open`.

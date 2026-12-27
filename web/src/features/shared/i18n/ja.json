@@ -32,7 +32,6 @@
     "thisSavedView": "この保存済みビュー"
   },
   "workspaceRequired": {
-    "use": "{{name}} を使う",
     "choose": "ワークスペースを選択"
   },
   "names": {

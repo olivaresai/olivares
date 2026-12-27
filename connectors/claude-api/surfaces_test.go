@@ -63,8 +63,7 @@ func TestFoundryAPIMatrix(t *testing.T) {
 
 // TestClaudePlatformAWSDistinctFromBedrock pins the ANT2-01 facts that distinguish
 // the four AWS/Azure surfaces: SigV4 service names differ, only Claude-Platform-on-AWS
-// carries the anthropic-workspace-id header and the full Admin API, and its HIPAA
-// posture is explicitly "no".
+// carries the anthropic-workspace-id header and the Admin API.
 func TestClaudePlatformAWSDistinctFromBedrock(t *testing.T) {
 	cpaws, _ := SurfaceFor(model.GatewayClaudePlatformAWS)
 	mantle, _ := SurfaceFor(model.GatewayBedrockMantle)
@@ -89,21 +88,52 @@ func TestClaudePlatformAWSDistinctFromBedrock(t *testing.T) {
 	if mantle.Supports("admin") {
 		t.Error("Bedrock Mantle is AWS-governed and must NOT expose the Anthropic Admin API")
 	}
-	// HIPAA: explicit "no" on Claude-Platform-on-AWS (confirmed); "yes" on Bedrock.
-	if cpaws.HIPAA != "no" || cpaws.HIPAAStatus != statusConfirmed {
-		t.Errorf("Claude Platform on AWS HIPAA = %q/%q, want no/confirmed (ANT2-01)", cpaws.HIPAA, cpaws.HIPAAStatus)
+}
+
+// TestSurfaceFactsReadOn20261222 pins what changed on the providers' pages since the matrix
+// was first recorded in June 2026.
+func TestSurfaceFactsReadOn20261222(t *testing.T) {
+	for _, g := range []model.Gateway{
+		model.GatewayDirect, model.GatewayClaudePlatformAWS, model.GatewayFoundry,
+		model.GatewayBedrockMantle, model.GatewayBedrockLegacy,
+	} {
+		if s, _ := SurfaceFor(g); s.HIPAA != "yes" || s.HIPAAStatus != statusConfirmed {
+			t.Errorf("%s HIPAA = %q/%q, want yes/confirmed", g, s.HIPAA, s.HIPAAStatus)
+		}
 	}
-	if mantle.HIPAA != "yes" {
-		t.Errorf("Bedrock Mantle HIPAA = %q, want yes", mantle.HIPAA)
+	// Google's page does not answer it on the pages read, so it stays to confirm.
+	if s, _ := SurfaceFor(model.GatewayVertex); s.HIPAAStatus != statusToConfirm {
+		t.Errorf("vertex HIPAA status = %q, want to-confirm", s.HIPAAStatus)
 	}
-	if !legacy.Deprecated {
-		t.Error("Bedrock legacy must be marked Deprecated (observe-only, not a build target)")
+	// None of the partner-operated surfaces has Anthropic's Message Batches API.
+	for _, g := range []model.Gateway{
+		model.GatewayBedrockMantle, model.GatewayBedrockLegacy, model.GatewayVertex, model.GatewayFoundry,
+	} {
+		if s, _ := SurfaceFor(g); s.Supports("batches") {
+			t.Errorf("%s must not support the Message Batches API", g)
+		}
+	}
+	// bedrock-runtime serves current models, some of them alone: it is not deprecated.
+	for _, s := range AllSurfaces() {
+		if s.Deprecated {
+			t.Errorf("%s is marked deprecated; no provider has deprecated it", s.Gateway)
+		}
+	}
+}
+
+// TestSurfaceModelIDKeepsItsGeography proves an inference-profile id is never re-regioned:
+// each prefix pins where AWS runs the inference.
+func TestSurfaceModelIDKeepsItsGeography(t *testing.T) {
+	for _, geo := range []string{"global", "us", "eu", "jp", "au", "apac"} {
+		id := geo + ".anthropic.claude-opus-5-6"
+		if got, _ := SurfaceModelID(model.GatewayBedrockLegacy, id); got != id {
+			t.Errorf("SurfaceModelID(%q) = %q, want it unchanged", id, got)
+		}
 	}
 }
 
 // TestSurfaceModelID checks per-surface model-id formation and that the bedrock-legacy
-// Global-CRIS opus id is to-confirm (format correct, concrete id NOT fabricated —
-// §5).
+// global inference-profile id is to-confirm (not every model has one).
 func TestSurfaceModelID(t *testing.T) {
 	if id, st := SurfaceModelID(model.GatewayBedrockMantle, "claude-opus-4-8"); id != "anthropic.claude-opus-4-8" || st != statusConfirmed {
 		t.Errorf("Mantle model id = %q/%q, want anthropic.claude-opus-4-8/confirmed", id, st)
@@ -120,13 +150,23 @@ func TestSurfaceModelID(t *testing.T) {
 	}
 }
 
-// TestSurfaceTextCitesNoSpecificationID proves the notes and residency the platforms screen
-// shows read as prose: a specification id such as ANT2-01 means nothing to the person reading it.
-func TestSurfaceTextCitesNoSpecificationID(t *testing.T) {
+// TestSurfaceTextReadsAsProse proves the texts the platforms screen shows are written for
+// the person reading them: no specification id such as ANT2-01, no capitals for emphasis and
+// none of the words this file's authors use among themselves.
+func TestSurfaceTextReadsAsProse(t *testing.T) {
+	builders := []string{
+		"ANT2-", "OBSERVE-ONLY", "NOT ", "NO ", "VERIFIED", "DEPRECATED", "CURRENT", "to-confirm",
+		"fabricated", "fake", "ingest", "build target", "first-party", "mirrors",
+	}
 	for _, s := range AllSurfaces() {
-		for name, text := range map[string]string{"Notes": s.Notes, "Residency": s.Residency} {
-			if strings.Contains(text, "ANT2-") {
-				t.Errorf("%s %s cites a specification id: %q", s.Gateway, name, text)
+		for name, text := range map[string]string{
+			"Notes": s.Notes, "Residency": s.Residency, "DisplayName": s.DisplayName,
+			"ModelIDForm": s.ModelIDForm, "Billing": s.Billing, "AuthScheme": s.AuthScheme,
+		} {
+			for _, word := range builders {
+				if strings.Contains(text, word) {
+					t.Errorf("%s %s says %q: %q", s.Gateway, name, word, text)
+				}
 			}
 		}
 	}

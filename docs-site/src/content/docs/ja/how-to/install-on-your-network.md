@@ -44,7 +44,7 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 POSIX シェル（`bash`、`sh`、または `zsh`、`fish` は不可）で実行してください。
 
-その他のシステムについては、[README](https://github.com/olivaresai/olivares#install) の Install セクションに従ってください。稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールは、サービスを自分で起動し、開くアドレス、サーバーの認証局の SHA-256、そして次のコマンドを表示します。それ以外のパッケージは何も起動せず、起動コマンドを表示します。サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。ブラウザーに必要なのは 8443 だけです。
+その他のシステムについては、[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md)を参照してください。稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールは、サービスを自分で起動し、開くアドレス、サーバーの認証局の SHA-256、そして次のコマンドを表示します。それ以外のパッケージは何も起動せず、起動コマンドを表示します。サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。ブラウザーに必要なのは 8443 だけです。
 
 パッケージを入れたホストで、サービスが動いていることを確認し（`systemctl status olivares`。パッケージが起動していなければ `sudo systemctl enable --now olivares`）、1 回限りのセットアップトークンを端末で root として発行します（root 以外のアカウントも読めるジャーナルには、決して表示されません）。
 
@@ -52,7 +52,7 @@ POSIX シェル（`bash`、`sh`、または `zsh`、`fish` は不可）で実行
 sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-README のコンテナでは、同じパネルを
+[`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker) のコンテナでは、同じパネルを
 `docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'` で読みます。
 
 パネルには、コンソールのアドレス、1 回限りのセットアップトークン、サーバー自身の認証局の SHA-256 と SHA-1

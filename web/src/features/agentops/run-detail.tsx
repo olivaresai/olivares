@@ -532,6 +532,11 @@ export function RunInfo({ run }: { run: RunDTO }) {
           <PathText value={run.worktree_branch} wrap />
         </KvRow>
       )}
+      {run.started_by_schedule && (
+        <KvRow label={t('info.startedBySchedule')} align="start">
+          {run.started_by_schedule.name || run.started_by_schedule.schedule_id}
+        </KvRow>
+      )}
       <KvRow label={t('info.claudeSessionId')} mono align="start">
         {run.claude_session_id || none}
       </KvRow>

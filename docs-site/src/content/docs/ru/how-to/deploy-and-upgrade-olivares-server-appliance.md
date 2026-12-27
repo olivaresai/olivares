@@ -21,7 +21,7 @@ awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
 sha256sum --check --strict selected-image.sha256
 ```
 
-Продолжайте только если `sha256sum` вывел `OK`. Таблицы для desktop ISO, QCOW2 и OVA приведены в [Проверка релиза](/ru/how-to/verify-a-release/#verifying-a-server-image).
+Продолжайте только если `sha256sum` вывел `OK`. Таблицы для desktop ISO, QCOW2 и OVA приведены в [Проверка релиза](/ru/how-to/verify-a-release/#проверка-образа-server).
 
 ## 2. Установка в интерактивном режиме или с носителем файла ответов
 
@@ -66,8 +66,10 @@ rpm -q olivares-selinux
 - Локальные среды запуска моделей на loopback разрешены на портах `11434` (Ollama), `1234` (LM Studio), `8000` (vLLM) и `8080` (`llama-server`). Если используется другой порт, разметьте его один раз от имени root:
 
   ```sh
-  sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
+  sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephemeral)_port_t$/ {for (i=3; i<=NF; i++) {split($i, r, /[-,]/); if (p>=r[1] && p<=(r[2] ? r[2] : r[1])) {print; n=1}}} END {exit (n || !NR)}' && sudo semanage port -a -t olivares_model_runtime_port_t -p tcp 11435
   ```
+
+  Если команда выводит строку, у порта уже есть метка, и ничего не меняется. Если эта метка принадлежит другой службе, используйте другой порт: из-за смены метки та служба может лишиться своего порта.
 
 Выполните `olivares doctor` от имени root, чтобы проверить SELinux, изоляцию сессий Landlock, ключ хранилища секретов и правила брандмауэра:
 
@@ -104,6 +106,8 @@ sudo olivares doctor --data-dir /var/lib/olivares
 ```sh
 sudo olivares activate
 ```
+
+Код завершения `0` означает, что лицензия на этом сервере установлена. Пока канал пакетов не отдаёт лицензированный пакет, сервер продолжает работать на **Olivares AI Community**: вывод сообщает об этом, указывает причину и следующую команду, а `olivares-edition.service` повторяет попытку каждые шесть часов. Неудавшийся переход завершается с другим кодом и указывает причину; лицензия остаётся установленной.
 
 Чтобы позже вернуться к **Olivares AI Community**, освободите лицензию (`sudo olivares deactivate`) и запустите службу смены редакции устройства:
 
@@ -153,4 +157,4 @@ sudo systemctl start olivares-edition.service
    curl -fsS --cacert /var/lib/olivares/tls.crt https://127.0.0.1:8443/readyz
    ```
 
-4. Если обновление не удалось и на Olivares AI Server требуется откат, выполните `olivares upgrade rollback` (licensed route; uses the snapshot taken by `olivares-appliance-update.service`), чтобы вернуть пакеты и данные к состоянию до обновления, либо восстановите пред-обновлённый пакет DR бинарным файлом предыдущего релиза по инструкциям [Обновление и откат](/ru/how-to/upgrade-and-rollback/#rolling-back) и [Резервное копирование и восстановление](/ru/how-to/backup-and-restore/).
+4. Если обновление не удалось и на Olivares AI Server требуется откат, выполните `olivares upgrade rollback` (licensed route; uses the snapshot taken by `olivares-appliance-update.service`), чтобы вернуть пакеты и данные к состоянию до обновления, либо восстановите пред-обновлённый пакет DR бинарным файлом предыдущего релиза по инструкциям [Обновление и откат](/ru/how-to/upgrade-and-rollback/#откат) и [Резервное копирование и восстановление](/ru/how-to/backup-and-restore/).

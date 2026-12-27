@@ -15,7 +15,7 @@ boundaries and why the posture is what it is. This page is the *how*.
 :::note[Defensive by design]
 Olivares AI is a defensive product. It helps you **govern your own estate**; it is not
 a command-and-control framework and does not scan anyone else's credentials. Reading the
-access map is a privileged, tenant-scoped, **audited** action (editor role and up, never
+access map is a privileged, tenant-scoped, **audited** action (admin role and up, never
 the lowest viewer). This guide hardens the deployment: it does not teach you to map an
 estate you do not own.
 :::
@@ -27,9 +27,9 @@ A fresh install is secure by default. The job here is mostly *not weakening* it.
 | Default | Keep it because | Operator action |
 |---|---|---|
 | **No default credentials** | The #1 self-hosted footgun. First boot mints a **one-time, single-use setup token**; you create the first administrator with it. | Read the token from the boot output (or container logs), create the admin, then it is consumed. Never bake a credential into an image. |
-| **TLS on by default** | The collector→core and user→panel channels carry sensitive metadata. | Leave TLS on. `--insecure` (plaintext) is **localhost development only**, never on an exposed bind. |
+| **TLS on by default** | The collector→core and user→panel channels carry sensitive metadata. | Leave TLS on. `--insecure` (plaintext) is **localhost development only**, never on an exposed bind. Behind a proxy that terminates TLS, a container can serve plain HTTP on a network that only the proxy shares ([how](/how-to/docker-deployment/#the-proxy-runs-in-a-container)). |
 | **The bind is not the protection** | The engine binds **every interface** by default: it is a server. What protects it is TLS on, no default credentials and a single-use setup token: none of which depends on the bind. | Restrict it **deliberately** when you want to: `--listen 127.0.0.1:8443` for the binary, `OLIVARES_BIND=127.0.0.1` for the Compose stack. Front it with your own ingress/TLS for a certificate browsers trust and a host name passkeys accept: see [self-hosting](/how-to/self-hosting/). |
-| **No telemetry-home** | A security tool that phones home is a liability. | No action: the engine makes no mandatory outbound calls at boot. In air-gapped mode there is zero egress. |
+| **No telemetry-home** | A security tool that phones home is a liability. | No action. With Olivares AI Engineer or Olivares AI Business bought online, leave `licenses.olivares.ai` reachable: the server renews its license there within about a minute of each start. |
 
 Every dangerous departure from the defaults is a **named, explicit opt-in** (for
 example the development plaintext flag, or allowing a privileged database role). If you
@@ -122,14 +122,7 @@ mutable tag.
   SIEM or WORM store keeps an immutable copy that re-verifies the chain offline. The
   off-box copy is the real control against a fully compromised host: see
   forward audit to Splunk (Olivares AI Business).
-- **No mandatory telemetry, no outbound calls to the vendor by default.** The data plane (the
-  collectors) always runs on your infrastructure, and the access map stores **relations,
-  never payloads, secrets or PII**: minimal-data is a property of the wire, not a
-  setting. What crosses your perimeter is what **you** configure to cross it: calls to
-  your model APIs, the SIEM/webhook outputs you wire (the off-box export above), an
-  external embedding provider if you provision one. That is the structural argument for
-  data residency, GDPR and air-gapped operation; it is a description of the architecture
-  and of your configuration, **not a guarantee**.
+- **Know what leaves your network.** The collectors run on your infrastructure, and the access map keeps **relations, never payloads, secrets or PII**. There is no mandatory telemetry. Olivares AI Community never calls Olivares AI. Olivares AI Engineer and Olivares AI Business bought online renew their license with `licenses.olivares.ai`, and an Olivares AI Enterprise contract can include a license that needs no call. [What leaves your network](/explanation/security/security-model/#self-hosted-what-crosses-the-customer-perimeter) lists every case. This describes the architecture and your configuration; it is **not a guarantee**.
 - **The AI tools' release check is off unless you turn it on.** With
   `OLIVARES_TOOL_RELEASE_CHECK=true`, a served engine asks the release channel of each AI
   tool installed on it for its newest version, at boot and then every 6 hours, so the AI

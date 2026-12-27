@@ -130,13 +130,19 @@ func writeToolHomeFile(t *testing.T, dir string) {
 	}
 }
 
-// writeDataTreeFile puts a file in the data tree named tree under dir.
+// writeDataTreeFile puts a file in the data tree named tree under dir. In tools.jobs it is a
+// temporary write the journal keeps as evidence: the server refuses at its start a journal
+// record whose name is not a job's.
 func writeDataTreeFile(t *testing.T, dir, tree string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, tree), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, tree, "kept.json"), []byte(`{"kept":true}`), 0o600); err != nil {
+	name := "kept.json"
+	if tree == "tools.jobs" {
+		name = "kept.tmp"
+	}
+	if err := os.WriteFile(filepath.Join(dir, tree, name), []byte(`{"kept":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

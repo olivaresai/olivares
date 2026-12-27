@@ -6,7 +6,7 @@
 // Olivares CONDUCTS does (FASE W; consumed by FASE V and the inference PEP
 // ): the thinking config, tool_choice, stop_sequences and the top_p/top_k sampling
 // params. It carries the model-aware deprecation handling — top_p/top_k are withheld on
-// the models that reject them (Opus 4.7+/Fable 5/Mythos 5, RejectsSamplingParams) just
+// the models that reject them (Claude 4.7 and later, RejectsSamplingParams) just
 // like temperature, and the thinking config is normalized to the shape the target model
 // accepts so a foreseeable 400 never fails a conducted run (the legacy fixed budget is
 // rewritten to adaptive on those same models; an explicit disabled is dropped on the
@@ -27,7 +27,7 @@ import (
 
 // Thinking type values. adaptive lets the model decide depth (the current shape on
 // Opus 4.6+/Fable 5); enabled is the LEGACY fixed-budget thinking (older models only —
-// budget_tokens was removed on Opus 4.7+/Fable 5/Mythos 5); disabled turns thinking off
+// budget_tokens was removed on Claude 4.7 and later); disabled turns thinking off
 // (rejected on the always-on Fable 5/Mythos 5).
 const (
 	ThinkingAdaptive = "adaptive"
@@ -59,7 +59,7 @@ func AdaptiveThinking(display string) *Thinking {
 }
 
 // EnabledThinking builds a LEGACY fixed-budget thinking config (older models only). On a
-// model that rejects budget_tokens (Opus 4.7+/Fable 5/Mythos 5) preflight rewrites it to
+// model that rejects budget_tokens (Claude 4.7 and later) preflight rewrites it to
 // adaptive — see normalizeThinkingForModel.
 func EnabledThinking(budgetTokens int) *Thinking {
 	return &Thinking{Type: ThinkingEnabled, BudgetTokens: budgetTokens}
@@ -70,10 +70,9 @@ func EnabledThinking(budgetTokens int) *Thinking {
 func DisabledThinking() *Thinking { return &Thinking{Type: ThinkingDisabled} }
 
 // RejectsThinkingBudget reports whether a model rejects the legacy fixed thinking budget
-// thinking{type:"enabled", budget_tokens:N} with a 400. budget_tokens was removed in the
-// SAME release that removed the sampling params (Opus 4.7+, Fable 5, Mythos 5), so the
-// model set coincides with RejectsSamplingParams (verified jun-2026, migration guide).
-// It delegates rather than duplicates the version parse so the two stay in lockstep.
+// thinking{type:"enabled", budget_tokens:N} with a 400: "Claude 4.7 and later models"
+// (extended-thinking page, read 2026-12-22), the models that reject the sampling params.
+// Mythos Preview takes the adaptive form it is rewritten to. It delegates rather than duplicates the version parse so the two stay in lockstep.
 func RejectsThinkingBudget(modelID string) bool { return RejectsSamplingParams(modelID) }
 
 // isAlwaysOnThinkingModel reports whether thinking is ALWAYS ON for the model, so an
@@ -89,7 +88,7 @@ func isAlwaysOnThinkingModel(modelID string) bool {
 // accepts, mirroring the sampling-param withholding (a foreseeable 400 must not fail a
 // conducted run — it is Anthropic's deprecation, not a product bug). Two model-specific
 // 400s are folded:
-//   - the legacy fixed budget (type "enabled") is REMOVED on Opus 4.7+/Fable 5/Mythos 5
+//   - the legacy fixed budget (type "enabled") is REMOVED on Claude 4.7 and later
 //     → rewritten to {type:"adaptive"} (the documented replacement), preserving Display.
 //   - an explicit type "disabled" 400s on the always-on Fable 5/Mythos 5 → the thinking
 //     field is dropped entirely (the documented fix is to omit it).

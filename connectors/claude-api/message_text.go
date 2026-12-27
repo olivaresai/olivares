@@ -34,3 +34,25 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	}
 	return json.Unmarshal(content, &m.Content)
 }
+
+// SystemPrompt is a request's system prompt. The Messages API takes it as text or as a list
+// of text blocks, and the vendor's SDKs send text.
+type SystemPrompt []ContentBlock
+
+// UnmarshalJSON presents a text prompt to governance as the equivalent text block, as
+// Message.UnmarshalJSON does for a message. An empty text is no prompt: the API refuses an
+// empty text block.
+func (s *SystemPrompt) UnmarshalJSON(data []byte) error {
+	if data = bytes.TrimSpace(data); len(data) == 0 || data[0] != '"' {
+		return json.Unmarshal(data, (*[]ContentBlock)(s))
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	*s = nil
+	if text != "" {
+		*s = SystemPrompt{TextBlock(text)}
+	}
+	return nil
+}

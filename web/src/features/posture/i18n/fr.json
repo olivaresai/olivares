@@ -8,7 +8,10 @@
     "unconfined": "Sur cet hôte, les sessions ne sont pas confinées à leur dossier : elles peuvent lire ce que peut l’utilisateur du moteur.",
     "refused": "Aucune session ne peut démarrer ici : {{reason}}. Activez Landlock, puis lancez olivares doctor.",
     "native": "Les sessions tournent comme processus de cet hôte. Aucun moteur de conteneurs trouvé : une session ne peut pas aller dans un conteneur ici.",
-    "container": "Les sessions tournent par défaut comme processus de cet hôte, et dans leur propre conteneur quand une session le demande."
+    "container": "Les sessions tournent par défaut comme processus de cet hôte, et dans leur propre conteneur quand une session le demande.",
+    "mountsRefused": "Cet hôte refuse les montages en lecture seule d’une session ({{reason}}) : seul Landlock l’empêche alors de modifier ce qu’elle ne peut pas écrire. Avec deux personnes ou plus sur ce serveur, aucune session ne démarre.",
+    "mountsUnanswered": "Le moteur n’a pas pu essayer les montages en lecture seule d’une session ({{reason}}) : aucune session ne démarre tant qu’il ne le peut pas.",
+    "processViewRefused": "Cet hôte ne donne pas à une session une vue limitée à ses propres processus ({{reason}}) : à partir de deux personnes sur ce serveur, aucune session, aucun terminal ni aucune session SFTP ne démarre."
   },
   "ceilings": {
     "name": "Limites des sessions",
@@ -100,5 +103,12 @@
     "unknown": "Les blocages ne peuvent pas être listés depuis cette vue du registre.",
     "by": "{{point}} · {{actor}}",
     "unnamed": "Un appel d’outil que l’enregistrement ne nomme pas"
+  },
+  "hostRefusal": {
+    "noSessionTitle": "Aucune session ne peut encore démarrer sur ce serveur",
+    "noSession": "Le moteur n’a pas pu préparer ici ce dont une session a besoin ({{reason}}).",
+    "secondPersonTitle": "À partir de deux personnes, aucune session ne démarre sur ce serveur",
+    "secondPerson": "Son hôte refuse ce qui sépare les programmes d’une personne de ceux d’une autre ({{reason}}) : aucune session, aucun terminal ni aucune session SFTP ne démarre.",
+    "remedy": "Pour l’autoriser : {{remedy}}."
   }
 }

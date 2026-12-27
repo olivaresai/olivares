@@ -233,13 +233,19 @@ type ReplayEvent struct {
 // the API's timelineDTO but lives in the module's export vocabulary so the
 // composition root can bridge without importing internal DTOs.
 type CredentialTimeline struct {
-	At          time.Time
-	Kind        string // tool | mcp | cost | finding
-	ToolRef     string
-	ResourceRef string
-	Mode        string
-	Source      string
-	Title       string
+	At               time.Time
+	Kind             string // tool | mcp | cost | finding
+	ToolRef          string
+	ResourceRef      string
+	Mode             string
+	Source           string
+	Title            string
+	Project          string
+	PreviousProject  string
+	Posture          string
+	PreviousPosture  string
+	ModelRef         string
+	PreviousModelRef string
 }
 
 // TimelineByCredential resolves one operational-timeline page for a recording
@@ -323,12 +329,18 @@ func (m *Module) TimelineByCredential(ctx context.Context, tenant model.TenantID
 			}
 			for _, rec := range recs {
 				ev := CredentialTimeline{
-					Kind:        rec.String(colTLKind),
-					ToolRef:     rec.String(colTLToolRef),
-					ResourceRef: rec.String(colTLResource),
-					Mode:        rec.String(colTLMode),
-					Source:      rec.String(colTLSource),
-					Title:       rec.String(colTLTitle),
+					Kind:             rec.String(colTLKind),
+					ToolRef:          rec.String(colTLToolRef),
+					ResourceRef:      rec.String(colTLResource),
+					Mode:             rec.String(colTLMode),
+					Source:           rec.String(colTLSource),
+					Title:            rec.String(colTLTitle),
+					Project:          rec.String(colTLProject),
+					PreviousProject:  rec.String(colTLPrevProject),
+					Posture:          rec.String(colTLPosture),
+					PreviousPosture:  rec.String(colTLPrevPosture),
+					ModelRef:         rec.String(colTLModelRef),
+					PreviousModelRef: rec.String(colTLPrevModelRef),
 				}
 				if ts, perr := model.ParseTimestamp(rec.String(colTLAt)); perr == nil {
 					ev.At = ts.Time()

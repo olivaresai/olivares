@@ -66,9 +66,9 @@ Multi-Approval-Schwellenwert ist auf dem Store **race-safe** (eine nebenläufige
 abgeleitet und dann durch einen expliziten, tenant-scoped Sweep materialisiert. Die
 Authoring-Backends (Managed-Settings/Hooks, Cedar/OPA Policy-as-code, der
 WIF-Objektgraph) fügen einen **Publish→Immutable-Revision→Drift**-Write-Pfad hinzu;
-für Cedar wird eine veröffentlichte Policy auf dem laufenden Per-Tenant-Deny-only-
-Overlay aktiviert und beim Boot neu geladen, sodass ein `active`-Claim einen Neustart
-überdauert.
+für Cedar wird eine veröffentlichte Policy in ihrem Tenant live aktiviert und vor den
+Rollen entschieden: Ein `forbid` darin schränkt ein, ein `permit` darin gibt Rechte.
+Beim Boot wird sie neu geladen, sodass ein `active`-Claim einen Neustart überdauert.
 
 ## Was es konsumiert & produziert
 

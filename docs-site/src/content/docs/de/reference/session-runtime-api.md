@@ -284,10 +284,10 @@ er hat keine Option zum Überspringen. Starts ohne Worktree behalten ihr bisheri
 
 Sobald der neue Worktree existiert und bevor die erste Sitzungsrunde beginnt, wird der
 genehmigte Befehl einmal mit `/bin/sh -c` im Worktree-Ordner ausgeführt. Er läuft unter
-der Ordner-Isolation (Worktree und Git-Metadaten) und der Netzwerkrichtlinie der Sitzung.
-Dieselbe Freigabeliste gilt für Downloads: Eine an einen Provider-Schlüssel gebundene
-Sitzung erreicht nur ihren Provider und ausdrücklich freigegebene Hosts; geben Sie daher
-die Paketregistrierung frei, bevor Sie ein Installationsprogramm ausführen. Der Befehl
+der Ordner-Isolation (Worktree und Git-Metadaten) und im Netzwerk der Sitzung. Er erreicht
+das Netzwerk Ihrer Organisation und das Internet wie die Sitzung selbst; Ihre Firewall, Ihr
+Router oder Ihr DNS muss daher die Paketregistrierung zulassen, die ein
+Installationsprogramm braucht. Der Befehl
 erhält weder Umgebungsvariablen noch Anmeldedaten, Provider-Konto-Home-Verzeichnisse oder
 Credential-Dateien der Sitzung; sein `PATH` entspricht dem der Sitzung, sodass die Programme
 ihres Profils gefunden werden. Ein Exit-Status ungleich null oder ein Stopp am Zeitlimit

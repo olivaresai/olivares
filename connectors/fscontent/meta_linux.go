@@ -13,9 +13,23 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
+
+// changedAt is when the file's text or its permissions last changed. A chmod, a new ACL or
+// a copy that keeps the old modification time moves only the inode change time.
+func changedAt(info os.FileInfo) time.Time {
+	mod := info.ModTime()
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		if c := time.Unix(st.Ctim.Unix()); c.After(mod) {
+			return c
+		}
+	}
+	return mod
+}
 
 // POSIX.1e ACL constants (system.posix_acl_access xattr binary format).
 const (

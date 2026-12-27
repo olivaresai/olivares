@@ -55,6 +55,9 @@ func (b *bootState) bindCommunicationSealer() error { return nil }
 // rebindLocalCommunicationSealer binds no content sealer below Engineer.
 func (b *bootState) rebindLocalCommunicationSealer() {}
 
+// adoptLocalCommunicationCustody creates no local K3 custody below Engineer.
+func (b *bootState) adoptLocalCommunicationCustody(context.Context) {}
+
 // composeCommunication composes no communication plane below Engineer. It binds the
 // outbox authority sessions require on every boot, with no K3 lane: work and protocol
 // events drain, and a communication or unclassified event stays unclaimed.

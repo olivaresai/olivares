@@ -63,13 +63,14 @@
 //     error shape is undocumented. A 403/404 on /v1/dreams declares the surface
 //     uncovered ONCE (a posture finding) and stops polling it until restart — never
 //     fabricated data, never a finding per refresh.
-//   - WEBHOOK HMAC. The receiver implements the documented scheme deny-closed
-//     (HMAC-SHA256 over the raw body keyed by the base64-decoded whsec_ secret,
-//     constant-time compare, the standard "v1,<base64>" framing tolerated, a 5-minute
-//     freshness window over the envelope created_at, and event.id replay de-dup that
-//     remembers an id only after successful emission, so a 503'd delivery's retry is
-//     never lost). The exact wire framing is beta-gated; if Anthropic finalizes a
-//     different framing, only webhooksig.go changes.
+//   - WEBHOOK SIGNATURE. The receiver verifies the documented scheme deny-closed: every
+//     delivery carries webhook-id, webhook-timestamp and webhook-signature, and the
+//     signature is the "v1,<base64>" HMAC-SHA256 of "{id}.{timestamp}.{body}" keyed by the
+//     base64-decoded whsec_ secret (constant-time compare). The 5-minute freshness window
+//     is over webhook-timestamp, which a retry stamps again; event.id replay de-dup
+//     remembers an id only after successful emission, so a 503'd delivery's retry is never
+//     lost. A relay that signs the body alone in X-Webhook-Signature is still accepted.
+//     Not tried against a live endpoint.
 //   - RIGHT-TO-ERASURE. A CMA memory-version redaction is observed and surfaced as
 //     evidence-of-erasure; the control plane has NO cryptographic-shred / key-erasure
 //     primitive today (verified: modules/compliance maps GDPR Art.17 as an honest gap).

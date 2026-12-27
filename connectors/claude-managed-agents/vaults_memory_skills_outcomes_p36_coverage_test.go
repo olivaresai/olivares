@@ -5,6 +5,7 @@ package claudemanagedagents
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -165,6 +166,11 @@ func TestMemoryStoreAndVersionMappingP36(t *testing.T) {
 	}{
 		{MemoryVersion{Actor: "user-1", SessionID: "sess_1"}, "user-1"},
 		{MemoryVersion{SessionID: "sess_1"}, "session:sess_1"},
+		{memoryVersionBy(`{"type":"session_actor","session_id":"sesn_1"}`), "session:sesn_1"},
+		{memoryVersionBy(`{"type":"api_actor","api_key_id":"apikey_1"}`), "api_key:apikey_1"},
+		{memoryVersionBy(`{"type":"user_actor","user_id":"user_1"}`), "user:user_1"},
+		{memoryVersionBy(`{"type":"service_account_actor","service_account_id":"svac_1"}`), "service_account:svac_1"},
+		{memoryVersionBy(`null`), "unknown"},
 		{MemoryVersion{}, "unknown"},
 	}
 	for _, tc := range actorTests {
@@ -191,6 +197,11 @@ func TestMemoryStoreAndVersionMappingP36(t *testing.T) {
 	fDel, ok := memoryVersionFinding("memstore_1", vDel, fallback)
 	if !ok || !strings.Contains(fDel.Title, "deleted") || !fDel.OccurredAt.Equal(fallback) {
 		t.Errorf("unexpected delete finding: ok=%v f=%+v", ok, fDel)
+	}
+
+	// The platform writes the operations as created, modified and deleted.
+	if _, ok := memoryVersionFinding("memstore_1", memoryVersionBy(`null`), fallback); !ok {
+		t.Error("a deleted version must be reported")
 	}
 
 	// Normal create emits no finding.
@@ -220,6 +231,15 @@ func TestMemoryStoreAndVersionMappingP36(t *testing.T) {
 	if err != nil || len(versions) != 1 || versions[0].ID != "memver_1" {
 		t.Fatalf("fetchMemoryVersions got (%+v, %v)", versions, err)
 	}
+}
+
+// memoryVersionBy decodes a version with the documented created_by object.
+func memoryVersionBy(createdBy string) MemoryVersion {
+	var v MemoryVersion
+	if err := json.Unmarshal([]byte(`{"id":"memver_1","operation":"deleted","created_by":`+createdBy+`}`), &v); err != nil {
+		panic(err)
+	}
+	return v
 }
 
 func TestSkillsAndOutcomesP36(t *testing.T) {

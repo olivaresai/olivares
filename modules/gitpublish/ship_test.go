@@ -5,11 +5,14 @@
 package gitpublish
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -200,6 +203,44 @@ func TestShipRefusalsNameTheMissingThing(t *testing.T) {
 	}
 }
 
+// The host's branches can hold commits the session's folder never had: another person's push
+// to the base, or another server's work on the same branch. The refusal names the branch and
+// the way out, and nothing is pushed over it.
+func TestShipNamesTheBranchTheFolderIsBehind(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup          func(h *harness)
+		reason, branch string
+	}{
+		"the base moved on": {func(h *harness) {
+			h.git.changedErr = gp.ErrContent
+			delete(h.git.treeFor, shaBase)
+		}, "base_not_in_folder", "Branch main "},
+		"the branch holds other work": {func(h *harness) {
+			h.git.changed, h.git.pathsErr = []string{"a.md"}, gp.ErrContent
+			h.host.refs["olivares/run-1"] = strings.Repeat("9", 40)
+		}, "branch_not_in_folder", "Branch olivares/run-1 "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, _ := shipHarness(t)
+			tc.setup(h)
+			_, err := h.ship(h.user(), "ship-behind")
+			var e *Error
+			if !errors.As(err, &e) || e.Code != "content_mismatch" || e.Status != http.StatusUnprocessableEntity || e.Reason != tc.reason {
+				t.Fatalf("err = %+v, want content_mismatch with reason %s", err, tc.reason)
+			}
+			out := httptest.NewRecorder()
+			writeErr(out, err)
+			if body := out.Body.String(); !strings.Contains(body, tc.branch) || !strings.Contains(body, "then ship again") {
+				t.Fatalf("the answer does not say the branch and the way out: %s", body)
+			}
+			if h.git.count() != 0 || h.host.creates != 0 {
+				t.Fatalf("a refused ship pushed %d times and opened %d pull requests", h.git.count(), h.host.creates)
+			}
+			h.balanced()
+		})
+	}
+}
+
 func TestShipNeedsAPersonWithPublishAuthority(t *testing.T) {
 	h, work, _ := shipHarness(t)
 	runtime := h.caller(auth.KindUser, userA, credA, 1)
@@ -304,6 +345,144 @@ func TestShipRouteTakesNoPathOrSecret(t *testing.T) {
 			t.Fatalf("%s: %d %s", field, rec.Code, rec.Body.String())
 		}
 	}
+}
+
+// An approval lets out the credentials it names and no other. What a push sends can grow without
+// its commit changing: the remote's branch that had the earlier commits is gone.
+func TestAnApprovalIsForTheCredentialsItNames(t *testing.T) {
+	h, _, gate := shipHarness(t)
+	var found []FoundSecret
+	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string, _ []string) ([]FoundSecret, error) {
+		return append(slices.Clone(found), FoundSecret{Path: "notes.txt", Commit: commit}), nil
+	}
+	gate.state, gate.ref = GatePending, "appr-1"
+	ask := func() GateRequest {
+		t.Helper()
+		if res, err := h.ship(h.user(), "ship-1"); err != nil || res.State != ShipAwaitingApproval {
+			t.Fatalf("ship = %+v %v", res, err)
+		}
+		return gate.asked[len(gate.asked)-1]
+	}
+	one := ask()
+	if again := ask(); again.PlanHash != one.PlanHash {
+		t.Error("the same ship asks for another approval")
+	}
+	// A large file is found once for each piece it is read in, and named once.
+	found = []FoundSecret{{Path: "config/app.env", Commit: shaOther}, {Path: "deploy/db.yaml", Commit: shaOther}, {Path: "deploy/db.yaml", Commit: shaOther}}
+	three := ask()
+	if three.PlanHash == one.PlanHash {
+		t.Error("the approval of one credential covers two more")
+	}
+	if want := "3 places (config/app.env of commit " + shaOther[:12] + ", deploy/db.yaml of commit " + shaOther[:12] + ", notes.txt)"; !strings.Contains(three.Reason, want) {
+		t.Errorf("reason = %q, want %q", three.Reason, want)
+	}
+	// An approval request holds 4096 characters: a list that is too long says how many more there are.
+	found = nil
+	for i := range 300 {
+		found = append(found, FoundSecret{Path: fmt.Sprintf("config/service-%03d.env", i), Commit: shaOther})
+	}
+	if reason := ask().Reason; len(reason) > 4096 || !strings.Contains(reason, "301 places (") || !strings.Contains(reason, " more)") || !strings.Contains(reason, "git rebase -i "+shaOther[:12]) {
+		t.Errorf("reason of %d characters: %q", len(reason), reason)
+	}
+}
+
+// A ship whose commit gives a credential waits for a person even with no policy. On a server
+// with one person nobody can answer, so the answer and the request name the file and the way to
+// ship without an approval.
+func TestShipWithACredentialNamesTheFileAndTheWayOut(t *testing.T) {
+	h, _, gate := shipHarness(t)
+	earlier := ""
+	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string, _ []string) ([]FoundSecret, error) {
+		return []FoundSecret{{Path: "config/app.env", Commit: cmp.Or(earlier, commit)}}, nil
+	}
+	gate.state, gate.ref = GatePending, "appr-1"
+	res, err := h.ship(h.user(), "ship-1")
+	if err != nil || res.State != ShipAwaitingApproval || res.Secret != (FoundSecret{Path: "config/app.env"}) {
+		t.Fatalf("ship = %+v %v, want it waiting because of config/app.env", res, err)
+	}
+	if len(gate.asked) != 1 || !gate.asked[0].RequireApproval || !strings.Contains(gate.asked[0].Reason, "secret.credential in config/app.env") ||
+		!strings.Contains(gate.asked[0].Reason, "git commit --amend") {
+		t.Fatalf("approval request = %+v", gate.asked)
+	}
+	rec := call(handlerFor(t, h.m, http.MethodPost, "/targets/{id}/ships"), h.user(), http.MethodPost, h.target.ID.String(),
+		map[string]any{"operation_id": "ship-2", "session_run": runOne, "message": "Add the feature", "title": "Add the feature"})
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"secret_path":"config/app.env"`) || strings.Contains(rec.Body.String(), "secret_commit") {
+		t.Fatalf("answer = %d %s", rec.Code, rec.Body.String())
+	}
+	// An earlier commit that the push would send as well is named, and rewritten: amending
+	// the last one would not take the credential out.
+	earlier = shaOther
+	rec = call(handlerFor(t, h.m, http.MethodPost, "/targets/{id}/ships"), h.user(), http.MethodPost, h.target.ID.String(),
+		map[string]any{"operation_id": "ship-4", "session_run": runOne, "message": "Add the feature", "title": "Add the feature"})
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"secret_commit":"`+shaOther+`"`) {
+		t.Fatalf("answer = %d %s", rec.Code, rec.Body.String())
+	}
+	if reason := gate.asked[len(gate.asked)-1].Reason; !strings.Contains(reason, "config/app.env of commit "+shaOther[:12]) ||
+		!strings.Contains(reason, "git rebase -i "+shaOther[:12]+"~1") || strings.Contains(reason, "--amend") {
+		t.Fatalf("approval request = %q", reason)
+	}
+	// A ship that waits for the policy alone names no file.
+	h.m.opts.ScanSecrets = cleanPublicationScan
+	if res, err := h.ship(h.user(), "ship-3"); err != nil || res.State != ShipAwaitingApproval || res.Secret != (FoundSecret{}) {
+		t.Fatalf("ship without a credential = %+v %v", res, err)
+	}
+	if h.git.count() != 0 {
+		t.Fatal("a held ship was pushed")
+	}
+	// With the credential taken out, and no policy, the same ship goes out and nobody is asked.
+	gate.state, gate.ref = "", ""
+	if res, err := h.ship(h.user(), "ship-1"); err != nil || res.State != ShipShipped || gate.asked[len(gate.asked)-1].RequireApproval {
+		t.Fatalf("ship again = %+v %v, want it shipped without a person", res, err)
+	}
+}
+
+// The approval of a ship names the credential, and it is one decision for both halves: the push
+// and the pull request that follows it.
+func TestApprovedShipWithACredentialOpensItsPullRequest(t *testing.T) {
+	h, _, gate := shipHarness(t)
+	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string, _ []string) ([]FoundSecret, error) {
+		return []FoundSecret{{Path: "config/app.env", Commit: commit}}, nil
+	}
+	gate.state, gate.ref = GateGranted, approvalOne
+	res, err := h.ship(h.user(), "ship-1")
+	if err != nil || res.State != ShipShipped || res.PullRequest == nil || res.PullRequestError != "" {
+		t.Fatalf("approved ship = %+v %v, want it pushed with its pull request", res, err)
+	}
+	if len(gate.asked) != 1 || !strings.Contains(gate.asked[0].Reason, "config/app.env") {
+		t.Fatalf("approval requests = %+v, want one that names the file", gate.asked)
+	}
+}
+
+// A ship scans what the remote does not have, by the remote's own answer, and asks for it once.
+func TestShipScansWhatTheRemoteDoesNotHave(t *testing.T) {
+	h, _, _ := shipHarness(t)
+	h.host.refs["release"] = shaOther
+	var scanned [][]string
+	h.m.opts.ScanSecrets = func(_ context.Context, _, commit string, published []string) ([]FoundSecret, error) {
+		if commit != shaSession {
+			t.Errorf("scanned %s, want the session's commit", commit)
+		}
+		scanned = append(scanned, published)
+		return nil, nil
+	}
+	if res, err := h.ship(h.user(), "ship-1"); err != nil || res.State != ShipShipped {
+		t.Fatalf("ship = %+v %v", res, err)
+	}
+	want := []string{shaBase, shaOther}
+	slices.Sort(want)
+	if len(scanned) != 2 || !slices.Equal(scanned[0], want) || scanned[1] != nil {
+		t.Fatalf("scanned beside %q, want every branch of the remote for the push and the commit alone for the pull request", scanned)
+	}
+	if len(h.git.headsAsked) != 1 {
+		t.Fatalf("the remote was asked %d times for what it has, want once", len(h.git.headsAsked))
+	}
+	// What the remote has is not known: nothing is taken for published, and nothing is sent.
+	h.git.headsErr = gp.ErrHostUnavailable
+	pushes := h.git.count()
+	if _, err := h.ship(h.user(), "ship-2"); codeOf(err) != "lookup_incomplete" || h.git.count() != pushes {
+		t.Fatalf("err = %v, pushes %d, want lookup_incomplete and none", err, h.git.count()-pushes)
+	}
+	h.balanced()
 }
 
 // The Session screen finds the pull request of a shipped session again from the

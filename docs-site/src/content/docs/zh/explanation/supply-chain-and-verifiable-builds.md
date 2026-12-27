@@ -1,44 +1,54 @@
 ---
 title: 供应链完整性与可验证构建
 description: >-
-  Olivares AI 如何构建、签名并证明其发布版本——涵盖无密钥 Cosign 签名、SLSA
-  Build L3 溯源、SPDX SBOM、OpenVEX 以及各版本的验证流程。
+  什么能证明 Olivares AI 的发布版本是真实的，安装命令会替你检查什么，
+  以及发布版本是如何构建的。
 ---
 
-Olivares AI 运行在您自主控制的基础设施上，并直接访问您的代码仓库、终端和 AI 工具。信任二进制文件或容器镜像不应依赖厂商承诺：每次发布都会随附密码学证明，说明构建产物的内容、对应的源码提交以及执行构建的自动化工作流。
+Olivares AI 会处理你的代码仓库、终端和 AI 工具。运行之前，你需要确认这个程序确实由本项目构建。Olivares AI Community 的每个发布版本都带有证明，检查它不需要许可证。命令见[验证你下载的内容](/zh/how-to/verify-a-release/)。
 
-## 可验证的构建链
+## 什么能证明发布版本是真实的
 
-每个带标签的正式发布版本（`MAJOR.MINOR.PATCH`）均基于固定的工具链构建，并在发布前完成门禁校验：
+| 你下载的内容 | 证明方式 |
+|---|---|
+| 归档文件、软件包和 Windows 安装程序 | `checksums.txt` 列出每个文件的 SHA-256。发布工作流用 cosign 为这份列表签名，签名中写明工作流和版本 |
+| 同样这些文件 | `multiple.intoto.jsonl`，即 SLSA Build L3 来源证明：由哪个提交、哪个工作流构建 |
+| 来自 `packages.olivares.ai` 的软件包 | 软件包仓库的签名 |
+| 容器镜像 | 镜像的签名、来源证明和摘要 |
+| Olivares AI Server 镜像（ISO、QCOW2、OVA） | 同一版本 `SHA256SUMS-server` 中的 SHA-256。它表明文件完整且未被改动，但不说明由谁构建 |
 
-1. **固定的源码与 Actions：** 发布工作流中的第三方 GitHub Actions 均按完整的 40 位提交 SHA 固定；可复用的 `slsa-github-generator` 工作流则按语义化版本标签固定，以便 `slsa-verifier` 校验其构建器身份。
-2. **固定的 Go 工具链与静态构建：** `core/go.mod` 固定了 Go 工具链版本（`go 1.26.6`），配合 `CGO_ENABLED=0`、纯 Go 实现的 SQLite（`modernc.org/sqlite`）、`-trimpath`、`-buildid=` 以及锁定到提交时间戳的 `mod_timestamp`，为 Linux 和 macOS（`amd64` 与 `arm64`）生成确定性的静态二进制文件。使用 `-tags release` 及已公开的两个验证锚点公钥（`OLIVARES_LICENSE_PUBKEY` 和 `OLIVARES_OTA_PUBKEY`）从源码重新构建，可复现已发布的 SHA-256 摘要。
-3. **发布前安全门禁：** 在对任何产物签名或推广之前，CI 会对每个 Go 模块运行 `govulncheck`（存在可达且未豁免漏洞时阻断发布）、`gitleaks` 密钥扫描，以及针对生成 SBOM 的 `scripts/sbom-check-cisa.sh` 检查。
+每个发布版本还说明自己包含什么。这两份文档都经过签名，并附在容器镜像上：
 
-## 产物签名、SBOM 与 OpenVEX
+- `olivares.spdx.sbom.json` 是软件物料清单（SBOM）：以 SPDX 格式列出所有组件。
+- `olivares.vex.openvex.json` 是 OpenVEX 文档：哪些已知漏洞影响该发布版本，以及程序在哪里从不调用有漏洞的代码。
 
-| 产物 | 格式 / 标准 | 验证方式 |
-|---|---|---|
-| `checksums.txt`（+ `.sig`, `.pem`） | 使用无密钥 Cosign（Fulcio + Rekor）签名的 SHA-256 清单 | 针对发布工作流的 GitHub OIDC 身份执行 `cosign verify-blob`，再运行 `sha256sum --check` |
-| 二进制、`.tar.gz`、`.deb`、`.rpm`、`.apk`、`.pkg.tar.zst`、Windows `.exe` | 原生安装包与压缩包 | 由 `checksums.txt` 覆盖，并可使用 `slsa-verifier verify-artifact` 对照 `multiple.intoto.jsonl` 验证 |
-| 容器镜像（`docker.io/olivaresai/olivares` / `ghcr.io/olivaresai/olivares`） | 按 `@sha256:...` 摘要固定的多架构 OCI 镜像（`amd64`, `arm64`） | `cosign verify` 与 `slsa-verifier verify-image` |
-| `olivares.spdx.sbom.json` | SPDX-JSON 格式的单一发布 SBOM（由 `syft` 基于已发布容器镜像生成） | 按摘要对镜像执行 `cosign verify-attestation --type spdxjson` |
-| `olivares.vex.openvex.json` | 基于可达性的 OpenVEX 文档（`govulncheck -format openvex`） | 按摘要对镜像执行 `cosign verify-attestation --type openvex` |
-| Olivares AI Server 镜像（ISO、QCOW2、OVA） | 托管于 `downloads.olivares.ai/server/` | 对照 `SHA256SUMS-server` 执行 `sha256sum --check`（Server 镜像未发布 Cosign 签名） |
+Windows 安装程序没有 Authenticode 证书，macOS 程序也没有经过 Apple 公证。因此 Windows 会提示发布者未知。对这两者来说，证明就是带签名的 SHA-256 列表。
 
-每次发布仅提供**一份**通过摘要证明关联到容器镜像的 SPDX-JSON SBOM（`olivares.spdx.sbom.json`），不为每个压缩包单独附带 SBOM；所有压缩包、原生安装包及 Windows 安装程序均由已签名的 `checksums.txt` 覆盖。
+## 安装命令会检查什么
 
-:::note[切勿将安装脚本直接通过管道交给 Shell]
-请勿对任何发布 URL 执行 `curl | bash`。请先下载产物，按照[验证下载内容](/zh/how-to/verify-a-release/)校验 Cosign 签名与 SHA-256 校验和，然后再执行安装。
-:::
+`https://olivares.ai/olivares/install.sh` 的安装脚本会检查它下载的所有内容，从不跳过这一步：
 
-## 各版本的验证范围
+- 在受支持的 Linux 服务器上以 root 运行时，它先检查软件包仓库的密钥，再添加这个带签名的仓库。
+- 在其他情况下，它下载归档文件，并用 cosign 检查签名。如果机器上没有 cosign，它会下载一个固定版本，并先检查其 SHA-256。
 
-供应链验证属于基础信任底座，从不设置付费许可门槛：
+安装脚本本身通过 HTTPS 传给你。要在运行前先阅读它：
 
-- **Olivares AI Community：** 免费、AGPL-3.0-only 授权且不限制人数。包含所有已签名的二进制文件、Linux 原生安装包、Windows `.exe`、多架构容器镜像、Olivares AI Server 安装镜像，以及无需许可证即可校验离线更新包的 `olivares upgrade --bundle ./release-bundle --check`。
-- **Olivares AI Engineer：** 在同一套已签名发布底座之上，增加智能体产物注册表与物料清单（BOM）能力。
-- **Olivares AI Business：** 通过 Business 渠道提供 Helm Chart、Kubernetes Operator、Terraform 模块、模型治理记录（含产品内置的 CycloneDX 1.6 与 SPDX 3.0.1 AI 配置文件模型 AIBOM），以及 FIPS 140-3（`GOFIPS140=v1.0.0`, `GODEBUG=fips140=on`）和 STIG 容器镜像变体。
-- **Olivares AI Enterprise：** 覆盖完整的离线气隙安装（不带 `--check` 的 `olivares upgrade --bundle`）、使用独立 `cosign.pub` 公钥验证的运维方签名气隙包，以及定制 LTS 或镜像仓库方案。
+```sh
+curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
+less install.sh
+sudo sh install.sh
+```
 
-具体验证命令请参阅[验证下载内容](/zh/how-to/verify-a-release/)，版本边界请参阅[开放内核与授权许可](/zh/explanation/open-core-and-licensing/)。
+## 升级
+
+升级也经过同样的检查。如果你安装的是软件包，包管理器会检查仓库的签名。如果你只安装了程序，`olivares upgrade` 会先检查带签名的清单和新程序的 SHA-256，再替换旧程序。切换到 Olivares AI Engineer 或 Olivares AI Business 也是一样。
+
+Olivares AI 的每个版本都可以用 `olivares upgrade --bundle ./release-bundle --check` 检查离线包，而且不会更改任何内容。从离线包安装属于 Olivares AI Enterprise。
+
+## 发布版本如何构建
+
+- **固定的输入。** Go、Go 模块和 JavaScript 包的版本都是固定的。基础镜像按摘要固定，发布工作流中的第三方步骤按提交固定。唯一的例外是 SLSA 生成器：它的验证工具需要版本号，而不是提交。
+- **一个静态程序。** 其中没有 C 代码，也没有本地路径，日期就是提交的日期。
+- **会中止发布的检查。** 如果 Go 代码调用了带有已知漏洞的函数，如果产品中的某个 JavaScript 包有高危或严重漏洞，或者文件中含有机密信息，发布就会中止。每个例外都有书面记录和截止日期。
+
+FIPS 140-3 构建和 STIG 镜像属于 Olivares AI Business。

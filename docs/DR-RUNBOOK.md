@@ -87,8 +87,13 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
 - **Files:** the bundle also carries the sign-ins and homes of the AI tools under the
   data dir (`profile-homes`, `tool-logins`, `tools`, `session-skill-homes`,
   `accounts`, `gitpublish`, `skills`), the stores a module keeps outside the database
-  (`outside-stores`), and every registered folder, read-only, so a
-  restore on another host returns the work and the sign-ins, not only the rows.
+  (`outside-stores`, and the folder of the data directory an edition keeps its own store
+  in, such as `session-cockpit` on Olivares AI Engineer and Business), and every registered
+  folder, read-only, so a restore on another host returns the work and the sign-ins, not
+  only the rows. The list of those stores is the one the erasure reads: every store a
+  module declares is carried. A store's database file is carried as a snapshot taken the
+  way the main store's is (SQLite's `VACUUM INTO`), safe while the server runs; the files
+  SQLite keeps beside it are not carried, as the snapshot holds what they hold.
   `accounts` holds each person's own homes, those of their sessions on a shared provider
   profile included (`.persons/<organization>/<person>/profile-homes/<profile>`, and
   `.persons/<organization>/.session-<id>/profile-homes/<profile>` for a session that keeps
@@ -96,16 +101,28 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   `profile-homes/.retired/<profile>` holds the tool state an upgrade moved out of a shared
   profile's home (see the changelog's **Security** entry).
   A folder registered with `backup: false` (a scratch folder) is not copied, and neither is
-  a folder whose stored path no longer resolves to itself (it, or a folder above it, became
-  a link since it was registered: register it again at its real path, or use a bind mount);
-  they, and the model files that download again (`ollama`, `model-servers`), are listed under
-  `not_included` in the manifest (`olivares dr inspect`). Owner, mode, times and POSIX
+  a registered folder whose stored path no longer resolves to itself (it, or a folder above
+  it, became a symlink since it was registered: register it again at its real path, or use
+  a bind mount). Data-directory subtrees (`profile-homes`, `session-cockpit`, and the rest)
+  follow a symlinked subtree root at backup time and restore as a real directory, while
+  symlinks inside a tree are preserved as symlinks; regular custody and state files (signing
+  keys, TLS, ACME, `sftp-host-key`, `upgrade-audit.log`) are opened with `O_NOFOLLOW`, so a
+  symlinked regular file is not copied and is named in `not_included`. Excluded folders —
+  including `session-attachments` (message attachments), `session-worktrees` (session Git
+  worktrees, including uncommitted work), `terminal-history` (terminal output history),
+  `connect/` (license-service binding directory; its identity files travel via license
+  custody on the same host, while host-bound locks stay behind), `ollama`, and
+  `model-servers` — are listed by name under `not_included` in the manifest (`olivares dr inspect`). Owner, mode, times and POSIX
   ACLs are restored as far as the restoring user may set them: run the restore as root
   to keep owners. A file written to while it was copied is flagged
   `changed_during_backup`; the copy of a running estate is crash-consistent for files,
   so for a clean copy pause the sessions first. On PostgreSQL the backup reads the folder
   registry from the dump it carries, with the `pg_restore` beside `pg_dump`, as a SQLite
-  backup reads it from its snapshot; a dump it cannot read refuses the backup. A PITR
+  backup reads it from its snapshot. Where there is no `pg_restore`, as in the container
+  image, the engine reads the dump itself. It always reads a dump given with
+  `--snapshot-file` to its end, because `pg_restore` gives no error for one that is cut
+  short after the registry. A dump that it cannot read, or that is not whole, refuses the
+  backup. A PITR
   companion (`--pitr-ref`) carries no dump, so it lists the registry under `not_included`:
   copy the registered folders with the base backup.
 - **Restore of files:** `dr restore` puts each folder back at its registered path and
@@ -114,6 +131,15 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   under `<dir>/folder-<ref>` on a new host, or `--force` to replace files of the same
   name. `--in-place` and the console restore move the live data subtrees aside as
   `*.pre-restore-*`.
+  A restore does not follow a symbolic link that another account can have put in its way.
+  When the path of a registered folder goes through one, the restore stops before it writes
+  anything and names the link: put the folder itself, or a bind mount, in its place, or pass
+  `--files-root <dir>`. It follows a link that only root, or the account that runs the
+  restore, can have made: one of the two owns the link and every folder above it, and nobody
+  else may write in those folders. Where the backup holds an empty folder and there is a link
+  now, the restore leaves the link as it is and names it. A folder that a link replaces while
+  the restore runs stops the restore: it takes back what it wrote, except in that folder, and
+  names it.
   A restore into a data directory at another path than the backed-up server's brings the
   store back as the backup holds it and records which subtrees it moved
   (`restored-homes.pending`); the restored server's first start then moves the paths the
@@ -154,6 +180,13 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   mounted inside the folder are left alone. The engine adds no ACL entry to these folders; one an operator
   gave the account still names the old number, and is replaced by hand
   (`setfacl -x u:999 -m u:olivares:rw <file>`).
+- **A restore that stops half-way:** a CLI `olivares dr restore` writes
+  `dr-restore.in-progress` in the target data directory before its first write. It removes
+  that file only after the store, keys, data subtrees and license have all finished
+  restoring and are on the disks. If the restore is killed or the power fails, or if it
+  fails and cannot put back everything it had replaced, `olivares serve` and
+  `olivares dr backup` refuse to run on that data directory until
+  `olivares dr restore --force` finishes (or you restore into a clean data directory).
 - **Network folders** (`olivares netfolder add`): the bundle carries each folder's two
   systemd units, as the data subtree `netfolders`, and not the share's files: a network
   folder is registered with `backup: false`, because its file server keeps the files and
@@ -199,7 +232,9 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   The bundle also carries the sealer keys present in the data dir:
   `secret-store.key` (provider keys and runtime secrets), `totp-seed.key`,
   `sso-secret.key` and `eventing-secret.key`. What they sealed opens under no other
-  key. A sealer key supplied by `OLIVARES_SECRET_STORE_KEY`, `OLIVARES_TOTP_SEED_KEY`,
+  key. A file that holds no whole key (a power cut can leave it empty) is left out and
+  listed in `not_included`, and the backup is still made; run `olivares doctor` on that
+  server. A sealer key supplied by `OLIVARES_SECRET_STORE_KEY`, `OLIVARES_TOTP_SEED_KEY`,
   `OLIVARES_SSO_SECRET_KEY` or `OLIVARES_EVENTING_SECRET_KEY` is not carried (the
   engine ignores a file beside it) and stays deployment-owned: set the same value on
   the source's `dr backup` and on the restored host, in the environment of `dr restore`
@@ -230,7 +265,9 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   remain deployment-owned; a bundle without TLS files makes `dr restore` say
   that the server serves its own certificate and what brings the address back. Only
   regular files are carried (a TLS name the data directory merely links is left out),
-  and a restore refuses to write a key through a link in the target's data directory.
+  and a restore refuses to write a key, the database or a marker of its own through a link
+  in the target's data directory. With `--force`, a link in the place of the database is set
+  aside as `olivares.db.pre-restore-*`, also when it leads to a disk that is not mounted.
 - **The license travels sealed in its own section of the manifest** (`license`, members
   `license/<name>.enc`, from 1.0.2<!-- release-fixed -->): `license.key`, `license-trust.json`,
   `activation-refresh.json`, `channel-credential.tok` and the regular files of `connect/`
@@ -292,7 +329,8 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   snapshot in the command's scratch folder, so keep free space of about twice the snapshot
   there during `dr backup`, `dr restore` and `dr verify`. The scratch folder is made in
   `TMPDIR` when you set it; otherwise in `/var/tmp`, or in the data directory's `tmp` when
-  `/var/tmp` is held in memory or has no room. Without `TMPDIR` a DR command never uses a
+  `/var/tmp` is held in memory or has no room. A `dr restore` that root runs over a data
+  directory of another account does not use that `tmp`. Without `TMPDIR` a DR command never uses a
   folder held in memory, such as a tmpfs `/tmp`. When no folder has room for what the
   command writes there (the bundle, or the store), it stops before writing anything, with
   exit code 5, and names the bytes it needs and each folder's free space: set `TMPDIR` to
@@ -314,6 +352,69 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   still restore and verify,** and both commands warn that the snapshot is not encrypted.
   Take a new backup to seal it; the old bundles and their offsite copies stay readable by
   anyone who holds them until you delete them.
+- **Content the backup has no rule for is named, and CLI backup exits 7 while API jobs fail.**
+  Every file and folder at the top of the data directory ends in one of three states,
+  decided per entry (never silently skipped by a wildcard): carried and verified in the
+  bundle, left out by a named rule and listed by exact name in `not_included`, or unknown.
+  A folder that holds a registered folder and something beside it is decided the same way,
+  and its reason names what lies beside. A data directory that cannot be listed fails the
+  backup.
+  Mount-point entries — `lost+found` (ext2, ext3, ext4), `aquota.user`, `aquota.group`,
+  `quota.user` and `quota.group` (disk quotas), `.snapshots` (snapper on Btrfs),
+  `.snapshot` (an NFS server's snapshots) and `.zfs` (ZFS with `snapdir=visible`) — are
+  left out by rule and listed in `not_included`, never treated as unknown. So is
+  `.volume-owner.txt`, which the container image puts in each new Docker volume. So is the
+  audit archive when `OLIVARES_AUDIT_ARCHIVE_DIR` (Olivares AI Business) names a folder of the
+  data directory: the bundle carries the ledger, not the archive written from it, so copy the
+  archive on its own. An archive you export by hand into a folder that this variable does not
+  name is unknown content. A file or a
+  folder of the data directory that no version of the server declares is not carried: both
+  `dr backup` and the console/scheduled backup still write and keep the bundle (which omits
+  the unknown paths), list each path in the manifest's `not_included` with the kind
+  `unknown`, and report the paths. The CLI `dr backup`, `dr verify`, and `dr drill --from`
+  exit 7 and add `unknown_content` to their JSON output. Through the API, terminal statuses
+  stay `completed` and `failed`: a console or scheduled backup ends as `failed` with
+  `failure_reason: "unknown_content"` (`last_run_status: "failed"`,
+  `last_run_failure_reason: "unknown_content"`, `last_run_unknown_content`), and the
+  scheduled restore test of such a bundle ends as `failed` with
+  `last_verify_failure_reason: "unknown_content"`, `last_verify_unknown_content`, and
+  ledger action `dr.verify.failed`. The console and `olivares dr status` name the same
+  paths. For each such path: if it is yours, move it out of the data directory, or name it
+  in `OLIVARES_DR_LEAVE_OUT` (names of entries at the top of the data directory, separated
+  by commas, such as `OLIVARES_DR_LEAVE_OUT=notes.txt,old-exports`): in the environment of
+  `dr backup`, and for the console's and the scheduled backups in the server's environment
+  file (`/etc/olivares/olivares.env`), then restart the server. The next backup lists those
+  names in `not_included` as the administrator's own, left out, and exits 0. A name the
+  server keeps is never left out this way. If the server wrote it, keep a copy of it with
+  the bundle and report it. Until 1.0.5<!-- release-fixed -->, a backup listed such a folder among what it left
+  out, passed over such a file, and exited 0.
+- **The folders sessions work in without a registered folder are left out.** A session
+  that names no registered folder works in a folder of its own under
+  `<data-dir>/session-workspaces`; on Olivares AI Engineer and Business, the sessions the
+  server runs as its own node work under `<data-dir>/local-node-workspaces`, one folder per
+  organization. A bundle carries neither: the manifest lists each in `not_included` with
+  that reason, and a restore does not bring those folders back. To
+  keep that work, run the sessions in a registered folder, which a backup carries unless
+  it is registered with `backup: false`, or copy those folders yourself beside each
+  backup, for example with the server stopped:
+  `tar -C /var/lib/olivares -cpf session-folders.tar session-workspaces local-node-workspaces`
+  (name only the folders that exist).
+- **Bundles taken by 1.0.0<!-- release-fixed --> to 1.0.5<!-- release-fixed --> do not carry an edition's own store or node key.** On Olivares AI
+  Engineer and Business with SQLite, they carry no `session-cockpit` folder: the session
+  cockpit's store (its nodes, their enrollment tokens and the node CA, its policies). With
+  PostgreSQL the database carries the rows, while `session-cockpit` on disk still held the
+  node's key and certificate. Newer bundles record `edition` in the manifest,
+  so restoring a Community bundle onto Engineer or Business produces no false warning. For
+  bundles from 1.0.0<!-- release-fixed --> to 1.0.5<!-- release-fixed --> (which do not record `edition`), `dr restore` and `dr verify`
+  warn before anything is written — both for SQLite and for the PostgreSQL node key and
+  certificate — and the rest restores as it did; a restore in place leaves the folder that
+  is there as it is. If you kept a copy of that folder taken with the server stopped
+  (`tar -C /var/lib/olivares -cpf session-cockpit.tar session-cockpit`), put it back after
+  the restore and before the restored server starts: remove the folder
+  (`rm -rf /var/lib/olivares/session-cockpit`), extract the copy
+  (`tar -C /var/lib/olivares -xpf session-cockpit.tar`) and, on a system with SELinux, run
+  `restorecon -R /var/lib/olivares/session-cockpit`. If the restored server has already
+  started, stop it and do the same: the copy replaces the node CA that start made.
 - **What the bundle leaves out is named.** The manifest lists the real path and the
   reason of each directory it did not copy in `not_included`; `dr backup` and `dr inspect`
   print the same list on one line on stderr (`not included in this bundle ...`, so the
@@ -354,6 +455,44 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   `OLIVARES_AUDIT_SIGNING_KEY_FILE`: without it, or with another key, they stop before
   anything is written and name the fingerprint they need. Keep that key with the bundles.
   The catalog and policy keys follow the same rule when their variables supply them.
+  A key file in the data directory that `OLIVARES_AUDIT_SIGNING_KEY_WRAPPED_FILE`,
+  `OLIVARES_CATALOG_SIGNING_KEY_WRAPPED_FILE` or `OLIVARES_POLICY_SIGNING_KEY_WRAPPED_FILE`
+  (sealed envelopes; Olivares AI Business), or the matching `*_SIGNING_KEY_FILE`, names is
+  left out by rule whatever its name is: the backup lists it in `not_included`, says to keep
+  it with the bundles, and exits 0. An envelope that no variable names, such as the output
+  of `olivares keys rotate` before you put it in place or a superseded one, is unknown
+  content: move it out of the data directory.
+- **A rotated audit key** (`olivares keys rotate`, Olivares AI Business). The sealed key keeps
+  the public keys it retired, and a backup, a restore and `dr verify` check each part of the
+  ledger with the key that signed it. A backup from before the rotation restores with the
+  rotated key too. The manifest also lists the retired public keys (`prior_audit_keys`). A
+  restore given the audit key without that history accepts one of them only where the ledger
+  holds the boundary that `olivares audit key-transition` recorded with the key service, and
+  otherwise stops and names the keys it lacks. So keep the sealed file, not only the key in it.
+  A boundary whose signature does not verify stops a backup and a restore, as it fails
+  `olivares audit verify`.
+- **The server's own state travels sealed with the keys.** Beside the keys and the TLS
+  files, `keys/*.enc` carries the ACME settings, account key and credential namespace the
+  server keeps beside its own certificate (`acme.json`, `acme-account.key`,
+  `acme-credential-namespace`), so a restored server keeps renewing it; the SFTP
+  listener's host key (`sftp-host-key`), so its clients find the same server; and the
+  activation audit records a command wrote with the server stopped
+  (`enterprise-activation.audit.jsonl`), which the restored server appends to its audit
+  ledger at its first start. Bundles taken by 1.0.0<!-- release-fixed --> to 1.0.5<!-- release-fixed --> carry none of them. A server
+  restored from such a bundle makes a new SFTP host key; to keep the old one, put back a
+  copy of `sftp-host-key` taken beside the backup before the restored server starts: mode
+  0600, owned by `olivares:olivares`, and on a system with SELinux
+  `restorecon /var/lib/olivares/sftp-host-key`. On a server that renews its certificate by
+  ACME, a server restored from a 1.0.0<!-- release-fixed --> to 1.0.5<!-- release-fixed --> bundle serves the certificate and does not
+  renew it (`GET /v1/server/acme` answers `enabled: false`): keep copies of `acme.json`,
+  `acme-account.key` and `acme-credential-namespace` beside each backup and, after
+  `olivares dr restore` and before the first start, put all three back into
+  `/var/lib/olivares/` with mode 0600, owned by `olivares:olivares` (and on a system with
+  SELinux run `restorecon -v /var/lib/olivares/acme.json /var/lib/olivares/acme-account.key /var/lib/olivares/acme-credential-namespace`),
+  or set ACME up again after the restore. `dr restore` and `dr verify` of such a bundle, and
+  the notes of a console restore, name in one warning every file it does not hold. A restore
+  over a server that has its own `acme.json`, `acme-account.key` and
+  `acme-credential-namespace` leaves them in place, since the bundle holds none to replace them.
 - **3-2-1.** A backup on the same host/cluster **is not** disaster recovery: copy the
   bundles **off-site**. `dr backup --offsite-bucket …` replicates each bundle to an
   S3-compatible target in the same run; `dr
@@ -455,6 +594,24 @@ directory **and** the offsite mirror in the same run. The policy is a pure, test
 function (`core/dr/retention.go`), so the local and offsite decisions are identical.
 With `--offsite-immutable` the backup prunes only the local directory; the offsite
 mirror is pruned by `olivares dr prune --offsite` with its own credential (below).
+
+**Retention stops while a sealer key is lost.** When the new bundle does not carry
+`secret-store.key`, `totp-seed.key`, `sso-secret.key` or `eventing-secret.key` because
+the file holds no whole key, or is missing, an earlier bundle may hold the only copy
+of that key. The backup is made and copied offsite, and no earlier bundle is deleted,
+neither by `dr backup` nor by the server's own schedule, here or offsite. `dr backup`
+counts a missing file once a start has recorded it as lost, or when an earlier bundle
+in the folder of `--out` carries the key. With neither, the key may come from a variable
+that only the server has, and retention runs, here and offsite. If the server now reads
+the key from its variable, set that variable for `dr backup` too, and retention runs
+again. The server's schedule also deletes
+nothing while the server cannot use the key of its secret store (its file is readable
+by others, for example), since its bundles then lack every data tree. The command says
+so and lists the tiers in `retention.skipped`; the server's log says `retention
+skipped`. `olivares dr prune --offsite` reads only the mirror and cannot know this:
+stop it too. Retention runs again with the first backup after the key is back or was
+started over (`olivares doctor` says which key and how), so watch the free space until
+then. An erased person's data can stay in those bundles longer than the term below (§7).
 
 ---
 
@@ -756,10 +913,13 @@ does not exist yet. Point every DSN at the same server.
    mint a new key. The provider leg is not
    repeated: the provider's copy is not in the backup. A legal hold in the restored
    store stops that erasure, as it stops a live one: the restore exits non-zero and
-   names it. Before it replaces the store the restore leaves
-   `<data-dir>/erasure-replay.pending`; while that file exists, `olivares serve` runs
-   the same replay before it serves and does not start if the replay fails. Remove the
-   file only to accept a hold's outcome on purpose.
+   names it. On SQLite the restore then writes the database file again, so that what
+   the erasures deleted is not readable in its free space. Before it replaces the
+   store the restore leaves `<data-dir>/erasure-replay.pending`; while that file
+   exists, `olivares serve` runs the same replay before it serves and does not start if
+   the replay fails. The marker also stays when only that last step, the database file,
+   could not finish: the restore says so and succeeds, and the next start tries it
+   again. Remove the file only to accept a hold's outcome on purpose.
 
 **Beyond use until it expires.** A backup keeps a person erased after it was taken
 until its retention removes it: the longest of `--retain-days` and the GFS policy
@@ -773,6 +933,11 @@ The tombstone is the last write of the erasure's shred transaction. If that
 transaction's commit fails after the write, the tombstone stays, and the next restore
 completes the approved erasure that did not complete live.
 
+**With a retired audit signing key.** When the ledger of the backup retired the key that
+the backup restores with, a restore into an empty target signs nothing: it leaves step 7
+to the next start, which signs with the current key (section D of
+[`key-rotation.md`](../deploy/runbooks/key-rotation.md)).
+
 ### Restoring OVER a live data dir: `--in-place` (staged, atomic, self-preserving)
 When you cannot take the data dir empty first (recovering a corrupted node), stop the
 engine and add `--in-place` (SQLite). It refuses, like every restore, while an engine
@@ -784,11 +949,11 @@ olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
   --passphrase-file /run/secrets/dr-pass --in-place \
   --operator "daniel.brooks@larkspur.example" --reason "INC-42 ransomware recovery"
 ```
-It **stages** the restored keys + store in a sibling dir on the same filesystem,
-**boots and re-verifies that staged ledger BEFORE touching production**, and only on
-a green verify **promotes**: it first moves the current store/keys aside as
-`*.pre-restore-<ts>` (an automatic pre-restore backup) and then renames the staged
-files into place atomically, rolling back on any promotion error. **A failed verify
+It **stages** the restored keys + store in the command's scratch folder, **boots and
+re-verifies that staged ledger BEFORE touching production**, and only on a green verify
+copies them into the data dir and **promotes**: it first moves the current store/keys aside
+as `*.pre-restore-<ts>` (an automatic pre-restore backup) and then renames the staged files
+into place atomically, rolling back on any promotion error. **A failed verify
 leaves the live data dir completely untouched**: the destructive operation is
 transactional. Remove the `*.pre-restore-<ts>` files once you are satisfied.
 
@@ -855,7 +1020,11 @@ throwaway SQLite store, checks ledger continuity, and removes that store. Manual
 backups may use different passphrases and are not selected for this unattended
 test. Verification runs independently of the backup toggle and records its result
 in the system audit ledger (`dr.verify.completed` or `dr.verify.failed`) and in
-schedule history. A corrupt bundle fails visibly. The Backups page reports the
+schedule history. A corrupt bundle fails visibly. A bundle whose backup found
+content of the data directory no version of the server declares restores its
+ledger but is not the whole server: the test ends as `failed` with
+`last_verify_failure_reason: "unknown_content"`, as `dr verify` of it exits 7,
+and names each path (`last_verify_unknown_content`). The Backups page reports the
 last backup, age against the recovery point target, verification result and target
 free space (Linux; unavailable readings are explicit). Bundle contents still follow
 the inventory described earlier in this runbook.
@@ -867,7 +1036,14 @@ it with its passphrase. The backup manifest records the exact snapshot's ledger
 tips, so ordinary traffic during backup does not invalidate the bundle.
 
 Restore authenticates and verifies the bundle in scratch before changing the
-live installation. The console's scratch folder is made in the backup directory, or in
+live installation, with the keys of the bundle and, for the two that no bundle carries,
+with this server's: the key service that signs its checkpoints (`OLIVARES_LEDGER_SIGNER`,
+Olivares AI Business) and an audit key the operator holds
+(`OLIVARES_AUDIT_SIGNING_KEY_FILE`). A server without the same key refuses the bundle. When
+the key service does not answer, the restore says that the checkpoints were not verified, not
+that they failed: run it again when the service answers. A backup is still taken then; its
+notes and its manifest (`verify_reason`: `checkpoints:checkpoint-key-unavailable`) name the
+ledgers it could not verify. The scheduled restore test follows the same rules. The console's scratch folder is made in the backup directory, or in
 the folder `TMPDIR` names in the engine's service environment, never in a `/tmp` held in
 memory. It needs about the bundle's size plus the store's size free there; without that
 room the restore stops before it writes anything and says how much to free. The engine
@@ -914,6 +1090,19 @@ keys from the preserved files, or recover the complete database and every
 custody key from the same bundle with an offline CLI restore. The failed job
 names the rollback error and the preservation location; recovering only one
 key can leave signing or encryption custody from different installations.
+
+While a SQLite console restore runs, the data directory holds
+`console-restore.pending`, the record of what the restore replaces. If the restore is
+interrupted (a stop, a crash), the file stays, and the next start puts the previous
+state back from it, removes it and then serves. A start that cannot finish that, for
+example because the filesystem of a registered folder is not mounted, refuses to serve
+and says what to repair: repair it and start the engine again. **Do not remove
+`console-restore.pending`** while a registered folder is not back yet: files of this
+server may still be in copies named `*.pre-restore-<job-id>`, and only that record has
+them put back. If that disk is gone for good, the message says how to go on without it.
+A command that opens the store before the server does the same, except one that root runs
+over a data directory of another account: it stops, changes nothing and says to start the
+server first (`sudo systemctl start olivares`).
 
 ### PostgreSQL restore from the console
 

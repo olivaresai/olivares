@@ -78,7 +78,7 @@ export const binaryAttestationFixture: RunningBinaryAttestation = {
     },
     vcs_stamp: {
       available: false,
-      reason: 'go.work workspace build: Go stamps no vcs.* settings',
+      reason: 'the Go toolchain stamped no vcs.* settings in this binary',
     },
     status: 'measured',
   },

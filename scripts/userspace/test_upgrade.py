@@ -585,6 +585,299 @@ class StoredData(unittest.TestCase):
         next(iter(snapshot['deployment_settings'].values()))['count'] = 0
         self.assertTrue(row_diff(self.deployment_snapshot(before), snapshot))
 
+    def v2_deployment_document(self, **extra):
+        doc = {
+            'version': 'olivares.deployment.settings.v1',
+            'modules': {
+                'version': 'olivares.module.profile.v2',
+                'selected': ['identity', 'knowledge', 'liveingest'],
+                'updated_at': '2026-12-20T00:00:00Z',
+            },
+            'tracing': {'enabled': False},
+            'previews_hidden': True,
+        }
+        doc.update(extra)
+        return doc
+
+    def test_first_boot_data_directory_recording_on_v2_deployment_settings_passes(self):
+        directory_id = '01950000-0000-7000-8000-000000000001'
+        for record in ({'id': directory_id}, {'id': directory_id, 'server': 'pg-primary-1'}):
+            with self.subTest(record=record):
+                before = self.v2_deployment_document()
+                after = self.v2_deployment_document(data_directory=record)
+                self.assertEqual(row_diff(self.deployment_snapshot(before),
+                                          self.deployment_snapshot(after)), [])
+                # Go json.Marshal writes struct field order when updating deployment_settings.doc.
+                reordered = {
+                    'tracing': {'enabled': False},
+                    'version': 'olivares.deployment.settings.v1',
+                    'modules': copy.deepcopy(before['modules']),
+                    'previews_hidden': True,
+                    'data_directory': record,
+                }
+                self.assertEqual(row_diff(self.deployment_snapshot(json.dumps(before, sort_keys=False)),
+                                          self.deployment_snapshot(json.dumps(reordered, sort_keys=False))), [])
+                # A deployment_settings document without a modules block also permits first-boot recording.
+                minimal_before = {'version': 'olivares.deployment.settings.v1', 'tracing': {'enabled': False}}
+                minimal_after = {**minimal_before, 'data_directory': record}
+                self.assertEqual(row_diff(self.deployment_snapshot(minimal_before),
+                                          self.deployment_snapshot(minimal_after)), [])
+
+    def test_combined_module_profile_v1_to_v2_and_first_boot_data_directory_passes(self):
+        directory_id = '01950000-0000-7000-8000-000000000001'
+        for version in (None, '', 'olivares.module.profile.v1'):
+            for selected in ([], ['identity', 'knowledge'], ['identity', 'liveingest']):
+                for record in ({'id': directory_id}, {'id': directory_id, 'server': 'pg-primary-1'}):
+                    with self.subTest(version=version, selected=selected, record=record):
+                        before, after = self.module_documents(version, selected)
+                        after['data_directory'] = record
+                        self.assertEqual(row_diff(self.deployment_snapshot(before),
+                                                  self.deployment_snapshot(after)), [])
+        # An existing data_directory kept unchanged across a v1-to-v2 migration also passes.
+        before, after = self.module_documents('olivares.module.profile.v1', ['identity', 'knowledge'])
+        existing = {'id': directory_id, 'server': 'pg-primary-1'}
+        before['data_directory'] = copy.deepcopy(existing)
+        after['data_directory'] = copy.deepcopy(existing)
+        self.assertEqual(row_diff(self.deployment_snapshot(before), self.deployment_snapshot(after)), [])
+
+    def test_data_directory_overwriting_removing_or_sibling_mutation_fails_closed(self):
+        id_one = '01950000-0000-7000-8000-000000000001'
+        id_two = '01950000-0000-7000-8000-000000000002'
+        rec_one = {'id': id_one, 'server': 'pg-primary-1'}
+        rec_two = {'id': id_two, 'server': 'pg-primary-1'}
+        rec_other_server = {'id': id_one, 'server': 'pg-primary-2'}
+        rec_id_only = {'id': id_one}
+
+        # Overwriting or removing an existing data_directory on v2 deployment_settings.
+        v2_cases = [
+            (self.v2_deployment_document(data_directory=rec_one),
+             self.v2_deployment_document(data_directory=rec_two)),
+            (self.v2_deployment_document(data_directory=rec_one),
+             self.v2_deployment_document(data_directory=rec_other_server)),
+            (self.v2_deployment_document(data_directory=rec_one),
+             self.v2_deployment_document(data_directory=rec_id_only)),
+            (self.v2_deployment_document(data_directory=rec_id_only),
+             self.v2_deployment_document(data_directory=rec_one)),
+            (self.v2_deployment_document(data_directory=rec_one),
+             self.v2_deployment_document()),
+        ]
+        # Mutating or dropping sibling settings alongside first-boot data_directory recording on v2.
+        unseeded_v2 = self.v2_deployment_document()
+        for key in ('tracing', 'previews_hidden', 'modules'):
+            dropped = self.v2_deployment_document(data_directory=rec_one)
+            del dropped[key]
+            v2_cases.append((unseeded_v2, dropped))
+        mutated_tracing = self.v2_deployment_document(data_directory=rec_one)
+        mutated_tracing['tracing']['enabled'] = True
+        v2_cases.append((unseeded_v2, mutated_tracing))
+        mutated_previews = self.v2_deployment_document(data_directory=rec_one, previews_hidden=False)
+        v2_cases.append((unseeded_v2, mutated_previews))
+        mutated_modules = self.v2_deployment_document(data_directory=rec_one)
+        mutated_modules['modules']['selected'] = ['identity', 'liveingest']
+        v2_cases.append((unseeded_v2, mutated_modules))
+        mutated_modules_ts = self.v2_deployment_document(data_directory=rec_one)
+        mutated_modules_ts['modules']['updated_at'] = '2026-12-25T00:00:00Z'
+        v2_cases.append((unseeded_v2, mutated_modules_ts))
+        extra_sibling = self.v2_deployment_document(data_directory=rec_one, unexpected='value')
+        v2_cases.append((unseeded_v2, extra_sibling))
+
+        for before_doc, after_doc in v2_cases:
+            with self.subTest(mode='v2', before=before_doc, after=after_doc):
+                failures = row_diff(self.deployment_snapshot(before_doc), self.deployment_snapshot(after_doc))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+
+        # Overwriting, removing, or mutating sibling settings during a v1-to-v2 module migration.
+        v1_before, v2_after = self.module_documents()
+        v1_seeded = copy.deepcopy(v1_before)
+        v1_seeded['data_directory'] = copy.deepcopy(rec_one)
+        v2_overwritten = copy.deepcopy(v2_after)
+        v2_overwritten['data_directory'] = copy.deepcopy(rec_two)
+        v2_server_changed = copy.deepcopy(v2_after)
+        v2_server_changed['data_directory'] = copy.deepcopy(rec_other_server)
+        v2_removed = copy.deepcopy(v2_after)
+        v2_sibling_dropped = copy.deepcopy(v2_after)
+        v2_sibling_dropped['data_directory'] = copy.deepcopy(rec_one)
+        del v2_sibling_dropped['tracing']
+        v2_sibling_mutated = copy.deepcopy(v2_after)
+        v2_sibling_mutated['data_directory'] = copy.deepcopy(rec_one)
+        v2_sibling_mutated['previews_hidden'] = False
+        v2_wrong_modules = copy.deepcopy(v2_after)
+        v2_wrong_modules['data_directory'] = copy.deepcopy(rec_one)
+        v2_wrong_modules['modules']['selected'] = ['identity', 'liveingest']
+
+        for before_doc, after_doc in (
+            (v1_seeded, v2_overwritten),
+            (v1_seeded, v2_server_changed),
+            (v1_seeded, v2_removed),
+            (v1_before, v2_sibling_dropped),
+            (v1_before, v2_sibling_mutated),
+            (v1_before, v2_wrong_modules),
+        ):
+            with self.subTest(mode='v1_to_v2', before=before_doc, after=after_doc):
+                failures = row_diff(self.deployment_snapshot(before_doc), self.deployment_snapshot(after_doc))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+
+    def test_malformed_data_directory_or_wrong_table_fails_closed(self):
+        valid_id = '01950000-a0b1-7c2d-8e3f-000000000001'
+        malformed = [
+            None,
+            valid_id,
+            [],
+            123,
+            {},
+            {'server': 'pg-primary-1'},
+            {'id': upgrade.NIL_UUID},
+            {'id': upgrade.NIL_UUID, 'server': 'pg-primary-1'},
+            {'id': valid_id.upper()},
+            {'id': 'not-a-uuid'},
+            {'id': ''},
+            {'id': valid_id + '\n'},
+            {'id': ' ' + valid_id},
+            {'id': 123},
+            {'id': None},
+            {'id': valid_id, 'server': ''},
+            {'id': valid_id, 'server': '   '},
+            {'id': valid_id, 'server': None},
+            {'id': valid_id, 'server': 123},
+            {'id': valid_id, 'server': True},
+            {'id': valid_id, 'extra': 'unexpected'},
+            {'id': valid_id, 'server': 'pg-primary-1', 'extra': 'unexpected'},
+        ]
+        v2_before = self.v2_deployment_document()
+        v1_before, v2_migrated = self.module_documents()
+        for bad in malformed:
+            with self.subTest(bad=bad):
+                v2_after = self.v2_deployment_document(data_directory=bad)
+                failures = row_diff(self.deployment_snapshot(v2_before), self.deployment_snapshot(v2_after))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+
+                combined_after = copy.deepcopy(v2_migrated)
+                combined_after['data_directory'] = bad
+                failures = row_diff(self.deployment_snapshot(v1_before), self.deployment_snapshot(combined_after))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+
+        # Wrong table (preferences) or unrecognized settings version never inherits the allowance.
+        valid_record = {'id': valid_id, 'server': 'pg-primary-1'}
+        self.assertTrue(row_diff(
+            self.deployment_snapshot(v2_before, table='preferences'),
+            self.deployment_snapshot(self.v2_deployment_document(data_directory=valid_record), table='preferences'),
+        ))
+        for bad_version in ('', 'olivares.deployment.settings.v2'):
+            unrecognized_before = {**v2_before, 'version': bad_version}
+            unrecognized_after = {**unrecognized_before, 'data_directory': valid_record}
+            self.assertTrue(row_diff(self.deployment_snapshot(unrecognized_before),
+                                     self.deployment_snapshot(unrecognized_after)))
+        # Changing another column on deployment_settings alongside first-boot recording still fails.
+        before_rows = snapshot_rows([('deployment_settings', ['id'], [
+            {'id': 'settings', 'tenant_id': 't1', 'doc': json.dumps(v2_before)},
+        ])])
+        after_rows = snapshot_rows([('deployment_settings', ['id'], [
+            {'id': 'settings', 'tenant_id': 't2', 'doc': json.dumps(self.v2_deployment_document(data_directory=valid_record))},
+        ])])
+        failures = row_diff(before_rows, after_rows)
+        self.assertEqual(len(failures), 1)
+        self.assertIn('deployment_settings.tenant_id: stored value changed', failures[0])
+
+    def test_first_boot_community_modules_offered_at_recording_passes(self):
+        directory_id = '01950000-0000-7000-8000-000000000001'
+        record = {'id': directory_id, 'server': 'pg-primary-1'}
+        # SQLite upgrade: v2 deployment_settings gains modules_offered_at='community'.
+        before = self.v2_deployment_document()
+        after = self.v2_deployment_document(modules_offered_at='community')
+        self.assertEqual(row_diff(self.deployment_snapshot(before),
+                                  self.deployment_snapshot(after)), [])
+        # Reordered JSON keys (Go json.Marshal struct field order) also pass.
+        reordered = {
+            'tracing': {'enabled': False},
+            'modules_offered_at': 'community',
+            'version': 'olivares.deployment.settings.v1',
+            'modules': copy.deepcopy(before['modules']),
+            'previews_hidden': True,
+        }
+        self.assertEqual(row_diff(self.deployment_snapshot(json.dumps(before, sort_keys=False)),
+                                  self.deployment_snapshot(json.dumps(reordered, sort_keys=False))), [])
+        # PostgreSQL upgrade: combined first-boot data_directory + modules_offered_at='community'.
+        combined = self.v2_deployment_document(data_directory=record, modules_offered_at='community')
+        self.assertEqual(row_diff(self.deployment_snapshot(before),
+                                  self.deployment_snapshot(combined)), [])
+        # Already-recorded data_directory preserved while modules_offered_at='community' is added.
+        self.assertEqual(row_diff(
+            self.deployment_snapshot(self.v2_deployment_document(data_directory=record)),
+            self.deployment_snapshot(combined),
+        ), [])
+        # Already-recorded modules_offered_at preserved while data_directory is added.
+        self.assertEqual(row_diff(
+            self.deployment_snapshot(after),
+            self.deployment_snapshot(combined),
+        ), [])
+        # Combined v1 -> v2 module migration + modules_offered_at='community' (with and without data_directory).
+        v1_before, v2_after = self.module_documents('olivares.module.profile.v1', ['identity', 'knowledge'])
+        v2_offer = copy.deepcopy(v2_after)
+        v2_offer['modules_offered_at'] = 'community'
+        self.assertEqual(row_diff(self.deployment_snapshot(v1_before),
+                                  self.deployment_snapshot(v2_offer)), [])
+        v2_both = copy.deepcopy(v2_offer)
+        v2_both['data_directory'] = record
+        self.assertEqual(row_diff(self.deployment_snapshot(v1_before),
+                                  self.deployment_snapshot(v2_both)), [])
+        # Existing modules_offered_at kept unchanged across v1 -> v2 migration passes.
+        v1_offered = copy.deepcopy(v1_before)
+        v1_offered['modules_offered_at'] = 'community'
+        self.assertEqual(row_diff(self.deployment_snapshot(v1_offered),
+                                  self.deployment_snapshot(v2_offer)), [])
+
+    def test_modules_offered_at_overwriting_non_community_or_sibling_mutation_fails_closed(self):
+        directory_id = '01950000-0000-7000-8000-000000000001'
+        record = {'id': directory_id, 'server': 'pg-primary-1'}
+        unseeded = self.v2_deployment_document()
+        # Non-community values or malformed types must fail closed.
+        for bad in ('', 'business', 'engineer', 'enterprise', 'COMMUNITY', None, True, 123, []):
+            with self.subTest(bad=bad):
+                failures = row_diff(
+                    self.deployment_snapshot(unseeded),
+                    self.deployment_snapshot(self.v2_deployment_document(modules_offered_at=bad)),
+                )
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+        # Overwriting or removing an existing modules_offered_at must fail closed.
+        for before_doc, after_doc in (
+            (self.v2_deployment_document(modules_offered_at='community'),
+             self.v2_deployment_document(modules_offered_at='business')),
+            (self.v2_deployment_document(modules_offered_at='business'),
+             self.v2_deployment_document(modules_offered_at='community')),
+            (self.v2_deployment_document(modules_offered_at='community'),
+             self.v2_deployment_document()),
+            # Without a modules block, offerEditionModules is a no-op and must not write modules_offered_at.
+            ({'version': 'olivares.deployment.settings.v1', 'tracing': {'enabled': False}},
+             {'version': 'olivares.deployment.settings.v1', 'tracing': {'enabled': False},
+              'modules_offered_at': 'community'}),
+        ):
+            with self.subTest(before=before_doc, after=after_doc):
+                failures = row_diff(self.deployment_snapshot(before_doc), self.deployment_snapshot(after_doc))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+        # Mutating sibling fields or modules.updated_at alongside modules_offered_at must fail closed.
+        mutated_ts = self.v2_deployment_document(modules_offered_at='community')
+        mutated_ts['modules']['updated_at'] = '2026-12-27T00:00:00Z'
+        mutated_sel = self.v2_deployment_document(modules_offered_at='community')
+        mutated_sel['modules']['selected'] = ['identity', 'liveingest']
+        mutated_trace = self.v2_deployment_document(data_directory=record, modules_offered_at='community')
+        mutated_trace['tracing']['enabled'] = True
+        for after_doc in (mutated_ts, mutated_sel, mutated_trace):
+            with self.subTest(after=after_doc):
+                failures = row_diff(self.deployment_snapshot(unseeded), self.deployment_snapshot(after_doc))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('deployment_settings.doc: stored value changed', failures[0])
+        # Wrong table never inherits the allowance.
+        self.assertTrue(row_diff(
+            self.deployment_snapshot(unseeded, table='preferences'),
+            self.deployment_snapshot(self.v2_deployment_document(modules_offered_at='community'), table='preferences'),
+        ))
+
     def test_composite_key_rows_are_not_overwritten(self):
         rows = [{'tenant': 'a', 'key': 'theme', 'value': 'dark'},
                 {'tenant': 'b', 'key': 'theme', 'value': 'light'}]

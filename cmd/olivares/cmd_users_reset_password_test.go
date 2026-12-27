@@ -19,7 +19,7 @@ import (
 // the temporary password it read from a file or stdin to the member's password route, and
 // never takes the password from argv nor prints it. A subtest of
 // TestUsersTOTPResetRequiresYesAndPosts, the other reset an administrator makes for a
-// member, so the root package does not grow (scripts/check-root-test-count.py).
+// member, so the root package does not grow.
 func usersResetPasswordPostsTheTemporaryPasswordFromAFileOrStdin(t *testing.T) {
 	const (
 		id   = "018f2c2e-0000-7000-8000-000000000002"

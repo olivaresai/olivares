@@ -29,6 +29,12 @@ import (
 // sending session's launcher named it as a peer, and only under Business oversight by an
 // administrator of it who is not acting on that person's own login (peerAdministeredBy).
 // Absent and unreached sessions answer the same concealed 404.
+//
+// Of its person's sessions, a session has itself and those it started, at any depth, as the
+// server recorded them (startedBelow). Any other one is refused as an AgentReachApproval
+// until a person approves the call: a session reads text nobody vetted, and that text must not
+// have it carry the person's other work out, or stop it. A message asks nobody, except one that
+// interrupts the turn it is sent into.
 const (
 	agentListDefault = 25
 	agentListMax     = 100
@@ -65,10 +71,12 @@ type AgentSession struct {
 
 // AgentSessionFilter narrows a list. Status is a displayed state, or active (still at work)
 // or ended. Query matches the title, branch, folder, tool, model, run_ref and sid, and with
-// InMessages the text of the newest transcripts too.
+// InMessages the text of the newest transcripts too. All lists every session of the person,
+// which they approve, and IncludeDelegated then adds those other sessions delegated; without
+// it the list is the calling session and all it started.
 type AgentSessionFilter struct {
 	Workspace, Status, Branch, TitleContains, Query string
-	InMessages, IncludeDelegated                    bool
+	All, InMessages, IncludeDelegated               bool
 	Limit                                           int
 	Cursor                                          string
 }
@@ -149,7 +157,7 @@ func (s AgentSession) agentMatches(f AgentSessionFilter) bool {
 	if f.TitleContains != "" && !strings.Contains(strings.ToLower(s.Title), strings.ToLower(f.TitleContains)) {
 		return false
 	}
-	if !f.IncludeDelegated && s.Relation == AgentRelationChild && !s.Self {
+	if f.All && !f.IncludeDelegated && s.Relation == AgentRelationChild && !s.Self {
 		return false
 	}
 	return true
@@ -167,8 +175,8 @@ func (s AgentSession) queryMatches(needle string) bool {
 	return false
 }
 
-// AgentSessions lists the calling session's person's own sessions, itself included, newest
-// first, that its launcher may read.
+// AgentSessions lists the calling session and the sessions it started, or with f.All its
+// person's own sessions, newest first, that its launcher may read.
 func (m *Module) AgentSessions(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, f AgentSessionFilter) (AgentSessionPage, error) {
 	sender, err := m.agentSender(ctx, tenant, session, launcher)
 	if err != nil {
@@ -200,6 +208,17 @@ func (m *Module) AgentSessions(ctx context.Context, tenant model.TenantID, sessi
 			return AgentSessionPage{}, badRequest("cursor must be the next value of the previous page")
 		}
 		after = f.Cursor
+	}
+	switch {
+	case !f.All:
+		self := sender.String(colRunRef)
+		tree, err := m.AgentTree(ctx, tenant, self)
+		if err != nil {
+			return AgentSessionPage{}, err
+		}
+		filters = append(filters, model.Filter{Column: colRunRef, Op: model.OpIn, Value: append(tree, self)})
+	case !agentReachApproved(ctx, ""):
+		return AgentSessionPage{}, &AgentReachApproval{}
 	}
 	needle := strings.ToLower(strings.TrimSpace(f.Query))
 	page := AgentSessionPage{Items: []AgentSession{}}
@@ -334,9 +353,82 @@ func conversationRef(ref string) bool {
 	return true
 }
 
-// AgentSession reads one of the calling session's person's own sessions, by run_ref or
-// sid. act asks for what an act on it needs: the launcher's write permission on it, a
-// session still able to take messages, and not another person's login.
+// AgentReachApproval refuses a call on a session of the launcher's that the calling session
+// did not start, until a person approves it. Target is that session; a call that lists them
+// all names none.
+type AgentReachApproval struct{ Target AgentSession }
+
+func (e *AgentReachApproval) Error() string {
+	return "a person approves first what a session reaches of their sessions besides itself and those it started, and nobody could be asked"
+}
+
+func (e *AgentReachApproval) HTTPStatusCode() int { return http.StatusForbidden }
+
+type agentReachKey struct{}
+
+// WithAgentReachApproved lets the call in ctx reach what ask refused. Only the server sets it,
+// once a person approved that call; no request on the wire can.
+func WithAgentReachApproved(ctx context.Context, ask *AgentReachApproval) context.Context {
+	return context.WithValue(ctx, agentReachKey{}, ask.Target.RunRef)
+}
+
+// agentReachApproved reports whether a person approved ctx's call on runRef, or with "" on
+// all their sessions.
+func agentReachApproved(ctx context.Context, runRef string) bool {
+	approved, ok := ctx.Value(agentReachKey{}).(string)
+	return ok && approved == runRef
+}
+
+// refuseUnstarted refuses a call on target until a person approves it, unless target is the
+// sending session or one it started.
+func (m *Module) refuseUnstarted(ctx context.Context, tenant model.TenantID, sender, target model.Record) error {
+	self, ref := sender.String(colRunRef), target.String(colRunRef)
+	if ref == self || agentReachApproved(ctx, ref) {
+		return nil
+	}
+	started, err := m.startedBelow(ctx, tenant, self, ref)
+	if err != nil || started {
+		return err
+	}
+	return &AgentReachApproval{Target: m.agentSessionAs(ctx, tenant, sender, target)}
+}
+
+// startedBelow reports whether the session rootRef started runRef, itself or through the
+// sessions it started.
+func (m *Module) startedBelow(ctx context.Context, tenant model.TenantID, rootRef, runRef string) (started bool, err error) {
+	err = m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		for level := 0; level < MaxDelegationDepth && !started; level++ {
+			lineage, found, err := lineageFor(ctx, sc, runRef)
+			if err != nil || !found {
+				return err
+			}
+			started, runRef = lineage.parent == rootRef, lineage.parent
+		}
+		return nil
+	})
+	return started, err
+}
+
+// agentSessionAs is target as the sending session sees it.
+func (m *Module) agentSessionAs(ctx context.Context, tenant model.TenantID, sender, target model.Record) AgentSession {
+	lineage, delegated := m.agentLineageRefs(ctx, tenant, []model.Record{target})[target.String(colRunRef)]
+	return m.agentSessionOf(target, lineage, delegated, sender.String(colRunRef))
+}
+
+// AgentRecipient names the session a message in the inbox goes to, by run_ref and sid: it
+// reads nothing else of it, so it asks nobody.
+func (m *Module) AgentRecipient(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref string) (runRef, sid string, err error) {
+	_, target, err := m.agentReach(ctx, tenant, session, launcher, ref, false)
+	if err != nil {
+		return "", "", err
+	}
+	return target.String(colRunRef), target.String(colRunClaimSID), nil
+}
+
+// AgentSession reads the calling session, one it started or, once a person approved it,
+// another of its person's own sessions, by run_ref or sid. act asks for what an act on it
+// needs: the launcher's write permission on it, a session still able to take messages, and
+// not another person's login.
 func (m *Module) AgentSession(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref string, act bool) (AgentSession, error) {
 	sender, target, err := m.agentReach(ctx, tenant, session, launcher, ref, false)
 	if err != nil {
@@ -347,9 +439,48 @@ func (m *Module) AgentSession(ctx context.Context, tenant model.TenantID, sessio
 			return AgentSession{}, err
 		}
 	}
-	lineages := m.agentLineageRefs(ctx, tenant, []model.Record{target})
-	lineage, delegated := lineages[target.String(colRunRef)]
-	return m.agentSessionOf(target, lineage, delegated, sender.String(colRunRef)), nil
+	if err := m.refuseUnstarted(ctx, tenant, sender, target); err != nil {
+		return AgentSession{}, err
+	}
+	return m.agentSessionAs(ctx, tenant, sender, target), nil
+}
+
+// AgentSchedule answers whether the calling session changes or runs a schedule that the
+// session makerRef made. What a schedule says runs as the session that made it, or in a new
+// one with the same rights, whoever wrote it: so a session has its own schedules, and those of
+// a session it started that holds no more than it does (agentBound). Any other waits for a
+// person (AgentReachApproval). A maker that can no longer be read runs nothing, so nobody is
+// asked. The caller has read the schedule as the launcher's own in workspace.
+func (m *Module) AgentSchedule(ctx context.Context, tenant model.TenantID, workspace model.ID, session, launcher auth.Principal, makerRef string) error {
+	if makerRef == session.SessionRunRef {
+		return nil
+	}
+	sender, err := m.agentSender(ctx, tenant, session, launcher)
+	if err != nil {
+		return err
+	}
+	maker, err := m.readConfinedRun(ctx, tenant, workspace, makerRef)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	bound, err := agentBoundOf(sender)
+	if err != nil {
+		return err
+	}
+	if _, wider := bound.admitsResumeOf(maker); wider == nil {
+		started, err := m.startedBelow(ctx, tenant, session.SessionRunRef, makerRef)
+		if err != nil || started {
+			return err
+		}
+	}
+	ask := &AgentReachApproval{Target: AgentSession{RunRef: makerRef}}
+	if sameLauncher(sender, maker) && m.sessionPeerReadable(ctx, tenant, launcher, maker) {
+		ask.Target = m.agentSessionAs(ctx, tenant, sender, maker)
+	}
+	return ask
 }
 
 // agentReach is the reach rule of the file comment: the sender's own run and the target it
@@ -454,6 +585,9 @@ type AgentDelivery struct {
 	QueueID   string `json:"queue_id,omitempty"`
 	QueueHold string `json:"queue_hold,omitempty"`
 	Resume    bool   `json:"resume_required,omitempty"`
+	// Unstarted marks a resume of a session the sending one did not start, whose answer then
+	// says no more of it than a delivery does.
+	Unstarted bool `json:"-"`
 	// bound is what the resume of a stopped session holds it to (WithAgentResume).
 	bound agentBound
 }
@@ -464,8 +598,9 @@ const claudeClearCommand = "/clear"
 // AgentDeliver sends text from the calling session into another session's conversation: at
 // once when it is idle, into its running turn (steer), after its turn (queue), after
 // interrupting it (restart), or by resuming it when it stopped (auto). The message names the
-// sender, so the receiver can answer it. fresh asks the tool to start a fresh conversation
-// first, where the tool has a command for it.
+// sender, so the receiver can answer it. Interrupting one the sender did not start waits for a
+// person (AgentReachApproval). fresh asks the tool to start a fresh conversation first, where
+// the tool has a command for it.
 func (m *Module) AgentDeliver(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref, text, mode string, fresh bool) (AgentDelivery, error) {
 	if mode == "" {
 		mode = AgentSendAuto
@@ -512,7 +647,13 @@ func (m *Module) AgentDeliver(ctx context.Context, tenant model.TenantID, sessio
 		effective = AgentSendQueue
 	}
 	out := AgentDelivery{RunRef: runRef, SID: target.String(colRunClaimSID), Mode: effective}
-	if effective == agentSendResume {
+	switch effective {
+	case AgentSendRestart:
+		// It cuts the turn that runs, as an interrupt does.
+		if err := m.refuseUnstarted(ctx, tenant, sender, target); err != nil {
+			return AgentDelivery{}, err
+		}
+	case agentSendResume:
 		// A message that resumes a stopped session starts it again: within the sender's own
 		// permission mode and secrets and the session's own mode, asked before the message is
 		// queued, and held there by the resume itself (WithAgentResume).
@@ -523,6 +664,11 @@ func (m *Module) AgentDeliver(ctx context.Context, tenant model.TenantID, sessio
 		if out.bound, err = bound.admitsResumeOf(target); err != nil {
 			return AgentDelivery{}, err
 		}
+		started, err := m.startedBelow(ctx, tenant, sender.String(colRunRef), runRef)
+		if err != nil {
+			return AgentDelivery{}, err
+		}
+		out.Unstarted = !started
 	}
 	queuedBy := agentActor(session)
 	switch effective {

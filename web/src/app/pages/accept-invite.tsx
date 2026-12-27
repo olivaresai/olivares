@@ -34,6 +34,7 @@ import { http } from '@/lib/api/client'
 import { authApi } from '@/lib/api/endpoints'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { networkErrorText } from '@/lib/api/network-error-text'
+import { proxyRefusalText } from '@/lib/api/remedy'
 import { useAuth } from '@/lib/auth/context'
 import { useStepUpOwner } from '@/stores/step-up'
 import {
@@ -147,13 +148,14 @@ export function AcceptInvitePage() {
   // identical wording keeps this public page a non-oracle. The preview's refusal is
   // the same notice, said before anyone types.
   const submitError = mutation.error
-    ? mutation.error instanceof ApiError
-      ? mutation.error.code === 'weak_password'
-        ? t('invite.weakPassword')
-        : t('invite.invalid')
-      : mutation.error instanceof NetworkError
-        ? networkErrorText(t).line
-        : t('errors:network.title')
+    ? (proxyRefusalText(mutation.error, t) ??
+      (mutation.error instanceof ApiError
+        ? mutation.error.code === 'weak_password'
+          ? t('invite.weakPassword')
+          : t('invite.invalid')
+        : mutation.error instanceof NetworkError
+          ? networkErrorText(t).line
+          : t('errors:network.title')))
     : refused
       ? t('invite.invalid')
       : null

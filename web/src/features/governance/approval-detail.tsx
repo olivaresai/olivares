@@ -40,11 +40,13 @@ import { governanceApi, governanceKeys } from './api'
 import {
   ApprovalDetails,
   ApprovalPreview,
+  requestWords,
   approvalCommandUnknown,
 } from './approval-preview'
-import { ApprovalStatusWord } from './approval-queue'
+import { ApprovalStatusWord, EscalatedBadge } from './approval-queue'
 import { DenyDialog, useDecision, useMayDecide } from './decision-dialog'
 import { DurationSelect } from './duration-select'
+import { APPROVAL_READ } from './use-pending-approvals'
 import './i18n'
 import { canDecideOnRequest } from './types'
 import type { ApprovalDTO, DecisionDTO } from './types'
@@ -103,6 +105,8 @@ export function ApprovalDetailPanel({
   const { t } = useTranslation(['governance', 'common'])
   const { activeTenant, can, principal } = useAuth()
   const canWrite = can('governance:approval:write')
+  // The trail is not on the member door: a person of role `member` reads the request alone.
+  const readsTrail = can(APPROVAL_READ)
 
   const [denyOpen, setDenyOpen] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -118,6 +122,7 @@ export function ApprovalDetailPanel({
   const decisions = useQuery({
     queryKey: governanceKeys.decisions(activeTenant, approvalId),
     queryFn: () => governanceApi.listDecisions(approvalId),
+    enabled: readsTrail,
     refetchInterval: 12_000,
   })
   const { mayDecide, decidedByMe } = useMayDecide(detail)
@@ -191,7 +196,7 @@ export function ApprovalDetailPanel({
   // In words: what the request says, never its id.
   const objectLabel = detail
     ? (detail.review?.tool ??
-      detail.reason ??
+      requestWords(detail) ??
       detail.subject_ref ??
       t('approvals.title'))
     : ''
@@ -249,16 +254,18 @@ export function ApprovalDetailPanel({
           {!isPending || detail.escalated ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <ApprovalStatusWord approval={detail} />
-              {detail.escalated && (
-                <Badge variant="warning" title={t('approvals.escalatedHint')}>
-                  {t('approvals.escalatedBadge')}
-                </Badge>
-              )}
+              {detail.escalated && <EscalatedBadge approval={detail} />}
             </div>
           ) : null}
 
           {/* What will run first, then why it needs a person and what it reaches. */}
           <ApprovalPreview approval={detail} />
+
+          {detail.closed_by_restart ? (
+            <p className="text-body text-text-2" role="status">
+              {t('detail.closedByRestart')}
+            </p>
+          ) : null}
 
           {isPending && decidedByMe ? (
             <p className="text-body text-text-2" role="status">
@@ -393,22 +400,26 @@ export function ApprovalDetailPanel({
             <Overview detail={detail} />
           </ApprovalDetails>
 
-          <Separator />
+          {readsTrail ? (
+            <>
+              <Separator />
 
-          <section className="flex flex-col gap-2">
-            <h2 className="text-body font-medium text-foreground">
-              {t('detail.trail')}
-            </h2>
-            <p className="text-caption text-muted-foreground">
-              {t('detail.trailCaption')}
-            </p>
-            <DecisionTrail
-              items={decisions.data?.items ?? []}
-              loading={decisions.isLoading}
-              error={decisions.error}
-              onRetry={() => decisions.refetch()}
-            />
-          </section>
+              <section className="flex flex-col gap-2">
+                <h2 className="text-body font-medium text-foreground">
+                  {t('detail.trail')}
+                </h2>
+                <p className="text-caption text-muted-foreground">
+                  {t('detail.trailCaption')}
+                </p>
+                <DecisionTrail
+                  items={decisions.data?.items ?? []}
+                  loading={decisions.isLoading}
+                  error={decisions.error}
+                  onRetry={() => decisions.refetch()}
+                />
+              </section>
+            </>
+          ) : null}
         </>
       )}
 

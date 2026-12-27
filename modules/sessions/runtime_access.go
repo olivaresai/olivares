@@ -45,6 +45,9 @@ func (m *Module) changeRunAccess(ctx context.Context, tenant model.TenantID, ref
 		if m.queueHold(rec) != "" {
 			return runDTO{}, conflictErr("wait for the current turn to finish before applying access")
 		}
+		if err := asks.refuseStoredSecrets(rec); err != nil {
+			return runDTO{}, err
+		}
 		if _, _, err := m.stopRunLoaded(ctx, tenant, ref, actor, actorKind, "access changed for the next turn", rec); err != nil {
 			return runDTO{}, err
 		}

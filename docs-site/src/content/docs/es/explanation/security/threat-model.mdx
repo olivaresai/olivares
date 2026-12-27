@@ -8,10 +8,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI corre en tus propios hosts y construye un
-mapa de lo que cada agente puede tocar. Eso hace que un fallo del proveedor equivalga a
-una brecha del cliente — por eso el producto está diseñado para superar un pentest
-empresarial desde el primer día, y el modelo de amenazas se publica, no se oculta.
+Olivares AI se ejecuta **en tu propia infraestructura** y arranca las herramientas de IA que usan tus equipos. Un defecto suyo es una brecha en tus propios sistemas, y por eso el modelo de amenazas es público. Ningún tercero ha probado todavía el producto: [Confianza y compras](/es/explanation/security/trust-and-procurement/) dice qué está acreditado hoy y qué no.
 
 <Aside type="caution" title="Este es un documento defensivo">
 Esta página describe **fronteras de confianza y mitigaciones**. Deliberadamente **no**
@@ -44,14 +41,7 @@ evidencia a nivel de código.
 - **Datos mínimos.** El grafo almacena **relaciones** — origen → recurso,
   lectura/escritura, fuente, confianza, timestamp — **nunca** payloads, cuerpos SQL,
   secretos o PII. *Lo que no se almacena no puede filtrarse.*
-- **Autoalojado = sin proveedor en la ruta de datos.** No hay telemetría obligatoria ni
-  llamadas salientes a Olivares AI de forma predeterminada, y Olivares AI queda fuera de
-  las rutas de observación y enforcement. Al proveedor solo se le llega cuando le pides algo — `olivares upgrade`, o una descarga
-  por suscripción de módulos comerciales y sus actualizaciones — nunca como efecto de ejecutar. Y `olivares upgrade --endpoint` apunta incluso eso a tu propio mirror.
-  Solo cruza el perímetro del cliente lo que este configura para que lo cruce: llamadas a
-  sus API de modelos, las salidas SIEM/webhook que conecta y un proveedor externo de
-  embeddings si aprovisiona uno. Esos son terceros elegidos por el cliente; la afirmación
-  anterior se refiere a **Olivares AI** y no se extiende a ellos.
+- **Autoalojado: Olivares AI no está en la ruta de los datos.** La empresa queda fuera de las rutas de observación y de aplicación de reglas. No hay telemetría obligatoria. Olivares AI Community nunca llama a Olivares AI. Olivares AI Engineer y Olivares AI Business comprados en línea renuevan su licencia con `licenses.olivares.ai`, y un contrato de Olivares AI Enterprise puede incluir una licencia que no necesita ninguna llamada. [Qué sale de tu red](/es/explanation/security/security-model/#autoalojado-el-cliente-decide-qué-cruza-su-perímetro) recoge todos los casos. Si una licencia de pago no puede renovarse, sus capacidades se detienen al acabar el arrendamiento de 72 horas y el resto del servidor sigue funcionando. Los servicios que conectas son terceros que has elegido tú; esta afirmación no los cubre.
 
 ## Activos
 
@@ -64,7 +54,7 @@ evidencia a nivel de código.
 | **Las credenciales del panel** | El acceso significa ver todo el estate de agentes del cliente. |
 
 Como el grafo de acceso es el activo más sensible, **verlo es una acción privilegiada**
-— concedida desde el rol *editor* hacia arriba, **nunca** al rol *visor* más bajo — con
+— concedida desde el rol *admin* hacia arriba, **nunca** al rol *visor* más bajo — con
 **alcance de tenant**, y **cada lectura se audita**. Defensa por capas: privilegio,
 aislamiento de tenant y autoauditoría.
 

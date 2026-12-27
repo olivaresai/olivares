@@ -171,6 +171,16 @@ export function writeSessionDraft(key: string | null, text: string): boolean {
   }
 }
 
+/** Forgets every draft whose address starts as `key` does: the fields of one form. */
+export function forgetSessionDrafts(key: string | null): void {
+  if (!key) return
+  // The address closes with `"]`: open, it is the start of every longer one.
+  const start = key.slice(0, -2)
+  for (const name of refused.keys())
+    if (name.startsWith(start)) refused.delete(name)
+  sweep((name) => name.startsWith(start))
+}
+
 const historyKey = (draftKey: string) =>
   HISTORY_PREFIX + draftKey.slice(PREFIX.length)
 

@@ -56,4 +56,6 @@ so a check of the built binary can read which source modules its console holds.
 
 ## Internationalization
 
-The console ships with 7 locales (en, es, de, fr, ja, ru, zh). Translation files live under each feature's `i18n/` directory. Machine-translated, with a banner that says so; native review is a post-launch pass.
+The console has 11 languages: de, en, es, fr, it, ja, ko, pt, ru, uk and zh. The shared strings are in
+`src/lib/i18n/locales/<language>/`, and each feature keeps its own in its `i18n/` directory.
+`scripts/check-i18n-parity.mjs` fails when a language lacks a key.

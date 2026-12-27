@@ -28,6 +28,19 @@ description: >-
 | Docker 或 Podman 容器 | 拉取新版本的镜像，并在同一数据卷上重新创建容器。已激活 Olivares AI Engineer 或 Olivares AI Business 的容器会在开始提供服务前，把新版本的已授权构建下载到数据卷（数据目录下的 `ota/`）；在该构建不可用期间，它运行已有的已授权构建。在容器中运行 `olivares upgrade` 也会把更新的版本安装到 `ota/`，镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。只有当 `ota/` 属于引擎所用的账户时，其中的内容才会运行。引擎会收回 `ota/` 的所属组和其他用户的写权限；如果数据卷不允许这样做，或 `ota/` 属于其他账户，每次启动都会在日志中记录原因并运行镜像中的二进制文件，`olivares upgrade` 也会拒绝该目录。请以引擎所用的账户在容器中运行命令，不要使用其他账户。[Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose) |
 | Kubernetes / Helm (Olivares AI Business) | 设置镜像，让 operator 执行滚动更新。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次协调会撤销它。 |
 
+### 包管理器没有提供新版本时
+
+新版本可能已在 `packages.olivares.ai` 中，但包管理器尚未向此主机提供。
+
+| 系统 | 现象 | 执行的命令 |
+|---|---|---|
+| Debian, Ubuntu | `apt-get upgrade` 把 `olivares` 列在 `The following packages have been kept back` 之下。该版本需要此主机尚未安装的软件包，而 `apt-get upgrade` 从不安装新软件包 | `sudo apt-get update && sudo apt-get install --only-upgrade olivares`。`sudo apt upgrade` 和 `sudo apt-get upgrade --with-new-pkgs` 也会安装它，并同时安装主机的其他更新 |
+| Alpine 3.21, 3.22 | `apk update` 沿用最近几小时内获取的索引副本，因此 `apk upgrade` 找不到任何更新 | 以 root 身份：`apk update --force-refresh && apk upgrade olivares` |
+
+**在出厂设置的系统上，任何 Olivares AI 版本都不会自行安装，安全版本也不例外。** 要用包管理器启用自动更新，请参阅
+[自动更新](/zh/how-to/install-from-packages/#自动更新)。启用后，新版本会在以下时间安装并重启服务：Debian、Ubuntu、AlmaLinux、Rocky Linux、RHEL 和 Fedora 为
+06:00 至 07:00 之间，openSUSE Leap 为 00:00 至 02:00 之间，Alpine 为 02:00 至 04:00 之间；你也可以选择其他时间。
+
 ## 首先阅读计划
 
 `--check` 会下载并验证渠道清单，将其与已安装版本比较，然后输出将要发生的操作。

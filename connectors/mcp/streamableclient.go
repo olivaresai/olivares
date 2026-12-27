@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"syscall"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // ErrStreamableRedirectRefused reports that a configured Streamable HTTP MCP
@@ -46,7 +48,7 @@ type refuseRedirects struct{ base http.RoundTripper }
 
 // RoundTrip implements http.RoundTripper.
 func (r refuseRedirects) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := r.base.RoundTrip(req)
+	resp, err := keyguard.Transport(r.base).RoundTrip(req)
 	if err != nil {
 		return resp, err
 	}

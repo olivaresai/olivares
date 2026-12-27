@@ -1099,9 +1099,16 @@ func (r *registry) validateDispositionPolicy() error {
 			}
 		}
 		if d.Preservation > model.PreservationAuthority ||
-			(d.PreservesMaterialOnUpdate != nil && d.Preservation != model.PreservationMaterial) ||
+			(d.PreservesMaterialOnUpdate != nil && (d.AppendOnly || d.Preservation == model.PreservationAuthority || (r.disposition != nil && d.Preservation != model.PreservationMaterial))) ||
 			(d.Preservation == model.PreservationAuthority) != (d.Kind == r.dispositionAuthority) {
 			return fmt.Errorf("%w: invalid disposition authority for %s", store.ErrInvalidDescriptor, d.Kind)
+		}
+		for _, f := range d.Fields {
+			if f.Held > model.HeldCurrent ||
+				(f.Held == model.HeldGrows && f.Kind != model.KindInt && f.Kind != model.KindTimestamp) ||
+				(f.Held != model.HeldKept && r.disposition != nil && d.Preservation != model.PreservationMaterial) {
+				return fmt.Errorf("%w: invalid held change for %s.%s", store.ErrInvalidDescriptor, d.Kind, f.Name)
+			}
 		}
 	}
 	if r.disposition != nil {

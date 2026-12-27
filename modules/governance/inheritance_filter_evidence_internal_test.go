@@ -393,7 +393,7 @@ func TestGrantAtOrBelowTreatsAProbeErrorAsInherited(t *testing.T) {
 	if _, diag := cedar.Authorize(set, em, creq); len(diag.Reasons) != 1 {
 		t.Fatalf("setup: the permit must carry the real request, got %+v", diag)
 	}
-	if grantAtOrBelow(set, em, creq, []cedar.EntityUID{ws}) {
+	if grantAtOrBelow(set, em, creq, []cedar.EntityUID{ws}, nil) {
 		t.Error("a permit that errors on the lineage-free probe must not count as anchored below the node")
 	}
 }

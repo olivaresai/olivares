@@ -272,6 +272,43 @@ func TestWithheldSourceScopeNamesBusinessForAccessRequests(t *testing.T) {
 	}
 }
 
+type withheldPolicyConsole struct{ eventModule }
+
+func (withheldPolicyConsole) APINamespace() string { return "claude-policy" }
+
+// Without a license, the server answers a policy published to workstations with the edition that
+// has it, Business, whether the build leaves the policy module out or the server does not run it.
+// Applying a policy on this server keeps the module's own edition, Engineer.
+func TestPublishingToWorkstationsWithoutALicenseNamesBusiness(t *testing.T) {
+	for name, enabled := range map[string]func(string) bool{
+		"the build leaves the module out":    nil,
+		"the server does not run the module": func(string) bool { return false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarnessOpts(t, func(o *api.Options) {
+				o.ModuleEnabled = enabled
+				o.EditionRouteGate = func(method, pattern string) error {
+					return api.EditionRouteRefusal(license.EditionCommunity, method, pattern)
+				}
+			}, withheldPolicyConsole{})
+			admin := h.adminLogin()
+			tenant := h.createOrg(admin, "workstation-policy")
+			for path, edition := range map[string]string{
+				"/v1/m/claude-policy/managed-settings/publish":  license.EditionBusiness,
+				"/v1/m/claude-policy/managed-settings/publish/": license.EditionBusiness,
+				"/v1/m/claude-policy/managed-settings/checkin":  license.EditionBusiness,
+				"/v1/m/claude-policy/managed-settings/apply":    license.EditionEngineer,
+			} {
+				r := h.do("POST", path, admin, nil, tenantHdr(tenant))
+				e, _ := r.body["error"].(map[string]any)
+				if r.code != http.StatusForbidden || e["code"] != "edition_required" || e["edition"] != edition {
+					t.Errorf("POST %s = %d %v, want %s edition refusal", path, r.code, e, edition)
+				}
+			}
+		})
+	}
+}
+
 type withheldFinOps struct{ eventModule }
 
 func (withheldFinOps) APINamespace() string { return "finops" }
@@ -292,7 +329,7 @@ func TestAWithheldNamespaceKeepsThePlacementOfItsRoutes(t *testing.T) {
 		{"GET", "/v1/m/finops/spend", "finops"},
 		{"GET", "/v1/m/finops/analytics", "finops"},
 		{"PUT", "/v1/m/finops/budgets", "budgets"},
-		{"DELETE", "/v1/m/finops/cost-centers/item", "finops"},
+		{"PUT", "/v1/m/finops/cost-centers/item", "finops"},
 		{"POST", "/v1/m/finops/statements", "finops"},
 		{"GET", "/v1/m/finops/spend/export", "spend-export"},
 	} {
@@ -309,6 +346,40 @@ func TestAWithheldNamespaceKeepsThePlacementOfItsRoutes(t *testing.T) {
 		r := h.do(tc[0], tc[1], admin, nil, tenantHdr(tenant))
 		if e, _ := r.body["error"].(map[string]any); r.code == http.StatusForbidden || e["code"] == "edition_required" {
 			t.Errorf("%s %s = %d %s: no row places it, want the namespace's own answer", tc[0], tc[1], r.code, r.raw)
+		}
+	}
+}
+
+// What a person stored with FinOps stays theirs in the build that carries it: under a lower or
+// lapsed license the definitions and records are read, exported and removed, while authoring
+// them and the views computed from the ledger stay Business.
+func TestStoredFinOpsDefinitionsStayReadableBelowBusiness(t *testing.T) {
+	for _, edition := range []string{license.EditionCommunity, license.EditionEngineer} {
+		for _, tc := range []struct {
+			method, path string
+			open         bool
+		}{
+			{"GET", "cost-centers", true}, {"GET", "cost-centers/{id}", true}, {"DELETE", "cost-centers/{id}", true},
+			{"GET", "cost-centers/{id}/mappings", true}, {"DELETE", "cost-centers/{id}/mappings/{mid}", true},
+			{"GET", "model-rates", true}, {"GET", "model-rates/{id}", true}, {"DELETE", "model-rates/{id}", true},
+			{"GET", "statements", true}, {"GET", "statements/{id}", true}, {"GET", "statements/{id}/export", true},
+			{"GET", "outcomes", true},
+			{"POST", "cost-centers", false}, {"PUT", "cost-centers/{id}", false}, {"POST", "cost-centers/{id}/mappings", false},
+			{"POST", "model-rates", false}, {"PUT", "model-rates/{id}", false},
+			{"POST", "statements/generate", false}, {"POST", "outcomes", false},
+			{"GET", "spend", false}, {"GET", "spend/changes", false}, {"GET", "forecast", false}, {"GET", "recommendations", false},
+			{"GET", "analytics/team-summary", false}, {"GET", "seats/utilization", false}, {"GET", "value", false}, {"GET", "comparison", false},
+		} {
+			pattern := "/v1/m/finops/" + tc.path
+			if err := api.EditionRouteRefusal(edition, tc.method, pattern); (err == nil) != tc.open {
+				t.Errorf("%s %s under %s = %v, want open %v", tc.method, pattern, edition, err, tc.open)
+			}
+			if api.CommunityPublishes(tc.method, pattern) {
+				t.Errorf("the Community documents describe %s %s", tc.method, pattern)
+			}
+		}
+		if err := api.EditionRouteRefusal(license.EditionBusiness, "POST", "/v1/m/finops/cost-centers"); err != nil {
+			t.Errorf("Business creating a cost center = %v", err)
 		}
 	}
 }

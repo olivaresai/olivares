@@ -32,6 +32,8 @@ Die Engine setzt bei jeder Token-Operation vier Deny-Closed-Regeln durch:
 3. **Schutz vor mandantenübergreifenden Orakeln**: Der Versuch, ein Token außerhalb Ihrer Zuständigkeit zu rotieren oder zu widerrufen, liefert `404 Not Found` statt `403 Forbidden`, sodass die Existenz fremder Token-IDs nicht abgefragt werden kann.
 4. **Dedizierte Workload-Identität**: Stellen Sie pro Dienst oder Kollektor ein eigenes Token aus, statt ein einzelnes Credential über Agenten-Pools zu teilen; geteilte Zugangsdaten verwischen die Zuordnung und vergrößern den Wirkungsbereich eines Widerrufs.
 
+Wenn das [administrative Step-up](/de/how-to/configure-hardware-passkeys-and-step-up-assurance/) gilt, schließt eine angemeldete Person es ab, bevor sie ein Token mit Administrationsrechten (`admin`, `owner` oder Superadmin) ausstellt oder rotiert. Ein API-Token, das innerhalb seiner eigenen Rollenobergrenze ein anderes Token ausstellt oder rotiert, wird nicht danach gefragt.
+
 ## Schritt 1: Least-Privilege-API-Token ausstellen
 
 Wählen Sie die niedrigste Rolle, die der Workload benötigt (`viewer` für Nur-Lese-Berichte, `editor` für Konfigurationsänderungen, `admin` für Mandantenbetrieb). Geben Sie JSON auf stdout aus, damit die Einmal-Warnung auf stderr die automatisierte Secret-Erfassung nicht verunreinigt:
@@ -126,6 +128,7 @@ Das Auflisten von Tokens (`GET /v1/tokens`) und das Abfragen von Audit-Logs (`GE
 |---|---|---|
 | API-Token-Secret verloren | Die Engine speichert nur Selektor und Hash; Secrets lassen sich nicht wiederherstellen | Neues Token ausstellen (`olivares tokens issue`), ausrollen und verlorene Token-ID widerrufen |
 | `403 Forbidden` bei `tokens issue` | Aufrufer hat kein `token:write`, die gewünschte Rolle überschreitet die eigene Rollenobergrenze oder der Aufrufer ist auf einen Workspace beschränkt | Ausstellung über einen uneingeschränkten Mandanten-`admin`/`owner` mit mindestens der Zielrolle durchführen |
+| `403 step_up_required` bei `tokens issue` oder `tokens rotate` | Das Token hat Administrationsrechte, und Ihre Sitzung hat das administrative Step-up nicht abgeschlossen | Step-up in der Konsole abschließen und das Token dort anlegen oder eine niedrigere Rolle anfordern |
 | `404 Not Found` bei `tokens rotate` oder `tokens revoke` | Token-ID existiert nicht oder gehört zu einem Mandanten außerhalb der eigenen Berechtigung | Token-ID und aktiven Mandantenkontext mit `olivares tokens ls --include-revoked` prüfen |
 | `400 Bad Request` (`cannot rotate a revoked token`) | Versuch, eine bereits widerrufene Token-ID zu rotieren | Stattdessen mit `olivares tokens issue` ein neues Token ausstellen |
 | Aufruffehler bei Kombination von `--superadmin` mit `--tenant` oder `--role` | Superadmin-Tokens sind mandantenübergreifend und ungebunden | `--tenant` und `--role` bei `--superadmin` weglassen oder `--superadmin` für mandantengebundene Tokens entfernen |

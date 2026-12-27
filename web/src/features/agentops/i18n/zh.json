@@ -35,7 +35,7 @@
     "hint": "本次启动只能选择已加载的模板；未显示的模板可能位于后续页面。"
   },
   "title": "Claude Code",
-  "subtitle": "创建、接入并治理 Claude Code 会话——无需 SSH。每次启动都受管控，每个会话都可观测。",
+  "subtitle": "启动 Claude Code 会话、加入会话并查看其操作。无需 SSH。",
   "untitled": "未命名会话",
   "refresh": "刷新",
   "search": "搜索会话……",
@@ -109,10 +109,10 @@
     "lastActivity": "最近活动"
   },
   "badge": {
-    "governed": "PEP",
-    "governedHint": "工具调用由受治理的 PEP 在线管控。",
-    "denyClosed": "无 PEP",
-    "denyClosedHint": "未配置 PEP——所有工具调用均被拒绝（会话可以思考，但无法执行操作）。",
+    "governed": "有检查",
+    "governedHint": "每次工具调用在执行前都会经过检查。",
+    "denyClosed": "无工具",
+    "denyClosedHint": "此会话没有用于检查工具调用的机制，因此所有调用都会被拒绝。",
     "recording": "REC",
     "recordingHint": "桥接的 I/O 作为已签名的账本证据锚定。",
     "critical": "严重",
@@ -232,7 +232,7 @@
     "governance": "治理",
     "events": "生命周期",
     "info": "详情",
-    "minimalData": "最小化数据：不存储任何密钥、令牌、环境变量值、提示词或会话记录——仅存储引用与标志。"
+    "minimalData": "密钥、环境变量值、提示词和会话记录不会保存在此记录中。"
   },
   "info": {
     "runRef": "运行引用",
@@ -252,6 +252,7 @@
     "workspaceDirectoryOwn": "本会话自己的目录",
     "worktreeBranch": "Worktree 分支",
     "sourceItem": "启动来源",
+    "startedBySchedule": "启动它的计划",
     "created": "创建时间",
     "started": "启动时间",
     "lastActivity": "最近活动",
@@ -299,18 +300,17 @@
     }
   },
   "gov": {
-    "title": "治理态势",
-    "subtitle": "当前正在治理此会话的项目。",
-    "pep": "在线 PEP（工具调用）",
-    "pepProvisioned": "受治理——每次工具调用都在线管控",
-    "pepDenyClosed": "拒绝关闭——未配置 PEP，因此所有工具调用均被拒绝",
-    "pepRemote": "未桥接——remote-control I/O 由 Anthropic 治理",
+    "title": "适用于此会话的内容",
+    "pep": "工具调用",
+    "pepProvisioned": "每次执行前都会检查",
+    "pepDenyClosed": "全部拒绝：此会话没有检查它们的机制",
+    "pepRemote": "此处不检查：此会话由 claude.ai 操控，适用 Anthropic 的规则",
     "budget": "预算",
     "budgetOk": "启动时在预算范围内",
     "budgetHint": "逐次推理预算在网关处强制执行。",
     "killSwitch": "紧急关停开关",
     "killClear": "正常——无活跃停止",
-    "killUnreadable": "不可读——视为非正常（拒绝关闭）",
+    "killUnreadable": "无法读取，可能已开启",
     "killEngaged": "已触发——此会话已冻结",
     "killScopeEstate": "资产域范围",
     "killScopeAgent": "智能体 {{ref}}",
@@ -491,6 +491,9 @@
     "deleteRecursive": "删除文件夹及其全部内容（递归）",
     "created": "已创建",
     "saved": "已保存",
+    "keptEdit": "你对此文件的更改尚未保存。",
+    "keptContinue": "继续编辑",
+    "keptDiscard": "丢弃更改",
     "stale": "自你打开此文件后，它已在服务器上被更改。你的文本仍在这里：复制它，或重新加载服务器版本。",
     "staleReopen": "此文件需重新打开后才能保存。你的文本仍在这里：复制它，或重新加载服务器版本。",
     "staleGone": "此文件已不在服务器上。你的文本仍在这里：复制它。",
@@ -534,7 +537,7 @@
   },
   "empty": {
     "title": "暂无 Claude Code 会话",
-    "description": "创建一个受治理的会话，从控制台运行 Claude Code——无需 SSH。Olivares 启动该进程并管控每一次工具调用。"
+    "description": "启动会话即可从控制台运行 Claude Code。其每次工具调用在执行前都会检查。"
   },
   "forbidden": {
     "title": "无访问权限",
@@ -618,7 +621,9 @@
       "homesOptionalManaged": "使用“提供商”中的 API 密钥时，两个文件夹都留空：此服务器会为该配置文件创建专用文件夹。",
       "missingProvider": "请选择此配置文件使用的 API 密钥。",
       "missingHomesOrNone": "请填写两个文件夹，或两个都留空。",
-      "missingHomes": "请填写两个文件夹。它们必须已存在于此服务器上。"
+      "missingHomes": "请填写两个文件夹。它们必须已存在于此服务器上。",
+      "homesMade": "此服务器会创建该配置档案的文件夹。只有组织管理员可以选择其他文件夹。",
+      "missingSource": "请选择工具的登录方式。"
     },
     "rename": {
       "title": "重命名配置文件",
@@ -1140,7 +1145,10 @@
     "open": "以原始大小打开 {{name}}",
     "fullSize": "已附加图片的原始大小",
     "unavailable": "图片不可用",
-    "movedOn": "保存前你已切换到另一个会话"
+    "movedOn": "保存前你已切换到另一个会话",
+    "addImagesOnly": "附加图片（文档转换不可用）",
+    "documentsUnavailable": "此主机不支持附加文档（PDF、Office、CSV）。图片仍可正常附加；请联系管理员安装 olivares-documents，或使用容器镜像或 Olivares AI Server。",
+    "documentsUnavailableConfinement": "由于内核缺少 Landlock 隔离机制，此主机不支持附加文档（PDF、Office、CSV）。图片仍可正常附加；请联系管理员启用 Landlock 或使用受支持的 Linux 内核。"
   },
   "usage": {
     "fiveHour": "5 小时",

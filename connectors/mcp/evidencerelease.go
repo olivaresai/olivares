@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/sdk"
@@ -116,7 +117,7 @@ const (
 var (
 	uiReadReservedKeys      = []string{"uri", "_meta"}
 	elicitationReservedKeys = []string{"message", "requestedSchema", "mode", "url", "_meta"}
-	samplingReservedKeys    = []string{"messages", "_meta"}
+	samplingReservedKeys    = []string{"messages", "systemPrompt", "_meta"}
 )
 
 // canonicalMediatedParams is the strict, canonicalized view of one mediated-method
@@ -153,6 +154,16 @@ func (c *canonicalMediatedParams) stringMember(key string) string {
 	return ""
 }
 
+// textMember is stringMember for a text that the mediator inspects: unreadable
+// when the member is there and is no text.
+func (c *canonicalMediatedParams) textMember(key string) (text string, unreadable bool) {
+	m := c.treeMember(key)
+	if m == nil || m.kind == canonNull {
+		return "", false
+	}
+	return m.str, m.kind != canonString
+}
+
 // rawMember returns the canonical bytes of the exact-cased top-level member
 // (nil when absent or when the params are not an object).
 func (c *canonicalMediatedParams) rawMember(key string) json.RawMessage {
@@ -163,6 +174,14 @@ func (c *canonicalMediatedParams) rawMember(key string) json.RawMessage {
 		return json.RawMessage(encodeCanonical(m.val))
 	}
 	return nil
+}
+
+// hashWithoutMeta is the SHA-256 of the canonical params without _meta, which a
+// sender may fill anew for every request.
+func (c *canonicalMediatedParams) hashWithoutMeta() string {
+	v := canonValue{kind: canonObject, obj: slices.Clone(c.tree.obj)}
+	v.removeMember("_meta")
+	return contentSHA256(encodeCanonical(v))
 }
 
 // treeMember returns the strict canonical tree of the exact-cased top-level
@@ -418,22 +437,30 @@ type anchoredRelease struct {
 // written, the fault is alerted best-effort, and (nil, false) is returned — the
 // caller stops without writing a byte of the result.
 func (rs *ResourceServer) anchorResponseRelease(ctx context.Context, w http.ResponseWriter, id json.RawMessage, dec ToolDecision, release sdk.EvidenceBinding, parentOpID string, alert func(string)) (*anchoredRelease, bool) {
+	rel, ok := rs.anchorRelease(ctx, dec, release, "the upstream result", alert)
+	if !ok {
+		rs.writeReleaseWithheld(w, id, parentOpID)
+	}
+	return rel, ok
+}
+
+// anchorRelease claims, anchors and leadership-fences one release child without
+// answering anybody. what names the withheld bytes in the alert of a refusal.
+func (rs *ResourceServer) anchorRelease(ctx context.Context, dec ToolDecision, release sdk.EvidenceBinding, what string, alert func(string)) (*anchoredRelease, bool) {
 	rec := rs.auditor.Record(ctx, dec, release)
 	if !rec.MayEmit(release) {
 		// Refused, replay-pending or replay-settled: none may write. A replay of a
 		// deterministic release child means THIS dispatch already attempted its
 		// release — the claim never re-emits, so the result stays withheld.
 		if alert != nil {
-			alert("response-release claim refused (" + string(rec.State) + "); the upstream result was withheld")
+			alert("response-release claim refused (" + string(rec.State) + "); " + what + " was withheld")
 		}
-		rs.writeReleaseWithheld(w, id, parentOpID)
 		return nil, false
 	}
 	if fence := rs.auditor.BeforeEffect(ctx, rec); fence.MustRefuse(release) {
 		if alert != nil {
-			alert("response-release fence refused (leadership lost after the claim); the upstream result was withheld")
+			alert("response-release fence refused (leadership lost after the claim); " + what + " was withheld")
 		}
-		rs.writeReleaseWithheld(w, id, parentOpID)
 		return nil, false
 	}
 	return &anchoredRelease{rs: rs, rec: rec, binding: release, alert: alert}, true
@@ -458,8 +485,16 @@ func (rs *ResourceServer) anchorResponseRelease(ctx context.Context, w http.Resp
 // (the mediated tasks/get: a failed write records no delivery and retains the
 // record, exactly as stage 4 wrote it).
 func (rel *anchoredRelease) write(ctx context.Context, w http.ResponseWriter, method string, id, result json.RawMessage) releaseWrite {
+	return rel.emit(ctx, w, resultDigest(result), func(w http.ResponseWriter) error {
+		return rel.rs.writeResult(w, method, id, result)
+	})
+}
+
+// emit is write for any message to the caller: it settles the release with the
+// digest of what it carries, by the bytes the writer took.
+func (rel *anchoredRelease) emit(ctx context.Context, w http.ResponseWriter, digest string, write func(http.ResponseWriter) error) releaseWrite {
 	counted := &relayWriteCounter{ResponseWriter: w}
-	werr := rel.rs.writeResult(counted, method, id, result)
+	werr := write(counted)
 	out := releaseWrite{err: werr, provenZero: counted.provenZeroBytes()}
 	var state DispatchState
 	switch {
@@ -470,14 +505,19 @@ func (rel *anchoredRelease) write(ctx context.Context, w http.ResponseWriter, me
 	default:
 		state = DispatchUnknown
 	}
+	rel.settle(ctx, state, digest)
+	return out
+}
+
+// settle records what became of the released bytes.
+func (rel *anchoredRelease) settle(ctx context.Context, state DispatchState, digest string) {
 	settlement := rel.rs.auditor.Settle(ctx, GateOutcome{
-		Record: rel.rec, State: state, ResultDigest: resultDigest(result),
+		Record: rel.rec, State: state, ResultDigest: digest,
 	})
 	if settlement.FailureClass != sdk.FailureNone && rel.alert != nil {
 		rel.alert("response-release settlement did not record durably (write classified " + string(state) +
 			"); the release operation stays claimed and is never re-emitted")
 	}
-	return out
 }
 
 // releaseWrite is the outcome of one released write: the writer's error and the

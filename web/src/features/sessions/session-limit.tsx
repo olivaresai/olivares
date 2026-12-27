@@ -11,6 +11,7 @@ import { useHeldEdition } from '@/features/console/commercial-edition'
 import { isWorkBound } from '@/features/agentops/work-fence'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { toast } from '@/components/ui/toaster'
 import { sessionsKeys } from './api'
 import {
@@ -58,6 +59,7 @@ export function LimitNotice({
     !!run.limit.resets_at &&
     !run.archived_at &&
     run.state !== 'cleaned'
+  const report = useFailedActionReporter('sessions')
   const action = useMutation({
     // `tenant` is the one the choice was made in, carried with it.
     mutationFn: async ({
@@ -79,8 +81,13 @@ export function LimitNotice({
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
       if (choice === 'cancel') toast.success(t('limit.cancelled'))
     },
-    onError: (err) =>
-      toast.error(err instanceof ApiError ? err.message : t('move.failed')),
+    // A session that holds secrets can ask the person for the administrative step-up:
+    // offer the ceremony, and make the same choice after it.
+    onError: (err, choice) => {
+      if (err instanceof ApiError && err.isStepUpRequired)
+        report(err, () => action.mutate(choice))
+      else toast.error(err instanceof ApiError ? err.message : t('move.failed'))
+    },
   })
   if (
     !run.limit ||

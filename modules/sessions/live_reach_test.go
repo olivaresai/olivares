@@ -179,3 +179,97 @@ func TestTheLiveReadersAskTheSessionOwnerRule(t *testing.T) {
 		t.Errorf("an administrator reaches a deleted-run session under oversight = %v, %v; want not", reached, err)
 	}
 }
+
+// A person names a session to replay by any id Olivares shows for it, and gets that session
+// and no other: the run's own live row, the row of the legacy channel, or the only live row
+// that carries the tool's id. An id of another person's session is one that is not there.
+func TestObservedSessionForTakesAnyIDOfASession(t *testing.T) {
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()))
+	h := newHarness(t, m)
+	ctx := context.Background()
+	root := h.adminLogin()
+	tenant := h.createOrg(root, "observed-session")
+	authr := auth.NewAuthenticator(h.st, nil)
+	reader := func(email, role string) SessionReader {
+		t.Helper()
+		p, err := authr.Authenticate(ctx, h.userToken(root, tenant, email, role))
+		if err != nil || p.UserID.IsZero() {
+			t.Fatalf("%s = account %q, %v", email, p.UserID, err)
+		}
+		return SessionReader{Principal: p, Admits: func(ctx context.Context, perm auth.Permission, resource auth.ResourceAttrs) bool {
+			return m.WorkAuthorizer.Authorize(ctx, auth.Request{Principal: p, Tenant: tenant, Permission: perm, Resource: resource}).Allow
+		}}
+	}
+	ana, it := reader("ana@observed.test", auth.RoleEditor), reader("it@observed.test", auth.RoleAdmin)
+
+	const toolID, coreID, sid = "7d1c1b7e-5d0e-4c0f-9f43-0b1f5b1f7a01", "0190c0de-0000-7000-8000-000000000001", "osn_observed_ana"
+	const resumed = "osn_resumed_ana" // the canonical ID two runs of one session keep
+	seedUsageRuns(t, h, tenant, []model.Record{
+		{colRunLauncherUserID: ana.Principal.UserID.String(), colRunCoreSessionID: coreID, colRunClaimSID: sid},
+		{colRunLauncherUserID: ana.Principal.UserID.String()},
+		{colRunLauncherUserID: ana.Principal.UserID.String(), colRunClaimSID: resumed},
+		{colRunLauncherUserID: ana.Principal.UserID.String(), colRunClaimSID: resumed},
+	})
+	live := func(sessionRef, scope, runRef string) string {
+		t.Helper()
+		id := seedLiveRow(t, h.st, tenant, sessionRef, runRef)
+		if scope == "" {
+			return id
+		}
+		if err := h.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(liveKind)
+			if err != nil {
+				return err
+			}
+			rec, err := repo.Get(ctx, model.ID(id))
+			if err != nil {
+				return err
+			}
+			rec[colObservationScope] = scope
+			_, err = repo.Update(ctx, rec)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	anas := live(toolID, scopeManagedPrefix+sid, "run-usage-0000")
+	legacy := live("legacy-observed-session", "", "")
+	one, two := live("twice-observed", "home-a", ""), live("twice-observed", "home-b", "")
+
+	for _, tc := range []struct {
+		name    string
+		reader  SessionReader
+		session string
+		live    string
+		want    ObservedSession
+		found   bool
+	}{
+		{"the run", ana, "run-usage-0000", "", ObservedSession{LiveRef: anas}, true},
+		{"its core session", ana, coreID, "", ObservedSession{LiveRef: anas}, true},
+		{"its canonical id", ana, sid, "", ObservedSession{LiveRef: anas}, true},
+		{"its live row", ana, anas, "", ObservedSession{LiveRef: anas}, true},
+		{"its live row as live_ref", ana, "", anas, ObservedSession{LiveRef: anas}, true},
+		{"the tool's own id", ana, toolID, "", ObservedSession{LiveRef: anas}, true},
+		{"a run that recorded no action", ana, "run-usage-0001", "", ObservedSession{SessionRef: "run-usage-0001"}, true},
+		{"the newest run of a resumed session", ana, resumed, "", ObservedSession{SessionRef: "run-usage-0003"}, true},
+		{"another person's run", it, "run-usage-0000", "", ObservedSession{}, false},
+		{"another person's session by the tool's id", it, toolID, "", ObservedSession{}, false},
+		{"another person's live row", it, "", anas, ObservedSession{}, false},
+		{"a session of the legacy channel", it, "legacy-observed-session", "", ObservedSession{SessionRef: "legacy-observed-session"}, true},
+		{"its live row, legacy", it, "", legacy, ObservedSession{LiveRef: legacy}, true},
+		{"a tool id two homes announced", it, "twice-observed", "", ObservedSession{}, false},
+		{"one of those two, by its row", it, "", one, ObservedSession{LiveRef: one}, true},
+		{"the other, by its row", it, two, "", ObservedSession{LiveRef: two}, true},
+		{"nothing", ana, "0190c0de-0000-7000-8000-00000000dead", "", ObservedSession{}, false},
+		{"nothing as live_ref", ana, "", "not-an-id", ObservedSession{}, false},
+		{"no id", ana, "", "", ObservedSession{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, found, err := m.ObservedSessionFor(ctx, tenant, tc.reader, tc.session, tc.live)
+			if err != nil || found != tc.found || got != tc.want {
+				t.Errorf("= %+v, %v, %v; want %+v, %v", got, found, err, tc.want, tc.found)
+			}
+		})
+	}
+}

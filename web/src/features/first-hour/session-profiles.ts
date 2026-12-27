@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { accountLabel } from '@/features/agent-tools/account-marks'
 import {
   needsDefaultRow,
+  providerUsable,
   useProfileList,
 } from '@/features/agent-tools/use-profiles'
 import '@/features/agent-tools/i18n'
@@ -62,11 +63,15 @@ export interface SessionProfileChoice {
   /** The windows the account's tool last reported; for the default login, the ones the
    * engine's readiness answer carries for the tool's own login. */
   usage?: ProviderAccountUsage[]
-  /** Why it cannot start: its login is missing, or the key it runs on is. */
+  /** Why it cannot start: its login is missing, or the key it runs on is missing, revoked or
+   * switched off. */
   missing?: 'signIn' | 'key'
   /** A window its tool reported at 100 %: a first turn there fails with the tool's limit,
    * so it is listed last, cannot be picked, and is never the one preselected. */
   atLimit?: boolean
+  /** True when the default row (`value === ''`) stands for a named ready API-key provider
+   * rather than the generic "Default sign-in" label. */
+  providerLabel?: boolean
 }
 
 export interface SessionProfiles {
@@ -105,6 +110,26 @@ export function useSessionProfiles(
   const accounts = (list.data?.accounts ?? []).filter(
     (a) => a.driver === driver,
   )
+  const keyProfiles = (list.data?.keyProfiles ?? []).filter(
+    (p) => p.driver === driver,
+  )
+  const readinessKey =
+    toolReadiness?.ready && toolReadiness.reason === 'api_key'
+      ? toolReadiness.provider
+      : undefined
+  // The accounts and profiles that run on the key the engine's readiness names.
+  const onReadinessKey = new Set(
+    readinessKey
+      ? [
+          ...accounts
+            .filter((a) => a.provider_record_ref === readinessKey.provider_ref)
+            .map((a) => a.account_ref),
+          ...keyProfiles
+            .filter((p) => p.provider_record_ref === readinessKey.provider_ref)
+            .map((p) => p.profile_ref),
+        ]
+      : [],
+  )
   // A system administrator asks a tool for the sign-in of an account nobody owns; a person
   // asks for the sign-in of their own account on its own routes (an ended one is not offered
   // as ready). For any other account an active profile is offered, and the engine refuses
@@ -139,13 +164,24 @@ export function useSessionProfiles(
   // The default login is the profile without an account name; an engine without names
   // adopted it as a named profile, which is then the one choice, by its reference.
   const hasDefault = needsDefaultRow(accounts, list.data?.named ?? false)
+  const isProviderDefault = !!(
+    readinessKey &&
+    onReadinessKey.size === 0 &&
+    readinessKey.display_name?.trim()
+  )
+  const defaultLabel = isProviderDefault
+    ? readinessKey!.display_name!.trim()
+    : t('profiles.default')
   // A display name is not unique: two accounts called "Work", or one called like the default
   // login, would be one entry twice in a list that starts a session. The account name, which
   // is unique, tells them apart again.
+  const keyProfileLabel = (p: { display_name?: string; profile_ref: string }) =>
+    p.display_name?.trim() || p.profile_ref
   const labelCount = new Map<string, number>()
   for (const l of [
-    ...(hasDefault ? [t('profiles.default')] : []),
+    ...(hasDefault ? [defaultLabel] : []),
     ...accounts.map(accountLabel),
+    ...keyProfiles.map(keyProfileLabel),
   ])
     labelCount.set(l, (labelCount.get(l) ?? 0) + 1)
   const labelOf = (a: ProviderAccountDTO) =>
@@ -157,11 +193,12 @@ export function useSessionProfiles(
       ? [
           {
             value: '',
-            label: t('profiles.default'),
+            label: defaultLabel,
             ready: defaultReady,
             usage: defaultUsage,
             ...(limitReached(defaultUsage) ? { atLimit: true } : {}),
             ...(defaultReady ? {} : { missing: 'signIn' as const }),
+            ...(isProviderDefault ? { providerLabel: true } : {}),
           },
         ]
       : []),
@@ -170,7 +207,7 @@ export function useSessionProfiles(
       const ready = toolNotInstalled
         ? false
         : a.auth_source === 'managed_injection'
-          ? !!a.provider_record_ref
+          ? !!a.provider_record_ref && providerUsable(a)
           : ownOf(a) || (isSuperadmin && !a.owner_id)
             ? status?.data?.installed === true &&
               (status.data.signed_in || status.data.checking === true)
@@ -189,6 +226,15 @@ export function useSessionProfiles(
             }),
       } as SessionProfileChoice
     }),
+    ...keyProfiles.map((p): SessionProfileChoice => {
+      const ready = !toolNotInstalled
+      return {
+        value: p.profile_ref,
+        label: keyProfileLabel(p),
+        ready,
+        ...(ready ? {} : { missing: 'key' as const }),
+      }
+    }),
   ]
   if (!driver || (choices.length === 1 && choices[0].value === '')) return null
   // Accounts at their limit go last, in their own order (the sort is stable).
@@ -196,7 +242,10 @@ export function useSessionProfiles(
   const readyValues = new Set(
     choices.filter((c) => c.ready && !c.atLimit).map((c) => c.value),
   )
-  const knownRefs = new Set(accounts.map((a) => a.account_ref))
+  const knownRefs = new Set([
+    ...accounts.map((a) => a.account_ref),
+    ...keyProfiles.map((p) => p.profile_ref),
+  ])
   const inactive = list.data?.inactive ?? new Set<string>()
   const recent = runs
     .filter(
@@ -214,8 +263,17 @@ export function useSessionProfiles(
           : undefined,
     )
     .find((value) => value !== undefined && readyValues.has(value))
+  // When readiness is backed by an API key that already has a concrete profile choice, prefer
+  // that concrete profile so Tool and account shows the provider's name and launches on it. A
+  // person may have several (an open shared key and one of their own): it is the one readiness
+  // names, which is the one the engine runs a start that names no profile on.
+  const preferredReady = choices.find(
+    (c) => onReadinessKey.has(c.value) && readyValues.has(c.value),
+  )?.value
   const fallback =
-    choices.find((c) => readyValues.has(c.value))?.value ?? choices[0].value
+    preferredReady ??
+    choices.find((c) => readyValues.has(c.value))?.value ??
+    choices[0].value
   const selected =
     pick?.scope === scope && choices.some((c) => c.value === pick.value)
       ? pick.value

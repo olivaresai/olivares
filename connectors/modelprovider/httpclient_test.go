@@ -142,8 +142,8 @@ func TestGetJSON_ReturnsTypedAPIError(t *testing.T) {
 	if !errors.As(err, &ae) {
 		t.Fatalf("want a typed *APIError, got %T (%v)", err, err)
 	}
-	if ae.Status != http.StatusForbidden {
-		t.Errorf("typed Status = %d, want 403 (must not be confused by 'status 404' in the body)", ae.Status)
+	if ae.Status != http.StatusForbidden || ae.UpstreamStatus() != ae.Status {
+		t.Errorf("typed Status = %d, UpstreamStatus = %d, want 403 (must not be confused by 'status 404' in the body)", ae.Status, ae.UpstreamStatus())
 	}
 	if !strings.Contains(err.Error(), "status 403") {
 		t.Errorf("Error() must stay byte-compatible for legacy string matchers: %q", err.Error())

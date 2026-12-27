@@ -84,6 +84,7 @@ func newTofuFor(t *testing.T, dir string, fr *fakeRunner) (*TofuBackend, Desired
 		WorkdirRoot:   filepath.Dir(dir),
 		CredentialEnv: []string{"VAULT_TOKEN"},
 		Timeout:       time.Minute,
+		Workspaces:    &fakeWorkspaces{},
 	})
 	tb.runner = fr
 	d := desired("tofu")
@@ -109,7 +110,7 @@ func TestTofuRejectsLocalState(t *testing.T) {
 func TestTofuPlanExitCodes(t *testing.T) {
 	dir := tofuWorkspace(t, "s3")
 	// exit 0 => idempotent noop (empty diff)
-	tb, d := newTofuFor(t, dir, &fakeRunner{planExit: 0})
+	tb, d := newTofuFor(t, dir, &fakeRunner{planExit: 0, showJSON: `{"format_version":"1.2"}`})
 	p, err := tb.Plan(context.Background(), d, mockCred())
 	if err != nil || !p.Diff.Empty() {
 		t.Fatalf("exit 0 must be a noop, got diff=%+v err=%v", p.Diff, err)
@@ -156,11 +157,13 @@ func TestTofuPlanExitCodes(t *testing.T) {
 func TestTofuObserveRefreshOnly(t *testing.T) {
 	dir := tofuWorkspace(t, "gcs")
 	tb, d := newTofuFor(t, dir, &fakeRunner{refreshExit: 0})
+	d.AppliedBefore = true
 	rs, err := tb.Observe(context.Background(), d, mockCred())
 	if err != nil || !rs.InSync {
 		t.Fatalf("refresh exit 0 must be in-sync, got %+v err=%v", rs, err)
 	}
 	tb, d = newTofuFor(t, dir, &fakeRunner{refreshExit: 2})
+	d.AppliedBefore = true
 	rs, err = tb.Observe(context.Background(), d, mockCred())
 	if err != nil || rs.InSync || len(rs.Drift) == 0 {
 		t.Fatalf("refresh exit 2 must report drift, got %+v err=%v", rs, err)
@@ -203,7 +206,7 @@ func TestTofuCredentialNeverInArgv(t *testing.T) {
 
 func TestTofuChildEnvRequiresCredentialMapping(t *testing.T) {
 	dir := tofuWorkspace(t, "s3")
-	tb := NewTofuBackend(TofuConfig{Binary: "tofu", WorkdirRoot: filepath.Dir(dir)}) // no CredentialEnv, no AllowAmbient
+	tb := NewTofuBackend(TofuConfig{Binary: "tofu", WorkdirRoot: filepath.Dir(dir), Workspaces: &fakeWorkspaces{}}) // no CredentialEnv, no AllowAmbient
 	tb.runner = &fakeRunner{planExit: 2}
 	d := desired("tofu")
 	d.Target = "tofu.workspace/" + filepath.Base(dir)

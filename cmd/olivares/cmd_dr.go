@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -239,7 +240,8 @@ func drBoot(ctx context.Context, f drFlags) (*engine, error) {
 // OBJECT names on the mirror — one shape per field, whichever retention flag the
 // caller passed (see applyGFSLocal for why that had to be said out loud).
 //
-// Skipped names the tiers whose prune COULD NOT BE ATTEMPTED, and it is the field
+// Skipped names the tiers whose prune WAS NOT ATTEMPTED (it could not be, or the bundle
+// lacks a sealer key an earlier one may hold), and it is the field
 // that makes an empty list readable. Without it, "retention ran and removed
 // nothing" and "retention was asked for and never ran" are the same document, and
 // the second is the one that matters: it is how a volume fills up under a policy
@@ -309,6 +311,10 @@ type drBackupResult struct {
 	// envelope FIRST, so a fleet-wide check for bundles that cannot be verified
 	// stand-alone is exactly the query this field answers.
 	ExternalKeyCustody bool `json:"external_key_custody"`
+	// UnknownContent are the paths of the data directory the backup has no rule for, which the
+	// bundle does not carry (dr.Manifest.UnknownContent); the command then exits 7. Absent when
+	// there is none.
+	UnknownContent []string `json:"unknown_content,omitempty"`
 	// Offsite is null when no offsite target was configured. When it is not null,
 	// the replication SUCCEEDED: a failed push fails the whole command (an operator
 	// who asked for offsite must not be left believing a local-only copy is 3-2-1).
@@ -404,9 +410,14 @@ func drBackupCmd() *cobra.Command {
 			for file, blob := range licenseSealed {
 				sealed[file] = blob
 			}
-			if missing := unprobedSealers(probes); len(missing) > 0 {
+			unprobed := slices.DeleteFunc(unprobedSealers(probes), func(name string) bool {
+				// Named with what is not included in the bundle (unwholeSealerFiles).
+				file, _, _ := strings.Cut(name, " ")
+				return slices.ContainsFunc(unwholeSealerFiles(dataDir), func(n dr.NotIncluded) bool { return n.Name == file })
+			})
+			if len(unprobed) > 0 {
 				fmt.Fprintf(human, "note: no valid sealer key in effect for %s, so the bundle cannot vouch for it and a restore will name it: run dr backup with the OLIVARES_*_KEY variables serve uses\n",
-					strings.Join(missing, ", "))
+					strings.Join(unprobed, ", "))
 			}
 			// A signing key is a ref with a public fingerprint. The communication
 			// keyrings and the sealer keys have none and are carried whatever the
@@ -438,6 +449,10 @@ func drBackupCmd() *cobra.Command {
 				return err
 			}
 
+			// Refuse to back up a data directory left half-written by an interrupted restore.
+			if err := dr.CheckRestoreInProgress(dataDir); err != nil {
+				return err
+			}
 			// The scratch folder holds the store's snapshot (the trees are sealed beside the
 			// bundle): on SQLite about the store's size; a PostgreSQL dump's size is not known
 			// before it is taken.
@@ -501,8 +516,10 @@ func drBackupCmd() *cobra.Command {
 			// The files the database does not hold: the data directory's sign-ins and
 			// homes, and the registered folders. The folder list is read from the very
 			// snapshot the bundle carries, on either engine.
+			carriedFiles := drCarriedFileSet(dataDir, store.Engine(sf.engineKind), sf.dsn, keyRefs, licenseCustody)
 			sources, left, err := drTreeSources(cmd.Context(), dataDir, drStoreSnapshot{
 				engine: store.Engine(sf.engineKind), path: snapshotPath, pgRestore: drRestoreClientForDump(pgDumpPath),
+				carriedFiles: carriedFiles,
 			})
 			if err != nil {
 				return err
@@ -550,7 +567,7 @@ func drBackupCmd() *cobra.Command {
 			m.License = licenseCustody
 			bundleInput := dr.BundleInput{
 				Manifest: m, KEK: cipher.Params(), SnapshotPath: snapshotPath, SealedKeys: sealed,
-				Trees: packed, NotIncluded: licenseCustody.DropCarried(append(append(append(left, missing...), linkedTLSFiles(dataDir)...), licenseLeft...)),
+				Trees: packed, NotIncluded: dr.UniqueNotIncluded(licenseCustody.DropCarried(append(append(left, missing...), licenseLeft...))),
 			}
 			if err := dr.WriteAuthenticatedBundle(f, bundleInput, cipher); err != nil {
 				abort()
@@ -584,6 +601,7 @@ func drBackupCmd() *cobra.Command {
 				Bundle: out, TakenAt: m.CreatedAt, Engine: m.EngineKind,
 				Tenants: len(m.Tenants), Keys: len(m.Keys),
 				ExternalKeyCustody: externalKeyCustody,
+				UnknownContent:     drPaths(m.UnknownContent()),
 				Retention: drBackupRetention{
 					Local: []string{}, Offsite: []string{}, Skipped: []string{},
 				},
@@ -630,7 +648,28 @@ func drBackupCmd() *cobra.Command {
 			// --retain-days. GFS takes precedence when any tier is set. Pruning is
 			// self-contained (no shell): the engine image is distroless, so a scheduled
 			// backup Job runs this single binary.
-			if gf.any() {
+			lost := dr.SealerKeysNotCarried(dataDir, m.NotIncluded, osGetenv)
+			whose, next := "an earlier one may be the only copy of it", "`olivares doctor` says what is lost and how to recover"
+			if len(lost) == 0 && (gf.any() || retainDays > 0) {
+				if lost = sealerKeysOnlyEarlierBundlesHold(dataDir, out, osGetenv); len(lost) > 0 {
+					whose = "an earlier one beside it does"
+					next = "if the server reads it from its variable, set that variable for this command too; if not, the file is gone, and " + next
+				}
+			}
+			if len(lost) > 0 {
+				// An earlier bundle, here or offsite, may be the only copy of the key.
+				if gf.any() || retainDays > 0 {
+					result.Retention.recordLocal(retentionOutcome{Skipped: true})
+					if gf.any() && offsiteCli != nil && !immutable {
+						result.Retention.recordOffsite(retentionOutcome{Skipped: true})
+					}
+					note := fmt.Sprintf("retention skipped, no earlier backup is deleted: this bundle does not carry %s, and %s; %s", strings.Join(lost, ", "), whose, next)
+					if immutable {
+						note += "; until then do not run `olivares dr prune --offsite` either"
+					}
+					drNote(cmd, note)
+				}
+			} else if gf.any() {
 				policy := gf.policy()
 				result.Retention.recordLocal(applyGFSLocal(filepath.Dir(out), filepath.Base(out), policy, now, human))
 				if immutable {
@@ -641,7 +680,15 @@ func drBackupCmd() *cobra.Command {
 			} else if retainDays > 0 {
 				result.Retention.recordLocal(pruneOldBundles(filepath.Dir(out), out, retainDays, now, human))
 			}
-			return renderJSONOnly(cmd, result)
+			if err := renderJSONOnly(cmd, result); err != nil {
+				return err
+			}
+			// Content of the data directory no rule names: the bundle is written and kept, and
+			// the command says it is not the whole server, with each path, and exits 7.
+			if unknown := m.UnknownContent(); len(unknown) > 0 {
+				return exitcode.New(exitcode.Degraded, drUnknownContentError(unknown))
+			}
+			return nil
 		},
 	}
 	addDRStoreFlags(cmd, &sf)
@@ -661,6 +708,39 @@ func drBackupCmd() *cobra.Command {
 	cmd.Flags().IntVar(&retainDays, "retain-days", 0, "after a successful write, prune sibling *.drbundle files older than N days in the --out directory (0 = keep all). The offsite mirror keeps longer (3-2-1)")
 	_ = cmd.MarkFlagRequired("out")
 	return cmd
+}
+
+// sealerKeysOnlyEarlierBundlesHold names the sealer keys that have neither a file in dataDir nor
+// a variable this command sees, and that a bundle beside out carries. No start has recorded such
+// a key as lost: the server may read it from a variable only the server has, or may still run
+// with a key whose file is gone. Nothing here tells which, so that bundle may be its only copy.
+func sealerKeysOnlyEarlierBundlesHold(dataDir, out string, getenv func(string) string) []string {
+	var missing []string
+	for _, k := range dr.SealerKeyFiles {
+		if _, err := os.Lstat(filepath.Join(dataDir, k.Name)); errors.Is(err, fs.ErrNotExist) && strings.TrimSpace(getenv(k.Env)) == "" {
+			missing = append(missing, k.Name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	held := map[string]bool{}
+	bundles, _ := filepath.Glob(filepath.Join(filepath.Dir(out), "*.drbundle"))
+	for _, path := range bundles {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		m, err := dr.ReadBundleManifest(f, false)
+		_ = f.Close()
+		if err != nil {
+			continue // it restores nothing, so it is no copy of a key
+		}
+		for _, k := range m.Keys {
+			held[k.Name] = true
+		}
+	}
+	return slices.DeleteFunc(missing, func(name string) bool { return !held[name] })
 }
 
 // pruneOldBundles deletes sibling *.drbundle files in dir whose mtime is older
@@ -752,9 +832,9 @@ func backupSQLite(ctx context.Context, sf drFlags, work string, keyRefs []dr.Key
 		return nil, "", err
 	}
 	m, err := dr.BuildManifestFromReader(ctx, eng.ledger, eng.signer.PublicKey(), cpv, dr.BuildOptions{
-		EngineKind: string(store.EngineSQLite), Version: version,
-		Store:    dr.StoreSnapshot{Method: dr.MethodVacuumInto, File: "store/olivares.db", SizeBytes: size, SHA256: sum},
-		Keys:     keyRefs,
+		EngineKind: string(store.EngineSQLite), Version: version, Edition: thisEdition.name,
+		Store: dr.StoreSnapshot{Method: dr.MethodVacuumInto, File: "store/olivares.db", SizeBytes: size, SHA256: sum},
+		Keys:  keyRefs, PriorKeys: eng.signer.PriorKeys(),
 		TipMatch: dr.TipExact, Now: now, Notes: notes,
 	})
 	if err != nil {
@@ -818,7 +898,7 @@ func backupPostgres(ctx context.Context, sf drFlags, work string, keyRefs []dr.K
 		snapMeta = dr.StoreSnapshot{Method: dr.MethodPgDump, File: "store/dump.pgcustom"}
 		snapshotPath = snap
 	}
-	payload, err := classifyDRPayload(ctx, "postgres", snapMeta.Method, snapshotPath, drRestoreClientForDump(opt.pgDumpPath))
+	payload, err := classifyPGBackup(ctx, opt, snapMeta.Method, snapshotPath)
 	if err != nil {
 		return nil, "", err
 	}
@@ -866,9 +946,9 @@ func backupPostgres(ctx context.Context, sf drFlags, work string, keyRefs []dr.K
 	}
 	defer func() { _ = ledger.Close() }()
 	m, err := dr.BuildManifest(ctx, eng.store, eng.signer.PublicKey(), cpv, dr.BuildOptions{
-		EngineKind: string(store.EnginePostgres), Version: version,
-		Store:    snapMeta,
-		Keys:     keyRefs,
+		EngineKind: string(store.EnginePostgres), Version: version, Edition: thisEdition.name,
+		Store: snapMeta,
+		Keys:  keyRefs, PriorKeys: eng.signer.PriorKeys(),
 		TipMatch: dr.TipAdvisory, Now: now, Notes: notes,
 		Ledger: ledger,
 	})
@@ -1009,7 +1089,7 @@ func drRestoreCmd() *cobra.Command {
 				return err
 			}
 
-			scr, err := drScratch(cmd.Context(), "olivares-dr-restore-", drFileBytes(in), sf.dataDir)
+			scr, err := drRestoreScratch(cmd.Context(), "olivares-dr-restore-", drFileBytes(in), sf.dataDir)
 			if err != nil {
 				return err
 			}
@@ -1038,6 +1118,12 @@ func drRestoreCmd() *cobra.Command {
 			// What becomes of the license (dr_license.go), said once every check has passed and before
 			// anything is written, so a restore refused by a check never promised it.
 			licensePlan := planLicenseRestore(m, sf.dataDir)
+			// A store the census declares here, or a file of the server's own, that the bundle neither
+			// carries nor names as left out: a bundle taken by a version that did not carry it.
+			// Said before anything is written; the rest restores as it is.
+			for _, line := range drNotCarried(m, sf.dataDir) {
+				drNote(cmd, "warning: "+line)
+			}
 			licenseLast := func() {
 				wrote, _, failed := licensePlan.apply(work, sf.dataDir, cipher)
 				if line := licensePlan.after(sf.dataDir, wrote, failed, thisEdition.name != "community", osGetenv); line != "" {
@@ -1192,6 +1278,9 @@ func drRestoreCmd() *cobra.Command {
 				drNotIncludedNote(cmd, m)
 				drEnvironmentNote(cmd, bundleEnv)
 				licenseLast()
+				if err := dr.ClearRestoreInProgress(sf.dataDir); err != nil {
+					return fmt.Errorf("clear %s after restore completed: %w", dr.RestoreInProgressMarker, err)
+				}
 				return nil
 			}
 
@@ -1244,12 +1333,22 @@ func drRestoreCmd() *cobra.Command {
 				return restoreUndone(cause, uerr, sf.dataDir, ts)
 			}
 			var preserved map[string]string
+			interrupted := dr.CheckRestoreInProgress(sf.dataDir)
+			if !force && interrupted != nil {
+				return interrupted
+			}
 			if replaces && force {
+				if err := dr.MarkRestoreInProgress(sf.dataDir, filepath.Base(in)); err != nil {
+					return putBack(err)
+				}
 				var perr error
 				preserved, perr = preserveCurrent(sf.dataDir, m, ts)
 				if perr != nil {
-					rollbackPreserved(sf.dataDir, preserved)
-					return putBack(fmt.Errorf("preserve the state this restore would overwrite: %w", perr))
+					rerr := rollbackPreserved(preserved)
+					if rerr == nil && interrupted == nil {
+						rerr = dr.ClearRestoreInProgress(sf.dataDir)
+					}
+					return putBack(fmt.Errorf("preserve the state this restore would overwrite: %w", errors.Join(perr, rerr)))
 				}
 				if len(preserved) > 0 {
 					drNote(cmd, preservedNote(sf.dataDir, ts, movedAside(preserved)))
@@ -1277,6 +1376,11 @@ func drRestoreCmd() *cobra.Command {
 				if sqlite {
 					return putBack(err)
 				}
+				// The previous files first: the marker is the last thing takeBack removes, and it
+				// stays if one of them could not be put back, so no server starts without its keys.
+				if rerr := rollbackPreserved(preserved); rerr != nil {
+					return fmt.Errorf("%w; the store was NOT touched, but the previous signing keys could not all be put back: %w; they are kept as *.pre-restore-%s in %s", err, rerr, ts, sf.dataDir)
+				}
 				tookBack := writes.takeBack()
 				if len(preserved) == 0 {
 					if tookBack {
@@ -1284,7 +1388,6 @@ func drRestoreCmd() *cobra.Command {
 					}
 					return err
 				}
-				rollbackPreserved(sf.dataDir, preserved)
 				return fmt.Errorf("%w; the store was NOT touched, so the previous signing keys were put back", err)
 			}
 
@@ -1302,7 +1405,7 @@ func drRestoreCmd() *cobra.Command {
 				if sqliteDest == "" {
 					sqliteDest = filepath.Join(sf.dataDir, "olivares.db")
 				}
-				if _, err := os.Stat(sqliteDest); err == nil && !force {
+				if _, err := statRestoreStore(sqliteDest, sf.dataDir); err == nil && !force {
 					return undoIfTheStoreWasNeverTouched(fmt.Errorf("%s already exists; restore into an empty data dir or pass --force", sqliteDest))
 				}
 				// A write-ahead log or shared memory left beside the destination belongs
@@ -1320,8 +1423,13 @@ func drRestoreCmd() *cobra.Command {
 				}
 			}
 
-			// 1) Restore the signing keys under custody (fail-closed on overwrite; every
-			// destination is checked before the first one is written).
+			// 1) Mark restore in progress (so a crash or SIGKILL mid-way refuses subsequent
+			// `olivares serve` on a half-written data directory) and restore the signing keys
+			// under custody (fail-closed on overwrite; every destination is checked before the
+			// first one is written).
+			if err := dr.MarkRestoreInProgress(sf.dataDir, filepath.Base(in)); err != nil {
+				return undoIfTheStoreWasNeverTouched(err)
+			}
 			if err := restoreKeys(work, sf.dataDir, m, cipher, force); err != nil {
 				return undoIfTheStoreWasNeverTouched(err)
 			}
@@ -1346,7 +1454,11 @@ func drRestoreCmd() *cobra.Command {
 			switch store.Engine(sf.engineKind) {
 			case store.EngineSQLite:
 				before.storeWritten = true
-				if err := dr.CopyFile(filepath.Join(work, m.Store.File), sqliteDest); err != nil {
+				copyStore := dr.CopyFile
+				if dataowner.Inside(sqliteDest, sf.dataDir) {
+					copyStore = dr.CopyFileNoFollow
+				}
+				if err := copyStore(filepath.Join(work, m.Store.File), sqliteDest); err != nil {
 					// The previous store, if any, is still aside: the copy is not the store yet.
 					return undoIfTheStoreWasNeverTouched(restoreDiskFull(filepath.Dir(sqliteDest), m, err))
 				}
@@ -1431,7 +1543,7 @@ func drRestoreCmd() *cobra.Command {
 			if err != nil {
 				return putBack(err)
 			}
-			rep, err := dr.RestoreVerify(cmd.Context(), eng.store, m, eng.signer.PublicKey(), cpv)
+			rep, err := dr.RestoreVerify(cmd.Context(), eng.store, m, eng.signer.PublicKey(), cpv, eng.signer.PriorKeys()...)
 			if err != nil {
 				return putBack(err)
 			}
@@ -1441,10 +1553,16 @@ func drRestoreCmd() *cobra.Command {
 			if !rep.OK {
 				return putBack(fmt.Errorf("restore is NOT ledger-continuity-safe: %s", strings.Join(rep.Problems, "; ")))
 			}
+			keyRetired, err := retiredRestoreKey(cmd.Context(), eng, sf.dataDir, replaces)
+			if err != nil {
+				return putBack(err)
+			}
 			// After the continuity verification, which compares the tip with the
 			// manifest, and before the declaration, which is sealed into what this
-			// restore leaves.
-			if err := replayErasures(cmd.Context(), eng.erasureRecords, sf.dataDir, func(line string) {
+			// restore leaves. With a retired key the marker stays for the next start.
+			if keyRetired {
+				drNote(cmd, retiredRestoreKeyNote)
+			} else if err := replayErasures(cmd.Context(), eng.erasureRecords, sf.dataDir, func(line string) {
 				drNote(cmd, line)
 			}); err != nil {
 				return putBack(err)
@@ -1483,7 +1601,7 @@ func drRestoreCmd() *cobra.Command {
 			if err := restoreFiles(""); err != nil {
 				return putBack(err)
 			}
-			if err := relocateRestoredActivation(cmd.Context(), newProductSettings(eng.store, sf.dataDir), treeTargets); err != nil {
+			if err := relocateRestoredActivation(cmd.Context(), newProductSettings(eng.store, sf.dataDir), treeTargets, keyRetired); err != nil {
 				return putBack(fmt.Errorf("the store and files were restored but their activation could not be refreshed: %w", err))
 			}
 			if err := markRestoredHomes(sf.dataDir, treeTargets); err != nil {
@@ -1495,6 +1613,9 @@ func drRestoreCmd() *cobra.Command {
 			drNotIncludedNote(cmd, m)
 			drEnvironmentNote(cmd, bundleEnv)
 			licenseLast()
+			if err := dr.ClearRestoreInProgress(sf.dataDir); err != nil {
+				return fmt.Errorf("clear %s after restore completed: %w", dr.RestoreInProgressMarker, err)
+			}
 			return nil
 		},
 	}
@@ -1548,6 +1669,9 @@ func drVerifyCmd() *cobra.Command {
 			m, cipher, err := openVerifiedBundle(in, work, kf, allowLegacyUnsigned)
 			if err != nil {
 				return err
+			}
+			for _, line := range drNotCarried(m, "") {
+				drNote(cmd, "warning: "+line)
 			}
 			if w := m.UnsealedSnapshotWarning(); w != "" {
 				drNote(cmd, "warning: "+w)
@@ -1609,6 +1733,9 @@ func drVerifyCmd() *cobra.Command {
 				if !rep.OK {
 					return fmt.Errorf("DR drill FAILED: bundle is not restorable to a safe ledger: %s", strings.Join(rep.Problems, "; "))
 				}
+				if err := drUnknownContentVerdict(m); err != nil {
+					return err
+				}
 				drNote(cmd, "DR drill PASSED: bundle restores to a continuity-safe ledger")
 				return nil
 			}
@@ -1624,6 +1751,9 @@ func drVerifyCmd() *cobra.Command {
 			}
 			if !rep.OK {
 				return fmt.Errorf("DR drill FAILED: bundle is not restorable to a safe ledger: %s", strings.Join(rep.Problems, "; "))
+			}
+			if err := drUnknownContentVerdict(m); err != nil {
+				return err
 			}
 			drNote(cmd, "DR drill PASSED: bundle restores to a continuity-safe ledger")
 			return nil
@@ -1696,7 +1826,7 @@ func verifySQLiteBundle(ctx context.Context, work string, m *dr.Manifest, cipher
 	if err != nil {
 		return nil, err
 	}
-	rep, err := dr.RestoreVerifyFromReader(ctx, eng.ledger, m, eng.signer.PublicKey(), cpv)
+	rep, err := dr.RestoreVerifyFromReader(ctx, eng.ledger, m, eng.signer.PublicKey(), cpv, eng.signer.PriorKeys()...)
 	if err != nil {
 		return nil, err
 	}
@@ -1855,6 +1985,16 @@ func custodyKeyFiles(dir string) ([]string, error) {
 			return nil, err
 		}
 	}
+	for _, name := range drCustodyStateFiles {
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		switch {
+		case err == nil && info.Mode().IsRegular():
+			files = append(files, path)
+		case err != nil && !os.IsNotExist(err):
+			return nil, err
+		}
+	}
 	// The certificate the server serves, its own authority, and its own pair kept while a
 	// company certificate is served: every browser that reaches the server trusts one of
 	// them, and a restore is this server moved (journey 1). Files the deployment names
@@ -1876,8 +2016,29 @@ func custodyKeyFiles(dir string) ([]string, error) {
 // dataDirTLSCustody are the TLS files the engine keeps in dir when the deployment names
 // none (cmd_serve.go: tls.crt and tls.key in the data directory).
 func dataDirTLSCustody(dir string) []secure.TLSFile {
-	return secure.TLSCustodyFiles(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"))
+	files := secure.TLSCustodyFiles(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"))
+	// The ACME settings, account key and credential namespace the server keeps beside that
+	// certificate when it renews it by itself (server_acme.go): without them a restored server
+	// serves the certificate until it expires and renews nothing.
+	for _, name := range acmeCustodyFiles {
+		files = append(files, secure.TLSFile{Path: filepath.Join(dir, name)})
+	}
+	return files
 }
+
+// acmeCustodyFiles are the files of the ACME renewal beside the certificate (newServerACME,
+// secure.ACMECredentialNamespace).
+var acmeCustodyFiles = []string{"acme.json", "acme-account.key", "acme-credential-namespace"}
+
+// upgradeAuditLogFile is the downgrade audit log written by `olivares upgrade --force-rollback`
+// (cmd_upgrade.go): operator evidence that a downgrade was deliberate, carried sealed in backups.
+const upgradeAuditLogFile = "upgrade-audit.log"
+
+// drCustodyStateFiles are the other files of the data directory the bundle carries sealed, as
+// they are: the SFTP listener's host key, so its clients find the same server, the audit
+// records an activation command made with the server stopped (activation_release.go), and the
+// forced-downgrade audit log (cmd_upgrade.go).
+var drCustodyStateFiles = []string{sessionSFTPHostKeyFile, activationAuditJournalFile, activationAuditDrainingFile, upgradeAuditLogFile}
 
 // tlsCustodyFile is the TLS file of the data directory named name, or ok false.
 func tlsCustodyFile(name string) (secure.TLSFile, bool) {
@@ -1901,7 +2062,9 @@ func bundleCarriesTLS(m *dr.Manifest) bool {
 
 // machineTLSFiles are the TLS files of dataDir that m does not carry: when m carries the
 // server's, these are the machine's own, which a restore sets aside so the server's are the
-// only ones the next start reads.
+// only ones the next start reads. The ACME files stay with a bundle from before 1.0.6 (no
+// edition): it holds the certificate but not what renews it, so setting this server's aside
+// left nothing that renews it (drMissingFiles says so).
 func machineTLSFiles(dataDir string, m *dr.Manifest) []string {
 	carried := map[string]bool{}
 	for _, kr := range m.Keys {
@@ -1918,6 +2081,9 @@ func machineTLSFiles(dataDir string, m *dr.Manifest) []string {
 		}
 	}
 	for _, f := range dataDirTLSCustody(dataDir) {
+		if m.Edition == "" && slices.Contains(acmeCustodyFiles, filepath.Base(f.Path)) {
+			continue
+		}
 		add(f.Path)
 	}
 	for _, path := range secure.TLSWorkFiles(filepath.Join(dataDir, "tls.crt"), filepath.Join(dataDir, "tls.key")) {
@@ -2026,9 +2192,14 @@ func sealSigningKeys(dir string, cipher *dr.KeyCipher) (map[string][]byte, []dr.
 		case secretStoreKeyFile, totpSeedKeyFile, federationSecretKeyFile, eventingSecretKeyFile:
 			b, err = os.ReadFile(path)
 			if err == nil {
-				var k []byte
-				k, err = decodeAEADKeyFile(path, b)
+				k, notWhole := decodeAEADKeyFile(path, b)
 				wipeCommunicationContentBytes(k)
+				if notWhole != nil {
+					// It opens nothing, so there is nothing to carry. The server runs with that
+					// feature off (sealerkeys.go), and its backups name the file (unwholeSealerFiles).
+					wipeCommunicationContentBytes(b)
+					continue
+				}
 			}
 		case executionEnvironmentFile:
 			// The same check serve's boot makes: an unusable identity is the operator's
@@ -2036,6 +2207,9 @@ func sealSigningKeys(dir string, cipher *dr.KeyCipher) (map[string][]byte, []dr.
 			if _, err = readExecutionEnvironmentFile(path); err == nil {
 				b, err = os.ReadFile(path)
 			}
+		case sessionSFTPHostKeyFile, activationAuditJournalFile, activationAuditDrainingFile, upgradeAuditLogFile:
+			// Sealed as the engine wrote them, read without following a link.
+			b, err = readRegularNoFollow(path)
 		default:
 			if _, tls := tlsCustodyFile(name); tls {
 				// Certificates, their keys and the authority's record, sealed as the engine
@@ -2068,8 +2242,9 @@ func sealSigningKeys(dir string, cipher *dr.KeyCipher) (map[string][]byte, []dr.
 }
 
 // restoreInPlaceSQLite replaces a LIVE SQLite data dir safely: it stages the
-// restored keys + store in a sibling dir on the SAME filesystem, boots and fully
-// re-verifies that staged ledger BEFORE touching production, and only then promotes
+// restored keys + store in work, the command's own scratch folder, boots and fully
+// re-verifies that staged ledger BEFORE touching production, and only then copies them
+// beside the live ones (dr.StageFiles) and promotes
 // — first moving the current store/keys aside as *.pre-restore-<ts> (an automatic
 // pre-restore backup), then atomically renaming the staged files into place. If the
 // staged verification fails, the live data dir is left completely untouched; if a
@@ -2080,9 +2255,9 @@ func restoreInPlaceSQLite(ctx context.Context, cmd *cobra.Command, work, dataDir
 		return err
 	}
 	same := dr.SameInstallation(dataDir, m)
-	// Stage on the SAME filesystem as dataDir so the promotion renames are atomic.
-	staging, err := os.MkdirTemp(dataDir, ".dr-staging-")
-	if err != nil {
+	// Not in dataDir: its account could put a link in the place of the folder while root writes there.
+	staging := filepath.Join(work, "staged")
+	if err := os.Mkdir(staging, 0o700); err != nil {
 		return fmt.Errorf("create staging dir: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
@@ -2093,21 +2268,25 @@ func restoreInPlaceSQLite(ctx context.Context, cmd *cobra.Command, work, dataDir
 	if err := payload.unchanged(); err != nil {
 		return err
 	}
-	if err := dr.CopyFile(filepath.Join(work, m.Store.File), filepath.Join(staging, "olivares.db")); err != nil {
+	if err := os.Rename(filepath.Join(work, m.Store.File), filepath.Join(staging, "olivares.db")); err != nil {
 		return err
 	}
 	// The staged engine replays the live data dir's erasure tombstones, so the
 	// restore it promotes already holds them applied. Promotion moves only the
 	// bundle's files: these copies go with the staging dir.
 	for _, name := range []string{erasureTombstoneFile, erasureTombstoneKeyFile} {
-		if err := dr.CopyFile(filepath.Join(dataDir, name), filepath.Join(staging, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+		raw, err := readRegularNoFollow(filepath.Join(dataDir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = os.WriteFile(filepath.Join(staging, name), raw, 0o600)
+		}
+		if err != nil {
+			return fmt.Errorf("%w; the live data dir was left UNTOUCHED", err)
 		}
 	}
 	if err := dr.MarkErasureReplay(staging); err != nil {
-		return err
-	}
-	if err := dr.MarkRestoredSessions(staging); err != nil {
 		return err
 	}
 
@@ -2121,12 +2300,26 @@ func restoreInPlaceSQLite(ctx context.Context, cmd *cobra.Command, work, dataDir
 		_ = eng.Close()
 		return err
 	}
-	rep, err := dr.RestoreVerify(ctx, eng.store, m, eng.signer.PublicKey(), cpv)
+	rep, err := dr.RestoreVerify(ctx, eng.store, m, eng.signer.PublicKey(), cpv, eng.signer.PriorKeys()...)
 	if err != nil {
 		_ = eng.Close()
 		return err
 	}
+	var keyRetired bool
 	if rep.OK {
+		if keyRetired, err = retiredRestoreKey(ctx, eng, dataDir, dr601.required); err != nil {
+			_ = eng.Close()
+			return fmt.Errorf("%w; the live data dir was left UNTOUCHED", err)
+		}
+	}
+	if keyRetired {
+		// The staged copy's marker goes with the staging dir: the next start needs one here.
+		if err := dr.MarkErasureReplay(dataDir); err != nil {
+			_ = eng.Close()
+			return fmt.Errorf("leave the erasures to the next start: %w", err)
+		}
+		drNote(cmd, retiredRestoreKeyNote)
+	} else if rep.OK {
 		if err := replayErasures(ctx, eng.erasureRecords, staging, func(line string) {
 			drNote(cmd, line)
 		}); err != nil {
@@ -2170,7 +2363,7 @@ func restoreInPlaceSQLite(ctx context.Context, cmd *cobra.Command, work, dataDir
 		}
 	}
 	if rep.OK {
-		if err := relocateRestoredActivation(ctx, newProductSettings(eng.store, staging), treeTargets); err != nil {
+		if err := relocateRestoredActivation(ctx, newProductSettings(eng.store, staging), treeTargets, keyRetired); err != nil {
 			_ = eng.Close()
 			return fmt.Errorf("refresh staged activation: %w; the live data dir was left UNTOUCHED", err)
 		}
@@ -2188,14 +2381,34 @@ func restoreInPlaceSQLite(ctx context.Context, cmd *cobra.Command, work, dataDir
 		return fmt.Errorf("staged restore is NOT ledger-continuity-safe; the live data dir was left UNTOUCHED: %s", strings.Join(rep.Problems, "; "))
 	}
 
-	// Promote. Move the current live files aside first (auto pre-restore backup).
+	// On the filesystem of the live files, so that the promotion renames are atomic.
+	staged, err := dr.StageFiles(staging, dataDir, promotedNames(staging, m))
+	if err != nil {
+		return fmt.Errorf("%w; the live data dir was left UNTOUCHED", err)
+	}
+	defer staged.Close()
+
+	// Promote. Write the restore-in-progress marker first (so a crash or SIGKILL between
+	// promotion and finishing tree/license restore leaves serve refusing to boot half-written
+	// data), then move the current live files aside (auto pre-restore backup). On a failure the caller
+	// puts the rest of the state back and removes the marker last (restoreBefore.putBack).
+	if err := dr.MarkRestoreInProgress(dataDir, filepath.Base(dr601.bundle)); err != nil {
+		return err
+	}
+	// The sessions the store brings back start stopped, never resumed by themselves. In the live
+	// data dir and before the store: promotion moves only the bundle's files, and the start that
+	// stops them reads it there.
+	if err := dr.MarkRestoredSessions(dataDir); err != nil {
+		return err
+	}
 	moved, err := preserveCurrent(dataDir, m, ts)
 	if err != nil {
-		rollbackPreserved(dataDir, moved)
-		return fmt.Errorf("preserve current state: %w", err)
+		return fmt.Errorf("preserve current state: %w", errors.Join(err, rollbackPreserved(moved)))
 	}
-	if err := promoteStaged(staging, dataDir, m); err != nil {
-		rollbackPreserved(dataDir, moved)
+	if err := staged.Promote(); err != nil {
+		if rerr := rollbackPreserved(moved); rerr != nil {
+			return fmt.Errorf("promote staged restore: %w; rolling back to the pre-restore state failed too: %w", err, rerr)
+		}
 		return fmt.Errorf("promote staged restore (rolled back to the pre-restore state): %w", err)
 	}
 	if setupToken == "retired" {
@@ -2230,8 +2443,8 @@ func preserveCurrent(dataDir string, m *dr.Manifest, ts string) (map[string]stri
 }
 
 // preservedNames is what preserveCurrent moves aside from dataDir, in order: the
-// names that exist there now. The in-place path seals its record before it
-// promotes, so it names the same files from here.
+// names that exist there now, a link that leads to nothing included. The in-place
+// path seals its record before it promotes, so it names the same files from here.
 func preservedNames(dataDir string, m *dr.Manifest) ([]string, error) {
 	var names []string
 	seen := map[string]bool{}
@@ -2239,7 +2452,7 @@ func preservedNames(dataDir string, m *dr.Manifest) ([]string, error) {
 		if seen[name] {
 			return nil
 		}
-		if _, err := os.Stat(filepath.Join(dataDir, name)); os.IsNotExist(err) {
+		if _, err := os.Lstat(filepath.Join(dataDir, name)); os.IsNotExist(err) {
 			return nil // nothing to preserve (fresh dir)
 		} else if err != nil {
 			return err
@@ -2330,29 +2543,30 @@ func preservedNote(dataDir, ts string, aside []string) string {
 		ts, dataDir, strings.Join(aside, ", "))
 }
 
-// promoteStaged atomically renames the staged store + keys into dataDir. Each rename
-// is atomic on the same filesystem; the current files were already moved aside, so
-// the destinations are free.
-func promoteStaged(staging, dataDir string, m *dr.Manifest) error {
-	if err := os.Rename(filepath.Join(staging, "olivares.db"), filepath.Join(dataDir, "olivares.db")); err != nil {
-		return err
-	}
+// promotedNames are the files of staging that become the live data dir's, in the order of their
+// promotion: the store and the keys of m, and what the staged engine left there for the live one.
+func promotedNames(staging string, m *dr.Manifest) []string {
+	names := []string{"olivares.db"}
 	for _, kr := range m.Keys {
-		if err := os.Rename(filepath.Join(staging, kr.Name), filepath.Join(dataDir, kr.Name)); err != nil {
-			return err
+		names = append(names, kr.Name)
+	}
+	// The replay leaves its marker when it could not clear the staged store's own files of what it
+	// erased: the next start of the live directory tries again.
+	for _, name := range []string{activationManifestFile, dr.ErasureReplayMarker} {
+		if _, err := os.Lstat(filepath.Join(staging, name)); err == nil {
+			names = append(names, name)
 		}
 	}
-	if err := os.Rename(ActivationManifestPath(staging), ActivationManifestPath(dataDir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return names
 }
 
-// rollbackPreserved best-effort restores the preserved files after a failed promote.
-func rollbackPreserved(dataDir string, moved map[string]string) {
+// rollbackPreserved gives the preserved files their names back after a restore that failed.
+func rollbackPreserved(moved map[string]string) error {
+	var errs []error
 	for orig, preserved := range moved {
-		_ = os.Rename(preserved, orig)
+		errs = append(errs, os.Rename(preserved, orig))
 	}
+	return errors.Join(errs...)
 }
 
 // openBundleOutput opens the destination of dr backup. A new or regular file is
@@ -2385,12 +2599,21 @@ func openBundleOutput(out string) (f *os.File, commit func() error, abort func()
 		}
 	}
 	commit = func() error {
-		if err := f.Close(); err != nil {
+		// On the disk before it replaces an earlier bundle: a power cut after a backup that
+		// reported success must not leave an empty file where the earlier one was.
+		err := secure.SyncFile(f)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = os.Rename(f.Name(), out)
+		}
+		if err != nil {
 			_ = os.Remove(f.Name())
 			return err
 		}
-		if err := os.Rename(f.Name(), out); err != nil {
-			_ = os.Remove(f.Name())
+		// A directory this account may write but not read cannot be flushed by it.
+		if err := secure.SyncDir(filepath.Dir(out)); err != nil && !errors.Is(err, fs.ErrPermission) {
 			return err
 		}
 		return nil
@@ -2495,7 +2718,9 @@ func restoreKeys(work, dataDir string, m *dr.Manifest, cipher *dr.KeyCipher, for
 			return err
 		}
 	}
-	return nil
+	// The restored keys are on the disk, names and bytes, before anything is sealed or
+	// signed with them.
+	return secure.SyncDir(dataDir)
 }
 
 // writeKeyNoFollow writes a restored key at dest in the data directory itself, never
@@ -2519,6 +2744,9 @@ func writeKeyNoFollow(dest string, plain []byte, mode os.FileMode) error {
 	}
 	if err == nil {
 		_, err = f.Write(plain)
+	}
+	if err == nil {
+		err = secure.SyncFile(f)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -2544,15 +2772,34 @@ func readRegularNoFollow(path string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// linkedTLSFiles are the TLS names of dir that exist but are not regular files: the backup
-// leaves them out (custodyKeyFiles) and names them, so a linked tls.crt beside a regular
-// tls.key is said in the bundle instead of restoring half a pair silently.
-func linkedTLSFiles(dir string) []dr.NotIncluded {
+// unwholeSealerFiles are the sealer key files of dir that hold no whole key: a backup leaves
+// each out and names it, with what a restore of the bundle cannot open.
+func unwholeSealerFiles(dir string) []dr.NotIncluded {
 	var out []dr.NotIncluded
-	for _, f := range dataDirTLSCustody(dir) {
-		if info, err := os.Lstat(f.Path); err == nil && !info.Mode().IsRegular() {
-			out = append(out, dr.NotIncluded{Kind: dr.TreeKindData, Name: filepath.Base(f.Path), Path: f.Path,
-				Reason: "a TLS file that is not a regular file (a link is not followed)"})
+	for _, k := range sealerKeyFiles {
+		if strings.TrimSpace(osGetenv(k.Env)) != "" {
+			continue
+		}
+		path := filepath.Join(dir, k.Name)
+		if state := sealerKeyFileState(path); state == keyFileEmpty || state == keyFileNotWhole {
+			out = append(out, dr.NotIncluded{Kind: dr.TreeKindData, Name: k.Name, Path: path,
+				Reason: "it holds no whole key, so what was sealed under it cannot be opened, here or after a restore of this bundle; `olivares doctor` says what is lost and how to recover"})
+		}
+	}
+	return out
+}
+
+// missingSealerFiles are the sealer key files missing from dir, the data directory of a serving
+// engine: its start read or made each one no variable supplies, so a missing one is lost, whether
+// or not a start has seen it. The server's own backups leave each out and name it, as one that
+// holds no whole key. A command cannot tell: the variable may be one only the server has.
+func missingSealerFiles(dir string) []dr.NotIncluded {
+	var out []dr.NotIncluded
+	for _, k := range sealerKeyFiles {
+		path := filepath.Join(dir, k.Name)
+		if strings.TrimSpace(osGetenv(k.Env)) == "" && sealerKeyFileState(path) == keyFileMissing {
+			out = append(out, dr.NotIncluded{Kind: dr.TreeKindData, Name: k.Name, Path: path,
+				Reason: "it is missing, so a restore of this bundle cannot open what was sealed under it; `olivares doctor` says what is lost and how to recover"})
 		}
 	}
 	return out
@@ -2614,25 +2861,35 @@ func drNote(cmd *cobra.Command, msg string) {
 // again would otherwise go unnoticed, which is the whole defect being fixed.
 var pgDumpRunner = runPgDump
 
-// runPgDump captures a consistent Postgres logical dump (custom format). pg_dump's
+// runPgDump is runPgDumpInto the file at out, made (0600) or emptied for the dump.
+func runPgDump(ctx context.Context, bin, dsn, out string) error {
+	if _, err := postgresServiceEntry(dsn); err != nil {
+		return err // before there is a file
+	}
+	dump, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("pg_dump: open the dump's file: %w", err)
+	}
+	return errors.Join(runPgDumpInto(ctx, bin, dsn, dump), dump.Close())
+}
+
+// pgDumpIntoRunner is the same indirection for the safety copy of a database.
+var pgDumpIntoRunner = runPgDumpInto
+
+// runPgDumpInto captures a consistent Postgres logical dump (custom format). pg_dump's
 // default single transaction is consistent, so the chain and its head are dumped
 // at one instant. NOT exercised by CI here (no live Postgres); the mechanism is
 // the standard, supported one (docs/DR-RUNBOOK.md).
 //
-// The engine opens out itself (0600) and pg_dump writes the dump on its standard
+// The engine opens dump itself and pg_dump writes the dump on its standard
 // output: under SELinux pg_dump runs in a domain of its own (runPgClient), which may
 // write the descriptor it is handed but open no file of the backups.
-func runPgDump(ctx context.Context, bin, dsn, out string) error {
+func runPgDumpInto(ctx context.Context, bin, dsn string, dump *os.File) error {
 	serviceFile, cleanup, err := postgresServiceFile(dsn)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	dump, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("pg_dump: open the dump's file: %w", err)
-	}
-	defer func() { _ = dump.Close() }()
 	args := []string{"--format=custom", "--no-owner", "--no-privileges"}
 	for _, object := range coreengine.DRCoordinationObjects() {
 		if object.Kind == "TABLE" {
@@ -2652,7 +2909,7 @@ func runPgDump(ctx context.Context, bin, dsn, out string) error {
 	if err := runPgClient(cmd); err != nil {
 		return pgClientFailure("pg_dump", bin, err, stderr)
 	}
-	return dump.Close()
+	return nil
 }
 
 // pgClientFailure says why a PostgreSQL client program failed: that it is not there (and how to name
@@ -2843,8 +3100,10 @@ func (b *tailBuffer) String() string { return string(b.buf) }
 // data is never readable by anyone else and an existing file or a planted symlink is
 // refused rather than written through; it is dumped under a .partial name and renamed
 // only when pg_dump succeeded, so a killed dump never leaves a truncated file under
-// the name an operator would trust. It is a plain pg_dump, not a DR bundle: not
-// encrypted, without the coordination tables, without owners and privileges.
+// the name an operator would trust. pg_dump writes in the file made here, whatever has
+// its name by then: dir is the data directory, and its account can put a link there.
+// It is a plain pg_dump, not a DR bundle: not encrypted, without the coordination
+// tables, without owners and privileges.
 func safetyDumpPostgres(ctx context.Context, sf drFlags, pgDump, dir, ts string) (string, error) {
 	if strings.TrimSpace(sf.adminDSN) == "" {
 		return "", fmt.Errorf("replacing an occupied PostgreSQL database needs --admin-dsn so a safety copy of it can be taken first (pg_dump runs as the BYPASSRLS role); nothing was changed")
@@ -2861,17 +3120,18 @@ func safetyDumpPostgres(ctx context.Context, sf drFlags, pgDump, dir, ts string)
 	if err != nil {
 		return "", fmt.Errorf("create the safety copy: %w; nothing was changed", err)
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(partial)
-		return "", err
-	}
-	if err := pgDumpRunner(ctx, pgDump, sf.adminDSN, partial); err != nil {
+	dumpErr := pgDumpIntoRunner(ctx, pgDump, sf.adminDSN, f)
+	written, statErr := f.Stat()
+	if err := errors.Join(dumpErr, statErr, f.Close()); err != nil {
 		_ = os.Remove(partial)
 		return "", fmt.Errorf("take a safety copy of the database before replacing it: %w; nothing was changed", err)
 	}
 	if err := os.Rename(partial, final); err != nil {
 		_ = os.Remove(partial)
 		return "", err
+	}
+	if now, err := os.Lstat(final); err != nil || !os.SameFile(written, now) {
+		return "", fmt.Errorf("%s is not the safety copy that was just written: something else took its place; nothing was changed", final)
 	}
 	return final, nil
 }
@@ -2965,8 +3225,11 @@ func runPgRestoreInto(ctx context.Context, bin, dsn, in string, replace bool) er
 // marker in dataDir, says what it did, and removes the marker. A legal hold in
 // the restored store stops an erasure as it stops a live one; the marker then
 // stays and the caller fails, so nothing serves the estate before an operator
-// reviews the hold (docs/DR-RUNBOOK.md). Every edition replays: the records are
-// modules/schema/compliance, which a build without the compliance module carries.
+// reviews the hold (docs/DR-RUNBOOK.md). The marker also stays, and the caller goes
+// on, while the store's own files could not be cleared of what the erasures deleted:
+// the person is out of every table, and the next start clears the files. Every edition
+// replays: the records are modules/schema/compliance, which a build without the
+// compliance module carries.
 func replayErasures(ctx context.Context, records *complianceschema.Records, dataDir string, say func(string)) error {
 	marker := filepath.Join(dataDir, dr.ErasureReplayMarker)
 	if _, err := os.Stat(marker); errors.Is(err, fs.ErrNotExist) {
@@ -2990,9 +3253,16 @@ func replayErasures(ctx context.Context, records *complianceschema.Records, data
 		line += fmt.Sprintf(", %d of a tenant the backup does not hold", rep.Absent)
 	}
 	say(line)
+	if rep.Unreclaimed != nil {
+		say(fmt.Sprintf("erasure replay: what the erasures deleted may still be readable in the database's own files (%v); "+
+			"the next start tries to clear them again", rep.Unreclaimed))
+	}
 	if len(rep.Held) > 0 {
 		return fmt.Errorf("erasure replay: a legal hold in the restored store stops %d erasure(s) (%s); review the hold, then erase again",
 			len(rep.Held), strings.Join(rep.Held, ", "))
+	}
+	if rep.Unreclaimed != nil {
+		return nil // the marker stays: the replay runs again at the next start
 	}
 	return os.Remove(marker)
 }

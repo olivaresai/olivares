@@ -225,12 +225,12 @@ func TestSessionStartCutsALongFolderNameToWhatTheEngineAccepts(t *testing.T) {
 	}
 }
 
-// A member lists only their own sessions, yet the engine keeps a name unique among
-// every session of the folder: a start under a name another person's session holds
-// was refused with "Another session is already named …" and exit 5, although --name
-// promises -2, -3 … when taken. The engine's refusal of a held name now counts as
+// The list a start reads may lack a session that holds the name: one older than its page,
+// one started since or, on an engine that counted them, another person's. That start was
+// refused with "Another session is already named …" and exit 5, although --name
+// promises -2, -3 … when taken. The engine's refusal of a held name counts as
 // taken, and the next name is offered; any other refusal is printed as it is.
-func TestSessionStartTakesTheNextNameWhenAnotherPersonsSessionHoldsIt(t *testing.T) {
+func TestSessionStartTakesTheNextNameWhenAnUnlistedSessionHoldsIt(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "demo")
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)

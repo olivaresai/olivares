@@ -86,6 +86,23 @@ describe('push', () => {
     })
   })
 
+  it('says which group a request waits for, and alerts again for it', async () => {
+    const { listeners, showNotification } = boot(null)
+    const url = '/permissions?tab=approvals&approval=a1'
+    await fire(
+      listeners,
+      'push',
+      pushOf({ kind: 'asked', name: 'Finance', url, tag: 'approval:a1' }),
+    )
+    const [title, options] = showNotification.mock.calls[0]!
+    expect(title).toBe('Finance')
+    expect(options).toMatchObject({
+      body: 'A request needs this group’s approval.',
+      renotify: true,
+      data: { url },
+    })
+  })
+
   it('titles an unnamed session with the product and alerts again only for an approval', async () => {
     const { listeners, showNotification } = boot(null)
     await fire(

@@ -11,7 +11,7 @@
 //
 // SOURCES (verified verbatim 2026-06-06):
 //   • docs/RELEASE-VERIFICATION.md   — the "what ships" table, verify commands, honesty notes
-//   • SECURITY.md §"Vulnerability remediation SLA" — the CVE SLA + patch-velocity cadence
+//   • SECURITY.md §"Vulnerability remediation targets" — the CVE targets + patch-velocity cadence
 //   • .goreleaser.yaml               — checksums/SBOM/cosign signing config
 //   • .github/workflows/release.yml        — keyless cosign + SLSA provenance build
 //   • Business artifact channel — chart package signature bundle
@@ -323,7 +323,7 @@ export const SCORECARD_CONTRACT: ScorecardContract = {
   scp: 'SCP-07',
 }
 
-/** CVE-remediation SLA (SECURITY.md §"Vulnerability remediation SLA"). */
+/** CVE-remediation targets (SECURITY.md §"Vulnerability remediation targets"); they are not an SLA. */
 export const REMEDIATION_SLA: RemediationSla[] = [
   { severity: 'critical', cvss_range: '9.0–10.0', target: '7 days' },
   { severity: 'high', cvss_range: '7.0–8.9', target: '14 days' },
@@ -340,7 +340,7 @@ export const PATCH_VELOCITY: PatchVelocity = {
     're-scan the rebuilt image (grype + trivy)',
     'check whether the pinned distroless base has a newer digest',
     'refresh the SBOM (SPDX + CycloneDX) and the OpenVEX document',
-    'open/update a tracking issue against the remediation SLA — does NOT auto-publish',
+    'open/update a tracking issue against the remediation targets; it publishes nothing by itself',
   ],
   kev_rule:
     'Actively-exploited vulnerabilities (CISA KEV or credible in-the-wild reports) are treated as Critical regardless of base score, and may ship out of band.',

@@ -28,7 +28,7 @@ type EditionRequiredError struct {
 }
 
 func (e *EditionRequiredError) Error() string {
-	msg := e.title + " is part of Olivares AI " + editionNames[e.Edition] + "."
+	msg := license.PartOf(e.title, editionNames[e.Edition]) + "."
 	if e.next != "" {
 		msg += " " + e.next
 	}
@@ -69,19 +69,23 @@ var placedRoutes = []struct {
 	// The FOCUS export lists every cost row with the person who spent it (x_Actor): spend
 	// per person across the organization. Each person's own spend stays in their sessions.
 	{"/v1/m/finops/spend/export", "GET HEAD", license.EditionBusiness, "spend-export", "Spend export"},
-	// FinOps spend analysis across teams and projects (docs/editions.md): every verb of these
-	// routes. Stored budgets, alerts, cost ingest and admission stay open in every edition.
+	// FinOps spend analysis across teams and projects (docs/editions.md): the views computed
+	// from the ledger, every verb. The definitions and records a person stored (cost centers,
+	// model rates, outcomes, issued statements) stay readable, exportable and removable in the
+	// build that carries them under a lower or lapsed license; the Community build carries no
+	// code that reads them and refuses the reads too (RefuseReadsBelow). Stored budgets, alerts,
+	// cost ingest and admission stay open in every edition.
 	{"/v1/m/finops/spend", "GET HEAD", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	{"/v1/m/finops/forecast", "GET HEAD", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	{"/v1/m/finops/recommendations", "GET HEAD", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	{"/v1/m/finops/analytics", "GET HEAD", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	{"/v1/m/finops/seats", "GET HEAD POST", license.EditionBusiness, "finops", "FinOps spend analysis"},
-	{"/v1/m/finops/outcomes", "GET HEAD POST", license.EditionBusiness, "finops", "FinOps spend analysis"},
+	{"/v1/m/finops/outcomes", "POST", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	{"/v1/m/finops/value", "GET HEAD", license.EditionBusiness, "finops", "FinOps spend analysis"},
-	{"/v1/m/finops/cost-centers", "GET HEAD POST PUT DELETE", license.EditionBusiness, "finops", "FinOps spend analysis"},
-	{"/v1/m/finops/model-rates", "GET HEAD POST PUT DELETE", license.EditionBusiness, "finops", "FinOps spend analysis"},
+	{"/v1/m/finops/cost-centers", "POST PUT", license.EditionBusiness, "finops", "FinOps spend analysis"},
+	{"/v1/m/finops/model-rates", "POST PUT", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	{"/v1/m/finops/comparison", "GET HEAD", license.EditionBusiness, "finops", "FinOps spend analysis"},
-	{"/v1/m/finops/statements", "GET HEAD POST", license.EditionBusiness, "finops", "FinOps spend analysis"},
+	{"/v1/m/finops/statements", "POST", license.EditionBusiness, "finops", "FinOps spend analysis"},
 	// Agent groups structure an organization (docs/editions.md); the ones stored keep applying.
 	{"/v1/agent-groups", "POST PUT PATCH", license.EditionBusiness, "agent-groups", "Agent group management"},
 	// MCP servers the administrator manages for sessions; the tools' own MCP configuration is not here.
@@ -324,6 +328,11 @@ var communityUndescribed = []struct{ prefix, methods string }{
 	{"/v1/m/sessions/schedules", "GET HEAD DELETE"},
 	{"/v1/m/sessions/bridges", "GET HEAD DELETE"},
 	{"/v1/m/governance/routine-policies", "GET HEAD DELETE"},
+	// So do FinOps' cost centers, model rates, outcomes and issued statements (U4b, U5).
+	{"/v1/m/finops/cost-centers", "GET HEAD DELETE"},
+	{"/v1/m/finops/model-rates", "GET HEAD DELETE"},
+	{"/v1/m/finops/outcomes", "GET HEAD"},
+	{"/v1/m/finops/statements", "GET HEAD"},
 	// Custom policies and inheritance filters keep their stored data in the licensed build.
 	{"/v1/m/governance/pdp", "GET HEAD DELETE"},
 	{"/v1/m/governance/rbac/inheritance-filters", "GET HEAD DELETE"},
@@ -548,6 +557,16 @@ func sourceAccessRequestWrite(method, path string) bool {
 	return ok && id != "" && action == "approve"
 }
 
+// workstationPolicyWrite recognizes the two writes that reach an organization's workstations:
+// publishing a policy file to them, and the check-in in which one reports what it applied. They
+// are Business inside a module that is Engineer, the policy files of this server. As above, a
+// build that carries only the module's namespace asks with a concrete surface.
+func workstationPolicyWrite(method, path string) bool {
+	rest, ok := strings.CutPrefix(path, "/v1/m/claude-policy/")
+	surface, action, _ := strings.Cut(rest, "/")
+	return ok && method == http.MethodPost && surface != "" && (action == "publish" || action == "checkin")
+}
+
 // SessionSharingCapability is the key of sharing a session with named guests and a folder by
 // link (`ent:session-sharing`): the add-on key the Business build gates sharing
 // with, so a client reads one key whichever build refuses it.
@@ -730,7 +749,11 @@ var routeReadsRefusedBelow = map[string]bool{}
 // placedRouteMethods are the verbs of a placed route row this build refuses below its edition.
 func placedRouteMethods(capability, prefix, methods string) string {
 	if readsRefusedBelow[capability] || routeReadsRefusedBelow[prefix] {
-		return methods + " GET HEAD DELETE"
+		for _, verb := range []string{http.MethodGet, http.MethodHead, http.MethodDelete} {
+			if !slices.Contains(strings.Fields(methods), verb) {
+				methods += " " + verb
+			}
+		}
 	}
 	return methods
 }
@@ -774,6 +797,9 @@ func routeMinimumEdition(method, pattern string) (edition, capability, title str
 		if routeRowCovers(r.prefix, placedRouteMethods(r.capability, r.prefix, r.methods), method, pattern) {
 			return r.edition, r.capability, r.title
 		}
+	}
+	if workstationPolicyWrite(method, pattern) {
+		return license.EditionBusiness, "ent:fleet-settings", "Workstation policy management"
 	}
 	if rest, ok := strings.CutPrefix(pattern, "/v1/m/"); ok {
 		namespace, _, _ := strings.Cut(rest, "/")

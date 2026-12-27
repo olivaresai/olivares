@@ -72,8 +72,9 @@ func (m *Module) foldEdge(ctx context.Context, tenantRef string, reg *event.Sour
 		if err != nil {
 			return err
 		}
+		var labels timelineLabels
 		rec, err := m.upsertLiveScoped(ctx, sc, ref, scope, at, func(rec model.Record, _ bool) {
-			applyLiveEdge(rec, scope, edge, at)
+			labels = applyLiveEdge(rec, scope, edge, at)
 		})
 		if err != nil {
 			return err
@@ -82,7 +83,7 @@ func (m *Module) foldEdge(ctx context.Context, tenantRef string, reg *event.Sour
 		if edge.ResourceKind == "mcp.server" {
 			tlKind = tlMCP
 		}
-		if err := m.appendTimelineScoped(ctx, sc, ref, rec, scope, at, tlKind, edge.ToolRef, edge.ResourceRef, string(edge.Mode), string(edge.Source), edgeTitle(edge)); err != nil {
+		if err := m.appendTimelineScopedWithLabels(ctx, sc, ref, rec, scope, at, tlKind, edge.ToolRef, edge.ResourceRef, string(edge.Mode), string(edge.Source), edgeTitle(edge), labels); err != nil {
 			return err
 		}
 		s := m.snapshot(rec, tenant)
@@ -119,14 +120,15 @@ func (m *Module) foldCost(ctx context.Context, tenantRef string, reg *event.Sour
 		if err != nil {
 			return err
 		}
+		var labels timelineLabels
 		rec, err := m.upsertLiveScoped(ctx, sc, cost.SessionRef, scope, at, func(rec model.Record, _ bool) {
-			applyLiveCost(rec, cost, at)
+			labels = applyLiveCost(rec, cost, at)
 		})
 		if err != nil {
 			return err
 		}
 		title := fmt.Sprintf("%d in / %d out tokens", cost.InputTokens, cost.OutputTokens)
-		if err := m.appendTimelineScoped(ctx, sc, cost.SessionRef, rec, scope, at, tlCost, "", "", "", "cost", title); err != nil {
+		if err := m.appendTimelineScopedWithLabels(ctx, sc, cost.SessionRef, rec, scope, at, tlCost, "", "", "", "cost", title, labels); err != nil {
 			return err
 		}
 		s := m.snapshot(rec, tenant)
@@ -248,12 +250,27 @@ func (m *Module) appendTimeline(ctx context.Context, sc store.Scope, ref string,
 	return m.appendTimelineScoped(ctx, sc, ref, nil, liveScope{}, at, kind, toolRef, resourceRef, mode, source, title)
 }
 
+// timelineLabels carries the effective and replaced live-row labels that an edge
+// or cost fold records on the append-only timeline row in the same transaction.
+type timelineLabels struct {
+	project      string
+	prevProject  string
+	posture      string
+	prevPosture  string
+	modelRef     string
+	prevModelRef string
+}
+
 // appendTimelineScoped is appendTimeline that, for a SCOPED row, writes the exact
 // live row id (live_ref) and the binding it was attributed under in the same
 // mutation as the fold. Legacy rows keep session_ref alone, so the bare
 // external-id timeline stays exactly the legacy events and a scoped row's timeline
 // is selected by its id.
 func (m *Module) appendTimelineScoped(ctx context.Context, sc store.Scope, ref string, live model.Record, scope liveScope, at time.Time, kind, toolRef, resourceRef, mode, source, title string) error {
+	return m.appendTimelineScopedWithLabels(ctx, sc, ref, live, scope, at, kind, toolRef, resourceRef, mode, source, title, timelineLabels{})
+}
+
+func (m *Module) appendTimelineScopedWithLabels(ctx context.Context, sc store.Scope, ref string, live model.Record, scope liveScope, at time.Time, kind, toolRef, resourceRef, mode, source, title string, labels timelineLabels) error {
 	repo, err := sc.Ext(timelineKind)
 	if err != nil {
 		return err
@@ -272,6 +289,12 @@ func (m *Module) appendTimelineScoped(ctx context.Context, sc store.Scope, ref s
 		setIf(rec, colTLLiveRef, live.String(model.ColID))
 		setIf(rec, colTLBindingRef, scope.bindingRef)
 	}
+	setIf(rec, colTLProject, labels.project)
+	setIf(rec, colTLPrevProject, labels.prevProject)
+	setIf(rec, colTLPosture, labels.posture)
+	setIf(rec, colTLPrevPosture, labels.prevPosture)
+	setIf(rec, colTLModelRef, labels.modelRef)
+	setIf(rec, colTLPrevModelRef, labels.prevModelRef)
 	_, err = repo.Create(ctx, rec)
 	return err
 }
@@ -363,7 +386,10 @@ func eq(col, val string) model.Filter {
 }
 
 // Shared live reducers keep connector and authenticated managed observations consistent.
-func applyLiveEdge(rec model.Record, scope liveScope, edge sdkmodel.EdgeObservation, at time.Time) {
+func applyLiveEdge(rec model.Record, scope liveScope, edge sdkmodel.EdgeObservation, at time.Time) timelineLabels {
+	prevProject := rec.String(colProject)
+	prevPosture := rec.String(colPosture)
+
 	rec[colEventCount] = rec.Int(colEventCount) + 1
 	advanceLast(rec, at)
 	if edge.ToolRef != "" {
@@ -408,9 +434,23 @@ func applyLiveEdge(rec model.Record, scope liveScope, edge sdkmodel.EdgeObservat
 	if edge.ResourceKind == resIdentityAgent && edge.ResourceRef != "" {
 		rec[colAgentRef] = edge.ResourceRef
 	}
+	curProject := rec.String(colProject)
+	curPosture := rec.String(colPosture)
+	out := timelineLabels{
+		project: curProject,
+		posture: curPosture,
+	}
+	if prevProject != "" && curProject != prevProject {
+		out.prevProject = prevProject
+	}
+	if prevPosture != "" && curPosture != prevPosture {
+		out.prevPosture = prevPosture
+	}
+	return out
 }
 
-func applyLiveCost(rec model.Record, cost sdkmodel.CostSample, at time.Time) {
+func applyLiveCost(rec model.Record, cost sdkmodel.CostSample, at time.Time) timelineLabels {
+	prevModel := rec.String(colModelRef)
 	rec[colInputTokens] = rec.Int(colInputTokens) + cost.InputTokens
 	rec[colOutputTokens] = rec.Int(colOutputTokens) + cost.OutputTokens
 	rec[colCostMicroUSD] = rec.Int(colCostMicroUSD) + cost.CostMicroUSD
@@ -418,6 +458,12 @@ func applyLiveCost(rec model.Record, cost sdkmodel.CostSample, at time.Time) {
 		rec[colModelRef] = cost.ModelRef
 	}
 	advanceLast(rec, at)
+	curModel := rec.String(colModelRef)
+	out := timelineLabels{modelRef: curModel}
+	if prevModel != "" && curModel != prevModel {
+		out.prevModelRef = prevModel
+	}
+	return out
 }
 
 func applyLiveFinding(rec model.Record, f sdkmodel.FindingReport, at time.Time) {

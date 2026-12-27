@@ -8,6 +8,7 @@ package confine
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 )
@@ -16,6 +17,15 @@ import (
 func WrapMounts(*exec.Cmd, Mounts) error {
 	return fmt.Errorf("%w (%s)", ErrMountsUnavailable, runtime.GOOS)
 }
+
+// KeepRestReadOnly does nothing off Linux, where no child is confined.
+func KeepRestReadOnly(*exec.Cmd, Policy) (string, error) { return "", nil }
+
+// CheckRestReadOnly is nil off Linux, where no child is confined.
+func CheckRestReadOnly(string) error { return nil }
+
+// RestReadOnlyAnswer is empty off Linux.
+func RestReadOnlyAnswer() (given bool, refused error) { return false, nil }
 
 // MountsUnavailable: mount namespaces are Linux's.
 func MountsUnavailable() error { return fmt.Errorf("%w (%s)", ErrMountsUnavailable, runtime.GOOS) }
@@ -85,3 +95,6 @@ func RunProcessViewProbe() int { return 126 }
 
 // SealedKept: no read-only bind is made off Linux.
 func SealedKept(string) bool { return false }
+
+// MkdirToolHome is os.MkdirAll off Linux: there are no SELinux types to give.
+func MkdirToolHome(dir string, mode os.FileMode) error { return os.MkdirAll(dir, mode) }

@@ -18,15 +18,18 @@
 //
 // ⛔ AND THE READS ARE THE ONES THE CONSOLE ALREADY MAKES. The workspace list is the
 //    switcher's own read under the switcher's own key, the member roster is the
-//    people tab's, and the live-sessions page is the front door's: on a screen that
-//    already made them this costs no request at all, and on one that did not it costs
-//    a single cached one.
+//    people tab's, the live-sessions page is the front door's and the run page is the
+//    Sessions list's: on a screen that already made them this costs no request at all,
+//    and on one that did not it costs a single cached one.
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { consoleApi, consoleKeys } from '@/features/console/api'
 import { sessionNameLadder } from '@/features/home/work-line'
 import { sessionsApi, sessionsKeys } from '@/features/sessions/api'
 import type { LiveDTO } from '@/features/sessions/types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 
 /** The ceiling the generic repository accepts (`maxLimit`, sqlstore/generic.go:29). */
@@ -42,16 +45,14 @@ export const SESSION_PAGE = 200
  *    is mapped to `null` because the word for an untitled session belongs to the screen
  *    that paints it: an audit row and a rail row do not say it the same way.
  *
- * ⛔ AND THE RUN RUNG IS `null` HERE BECAUSE THERE IS NO RUN IN HAND, which is a fact
- *    about the read and not a shorter ladder. `useSessionNames` reads the live page
- *    (`GET /v1/m/sessions/live`); a run's operator-given name arrives with the runs, on
- *    a read this lookup does not make and cannot make for six screens without six more
- *    permission gates. Passing `null` says so at the seam instead of quietly omitting
- *    the rung — so a session named `deploy-api` at launch resolves here by its summary,
- *    its goal or its action, and by `null` when it has none of the three.
+ * `run` is the session's run when one is in hand: it carries the name a person gave and
+ * the one cut from the first message, which the live row does not.
  */
-export function sessionTitle(s: LiveDTO): string | null {
-  const { text, from } = sessionNameLadder(null, s, '')
+export function sessionTitle(
+  live: LiveDTO | null | undefined,
+  run?: Pick<RunDTO, 'name' | 'title'>,
+): string | null {
+  const { text, from } = sessionNameLadder(run?.name, live, '', run?.title)
   return from === 'untitled' ? null : text
 }
 
@@ -206,48 +207,102 @@ export function useWorkspaceNames(): NameLookup {
 }
 
 /**
- * SESSIONS. The live page the front door already reads, gated on `sessions:live:read`.
+ * SESSIONS. The live page the front door already reads, gated on `sessions:live:read`, and
+ * the run page the Sessions list reads, gated on `sessions:run:read`: the name a person
+ * gave a session is its run's, and the live row does not carry it.
  *
- * ⛔ IT IS ONE PAGE, AND THAT IS SAID RATHER THAN HIDDEN. `GET /v1/m/sessions/live`
- *    answers with the most-recent page; a session older than it resolves to `null` and
- *    the caller paints its fallback. That is the same honest gap the front door's own
- *    tile carries, not a new one.
+ * One session has several references: its run, its live row, the id its tool calls are
+ * written under (`osn_…`) and the row the ledger names. All of them answer the same name,
+ * and `sessionOf` says which session a reference is of.
+ *
+ * ⛔ EACH IS ONE PAGE, AND THAT IS SAID RATHER THAN HIDDEN. Both answer with the
+ *    most-recent page; a session older than it resolves to `null` and the caller paints
+ *    its fallback. That is the same honest gap the front door's own tile carries.
  */
 export function useSessionNames(): NameLookup & {
   /** The tool driving the session (`claude`, `codex`), or `null` when not known. */
   engineOf: (reference: string | undefined | null) => string | null
+  /** One reference per session: any reference of a session answers its run, or `null`
+   *  when no run in hand holds it. */
+  sessionOf: (reference: string | undefined | null) => string | null
 } {
   const { activeTenant, can } = useAuth()
-  const permitted = can('sessions:live:read')
+  const boundary = useAuthBoundary()
+  const readLive = can('sessions:live:read') && !!activeTenant
+  const readRuns = can('sessions:run:read') && !!activeTenant
   const params = { limit: SESSION_PAGE }
-  const { data, isSuccess } = useQuery({
+  const live = useQuery({
     queryKey: sessionsKeys.live(activeTenant, params),
     queryFn: () => sessionsApi.live(params),
-    enabled: permitted && !!activeTenant,
+    enabled: readLive,
+    staleTime: 30_000,
+  })
+  const runs = useQuery({
+    queryKey: agentOpsKeys.runsScoped(activeTenant, boundary.epoch, params),
+    queryFn: ({ signal }) =>
+      agentOpsApi.listRuns(params, { tenant: activeTenant, signal }),
+    enabled: readRuns,
     staleTime: 30_000,
   })
   return useMemo(() => {
-    const byRef = new Map<string, string>()
+    const names = new Map<string, string>()
     const engines = new Map<string, string>()
-    for (const s of data?.items ?? []) {
-      if (s.engine) {
-        engines.set(s.session_ref, s.engine)
-        if (s.live_ref) engines.set(s.live_ref, s.engine)
-      }
-      const title = sessionTitle(s)
-      if (title) {
-        byRef.set(s.session_ref, title)
-        if (s.live_ref) byRef.set(s.live_ref, title)
-        // The ledger writes a session's own tool calls as `session:<osn_…>`.
-        if (s.canonical_sid) byRef.set(s.canonical_sid, title)
+    const sessions = new Map<string, string>()
+    const tell = (
+      references: (string | undefined)[],
+      session: string | undefined,
+      name: string | null,
+      engine: string | undefined,
+    ) => {
+      for (const ref of references) {
+        if (!ref) continue
+        if (session) sessions.set(ref, session)
+        if (name) names.set(ref, name)
+        if (engine) engines.set(ref, engine)
       }
     }
+    const liveRows = live.data?.items ?? []
+    const runRows = (runs.data?.items ?? []).map((run) => ({
+      run,
+      references: [
+        run.run_ref,
+        run.live_ref,
+        run.canonical_sid,
+        run.core_session_id,
+        run.audit_target_id,
+      ],
+    }))
+    const runOf = new Map<string | undefined, RunDTO>()
+    for (const { run, references } of runRows)
+      for (const ref of references) if (ref) runOf.set(ref, run)
+    // A launch can leave more than one live row: the ones that name no run carry one of the
+    // run's own references as theirs. The run's rows are told last, so its name stands.
+    const liveOf = new Map<string | undefined, LiveDTO>()
+    for (const s of liveRows) {
+      const run = runOf.get(s.run_ref ?? s.session_ref)
+      if (s.run_ref) liveOf.set(s.run_ref, s)
+      tell(
+        [s.session_ref, s.live_ref, s.canonical_sid],
+        run?.run_ref ?? s.run_ref,
+        sessionTitle(s, run),
+        s.engine,
+      )
+    }
+    for (const { run, references } of runRows)
+      tell(
+        references,
+        run.run_ref,
+        sessionTitle(liveOf.get(run.run_ref), run),
+        run.provider_driver,
+      )
+    const read =
+      (map: Map<string, string>) => (reference: string | undefined | null) =>
+        reference ? (map.get(reference) ?? null) : null
     return {
-      ready: isSuccess,
-      nameOf: (reference: string | undefined | null) =>
-        reference ? (byRef.get(reference) ?? null) : null,
-      engineOf: (reference: string | undefined | null) =>
-        reference ? (engines.get(reference) ?? null) : null,
+      ready: live.isSuccess || runs.isSuccess,
+      nameOf: read(names),
+      engineOf: read(engines),
+      sessionOf: read(sessions),
     }
-  }, [data, isSuccess])
+  }, [live.data, live.isSuccess, runs.data, runs.isSuccess])
 }

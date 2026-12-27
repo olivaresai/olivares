@@ -268,10 +268,12 @@
   --tw-outline-style: solid;
 }
 
-/* The one exception to the 2 px offset: a tab panel that fills its frame takes focus as a
- * region, and its frame's edge is its own, so the ring sits 2 px inside it instead of being
- * cut off. Unlayered, like the rule above, so it holds over the panel's focus-ring utility. */
-[role='tabpanel']:focus-visible {
+/* The one exception to the 2 px offset: a tab panel that fills its frame, and a page that takes
+ * the focus to scroll, are regions whose frame's edge is their own, so the ring sits 2 px inside
+ * instead of being cut off. Unlayered, like the rule above, so it holds over the panel's
+ * focus-ring utility. */
+[role='tabpanel']:focus-visible,
+[data-slot='console-page']:focus-visible {
   outline-offset: -2px;
 }
 

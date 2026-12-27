@@ -1,7 +1,7 @@
 {
   "trust": {
     "title": "Diesem Server vertrauen",
-    "expected": "Vergleichen Sie diese Fingerabdrücke mit denen, die Ihr IT-Team Ihnen genannt hat, bevor Sie diesem Server vertrauen.",
+    "expected": "Vergleichen Sie diese Fingerabdrücke mit denen, die der Server zusammen mit seinem Einrichtungs-Token ausgegeben hat, bevor Sie ihm vertrauen. Hat ihn jemand anderes installiert, fragen Sie diese Person danach.",
     "what": "Eine Zertifizierungsstelle ist die Organisation, der ein Computer vertraut, wenn sie für eine Website bürgt. Hier ist es der Server selbst, daher muss jeder Computer einmal angewiesen werden, ihm zu vertrauen.",
     "download": "Zertifikat herunterladen",
     "system": "Ihr System",
@@ -28,8 +28,8 @@
         "s4": "Schließen Sie das Fenster und geben Sie Ihr Passwort ein."
       },
       "linux": {
-        "s1": "Bitten Sie Ihr IT-Team, die heruntergeladene Datei zu den vertrauenswürdigen Zertifikaten des Systems hinzuzufügen.",
-        "s2": "Dafür gibt es die Befehle unter Für die IT.",
+        "s1": "Fügen Sie die heruntergeladene Datei zu den vertrauenswürdigen Zertifikaten des Systems hinzu. Verwaltet jemand anderes diesen Computer, bitten Sie diese Person darum.",
+        "s2": "Die Befehle stehen unter Für die IT.",
         "s3": "Chrome und Chromium führen außerdem eine Liste in Ihrem eigenen Konto: Führen Sie den Befehl für Chrome und Chromium unter Für die IT als Sie selbst aus und starten Sie den Browser neu."
       },
       "firefox": {
@@ -52,7 +52,7 @@
         "s4": "Schalten Sie das volle Vertrauen für das Zertifikat ein."
       }
     },
-    "compare": "Das sind die Fingerabdrücke dieses Servers. Ihr IT-Team liest dieselben im Startfenster des Servers ab; vergleichen Sie mit den Werten, die es Ihnen genannt hat, nie allein mit dieser Seite.",
+    "compare": "Das sind die Fingerabdrücke dieses Servers. Vergleichen Sie sie mit denen, die der Server in seinem eigenen Terminal ausgegeben hat, nie allein mit dieser Seite.",
     "limited": "Nur dieser Server: {{names}}",
     "unlimited": "Vor dieser Version ausgestellt und nicht auf den Namen dieses Servers beschränkt.",
     "reload": "Schließen Sie dann den Browser und öffnen Sie die Adresse erneut. Nicht sicher verschwindet aus der Adressleiste. Eine Warnung, die Sie weggeklickt haben, merkt sich der Browser bis zum Schließen.",
@@ -70,9 +70,9 @@
     "noneBody": "Dieser Server verwendet ein Zertifikat einer anderen Stelle, etwa der Ihrer Organisation. Computer, die dieser Stelle vertrauen, vertrauen diesem Server bereits.",
     "noneHttp": "Dieser Server läuft ohne HTTPS und hat daher kein Zertifikat zum Installieren.",
     "signIn": "Zur Anmeldung",
-    "check": "Ihr System zeigt hier den SHA-256-Fingerabdruck des Zertifikats. Er muss mit dem SHA-256-Wert übereinstimmen, den Ihnen Ihr IT-Team genannt hat. Wenn nicht, brechen Sie ab und informieren Sie das Team.",
-    "checkSha1": "Windows zeigt hier nur den SHA-1-Fingerabdruck. Er muss mit dem SHA-1-Wert übereinstimmen, den Ihnen Ihr IT-Team genannt hat. Wenn nicht, brechen Sie ab und informieren Sie das Team.",
-    "checkAndroid": "Öffnen Sie das installierte Zertifikat unter Vertrauenswürdige Anmeldedaten und dann Nutzer. Sein SHA-256-Fingerabdruck muss mit dem übereinstimmen, den Ihnen Ihr IT-Team genannt hat. Wenn nicht, entfernen Sie das Zertifikat und informieren Sie das Team."
+    "check": "Ihr System zeigt hier den SHA-256-Fingerabdruck des Zertifikats. Er muss mit dem SHA-256-Wert übereinstimmen, den der Server ausgegeben hat. Wenn nicht, brechen Sie ab und informieren Sie die Person, die den Server installiert hat.",
+    "checkSha1": "Windows zeigt hier nur den SHA-1-Fingerabdruck. Er muss mit dem SHA-1-Wert übereinstimmen, den der Server ausgegeben hat. Wenn nicht, brechen Sie ab und informieren Sie die Person, die den Server installiert hat.",
+    "checkAndroid": "Öffnen Sie das installierte Zertifikat unter Vertrauenswürdige Anmeldedaten und dann Nutzer. Sein SHA-256-Fingerabdruck muss mit dem übereinstimmen, den der Server ausgegeben hat. Wenn nicht, entfernen Sie das Zertifikat und informieren Sie die Person, die den Server installiert hat."
   },
   "address": {
     "description": "Die Adresse, die man eingibt, um diesen Server zu öffnen.",
@@ -164,7 +164,7 @@
     "whereIntro": "Auf dem Server. Es wird einmal angezeigt, und der Server behält nur einen Hash davon. Nehmen Sie die Zeile für Ihre Installationsart:",
     "wherePackage": "Ein .deb- oder .rpm-Paket: Das Journal zeigt das Token nie, daher erzeugt dieser Befehl als root eines und gibt es einmal in Ihrem Terminal aus. Solange kein Administrator existiert, erzeugt er erneut ein neues.",
     "whereOpenrc": "Ein OpenRC-Paket (Alpine): Der erste Start hat es in das Protokoll des Servers geschrieben, das nur root liest.",
-    "whereContainer": "Ein Container: Das Protokoll seines ersten Starts enthält es. Mit Compose verwenden Sie docker compose logs olivares statt docker logs olivares.",
+    "whereContainer": "Ein Container: Das Protokoll seines ersten Starts enthält es. Mit Compose verwenden Sie docker compose logs olivares statt docker logs olivares. Wurde das Token bei der Installation gewählt, nennt das Protokoll seine Einstellung: OLIVARES_SETUP_TOKEN oder OLIVARES_SETUP_TOKEN_FILE.",
     "lost": "Token eines Containers verloren? Solange kein Administrator existiert, gibt dieser Befehl ein neues aus:",
     "whereServer": "Olivares AI Server: als Host-Administrator, an der Konsole der Maschine oder per SSH. Ohne Host-Administrator zeigt der Anmeldebildschirm das Token.",
     "emailPlaceholder": "sie@beispiel.de",

@@ -41,13 +41,14 @@ Claude Code 遥测告诉你在开发者机器上运行了什么。**Anthropic ad
 
 重要的键（来自所发布的描述符；默认值在括号中）：
 
-- **`admin_key`**（secret）——Anthropic Admin API 密钥。空 = 仅离线目录。
+- **`admin_key`**（secret）——Anthropic Admin API 密钥。空 = 仅离线目录。Admin 密钥
+  无法列出模型，因此目录显示此产品版本已知的模型。
 - **`cost_report`**（`true`）——拉取**已计费**成本报告（每日、权威），与派生的用量估算并列。产品
   把二者分开：估算会与已计费数字对账，每个会话只取一个成本来源，绝不取两个。
 - **`lookback`**（`24h`）/ **`cost_lookback`**（`48h`）/
   **`bucket_width`**（`1d`；也可 `1h`、`1m`）/ **`max_pages`**——拉取窗口与分页边界。
 - **`claude_code`**（`false`）——也拉取 Claude Code Analytics 馈送（按模型的每开发者估算成本）以做
-  费用分摊。
+  费用分摊。每次读取昨天和今天（UTC）。
 - **`claude_code_shadow_auth`**（`true`）——在分析馈送开启时，标记每一位其 Claude Code 用量以
   `customer_type=api` 计费的开发者——即一个**在组织订阅之外**的个人/API 密钥，亦即身份和支出搭乘
   在一个未受治理的密钥上。仅当你的组织有意让 Claude Code 以 API 计费运行时才设为 `false`。

@@ -44,6 +44,8 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 	jwt "github.com/go-jose/go-jose/v4/jwt"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // Default public-cloud Bot Framework constants (VERIFIED).
@@ -166,7 +168,8 @@ func NewVerifier(cfg VerifierConfig) (*Verifier, error) {
 	}
 	if v.doer == nil {
 		v.doer = &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:   15 * time.Second,
+			Transport: keyguard.Transport(nil),
 			// Refuse a redirect that downgrades the metadata/JWKS fetch to cleartext.
 			CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 				return requireSecureURL(req.URL.String())

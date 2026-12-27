@@ -252,7 +252,7 @@ func completeFromAPI(path string, fields ...string) ([]string, cobra.ShellCompDi
 	}
 	req.Header = headers.Clone()
 
-	resp, err := client.Do(req)
+	resp, err := cliDo(client, req)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

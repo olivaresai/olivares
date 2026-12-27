@@ -31,6 +31,7 @@ import { sendTurn } from '@/features/agentops/session-turn'
 import { BUILD_MODE, PLAN_MODE, type RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { cn } from '@/lib/utils'
 import type { ToolCard, ToolQuestion } from './conversation-frames'
 import { MarkdownText } from './markdown-text'
@@ -264,6 +265,7 @@ function ImplementPlan({
   const turnQueue = ['session-turn', tenant, run.run_ref]
   const sendsInQueue = useIsMutating({ mutationKey: turnQueue })
   const qc = useQueryClient()
+  const report = useFailedActionReporter('sessions')
   const implement = useMutation({
     mutationKey: turnQueue,
     // `from` is the tenant Implement was pressed in: the resume and the turn go
@@ -287,10 +289,16 @@ function ImplementPlan({
       void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
     },
-    onError: (error: unknown) =>
-      toast.error(
-        launchFailureMessage(error, t('conversation.card.sendFailed')),
-      ),
+    // A session that holds secrets can ask the person for the administrative step-up:
+    // offer the ceremony, and implement after it.
+    onError: (error: unknown, from) => {
+      if (error instanceof ApiError && error.isStepUpRequired)
+        report(error, () => implement.mutate(from))
+      else
+        toast.error(
+          launchFailureMessage(error, t('conversation.card.sendFailed')),
+        )
+    },
   })
   if (!answerable || run.permission_mode !== PLAN_MODE) return null
   return (

@@ -30,7 +30,7 @@ func TestDRRestoreLabelsTheFoldersItWroteOutsideTheDataDirectory(t *testing.T) {
 		order = append(order, "label "+strings.Join(folders, " "))
 		return true, nil
 	}
-	restoreSELinuxLabels = func(_ string, paths []string) (bool, error) {
+	restoreSELinuxLabels = func(paths []string) (bool, error) {
 		order = append(order, "restorecon "+strings.Join(paths, " "))
 		return true, nil
 	}

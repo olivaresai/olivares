@@ -28,15 +28,15 @@ import (
 
 // PrepareContainer keeps the policy and credential guard in the engine. The caller
 // mounts dir at the same path and runs args through its engine binary in a container
-// with all capabilities dropped (--network=none when Policy.Offline is set, or the
-// runtime's own network otherwise). Only the relay opens Unix sockets;
+// with all capabilities dropped (the runtime's own network when Policy.OpensNetwork,
+// --network=none otherwise). Only the relay opens Unix sockets;
 // the tool inherits the native runner's socket restrictions before it executes.
 func PrepareContainer(ctx context.Context, policy Policy, argv []string) (args []string, dir string, waitReady func() error, release func(), err error) {
 	ds, err := destinations(policy)
 	if err != nil {
 		return nil, "", nil, nil, err
 	}
-	p, err := startPolicyProxy(ctx, policy, ds, withCredential(policy), withOrigin(policy.Origin), withOpenNetwork(!policy.Offline))
+	p, err := startPolicyProxy(ctx, policy, ds, withCredential(policy), withOrigin(policy.Origin), withOpenNetwork(policy.OpensNetwork()))
 	if err != nil {
 		return nil, "", nil, nil, err
 	}
@@ -70,7 +70,7 @@ func PrepareContainer(ctx context.Context, policy Policy, argv []string) (args [
 		stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
 		defer stop()
 
-		deadline := time.Now().Add(30 * time.Second)
+		deadline := time.Now().Add(readinessTimeout)
 		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 			deadline = d
 		}

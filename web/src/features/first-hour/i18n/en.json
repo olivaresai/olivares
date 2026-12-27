@@ -81,21 +81,32 @@
   },
   "steps": {
     "install": {
-      "title": "Install an agent tool",
-      "body": "Olivares runs the official Claude Code or Codex on this server. One is enough.",
+      "title": "Install an AI tool",
+      "body": "Olivares runs the official {{tools}} on this server. One is enough.",
+      "bodyOne": "Olivares runs the official {{tool}} on this server.",
       "orUse": "Or use an API key or a local model instead:",
       "addKey": "Add an API key",
       "addLocal": "Add a local model"
     },
     "signIn": {
-      "title": "Sign it in",
-      "body": "Use your Claude or ChatGPT subscription. The login stays on this server, where the tool keeps it."
+      "title": "Sign in to it",
+      "body": "Use the account or subscription you already have. The login stays on this server, where the tool keeps it."
     },
     "start": {
       "title": "Start a session",
       "body": "Pick a tool and, if you like, say what to do first."
     },
     "progress": "{{done}} of 3 done"
+  },
+  "setup": {
+    "label": "Before the first session",
+    "done": "Done",
+    "tool": "Install a tool",
+    "toolBody": "Claude Code, Codex or another official tool, in AI tools.",
+    "model": "Connect it to a model",
+    "modelBody": "Add an API key or a local model in Providers, or sign in with the tool’s own account in AI tools.",
+    "folder": "Add a folder (optional)",
+    "folderBody": "To work in a project already on this server, give the user Olivares AI runs as (olivares in a package install) write access to it, then add it in Files. On a server with SELinux, Add folder shows the command that labels it."
   },
   "workStart": {
     "title": "What should we work on?",

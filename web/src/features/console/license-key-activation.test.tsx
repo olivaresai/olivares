@@ -160,6 +160,53 @@ describe('LicenseKeyActivation (1-click switch)', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
+  it('ends the switch and takes a key again when the license was taken away before it', async () => {
+    const community: LicenseStatusDTO = {
+      edition: 'community',
+      hot_apply: true,
+      status: 'valid',
+      source: 'data-dir',
+      managed_externally: false,
+      edition_switch_available: true,
+    }
+    vi.spyOn(consoleApi, 'activateLicenseKey').mockResolvedValue({
+      result: 'activated',
+      message: 'Switching Olivares AI Server to Olivares AI Business...',
+      edition: 'business',
+      finished: false,
+      switching: true,
+      edition_switch_available: true,
+      license: {
+        ...community,
+        edition_switch_status: { phase: 'checking', edition: 'business' },
+      },
+    })
+    const read = vi.spyOn(consoleApi, 'getLicense').mockResolvedValue({
+      ...community,
+      status: 'none',
+      source: 'none',
+      edition_switch_status: {
+        phase: 'idle',
+        message: 'No license is installed on this server.',
+      },
+    })
+    const { container } = renderWithQuery(
+      <LicenseKeyActivation switchAvailable={true} pollIntervalMs={10} />,
+    )
+    fireEvent.change(screen.getByLabelText(/activation key/i), {
+      target: { value: 'OAI-ABCDE-FGHIJ-KLMNP-QRSTV-WXYZ2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /activate/i }))
+    await waitFor(() => expect(read).toHaveBeenCalled())
+    // Thirty polling intervals: nothing asks it again.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(
+      container.querySelector('[data-slot="license-switch-progress"]'),
+    ).toBeNull()
+    expect(screen.getByLabelText(/activation key/i)).toBeEnabled()
+  })
+
   it('says the server is preparing its store, and for how long, while it does not answer after the switch', async () => {
     vi.spyOn(consoleApi, 'activateLicenseKey').mockResolvedValue({
       result: 'activated',
@@ -513,6 +560,45 @@ describe('LicenseKeyActivation (1-click switch)', () => {
     expect(container.textContent).not.toContain('edition-switch')
     expect(container.textContent).not.toContain('waitingForRelease')
   })
+
+  it.each(['licensed_build_pending', 'ota_volume_noexec'])(
+    'says a container keeps its activation while its licensed build is not there (%s), and waits for no switch',
+    (code) => {
+      const pending = {
+        phase: 'checking' as const,
+        edition: 'business',
+        error_code: code,
+        message:
+          'Pull the Olivares AI image 1.0.6 and start this server on it.',
+      }
+      const { container } = renderWithQuery(
+        <>
+          <LicenseKeyActivationState
+            activation={{
+              edition: 'business',
+              state: 'unfinished',
+              command: 'docker exec -it olivares olivares activate',
+            }}
+            switchStatus={pending}
+          />
+          <LicenseKeyActivation
+            switchAvailable={true}
+            initialSwitchStatus={pending}
+          />
+        </>,
+      )
+      const state = container.querySelector('[data-slot="license-key-state"]')
+      expect(state?.textContent).toMatch(
+        /activated for this server, but the licensed build for its image's version is not in the data volume yet/,
+      )
+      expect(state?.textContent).toContain(pending.message)
+      expect(state?.textContent).not.toContain('docker exec')
+      expect(
+        container.querySelector('[data-slot="license-switch-progress"]'),
+      ).toBeNull()
+      expect(container.textContent).not.toContain('buildPending')
+    },
+  )
 
   it.each([
     [

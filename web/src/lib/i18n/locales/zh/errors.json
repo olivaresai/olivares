@@ -31,6 +31,7 @@
     "title": "SELinux 阻止访问此文件夹",
     "descriptionAdd": "此服务器上的 SELinux 阻止 Olivares 访问 {{folder}}，因为其当前标签为 {{selinuxType}}，而非 {{requiredType}}。请在服务器上为其设置标签后重试。",
     "descriptionOpen": "此服务器上的 SELinux 阻止 Olivares 打开 {{folder}}，因为其当前标签为 {{selinuxType}}，而非 {{requiredType}}。请在服务器上为其设置标签后重试。",
+    "descriptionTaken": "此服务器上的 SELinux 阻止 Olivares 使用 {{folder}}。其标签 {{selinuxType}} 属于其他服务或系统，更改标签会使该服务无法使用此文件夹。请使用其他文件夹。",
     "descriptionGeneric": "此服务器上的 SELinux 阻止 Olivares 访问此文件夹。请在服务器上为其设置标签后重试。",
     "commandLabel": "在服务器上运行"
   },
@@ -147,12 +148,17 @@
     "password_change_required": "请设置你自己的密码，然后重试。",
     "password_confirmation_required": "请在提示处确认你的密码，然后重试：本次登录后设置的验证因素只有与密码一起才有效。",
     "port_set_by_deployment": "请在启动此服务器的地方更改 --listen，或将其移除后在 设置 › 服务器地址 中选择端口。",
+    "proxy_address_missing": "请让反向代理发送浏览器打开的地址：在 X-Forwarded-Proto 中发送 https，在 Host 或 X-Forwarded-Host 中发送主机；端口不是 443 时，还要带上端口。",
+    "proxy_not_trusted": "请在启动此服务器的地方，将反向代理所在的网络添加到 OLIVARES_LOGIN_TRUSTED_PROXIES（或 --login-trusted-proxies），然后重启服务器。服务器日志中有代理的地址。",
     "rate_limited": "请稍候，然后重试。",
     "recording_consent_required": "请确认录制通知，然后重试。",
     "request_body_too_large": "请发送更小的请求正文。",
     "role_ceiling": "请让角色至少等于你要授予的角色的人来进行此更改。",
+    "role_ceiling_group_above": "请让角色至少等于此组所授予角色的人来进行此更改。",
     "role_ceiling_person_above": "请让角色至少等于此人的人来进行此更改。",
+    "role_ceiling_directory": "请让组织的所有者来进行此更改。",
     "scope_active_idp_exists": "请先停用当前的身份提供商。",
+    "secret_store_key_lost": "服务器上用于封存已存储机密的密钥已丢失：其文件为空或不存在，就像断电后那样。已存储的机密无法打开，也无法保存新的机密。请管理员在服务器上运行 olivares doctor：它会指出该文件、丢失的内容以及重新开始的唯一命令。",
     "secret_store_key_mismatch": "请使用存储的其他服务器所用的存储密钥（OLIVARES_SECRET_STORE_KEY 或数据目录中的 secret-store.key）启动此服务器；`olivares doctor` 会说明此服务器读取的是哪个密钥。",
     "setup_complete": "此引擎已完成设置：请使用其中一个账户登录。",
     "setup_required": "请先完成设置：打开控制台，输入引擎首次启动时打印的一次性设置令牌。",
@@ -174,8 +180,11 @@
   "tenantMovedNone": "无组织",
   "roleCeiling": {
     "grant": "你不能授予高于自己的角色。",
-    "personAbove": "此人的角色高于你，因此你的角色无法进行此更改。"
+    "personAbove": "此人的角色高于你，因此你的角色无法进行此更改。",
+    "groupAbove": "此组授予的角色高于你，因此你的角色无法进行此更改。",
+    "directory": "此人的角色由组织的目录决定，因此只有所有者可以进行此更改。"
   },
+  "proxyRefused": "由于服务器前面的反向代理，服务器拒绝了此请求。",
   "sourceBindingRefused": {
     "model": "你的组织不允许你在此处使用模型 {{ref}}。请选择其他模型，或请管理员更改其来源绑定。",
     "provider": "你的组织不允许你在此处使用提供商 {{ref}}。请选择其他提供商，或请管理员更改其来源绑定。",

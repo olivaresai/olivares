@@ -5,12 +5,16 @@
 package sqlstore
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // guardEditionEntry is the compiled edition graph and receipt histories of one manifest,
@@ -113,6 +117,8 @@ func (b *guardBootVariants) edge(from, to int64) (guardManifestEdge, error) {
 	return b.graph.edge(from, to)
 }
 
+// variants expands every compiled history of epoch. Only tests call it: booting matches a
+// store through guardActualVariantMatcher.forEpoch and never holds the full expansion.
 func (b *guardBootVariants) variants(epoch int64) ([]guardBootstrapReceiptVariant, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -151,9 +157,185 @@ func (b *guardBootVariants) baseVariants(epoch int64, node guardEditionNode) ([]
 	return base, nil
 }
 
+const (
+	// maxGuardMismatchDiagnosticItems caps both the distinct epoch list and the
+	// not-in-history digest list in a mismatch summary so crafted ledgers cannot
+	// produce unbounded output.
+	maxGuardMismatchDiagnosticItems = 4
+	// maxGuardMismatchDiffBytes caps each printed base-variant diff. At 250 bytes,
+	// a relation-named digest diff (stored + expected 64-hex digests) fits without
+	// cutting either digest while keeping the full refusal under check-cross-edition's
+	// 2,000-character log tail (at most two of the six base variants can share actual's
+	// cardinality at once).
+	maxGuardMismatchDiffBytes = 250
+	// maxGuardDiagnosticFieldBytes caps individual stored field values formatted
+	// by receiptDifference while leaving every 64-hex digest untruncated.
+	maxGuardDiagnosticFieldBytes = 128
+)
+
+// truncateGuardDiagnostic bounds s to at most maxBytes bytes on a UTF-8 rune
+// boundary, appending "..." (or `..."` when truncation cuts inside an open
+// double-quoted value so the printed diagnostic keeps balanced quotes).
+func truncateGuardDiagnostic(s string, maxBytes int) string {
+	if len(s) <= maxBytes || maxBytes <= 4 {
+		return s
+	}
+	cut := maxBytes - 3
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if strings.Count(s[:cut], `"`)%2 != 0 {
+		cut = min(cut, maxBytes-4)
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		if strings.Count(s[:cut], `"`)%2 != 0 {
+			return s[:cut] + `..."`
+		}
+	}
+	return s[:cut] + "..."
+}
+
+// guardCompletedV7WalkError summarizes a failed tracked-v7 lineage walk with
+// the most informative edition's refusal and a count of other refused compiled
+// editions, while keeping every cause reachable to errors.Is/errors.As via Unwrap
+// without rendering all of them into Error().
+type guardCompletedV7WalkError struct {
+	summary error
+	causes  []error
+}
+
+func (e *guardCompletedV7WalkError) Error() string { return e.summary.Error() }
+
+func (e *guardCompletedV7WalkError) Unwrap() []error {
+	out := make([]error, 0, 1+len(e.causes))
+	out = append(out, e.summary)
+	out = append(out, e.causes...)
+	return out
+}
+
+func formatGuardCompletedV7WalkError(firstAttempt string, otherRefused int, causes []error) error {
+	detail := firstAttempt
+	if otherRefused > 0 {
+		detail = fmt.Sprintf("%s; %d other compiled editions also refused", firstAttempt, otherRefused)
+	}
+	summary := fmt.Errorf("%w: tracked core v7 has no completed history in the compiled predecessor lineage (%s)",
+		ErrGuardManifestNoEdge, detail)
+	if len(causes) == 0 {
+		return summary
+	}
+	return &guardCompletedV7WalkError{summary: summary, causes: causes}
+}
+
+// selectGuardMismatchDiagnosticEpoch chooses the most informative compiled edition
+// to run mismatchDiagnostic against when no compiled edition's receipts matched:
+// the newest edition (by node.Manifest.CodeEpoch) whose CodeSHA256 appears in
+// actual, or fallbackEpoch when the store holds no digest from this graph.
+func (b *guardBootVariants) selectGuardMismatchDiagnosticEpoch(actual []guardReceipt, fallbackEpoch int64) int64 {
+	if len(actual) == 0 {
+		return fallbackEpoch
+	}
+	actualDigests := make(map[[32]byte]struct{}, len(actual))
+	for i := range actual {
+		actualDigests[actual[i].CodeSHA256] = struct{}{}
+	}
+	bestEpoch := fallbackEpoch
+	bestCodeEpoch := int64(-1)
+	for _, epoch := range b.graph.epochsDescending() {
+		node, ok := b.graph.node(epoch)
+		if !ok || node.Manifest.CodeEpoch < 2 {
+			continue
+		}
+		if _, found := actualDigests[node.Manifest.CodeSHA256]; found && node.Manifest.CodeEpoch > bestCodeEpoch {
+			bestCodeEpoch = node.Manifest.CodeEpoch
+			bestEpoch = epoch
+		}
+	}
+	return bestEpoch
+}
+
+// matchActualAsRoot checks whether actual matches any compiled variant rooted at
+// epoch within b's already-compiled graph, including the Business AI Terms profile
+// bridge when epoch is an older Business node in an admission graph (the one edge
+// that guardAdmissionParentEpochs attaches only at g.Current). Used by the tracked-v7
+// lineage walks so refused ancestors reuse one compiled graph and one matcher.
+//
+// KEEP IN SYNC with guardAdmissionParentEpochs (commercial_admission_graph.go):
+// TestGuardMatchActualAsRootEqualsClassifyActualWithAITerms enforces parity across
+// all profiles of the 255-node Business+AI-terms census.
+func (b *guardBootVariants) matchActualAsRoot(
+	epoch int64,
+	actual []guardReceipt,
+	matcher *guardActualVariantMatcher,
+) ([]guardBootstrapReceiptVariant, error) {
+	matches, err := b.collectMatchingVariants(epoch, actual, matcher.forEpoch)
+	if err != nil {
+		return nil, err
+	}
+	if !b.admission || epoch <= 0 || epoch == b.graph.Current {
+		return matches, nil
+	}
+	node, ok := b.graph.node(epoch)
+	if !ok || !node.Membership.has(guardDeltaAccessEvidence) {
+		return matches, nil
+	}
+	aiParent := guardBusinessAITermsParent(epoch)
+	aiNode, ok := b.graph.node(aiParent)
+	if !ok {
+		return matches, nil
+	}
+	edge, err := guardEdgeBetween(aiNode.Manifest, node.Manifest, aiParent, epoch,
+		guardDeltaCommercial, guardProfileDeltaTables(aiNode.Manifest, node.Manifest))
+	if err != nil {
+		return nil, err
+	}
+	sources, err := matcher.forEpoch(aiParent)
+	if err != nil {
+		return nil, err
+	}
+	empty, err := emptyRetainedDigest()
+	if err != nil {
+		return nil, err
+	}
+	for _, source := range sources {
+		if !guardEditionSealEligible(edge, source) {
+			continue
+		}
+		if guardBootstrapReceiptSetDifference(actual, source.Receipts) == "" {
+			s := source
+			s.State = guardEditionReceiptsPredecessor
+			matches = append(matches, s)
+		}
+		if len(source.Receipts)+1 != len(actual) {
+			continue
+		}
+		seal, sealErr := guardEditionTransitionSeal(edge, 0, empty, source.TerminalReceiptID)
+		if sealErr != nil {
+			return nil, sealErr
+		}
+		if _, ok := matcher.actualIDs[seal.ReceiptID]; !ok {
+			continue
+		}
+		sealed := append(append([]guardReceipt(nil), source.Receipts...), seal)
+		if guardBootstrapReceiptSetDifference(actual, sealed) == "" {
+			matches = append(matches, guardBootstrapReceiptVariant{
+				State:             guardEditionReceiptsSealed,
+				Receipts:          sealed,
+				Path:              source.Path + guardEditionPath(">") + guardEditionPath(strconv.FormatInt(epoch, 10)),
+				CompletedV7:       true,
+				CompletedV9:       source.CompletedV9 || node.Membership.has(guardDeltaAccessEvidence),
+				TerminalReceiptID: seal.ReceiptID,
+				Epoch:             epoch,
+			})
+		}
+	}
+	return matches, nil
+}
+
 // classifyActual finds every compiled variant at epoch (or seal-eligible
-// predecessor) whose receipts match actual. When no variant matches, it falls
-// back to the full compiled expansion to report every variant difference.
+// predecessor) whose receipts match actual. When no variant matches, it reports
+// a bounded diagnostic (what the store holds and diffs against every base
+// variant of epoch) without expanding the full DAG.
 func (b *guardBootVariants) classifyActual(epoch int64, actual []guardReceipt) ([]guardBootstrapReceiptVariant, []string, error) {
 	matcher := b.newActualMatcher(actual)
 	matches, err := b.collectMatchingVariants(epoch, actual, matcher.forEpoch)
@@ -163,34 +345,99 @@ func (b *guardBootVariants) classifyActual(epoch int64, actual []guardReceipt) (
 	if len(matches) > 0 {
 		return matches, nil, nil
 	}
-	// Only expand every combinatorial variant when constructing an invalid-history diagnostic.
-	variants, err := b.variants(epoch)
+	differences, err := b.mismatchDiagnostic(epoch, actual)
 	if err != nil {
 		return nil, nil, err
 	}
-	differences := make([]string, 0, len(variants))
-	for _, variant := range variants {
-		differences = append(differences, fmt.Sprintf("%s/path-%s: %s",
-			variant.State, variant.Path, guardBootstrapReceiptSetDifference(actual, variant.Receipts)))
-	}
-	for _, parent := range b.parentEpochs(epoch) {
-		edge, eerr := b.edge(parent, epoch)
-		if eerr != nil {
-			return nil, nil, eerr
-		}
-		sources, serr := b.variants(parent)
-		if serr != nil {
-			return nil, nil, serr
-		}
-		for _, source := range sources {
-			if !guardEditionSealEligible(edge, source) {
-				continue
-			}
-			differences = append(differences, fmt.Sprintf("predecessor-%d/path-%s: %s",
-				parent, source.Path, guardBootstrapReceiptSetDifference(actual, source.Receipts)))
-		}
-	}
 	return nil, differences, nil
+}
+
+func (b *guardBootVariants) mismatchDiagnostic(epoch int64, actual []guardReceipt) ([]string, error) {
+	node, ok := b.graph.node(epoch)
+	if !ok {
+		return nil, fmt.Errorf("%w: edition %d is not in this graph", ErrGuardManifestNoEdge, epoch)
+	}
+
+	knownDigests := make(map[[32]byte]struct{}, len(b.graph.nodes))
+	for _, n := range b.graph.nodes {
+		knownDigests[n.Manifest.CodeSHA256] = struct{}{}
+	}
+	type censusKey struct {
+		epoch   int64
+		codeSHA [32]byte
+	}
+	notInHistorySeen := make(map[censusKey]struct{})
+	var notInHistory []censusKey
+	notInHistoryCount := 0
+	epochSeen := make(map[int64]struct{})
+	var actualEpochs []int64
+	for i := range actual {
+		r := actual[i]
+		if _, ok := epochSeen[r.Epoch]; !ok {
+			epochSeen[r.Epoch] = struct{}{}
+			actualEpochs = append(actualEpochs, r.Epoch)
+		}
+		if _, known := knownDigests[r.CodeSHA256]; !known {
+			notInHistoryCount++
+			k := censusKey{epoch: r.Epoch, codeSHA: r.CodeSHA256}
+			if _, ok := notInHistorySeen[k]; !ok {
+				notInHistorySeen[k] = struct{}{}
+				notInHistory = append(notInHistory, k)
+			}
+		}
+	}
+	slices.Sort(actualEpochs)
+	slices.SortFunc(notInHistory, func(a, b censusKey) int {
+		if c := cmp.Compare(a.epoch, b.epoch); c != 0 {
+			return c
+		}
+		return bytes.Compare(a.codeSHA[:], b.codeSHA[:])
+	})
+
+	var summary string
+	switch {
+	case len(actual) == 0:
+		summary = "store holds 0 bootstrap receipts"
+	case len(notInHistory) > 0:
+		parts := make([]string, 0, min(len(notInHistory), maxGuardMismatchDiagnosticItems)+1)
+		for i, u := range notInHistory {
+			if i >= maxGuardMismatchDiagnosticItems {
+				parts = append(parts, fmt.Sprintf("and %d more", len(notInHistory)-maxGuardMismatchDiagnosticItems))
+				break
+			}
+			parts = append(parts, fmt.Sprintf("epoch %d (%s)", u.epoch, hexDigest(u.codeSHA)))
+		}
+		summary = fmt.Sprintf("store holds %d bootstrap receipt(s); %d not in the history of edition %d: %s",
+			len(actual), notInHistoryCount, node.Manifest.CodeEpoch, strings.Join(parts, ", "))
+	default:
+		epParts := make([]string, 0, min(len(actualEpochs), maxGuardMismatchDiagnosticItems)+1)
+		for i, ep := range actualEpochs {
+			if i >= maxGuardMismatchDiagnosticItems {
+				epParts = append(epParts, fmt.Sprintf("and %d more", len(actualEpochs)-maxGuardMismatchDiagnosticItems))
+				break
+			}
+			epParts = append(epParts, strconv.FormatInt(ep, 10))
+		}
+		summary = fmt.Sprintf("store holds %d bootstrap receipt(s) at compiled epoch(s) %s",
+			len(actual), strings.Join(epParts, ", "))
+	}
+
+	curBases, err := b.baseVariants(epoch, node)
+	if err != nil {
+		return nil, err
+	}
+
+	differences := make([]string, 0, len(curBases)+1)
+	differences = append(differences, summary)
+	for _, v := range curBases {
+		diff := guardBootstrapReceiptSetDifference(actual, v.Receipts)
+		if diff == "" {
+			continue
+		}
+		differences = append(differences, fmt.Sprintf("%s/path-%d: %s",
+			v.State, node.Manifest.CodeEpoch, truncateGuardDiagnostic(diff, maxGuardMismatchDiffBytes)))
+	}
+	return differences, nil
 }
 
 func (b *guardBootVariants) collectMatchingVariants(

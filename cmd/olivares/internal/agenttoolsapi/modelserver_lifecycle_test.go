@@ -453,6 +453,35 @@ func TestModelServerRestartSaysWhyItDidNotComeBack(t *testing.T) {
 	}
 }
 
+// Where servers lead in turn, the models a person started run on the one that leads: they end where
+// the turn is over, and the next server starts them from the record that they share.
+func TestLocalModelsRunOnTheServerThatLeads(t *testing.T) {
+	addr := freeAddr(t)
+	f := newModelServerFixture(t, map[string]string{"llama-cpp": addr})
+	if code, out := f.call("POST", startModelServerLlama, body(map[string]string{"model": f.modelFile})); code != 202 {
+		t.Fatalf("start = %d %v", code, out)
+	}
+	waitModelServer(t, f.call, "llama-cpp", "running")
+
+	f.mod.StopLocalModels()
+	if st := f.mod.modelServerStatus(context.Background(), "llama-cpp"); st.State != "stopped" || st.Message != "" || listening(addr) {
+		t.Fatalf("on the server whose turn is over: %+v, listening %v; want it stopped", st, listening(addr))
+	}
+
+	audited := 0
+	next := f.nextEngine(t, func(context.Context, model.AuditDraft) error { audited++; return nil })
+	state := func() string { return next.modelServerStatus(context.Background(), "llama-cpp").State }
+	for deadline := time.Now().Add(testHangBound); state() != "running"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("on the next server: %+v, want running", next.modelServerStatus(context.Background(), "llama-cpp"))
+		}
+	}
+	next.RestartLocalModels()
+	if _, n := f.last(); state() != "running" || audited != 1 || n != 2 {
+		t.Fatalf("started again while it runs: %q, %d audit rows, %d registrations; want it left alone", state(), audited, n)
+	}
+}
+
 // Stopping is the person's answer to a server that failed: the row stops saying it failed. A row
 // that only says why a server did not come back after a restart has no process to stop.
 func TestModelServerStopClearsAFailedRow(t *testing.T) {

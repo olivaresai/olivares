@@ -457,8 +457,9 @@ func CheckedRuntimeInputCeiling() time.Duration {
 // cannot establish when an external lease began.
 // No wait creates or extends a lease, and no callback receives a transport handle.
 //
-// The order is caller-owned exclusions, run lock, complete directory/account
-// barrier, BeforeTarget, target/work/Claim, BeforeSend, known commit, then I/O.
+// The order is caller-owned exclusions, run lock, the session's folder, complete
+// directory/account barrier, BeforeTarget, target/work/Claim, BeforeSend, known commit,
+// then I/O.
 // No database lock spans I/O. The existing Process contract must honor the same
 // deadline; an internal driver mutex may delay return without authorizing a late
 // write. This method is not a receiver-side instantaneous revocation protocol.
@@ -506,11 +507,27 @@ func (m *Module) DeliverRuntimeInputChecked(ctx context.Context, request Runtime
 	default:
 		return RuntimeInputResult{Outcome: RuntimeInputUnsupported}, ErrRuntimeInputUnsupported
 	}
+	// Asked before the lock and the authority transaction: the budgets keep their own ledger.
+	run, err := m.loadRun(ctx, request.Target.Tenant, request.Target.RunRef)
+	if err != nil {
+		return refused, errors.Join(ErrRuntimeInputTarget, err)
+	}
+	if err := m.admitInstruction(ctx, request.Target.Tenant, request.Target.RunRef, run); err != nil {
+		return refused, errors.Join(ErrRuntimeInputRefused, err)
+	}
 	release, err := m.rt.lockRunContext(ctx, liveKey(request.Target.Tenant, request.Target.RunRef))
 	if err != nil {
 		return refused, err
 	}
 	defer release()
+	// This delivery writes to the process itself, past sendInputLoaded and
+	// sendTextInputLoaded, where every other instruction is asked this. As there, it is
+	// asked under the run lock: a right may go while a delivery waits for it.
+	if lr, live := m.rt.getLive(request.Target.Tenant, request.Target.RunRef); live {
+		if err := m.refuseLostFolder(ctx, lr); err != nil {
+			return refused, err
+		}
+	}
 	var rec model.Record
 	var admitted *liveRun
 	err = m.Data.Mutate(ctx, request.Target.Tenant, func(sc store.Scope) error {

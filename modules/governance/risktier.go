@@ -4,7 +4,11 @@
 
 package governance
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/olivaresai/olivares/core/model"
+)
 
 // 4-tier action risk classification (OWASP AI Agent Security Cheat Sheet)
 // with a MANDATORY two-person floor on CRITICAL (NIST SP 800-53 AC-3(2) dual
@@ -162,6 +166,41 @@ func resolveRiskTier(spec approvalSpec, matched bool, action string) ActionRiskT
 		return resolveEditionRiskTier(explicit, defaultActionRiskTier(action))
 	}
 	return defaultActionRiskTier(action)
+}
+
+// twoPersonActions are the CRITICAL actions two people carry out in an organization where nobody
+// else may approve: the one who asks and the one who approves. The floor of two approvals
+// besides the requester would leave them waiting for a third person for good. Each one tightens
+// what the organization allows or withdraws a credential. An action that loosens a stop, erases
+// data, recovers the ledger or moves key custody never belongs here.
+var twoPersonActions = map[string]struct{}{
+	"security.enforcement.enable": {},
+	actionNHIRotate:               {},
+	actionNHIOffboardFinal:        {},
+}
+
+// boundedByPeople reports whether a request waits for no more approvals than the organization
+// has people to give (approvalBound): every session launch, and one of twoPersonActions that a
+// person asks for and no approval policy covers. What Ask Olivares proposes keeps the floor: the
+// person it proposes for may approve it themself (askOwnDecision), so one approval could be
+// theirs alone.
+func boundedByPeople(action, requesterUser, origin, policyRef string) bool {
+	if action == "sessions.run.launch" {
+		return true
+	}
+	_, ok := twoPersonActions[action]
+	return ok && requesterUser != "" && origin != approvalOriginAsk && policyRef == ""
+}
+
+// recordApprovalFloor is the threshold a stored request holds when it is read or spent. A
+// request bounded by people was bounded when it was opened and at each decision, so its stored
+// threshold is the floor; for every other one the floor is derived again.
+func recordApprovalFloor(rec model.Record, tier ActionRiskTier) int64 {
+	required := rec.Int(colRequiredApproval)
+	if required > 0 && boundedByPeople(rec.String(colAction), rec.String(colRequestedByUser), rec.String(colApprovalOrigin), rec.String(colPolicyRef)) {
+		return required
+	}
+	return actionApprovalFloor(rec.String(colAction), required, tier)
 }
 
 // actionApprovalFloor is floorRequiredApprovals for one action: session launches

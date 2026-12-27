@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -66,6 +68,20 @@ type SessionSecretGrantsOfAccount interface {
 	GrantedToAccount(ctx context.Context, tenant model.TenantID, user model.ID) ([]GrantedSecret, error)
 }
 
+// SecretBelowEdition is a secret a stored grant names a launcher for and the running edition
+// does not give: Edition is the least edition that does (license.EditionEngineer or higher).
+type SecretBelowEdition struct {
+	GrantedSecret
+	Edition string
+}
+
+// SessionSecretGrantsBelowEdition is the question behind one sentence of a run: which secrets
+// the account was granted while a license was active, or under a higher edition, and is not
+// given now. A grants port that does not answer it leaves that sentence out.
+type SessionSecretGrantsBelowEdition interface {
+	GrantedBelowEdition(ctx context.Context, tenant model.TenantID, user model.ID) ([]SecretBelowEdition, error)
+}
+
 // WithSessionSecretGrants wires the grants on secrets that agents use.
 func WithSessionSecretGrants(g SessionSecretGrants) Option {
 	return func(m *Module) {
@@ -87,6 +103,26 @@ func (m *Module) askGrantedSecrets(tenant model.TenantID, p auth.Principal) func
 	}
 }
 
+// askSecretsBelowEdition is the question a launch of the person p asks beside
+// askGrantedSecrets: what p was granted and this edition does not give. Its answer is said,
+// never handed over, so one that cannot be read is a line in the server's log and refuses no
+// launch. A session an agent starts for itself is given nothing, so it is told nothing.
+func (m *Module) askSecretsBelowEdition(tenant model.TenantID, p auth.Principal) func(context.Context) []SecretBelowEdition {
+	grants, ok := m.rt.SecretGrants.(SessionSecretGrantsBelowEdition)
+	if !ok || p.UserID.IsZero() || p.AgentIdentity != "" || p.SessionIdentity != "" {
+		return nil
+	}
+	user := p.UserID
+	return func(ctx context.Context) []SecretBelowEdition {
+		below, err := grants.GrantedBelowEdition(ctx, tenant, user)
+		if err != nil {
+			m.warnf("sessions: the granted secrets this edition does not give could not be read; the session starts and does not name them", "err", redactErr(err))
+			return nil
+		}
+		return below
+	}
+}
+
 // launcherGrants makes the grant question of a resume the launcher's, whoever resumes it:
 // a session's granted secrets are those of the person who started it. Only a
 // caller who is provably the launcher's own account keeps their own question. Anyone else,
@@ -105,7 +141,7 @@ func (m *Module) launcherGrants(tenant model.TenantID, rec model.Record, asks ca
 	if launcher.Compare(asks.person) == auth.PersonSame {
 		return asks
 	}
-	asks.grantedSecrets, asks.grantee = nil, ""
+	asks.grantedSecrets, asks.belowEdition, asks.grantee = nil, nil, ""
 	byAccount, ok := m.rt.SecretGrants.(SessionSecretGrantsOfAccount)
 	if !ok || !launcher.Stable() {
 		return asks
@@ -114,7 +150,9 @@ func (m *Module) launcherGrants(tenant model.TenantID, rec model.Record, asks ca
 	asks.grantedSecrets = func(ctx context.Context) ([]GrantedSecret, error) {
 		return byAccount.GrantedToAccount(ctx, tenant, user)
 	}
-	asks.grantee = auth.Principal{Kind: auth.KindUser, UserID: user}.Actor()
+	person := auth.Principal{Kind: auth.KindUser, UserID: user}
+	asks.belowEdition = m.askSecretsBelowEdition(tenant, person)
+	asks.grantee = person.Actor()
 	return asks
 }
 
@@ -158,6 +196,9 @@ func (p *CreateRunParams) attachesSecrets() bool {
 //     It is never dropped unasked.
 //   - Every other granted secret is bound under the variable it declares, unless the
 //     launch names that variable itself (secret_env or env_allow).
+//   - A secret the launcher was granted and this edition does not give (a license that
+//     ended) is bound the same way with that reason, so the run says it is missing. It
+//     refuses nothing and takes no variable from anything the launch does deliver.
 //
 // Two granted secrets that declare one variable refuse the launch: nothing says which the
 // session should hold. A launch or a template that sets a field only the server writes
@@ -190,6 +231,18 @@ func (p *CreateRunParams) bindGrantedSecrets(ctx context.Context) error {
 	for _, g := range granted {
 		bySecret[g.Secret] = g
 	}
+	var below map[string]SecretBelowEdition
+	if p.asks.belowEdition != nil {
+		for _, b := range p.asks.belowEdition(ctx) {
+			if _, given := bySecret[b.Secret]; given || !sessionSecretName(b.Secret) {
+				continue
+			}
+			if below == nil {
+				below = map[string]SecretBelowEdition{}
+			}
+			below[b.Secret] = b
+		}
+	}
 	var attached, bindings []SecretEnvRef
 	named, bound := map[string]bool{}, map[string]bool{}
 	keep := func(ref SecretEnvRef, g GrantedSecret) {
@@ -203,6 +256,11 @@ func (p *CreateRunParams) bindGrantedSecrets(ctx context.Context) error {
 	for _, ref := range p.grantedSecretEnv {
 		if g, covered := bySecret[ref.Secret]; covered {
 			keep(ref, g)
+		} else if b, stored := below[ref.Secret]; stored {
+			// Kept to say what is missing: its variable stays free for a secret the launch delivers.
+			ref.Grant, ref.Host, ref.Withheld = b.ID, b.Host, secretWithheldBelow(b.Edition)
+			bindings = append(bindings, ref)
+			bound[ref.Secret] = true
 		} else {
 			p.endedSecretGrants = append(p.endedSecretGrants, ref)
 		}
@@ -230,6 +288,11 @@ func (p *CreateRunParams) bindGrantedSecrets(ctx context.Context) error {
 		}
 		added[g.Env] = g.Secret
 		bindings = append(bindings, SecretEnvRef{Env: g.Env, Secret: g.Secret, Grant: g.ID, Host: g.Host})
+	}
+	for _, name := range slices.Sorted(maps.Keys(below)) {
+		if b := below[name]; !bound[name] {
+			bindings = append(bindings, SecretEnvRef{Env: b.Env, Secret: b.Secret, Grant: b.ID, Host: b.Host, Withheld: secretWithheldBelow(b.Edition)})
+		}
 	}
 	p.SecretEnv, p.grantedSecretEnv = attached, bindings
 	return nil
@@ -278,6 +341,10 @@ func secretWithheldWords(ref SecretEnvRef) string {
 		return "resumed with nobody to ask whether the grant stands"
 	case secretWithheldAddress:
 		return "its address is one the server never sends a secret to, or does not resolve"
+	case secretWithheldEngineer:
+		return "the grant is part of Olivares AI Engineer, which this server does not run"
+	case secretWithheldBusiness:
+		return "the grant is part of Olivares AI Business, which this server does not run"
 	}
 	return "stored before the server could add a secret"
 }
@@ -286,6 +353,20 @@ func secretWithheldWords(ref SecretEnvRef) string {
 // address and no reason to withhold it.
 func (ref SecretEnvRef) delivered() bool {
 	return ref.Grant != "" && ref.Host != "" && ref.Withheld == ""
+}
+
+// belowEdition reports whether the binding is withheld because the running edition does not
+// give a secret through its grant.
+func (ref SecretEnvRef) belowEdition() bool {
+	return ref.Withheld == secretWithheldEngineer || ref.Withheld == secretWithheldBusiness
+}
+
+// secretWithheldBelow is the reason of a binding whose grant edition is the least to give.
+func secretWithheldBelow(edition string) string {
+	if license.EditionCovers(edition, license.EditionBusiness) {
+		return secretWithheldBusiness
+	}
+	return secretWithheldEngineer
 }
 
 // grantedSecretDetail is the ledger's line for the bindings kept for a grant: the variable,
@@ -349,6 +430,10 @@ func grantedSecretNotice(refs []SecretEnvRef) string {
 			sentences = append(sentences, names+"this session, because the server resumed it with nobody to ask whether the grant still stands: to use them, resume it yourself.")
 		case secretWithheldAddress:
 			sentences = append(sentences, names+"this session, because their address does not resolve from this server or is one it never sends a secret to: ask an administrator to check the address.")
+		case secretWithheldEngineer:
+			sentences = append(sentences, names+"this session, because granting them to a person is part of Olivares AI Engineer and this server has no active license for it: to use them, ask an administrator to add the license, then start the session again.")
+		case secretWithheldBusiness:
+			sentences = append(sentences, names+"this session, because granting them to a group or a department is part of Olivares AI Business and this server has no active license for it: to use them, ask an administrator to grant them to you or to add the license, then start the session again.")
 		default:
 			sentences = append(sentences, names+"this session as it last started: to use them, resume it.")
 		}
@@ -366,7 +451,10 @@ type secretHold struct {
 func (p CreateRunParams) secretHold() secretHold {
 	hold := secretHold{granted: p.asks.grantedSecrets}
 	for _, ref := range p.grantedSecretEnv {
-		hold.secrets = append(hold.secrets, ref.Secret)
+		// One this edition does not give was never held: removing its grant stops nothing.
+		if !ref.belowEdition() {
+			hold.secrets = append(hold.secrets, ref.Secret)
+		}
 	}
 	return hold
 }

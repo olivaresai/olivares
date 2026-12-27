@@ -59,6 +59,9 @@ export interface ComboboxProps {
   disabled?: boolean
   /** Allow deselecting by re-choosing the selected row. */
   clearable?: boolean
+  /** The option that the typed text stands for when the list does not hold it, such as
+   * the whole id of an entry older than the list; null offers none. */
+  typed?: (text: string) => ComboboxOption | null
   /** Id forwarded to the trigger so a `<label htmlFor>` can associate. */
   id?: string
   /** Accessible name for the trigger. A `<label htmlFor>` does NOT name a button,
@@ -79,6 +82,7 @@ export function Combobox({
   emptyText = 'No results.',
   disabled = false,
   clearable = false,
+  typed,
   id,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledby,
@@ -88,9 +92,17 @@ export function Combobox({
 }: ComboboxProps) {
   const { t } = useTranslation('common')
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const typedOption = typed && search.trim() ? typed(search.trim()) : null
 
   const selected =
     value == null ? undefined : options.find((o) => o.value === value)
+
+  // The list starts unfiltered each time it opens, and so does the typed option.
+  const show = (next: boolean) => {
+    setOpen(next)
+    setSearch('')
+  }
 
   const choose = (next: string) => {
     // Re-choosing the current value clears it when allowed; otherwise it is a no-op
@@ -100,11 +112,11 @@ export function Combobox({
     } else {
       onChange(next)
     }
-    setOpen(false)
+    show(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={disabled ? undefined : setOpen}>
+    <Popover open={open} onOpenChange={disabled ? undefined : show}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -138,9 +150,12 @@ export function Combobox({
         className="w-[var(--radix-popover-trigger-width)] min-w-[12rem] p-0"
       >
         <Command label={searchPlaceholder}>
-          <CommandInput placeholder={searchPlaceholder} />
+          <CommandInput
+            placeholder={searchPlaceholder}
+            onValueChange={setSearch}
+          />
           <CommandList label={t('commandPalette.results')}>
-            <CommandEmpty>{emptyText}</CommandEmpty>
+            {typedOption ? null : <CommandEmpty>{emptyText}</CommandEmpty>}
             {options.map((option) => (
               <CommandItem
                 key={option.value}
@@ -160,6 +175,17 @@ export function Combobox({
                 />
               </CommandItem>
             ))}
+            {typedOption && (
+              // Always mounted, so Enter chooses it as soon as it is typed or pasted.
+              <CommandItem
+                forceMount
+                value={typedOption.value}
+                onSelect={choose}
+                className="max-md:min-h-11"
+              >
+                <span className="line-clamp-1 flex-1">{typedOption.label}</span>
+              </CommandItem>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

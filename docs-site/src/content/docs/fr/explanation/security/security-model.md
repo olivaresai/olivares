@@ -7,10 +7,7 @@ description: "La posture sécurisée par conception derrière Olivares AI — po
 L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), les preuves d’arbre (`olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Olivares AI Business. Toutes les éditions conservent le registre signé, sa lecture, `olivares dr backup` et la vérification de votre propre registre (`olivares audit verify`, `GET /v1/audit/verify`) ; dans les autres éditions, les routes et commandes Olivares AI Business renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Olivares AI Business.
 :::
 
-Olivares AI s'exécute **au sein de la propre infrastructure du client** et gère les outils d'IA que ses équipes utilisent, avec la carte d'accès de ce que chaque agent IA peut atteindre. Cela le rend à la fois hautement sensible et hautement précieux pour un
-attaquant : un défaut dans ce produit est une compromission du parc du client. La barre
-est donc la plus élevée, et la posture est conçue pour **passer un pentest et un audit
-d'entreprise dès le départ** plutôt que d'être durcie ultérieurement.
+Olivares AI tourne **sur votre propre infrastructure** et démarre les outils d'IA que vos équipes utilisent. Un défaut du produit est une brèche dans vos propres systèmes ; ses décisions de sécurité sont donc publiques. Aucun tiers n'a encore testé le produit : [Confiance et approvisionnement](/fr/explanation/security/trust-and-procurement/) dit ce qui est attesté aujourd'hui et ce qui ne l'est pas.
 
 Cette page explique la **posture** — les décisions de sécurité ancrées dans la
 conception et pourquoi elles sont ce qu'elles sont. Elle ne restitue délibérément
@@ -111,21 +108,27 @@ production.)
 
 L'autorisation est en **refus par défaut**. Le contrôle d'accès basé sur les rôles
 n'accorde rien qu'on ne lui dise explicitement d'accorder. Au-dessus du RBAC se trouve
-une couture de politique basée sur les attributs — l'opérateur peut exécuter un moteur de
-politique pur-Go embarqué, un service de politique externe via HTTP, ou aucun, le tout
-derrière une seule interface — et l'invariant critique est que **la couche ABAC ne peut
-que restreindre l'accès, jamais l'élargir.** Une politique peut retirer une permission ;
-elle ne peut jamais accorder une permission que le RBAC n'autorisait pas déjà. Cet ordre
-signifie qu'une politique mal configurée ou trop permissive ne peut pas devenir un
-chemin d'élévation de privilèges : le pire qu'une mauvaise politique puisse faire est
-d'exclure des personnes, non de les laisser entrer.
+une couture de politique basée sur les attributs — l'opérateur peut exécuter un moteur
+de politique pur-Go embarqué, un service de politique externe via HTTP, ou aucun, le
+tout derrière une seule interface — et l'invariant critique est que **cette couche ne
+peut que restreindre l'accès, jamais l'élargir.** Une politique y peut retirer une
+permission ; elle ne peut jamais accorder une permission que le RBAC n'autorisait pas
+déjà.
+
+Une politique Cedar publiée dans une organisation (Olivares AI Business) est décidée
+avant les rôles et peut faire les deux. Un `forbid` y prévaut sur tout rôle et tout
+droit accordé. Un `permit` y donne son action à toutes les personnes qu'il désigne, quel
+que soit leur rôle, mais jamais dans une autre organisation, ni hors de l'espace de
+travail pour un membre confiné à un espace. Publier demande la permission
+`governance:policy:admin` : relisez chaque `permit` que vous publiez comme vous reliriez
+l'attribution d'un rôle.
 
 ## Consulter le graphe est une action privilégiée, à portée de tenant, auditée
 
 Parce que la carte d'accès est un puissant outil de reconnaissance, la conception traite
-**la lire comme une action privilégiée**, non comme une capacité par défaut. Elle est
-accordée à partir d'un rôle de niveau éditeur et au-dessus, et n'est **jamais**
-disponible pour le rôle de visualiseur le plus bas. Chaque lecture est **limitée au
+**la lire comme une action privilégiée**, non comme une capacité par défaut. La carte
+est accordée à partir du rôle admin, et sa dérive à partir du rôle éditeur ; **jamais**
+au rôle de visualiseur le plus bas. Chaque lecture est **limitée au
 tenant** — un client ne peut jamais voir le parc d'un autre — et **chaque lecture est
 enregistrée dans le journal d'audit** : qui a regardé la carte d'accès de quel agent, et
 quand. La défense est ici en couches à dessein : privilège, isolation des tenants et
@@ -232,12 +235,13 @@ coup, pour les parcs qui doivent fonctionner sans aucun réseau sortant. Voir le
 [auto-hébergement](/fr/how-to/self-hosting/) et
 [installation air-gap](/fr/how-to/air-gap-install/).
 
-:::tip[Conçu pour l'audit, certifié plus tard]
+:::tip[Conçu pour l'audit, non certifié]
 L'architecture est construite pour **se mapper sur** les contrôles que recherchent SOC 2,
-ISO 27001 et l'EU AI Act — journalisation d'audit, contrôle d'accès, intégrité,
-chiffrement, gestion des changements — afin qu'elle passe la revue le moment venu. La
-certification formelle est une étape ultérieure et distincte ; la conception la rend
-possible, elle ne la revendique pas. La page
+ISO 27001 et l'EU AI Act : journalisation d'audit, contrôle d'accès, intégrité,
+chiffrement et gestion des changements. Ce n'est pas un certificat : Olivares AI n'a ni
+rapport SOC 2 ni certificat ISO 27001, aucun audit n'a commencé et aucune date n'est fixée.
+[Confiance et approvisionnement](/fr/explanation/security/trust-and-procurement/) dit ce
+que vous pouvez vérifier vous-même. La page
 [Limites](/fr/start/honesty-and-limits/) est le contrat liant sur ce qui est
 construit aujourd'hui versus conçu.
 :::
@@ -248,9 +252,10 @@ L’observation read-first limite les défaillances des collecteurs aux lacunes 
 l’application inline dépend du moteur et refuse l’accès en cas d’échec. Les données minimales réduisent ce qu'une
 compromission du produit pourrait même exposer. Les tokens opaques, l'absence de
 credentials par défaut, le RBAC en refus par défaut et une couture ABAC qui ne fait que
-restreindre signifient que l'autorité est petite, révocable, et impossible à élargir par
-accident. Le journal à chaînage de hachage, signé, exporté en externe rend la propre
-honnêteté du produit **vérifiable** plutôt que simplement promise. Et l'auto-hébergement signifie qu'il n'y a pas de télémétrie obligatoire (Olivares AI Community
+restreindre signifient que l'autorité est petite et révocable. Elle ne grandit que par un acte
+explicite, comme donner un rôle ou publier un `permit`. Le journal à chaînage de hachage, signé,
+exporté en externe rend la propre honnêteté du produit **vérifiable** plutôt que simplement promise.
+Et l'auto-hébergement signifie qu'il n'y a pas de télémétrie obligatoire (Olivares AI Community
 n'appelle jamais Olivares AI, et les installations payantes en libre-service ne contactent
 `licenses.olivares.ai` que pour l'activation, le renouvellement du bail et les mises à jour
 explicites) : tout le reste de ce qui franchit le périmètre du client est ce que celui-ci

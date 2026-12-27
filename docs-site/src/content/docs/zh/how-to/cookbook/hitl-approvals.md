@@ -1,95 +1,101 @@
 ---
 title: "实战手册：人在回路（human-in-the-loop）审批"
 description: >-
-  把破坏性动作置于受治理的审批之后：开启一个绑定到确切计划的请求，让获授权的
-  人员在服务端强制的职责分离与过期约束下做出决定，并把决策记录进审计账本。
+  回应会话提出的请求，让某个操作等待人工决定，并了解谁可以批准什么。
 sidebar:
   order: 3
 ---
 
-**目标：** "一次部署应用（或一次编排触发，或一次语音会话开启）在某个*不是*请求者
-的人审批之前不会发生——而且该决策是一项被记录的事实。"
+审批会让一个操作等待，直到有人回应。在此之前，服务器不会执行该操作。签名记录会保存每一次回应。所有版本都有审批功能。
 
-审批引擎在默认二进制中即为可用；
-[治理模型](/zh/how-to/govern-and-approve/#human-in-the-loop-态势)
-解释了其姿态。本手册是其运维配置。
+## 回应请求
 
-## 1. 接入审批关卡
+请求会连同命令或文件一起显示在会话中。请选择一种回应：
 
-会变更基础设施的模块动作都要经过人在回路桥接。它通过配置启用——若不启用，这些动作将
-保持默认拒绝（deny-closed）：
+| 回应 | 效果 |
+|---|---|
+| **仅批准这一次** | 执行此操作。下一次操作会再次询问。 |
+| **在本次会话中始终批准** | 在本次会话中，相同的命令，或对同一文件使用同一工具，不再询问。对于编辑操作，新内容也必须相同。 |
+| **拒绝** | 不执行此操作。你也可以写明智能体应该改做什么。 |
 
-```bash
-OLIVARES_APPROVAL_BRIDGE_CONFIG=/etc/olivares/approval-bridge.json
+会话会等待回应 15 分钟。超时后，服务器会拒绝该操作。
+
+**在本次会话中始终批准** 并非对所有工具都可用；如果有审批策略适用于该操作，也不会提供。会话停止时，该授权随之结束。管理员可以提前结束它：打开会话的 **详情** 窗格，在 **本次会话的授权** 下选择 **撤销**。
+
+**规则 > 审批** 列出你可以查看的请求。你也可以在终端中回应：
+
+```sh
+olivares session approve '<会话>' '<请求>'
+olivares session deny '<会话>' '<请求>' --note "请使用测试数据库"
+
+olivares governance approvals ls --status pending
+olivares governance approvals approve '<请求>' --note "我已阅读该命令"
 ```
 
-让那个*开启*审批的组件以其 **自己的、绝不属于审批者池的服务账号** 运行。职责分离在引擎侧
-强制执行（开启者无法决定自己的请求，且系统令牌根本无法审批）——如果开启者的账号同时也是
-审批者，你构建的就不是一项控制，而是一个活性死锁（liveness deadlock）。
+## 谁可以回应
 
-## 2. 开启一个请求
+这里的管理员是指角色为“管理员”或“所有者”的人。
 
-```bash
-curl -ks -X POST "$BASE/v1/m/governance/approvals" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "subject_kind": "deployment",
-    "subject_ref": "deploy:payments-api",
-    "action": "deploy.apply",
-    "reason": "rollout v2.4.1",
-    "expires_in_seconds": 3600
-  }'
+| 等待的内容 | 谁可以批准 |
+|---|---|
+| 会话的工具调用、推送或拉取请求 | 启动该会话的人；在共享文件夹中，管理员也可以 |
+| 共享文件夹中的同样操作，且有审批策略适用 | 管理员 |
+| 关键操作 | 两位不同的管理员 |
+
+- 任何人都不能批准自己提出的请求。会话以自己的名义提出请求，因此启动会话的人可以批准。
+- 同一个人只计算一次。
+- 关键操作包括：在使用[紧急关停开关](/zh/how-to/cookbook/kill-switch-drill/)之后重新启动智能体，以及修复签名记录。如果你的服务器在管理操作之前要求额外验证，这里也会要求。
+
+## 让操作等待
+
+会话会询问什么，取决于它的权限。**受监督** 会在每个非读取操作之前询问。请参阅[会话权限](/zh/reference/permission-modes/)。
+
+审批策略可以让某个操作在所有会话中等待，无论会话使用哪种权限：
+
+1. 打开 **规则 > 权限 > 策略**，选择 **新建审批阈值**。
+2. 填写名称。按照下表填写 **匹配操作** 和 **匹配对象类别**，并将 **所需审批数** 留空。
+3. 选择 **创建策略**。策略立即生效，对已打开的会话也有效。
+
+| 等待的内容 | 匹配操作 | 匹配对象类别 |
+|---|---|---|
+| Claude Code 的每次工具调用，包括读取 | `claude.tool.use` | `claude.tool` |
+| 其他 AI 工具向服务器询问的每个操作 | `sessions.provider.approval` | `session_run` |
+
+策略适用的操作由管理员批准。请在共享文件夹中启动需要这种审批的会话。
+
+在终端中：
+
+```sh
+cat > policy.json <<'EOF'
+{
+  "name": "审查 Claude Code",
+  "kind": "approval",
+  "enabled": true,
+  "spec": { "match": { "action": "claude.tool.use", "subject_kind": "claude.tool" } }
+}
+EOF
+olivares policy create --data @policy.json
 ```
 
-请求以 **默认拒绝且有时限** 的方式开启，绑定到它所覆盖的确切计划。如果有一条已启用的
-审批*策略*匹配 `(action, subject_kind)`，则以该策略的 `required_approvals` 为准——请求方
-无法从请求侧降低门槛。
+`olivares policy ls` 显示所有策略，`olivares policy rm` 删除一条策略。
 
-## 3. 做出决定
+## 从脚本发起请求
 
-```bash
-# The queue (filter by status / action):
-curl -ks "$BASE/v1/m/governance/approvals?status=pending" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT"
+脚本也可以等待人工决定，例如在发布新版本之前。使用 `olivares tokens issue --name ci --role editor` 创建令牌。`ci.header` 文件包含 `Authorization: Bearer <令牌>` 这一行，`olivares-ca.crt` 是[你的服务器的证书颁发机构](/zh/how-to/install-on-your-network/#3-从第二台机器信任服务器的证书颁发机构)文件。
 
-# The decision (approval-admin permission):
-curl -ks -X POST "$BASE/v1/m/governance/approvals/$ID/decisions" \
-  -H "Authorization: Bearer $APPROVER_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d '{"decision":"approve","note":"reviewed the plan hash"}'
+```sh
+curl --cacert olivares-ca.crt -H @ci.header -H 'Content-Type: application/json' \
+  -d '{"action":"release.publish","subject_kind":"release","subject_ref":"payments 2.4.1","reason":"发布 2.4.1 版本","expires_in_seconds":3600}' \
+  https://<名称>:8443/v1/m/governance/approvals
 ```
 
-引擎在服务端强制执行的内容——以下没有一项是客户端约定：
+响应中包含该请求的 `id`。请持续读取 `/v1/m/governance/approvals/<id>`，直到 `status` 不再是 `pending`；只有当它是 `approved` 时才继续。该请求视为创建令牌的人提出的请求，因此必须由另一位管理员批准。
 
-- **职责分离：** 决策者以稳定的用户 id 为键；请求者无法做决定，同一个人也无法决定两次
-  （这是唯一索引，而非 UI 规则）。
-- **过期：** 已过期的请求永远无法收到具约束力的决定，即便在清扫器把状态物化之前也是
-  如此。
-- **风险层级底线：** 预先归类为 CRITICAL 的动作（kill-switch 家族、凭据终结及同类）要求
-  **每次决策至少有两位不同的、采用强（AAL3）认证的人类审批者**——而且该底线是结构性的：
-  试图降低层级的审批策略会在决策点被重新强制回该底线。
+## Olivares AI Business 增加的功能
 
-## 4. 记录
+- 更多审批策略：要求更多人批准、更改哪些操作属于关键操作、根据更改涉及的文件生效，或排除启动会话的人。
+- 审批的有效期限。
+- 由另一个群组接收无人回应的请求。
+- 紧急访问：一个人在写明原因并限定时间的情况下，无需审批即可操作，之后由另一个人复核。
 
-每一次决策都会与真实行为者在同一事务中追加到审计账本——
-`GET /v1/m/governance/approvals/{id}/decisions` 即不可变的轨迹，而
-拉取式导出 (Olivares AI Business)会把它带到你的 SIEM。你无法做出一项审计账本
-会悄然遗忘的受治理变更。
-
-## 备注
-
-**在本次会话中始终批准**允许在本次会话中重复执行相同命令，或使用相同工具访问相同目标路径。其他操作或新会话仍需确认。**仅批准一次**仍然仅限一次。会话的上下文面板列出这些授权，管理员可以逐项撤销。匹配的审批策略要求每次审核，并隐藏会话授权选项。
-
-对于 Edit 和 Write，包括内容在内的全部有效工具输入也必须一致。这些许可没有独立的时间限制：撤销、停止会话或更换会话进程时失效。MultiEdit 不提供会话级许可。
-
-只有请求包含 `session_scope_allowed: true` 时，API 才接受 `{"decision":"approve","scope":"session"}`。每次决定、重复使用和撤销都会记录在审计中。提供方仅收到单次授权回复，以确保撤销和当前策略始终生效。
-
-- 若请求长时间未决，`escalate_in_seconds` 会通知职责分离（SoD）团队——对生产关键动作请
-  使用它。
-- 取消（`POST …/{id}/cancel`）供请求者或管理员针对待决请求使用；它同样会被记录。
-- 仍在成熟中的是更丰富的评审 **控制台**；上述引擎侧的保证均为可用
-  （[诚实的范围](/zh/how-to/govern-and-approve/)）。
-
-## 审批版本边界（0.1）
-
-Olivares AI Community 保留审批引擎、CRITICAL 操作至少由两名不同人员审批的要求、kill-switch 双人控制，以及要求对某项操作进行审核的策略。更改风险等级或审批人数的审批策略和 break-glass 紧急访问属于 Olivares AI Business 基础版。已保存的、提高风险等级或审批人数的策略继续生效；已保存的降低风险等级的策略和紧急授权仍可读取和导出，但不能降低 Olivares AI Community 的默认要求或授权紧急访问。
+如果你返回 Olivares AI Community，要求更严的策略会继续生效，要求更宽的策略则不再生效。

@@ -181,18 +181,6 @@ func TestHelpersP37(t *testing.T) {
 			t.Errorf("milvusIDFilter = %q, want %q", got, want)
 		}
 	})
-
-	t.Run("mustJSON", func(t *testing.T) {
-		if got := mustJSON(map[string]int{"a": 1}); got != `{"a":1}` {
-			t.Errorf("mustJSON = %q, want {\"a\":1}", got)
-		}
-		defer func() {
-			if r := recover(); r == nil {
-				t.Fatal("mustJSON(chan) did not panic")
-			}
-		}()
-		_ = mustJSON(make(chan int))
-	})
 }
 
 func TestPgBackendEarlyGuardsP37(t *testing.T) {
@@ -449,7 +437,6 @@ func TestWeaviateLifecycleAndErrorsP37(t *testing.T) {
 	var returnGQLErr bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotTenant = r.Header.Get("X-Weaviate-Tenant")
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/schema":
@@ -458,6 +445,15 @@ func TestWeaviateLifecycleAndErrorsP37(t *testing.T) {
 			_, gotSchemaMT = body["multiTenancyConfig"]
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			_, _ = io.WriteString(w, `{"error":[{"message":"already exists"}]}`)
+		case "/v1/schema/KnowledgeAnn/tenants":
+			var body []struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body) == 1 {
+				gotTenant = body[0].Name
+			}
+			_, _ = io.WriteString(w, `[]`)
 		case "/v1/graphql":
 			gqlCalls++
 			if returnGQLErr {

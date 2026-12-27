@@ -39,13 +39,15 @@ case "$scan_rc" in
   *) blind "could not scan service installation for unsafe activation: grep rc=$scan_rc" ;;
 esac
 
-# Implicit privilege: the installers never run sudo. They may print a root step for the person to
+# Implicit privilege: the installers run sudo in one place only, after the person at the terminal
+# answered yes to the command it runs (consent_line below). They may print a root step for the person to
 # run, so the scan reads them as the shell does instead of matching lines: a sudo the shell would
 # run, or text that could become a command, is a finding; text a print command writes is not.
 #   - sudo as a word the shell sees unquoted (a command, an argument such as `env sudo`), or any sudo
 #     inside a command substitution, which runs;
 #   - sudo in quoted text or a here-document, unless that text is an argument of a print command
 #     (printf, echo, say, err, diag) or the here-document of a `cat` that writes to its output;
+#     `have sudo`, which only looks whether the program exists, is neither;
 #   - a shell that reads commands from text: eval, `sh -c`, `sh -s`, or a shell fed by a pipe.
 # The other service files are not shell: any sudo in them is a finding.
 priv_rc=0
@@ -370,10 +372,36 @@ def runs(args):
     return args
 
 
+HAVE = 'have() { command -v "$1" >/dev/null 2>&1; }\n'
+ASK = "  ask_for_the_package() {\n"
+YES = """    IFS= read -r answer </dev/tty || say "" >/dev/tty
+    case "$answer" in
+      y|Y|yes|Yes|YES) ;;
+      *) say "Nothing was installed. Run that command when you are ready." >/dev/tty; exit 1 ;;
+    esac
+"""
+RUN = """    printf '%s\\n' "$root_script" 2>/dev/null | sudo $(root_words) || rc=$?\n"""
+
+
+def consent_line(src):
+    """The line of the one sudo the installer runs: inside ask_for_the_package, after the terminal's
+    answer was read and everything but a yes has left. None when any part of that is not there."""
+    if src.count(ASK) != 1 or src.count(YES) != 1 or src.count(RUN) != 1:
+        return None
+    start = src.index(ASK)
+    end = src.index("\n  }\n", start)
+    run = src.index(RUN)
+    if not start < src.index(YES) < run < end:
+        return None
+    return src.count("\n", 0, run) + 1
+
+
 def findings_in(path, src):
     commands, written = [], set()
     scan(src, 1, commands, written)
     out = []
+    consent = consent_line(src) if path == "scripts/install.sh" else None
+    looks_up = src.count("have()") == 1 and HAVE in src
     for cmd in commands:
         name = name_of(cmd)
         base = (name or "").rsplit("/", 1)[-1]
@@ -384,6 +412,10 @@ def findings_in(path, src):
             args = args[args.index(name):]
         run = runs(args) or []
         run_base = run[0].rsplit("/", 1)[-1] if run else ""
+        if args == ["have", "sudo"] and looks_up:
+            continue
+        if base == "sudo" and cmd.line == consent:
+            continue
         if base == "sudo" or run_base == "sudo":
             out.append(f"{where}: runs sudo")
             continue
@@ -552,6 +584,8 @@ PY
 # The units earlier releases rendered are kept byte for byte so the installer can tell
 # an unedited install from an edited one; any change strands the installs it recognizes.
 for pin in \
+  'packaging/service/systemd-1.0.5.service b9d4284a31bd786faa9d6f0e2a2110c9c2a5176d0d2e273a74e90a4bf6bee7c4' \
+  'packaging/service/systemd-1.0.1.service 9dc04dd62f5ee8dd0f7b638585ec22ba901a13baa82b38b78dd11cbee3ee717f' \
   'packaging/service/systemd-1.0.service 422ca02ffa4b9725cc7839246fa78462462944db46acea791bca000011f06445' \
   'packaging/service/systemd-0.9.service a7ead1c4a24fc59dd1b922af6f662322a3cf2680503e09ef637fb01f89415413' \
   'packaging/service/systemd-0.5.service 8266f91154a45d6ca2b9758a1449804f9610453aa9a24eca875850eed231ebae' \
@@ -604,7 +638,7 @@ for unit in packaging/service/systemd.service packaging/systemd/olivares.service
   # helper with SIGSYS otherwise, so no installed tool starts. pivot_root and
   # umount2: pasta jails its own daemon in an empty filesystem inside its mount
   # namespace.
-  for call in 'mount:read-only bind mounts' 'setpriority:lower scheduling priority' 'pivot_root umount2:pasta daemon jail'; do
+  for call in 'seccomp:TSYNC seccomp filter installation' 'mount:read-only bind mounts' 'setpriority:lower scheduling priority' 'pivot_root umount2:pasta daemon jail'; do
     awk -v call="${call%%:*}" '
       /^SystemCallFilter=~@privileged @resources$/ { deny = NR }
       $0 == "SystemCallFilter=" call { allow = NR }
@@ -621,6 +655,11 @@ for unit in packaging/service/systemd.service packaging/systemd/olivares.service
   [[ "$(grep -c '^SystemCallErrorNumber=' "$root/$unit")" = 1 ]] &&
     grep -Fqx 'SystemCallErrorNumber=EPERM' "$root/$unit" ||
     fail "$unit ends the caller of a refused system call"
+  # Terminals, setup commands, Git and local MCP servers run inside this service. When the
+  # kernel ends one of them for lack of memory, systemd's default stops the whole service,
+  # and everyone's sessions with it. One line, so no later one resets it.
+  [[ "$(grep '^OOMPolicy=' "$root/$unit")" = OOMPolicy=continue ]] ||
+    fail "$unit stops the engine when one of its programs runs out of memory"
 done
 grep -Fq 'command_user="olivares:olivares"' "$root/packaging/service/openrc.sh" ||
   fail "OpenRC adapter lost its no-login service account"
@@ -711,6 +750,524 @@ grep -Fq 'olivares doctor' "$root/docs/RELEASE-INSTALLER.md" ||
   fail "installer guide does not document the local diagnostic"
 grep -Fq 'measured defect, and 2 unmeasurable' "$root/docs/RELEASE-INSTALLER.md" ||
   fail "installer guide does not state the doctor exit contract"
+
+# Census: git-independent verification against the committed manifest
+# packaging/service/published-systemd-units.json, RELEASE-VERSION, CHANGELOG.md,
+# and scripts/install-service.sh. Covers every published version >= 1.0.0 across
+# all version schemes (1.0.z, 1.1.0, 2.0.0, ...), verifies every listed file's
+# sha256, and verifies the manifest's canonical list hash against
+# manifest_list_pin so neither the manifest nor the check script is self-attested.
+census_rc=0
+python3 -I - "$root" <<'PY' || census_rc=$?
+import hashlib, json, pathlib, re, sys
+
+root = pathlib.Path(sys.argv[1])
+current_pin = "c33848430f12fdea04e5433bb85a0e2e1ed7e1955a9f0cf88b3d1eccd4addd24"
+manifest_list_pin = "3409929b2aae7fc28dd653247ebd1206fbb012aaf8d117ba93b451a72ce9702e"
+
+svc_dir = root / "packaging/service"
+manifest_path = svc_dir / "published-systemd-units.json"
+current_path = svc_dir / "systemd.service"
+rel_ver_path = root / "RELEASE-VERSION"
+changelog_path = root / "CHANGELOG.md"
+
+errors = []
+if not manifest_path.is_file():
+    print(f"FAIL: missing committed manifest {manifest_path}", file=sys.stderr)
+    sys.exit(1)
+
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+if manifest.get("schema") != 1:
+    errors.append(f"unexpected manifest schema: {manifest.get('schema')!r}")
+
+current_digest = hashlib.sha256(current_path.read_bytes()).hexdigest()
+if current_digest != current_pin:
+    errors.append(
+        "packaging/service/systemd.service changed without freezing the previous published template "
+        f"(got sha256 {current_digest}, expected {current_pin}; freeze the published template as "
+        "packaging/service/systemd-<version>.service, update packaging/service/published-systemd-units.json, "
+        "wire it into scripts/install-service.sh and scripts/check-service-install.sh, then update current_pin)"
+    )
+
+cur_entry = manifest.get("current_template") or {}
+if cur_entry.get("file") != "packaging/service/systemd.service":
+    errors.append(f"manifest current_template.file must be packaging/service/systemd.service, got {cur_entry.get('file')!r}")
+if cur_entry.get("sha256") != current_digest:
+    errors.append(
+        f"manifest current_template.sha256 ({cur_entry.get('sha256')}) does not match "
+        f"packaging/service/systemd.service ({current_digest})"
+    )
+
+published = manifest.get("published") or {}
+extra_frozen = manifest.get("extra_frozen") or {}
+
+canonical_list_sha = hashlib.sha256(
+    json.dumps(
+        {"published": published, "extra_frozen": extra_frozen},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+).hexdigest()
+manifest_list_sha = manifest.get("list_sha256")
+if manifest_list_sha != canonical_list_sha:
+    errors.append(
+        f"manifest list_sha256 ({manifest_list_sha}) does not match canonical hash of "
+        f"published/extra_frozen ({canonical_list_sha})"
+    )
+if canonical_list_sha != manifest_list_pin:
+    errors.append(
+        f"manifest published/extra_frozen list hash ({canonical_list_sha}) does not match "
+        f"manifest_list_pin ({manifest_list_pin}) in scripts/check-service-install.sh"
+    )
+
+def parse_semver(ver):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", ver)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+# Read RELEASE-VERSION (non-comment line) and dated sections in CHANGELOG.md.
+rel_ver = ""
+if not rel_ver_path.is_file():
+    errors.append("missing RELEASE-VERSION")
+else:
+    for line in rel_ver_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if s and not s.startswith("#"):
+            rel_ver = s
+            break
+
+dated_versions = set()
+saw_1_0_0 = False
+if not changelog_path.is_file():
+    errors.append("missing CHANGELOG.md")
+else:
+    # CHANGELOG.md is reverse-chronological; everything from the top down to
+    # ## [1.0.0] (inclusive) is a post-1.0 production release in any version
+    # scheme, while entries below 1.0.0 are pre-1.0/retired CalVer history.
+    for line in changelog_path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}\b", line.strip())
+        if m:
+            ver = m.group(1)
+            dated_versions.add(ver)
+            if ver == "1.0.0":
+                saw_1_0_0 = True
+                break
+    if not saw_1_0_0:
+        errors.append("CHANGELOG.md is missing the dated 1.0.0 section")
+
+rv_tuple = parse_semver(rel_ver)
+if rv_tuple is None:
+    errors.append(f"could not parse RELEASE-VERSION: {rel_ver!r}")
+else:
+    # Require EVERY dated production release from 1.0.0 onward across all
+    # version schemes (1.0.z, 1.1.0, 2.0.0, ...) AND RELEASE-VERSION itself,
+    # plus contiguous 1.0.0..1.0.z up to the highest published 1.0.z.
+    required_versions = set(dated_versions)
+    required_versions.add(rel_ver)
+    max_1_0 = max(
+        (parse_semver(v)[2] for v in required_versions if parse_semver(v)[:2] == (1, 0)),
+        default=-1,
+    )
+    for z in range(0, max_1_0 + 1):
+        required_versions.add(f"1.0.{z}")
+    for req in sorted(required_versions, key=parse_semver):
+        if req not in published:
+            errors.append(
+                f"published release {req} is missing from packaging/service/published-systemd-units.json"
+            )
+
+# Verify every listed file in published + extra_frozen exists with its exact sha256,
+# and collect the set of frozen legacy template names referenced by the manifest.
+manifest_frozen_suffixes = set()
+for group_name, entries in (("published", published), ("extra_frozen", extra_frozen)):
+    for label, entry in sorted(entries.items()):
+        rel = entry.get("file", "")
+        want_sha = entry.get("sha256", "")
+        fpath = root / rel
+        if not fpath.is_file():
+            errors.append(f"manifest {group_name}[{label}] file is missing: {rel}")
+            continue
+        got_sha = hashlib.sha256(fpath.read_bytes()).hexdigest()
+        if got_sha != want_sha:
+            errors.append(
+                f"manifest {group_name}[{label}] {rel} sha256 mismatch: got {got_sha}, want {want_sha}"
+            )
+        if rel != "packaging/service/systemd.service":
+            m_sfx = re.fullmatch(r"packaging/service/systemd-(.+)\.service", rel)
+            if not m_sfx:
+                errors.append(f"manifest {group_name}[{label}] unexpected template path: {rel}")
+            else:
+                manifest_frozen_suffixes.add(m_sfx.group(1))
+
+disk_legacy = {
+    p.name[len("systemd-"):-len(".service")]
+    for p in svc_dir.glob("systemd-*.service")
+}
+if disk_legacy != manifest_frozen_suffixes:
+    errors.append(
+        f"frozen templates on disk {sorted(disk_legacy)} do not match manifest frozen set "
+        f"{sorted(manifest_frozen_suffixes)}"
+    )
+
+install_svc = (root / "scripts/install-service.sh").read_text(encoding="utf-8")
+m = re.search(r"for legacy in ([^;]+); do", install_svc)
+if not m:
+    errors.append("scripts/install-service.sh is missing the 'for legacy in ...; do' recognition loop")
+else:
+    script_legacy = set(m.group(1).split())
+    if script_legacy != disk_legacy:
+        errors.append(
+            f"scripts/install-service.sh legacy list {sorted(script_legacy)} does not match "
+            f"frozen templates on disk {sorted(disk_legacy)}"
+        )
+
+for e in errors:
+    print(f"FAIL: {e}", file=sys.stderr)
+sys.exit(1 if errors else 0)
+PY
+[[ "$census_rc" -eq 0 ]] || fail "systemd service template upgrade census failed"
+
+# User-service & system-service rendering contract:
+# - System unit (--system) retains every privileged and unprivileged hardening directive unchanged.
+# - Full user unit (systemd >= 257 / probe passes) retains the full hardening set that systemd >= 257
+#   enforces in an implicit PrivateUsers=self namespace, with zero root '+'/'!' Exec* prefixes and no
+#   PrivateDevices= (a user manager's private /dev has a /dev/ptmx that no process can open), and
+#   passes every [Service] hardening directive to systemd-run -p during live probing (single source).
+# - Reduced user unit (systemd 252 / Debian 12 fallback) also omits ONLY the measured directives that
+#   trigger 218/CAPABILITIES (CapabilityBoundingSet, ProtectClock, ProtectKernelModules),
+#   retaining every other hardening directive and zero root '+'/'!' Exec* prefixes.
+user_allow_rc=0
+python3 -I - "$root" <<'PY' || user_allow_rc=$?
+import os, pathlib, re, subprocess, sys, tempfile
+
+root = pathlib.Path(sys.argv[1])
+reduced_omitted_keys = {
+    "CapabilityBoundingSet",
+    "ProtectClock",
+    "ProtectKernelModules",
+}
+allowed_full_user_keys = {
+    "Type",
+    "NotifyAccess",
+    "EnvironmentFile",
+    "ExecStart",
+    "ExecCondition",
+    "ExecStartPre",
+    "ExecReload",
+    "Restart",
+    "RestartSec",
+    "RestartPreventExitStatus",
+    "OOMPolicy",
+    "KillMode",
+    "TimeoutStopSec",
+    "NoNewPrivileges",
+    "ProtectSystem",
+    "ProtectHome",
+    "PrivateTmp",
+    "RuntimeDirectory",
+    "RuntimeDirectoryMode",
+    "BindPaths",
+    "DeviceAllow",
+    "ProtectClock",
+    "ProtectKernelModules",
+    "ProtectControlGroups",
+    "ReadOnlyPaths",
+    "RestrictNamespaces",
+    "RestrictSUIDSGID",
+    "RestrictRealtime",
+    "LockPersonality",
+    "MemoryDenyWriteExecute",
+    "SystemCallArchitectures",
+    "SystemCallFilter",
+    "SystemCallErrorNumber",
+    "ReadWritePaths",
+    "CapabilityBoundingSet",
+    "AmbientCapabilities",
+    "UMask",
+}
+allowed_reduced_user_keys = allowed_full_user_keys - reduced_omitted_keys
+
+required_common_user_lines = {
+    "NoNewPrivileges=true",
+    "ProtectSystem=full",
+    "ProtectControlGroups=true",
+    "BindPaths=-/dev/net/tun",
+    "DeviceAllow=/dev/net/tun rw",
+    "ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing",
+    "RuntimeDirectory=olivares",
+    "RuntimeDirectoryMode=0700",
+    "RestrictNamespaces=user net mnt pid ipc uts",
+    "RestrictSUIDSGID=true",
+    "RestrictRealtime=true",
+    "LockPersonality=true",
+    "SystemCallArchitectures=native",
+    "SystemCallFilter=seccomp",
+    "SystemCallErrorNumber=EPERM",
+    "UMask=0027",
+}
+required_full_only_user_lines = {
+    "CapabilityBoundingSet=",
+    "ProtectClock=true",
+    "ProtectKernelModules=true",
+}
+required_system_lines = {
+    "ProtectSystem=full",
+    "PrivateDevices=true",
+    "BindPaths=-/dev/net/tun",
+    "DeviceAllow=/dev/net/tun rw",
+    "ProtectClock=true",
+    "ProtectKernelModules=true",
+    "ProtectControlGroups=true",
+    "ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing",
+    "CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
+    "AmbientCapabilities=CAP_NET_BIND_SERVICE",
+    "SystemCallFilter=seccomp",
+}
+
+def check_exec_prefixes(label, key, val, errors):
+    if not key.startswith("Exec"):
+        return
+    m_pre = re.match(r"^([-@+!:]+)", val)
+    if m_pre and ("+" in m_pre.group(1) or "!" in m_pre.group(1)):
+        errors.append(f"{label} [Service] kept root modifier in {key}={val!r}")
+
+def render_user_profile(td_path, tag, systemd_ver):
+    u_root = td_path / f"u-root-{tag}"
+    u_home = td_path / f"u-home-{tag}"
+    # Populate the target root's libsystemd-shared-<ver>.so so offline --root
+    # reads the TARGET root's systemd version (never the host's systemctl).
+    lib_dir = u_root / "usr/lib/systemd"
+    lib_dir.mkdir(parents=True)
+    (lib_dir / f"libsystemd-shared-{systemd_ver}.so").write_text("", encoding="utf-8")
+    bin_rel = pathlib.Path(str(u_home).lstrip("/")) / ".local/bin/olivares"
+    u_bin_staged = u_root / bin_rel
+    u_bin_staged.parent.mkdir(parents=True)
+    u_bin_staged.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    u_bin_staged.chmod(0o755)
+    env_u = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(u_home),
+        "OLIVARES_OS": "linux",
+        "OLIVARES_ASSET_ROOT": str(root),
+    }
+    res_u = subprocess.run(
+        ["/bin/sh", str(root / "scripts/install-service.sh"),
+         "--user", "--root", str(u_root), "--init", "systemd",
+         "--binary", str(u_home / ".local/bin/olivares")],
+        env=env_u, capture_output=True, text=True, check=False,
+    )
+    unit = u_root / str(u_home).lstrip("/") / ".config/systemd/user/olivares.service"
+    return res_u, unit
+
+probe_excluded_keys = {
+    "Type",
+    "NotifyAccess",
+    "User",
+    "Group",
+    "EnvironmentFile",
+    "Restart",
+    "RestartSec",
+    "RestartPreventExitStatus",
+    "OOMPolicy",
+    "KillMode",
+    "TimeoutStopSec",
+    "RuntimeDirectory",
+    "RuntimeDirectoryMode",
+    "StateDirectory",
+    "ReadWritePaths",
+}
+
+def service_hardening_lines(unit_path):
+    section = None
+    out = []
+    for raw in unit_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line
+            continue
+        if section != "[Service]":
+            continue
+        m = re.match(r"^([A-Za-z0-9]+)=(.*)$", line)
+        if not m:
+            continue
+        k = m.group(1)
+        if k in probe_excluded_keys or k.startswith("Exec"):
+            continue
+        out.append(line)
+    return out
+
+errors = []
+with tempfile.TemporaryDirectory(prefix="olv-check-user-unit.") as td:
+    td_path = pathlib.Path(td)
+
+    # 1. Full user profile (systemd 257)
+    res_full, unit_full = render_user_profile(td_path, "full", 257)
+    if res_full.returncode != 0:
+        errors.append(f"failed to render full user unit: rc={res_full.returncode} {res_full.stderr}")
+    else:
+        section = None
+        seen = set()
+        for raw in unit_full.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line
+                continue
+            if section == "[Service]":
+                seen.add(line)
+                m = re.match(r"^([A-Za-z0-9]+)=(.*)$", line)
+                if not m:
+                    errors.append(f"unparsed line in full user [Service]: {line}")
+                    continue
+                k, v = m.groups()
+                if k not in allowed_full_user_keys:
+                    errors.append(f"full user unit [Service] contains unallowed directive {k}={v!r}")
+                check_exec_prefixes("full user unit", k, v, errors)
+        for req in sorted(required_common_user_lines | required_full_only_user_lines):
+            if req not in seen:
+                errors.append(f"full user unit [Service] lost hardening directive: {req}")
+
+    # 2. Reduced user profile (systemd 252 / Debian 12)
+    res_red, unit_red = render_user_profile(td_path, "reduced", 252)
+    if res_red.returncode != 0:
+        errors.append(f"failed to render reduced user unit: rc={res_red.returncode} {res_red.stderr}")
+    else:
+        section = None
+        seen = set()
+        for raw in unit_red.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line
+                continue
+            if section == "[Service]":
+                seen.add(line)
+                m = re.match(r"^([A-Za-z0-9]+)=(.*)$", line)
+                if not m:
+                    errors.append(f"unparsed line in reduced user [Service]: {line}")
+                    continue
+                k, v = m.groups()
+                if k not in allowed_reduced_user_keys:
+                    errors.append(
+                        f"reduced user unit [Service] contains directive {k}={v!r} that fails on systemd 252 or is unallowed"
+                    )
+                check_exec_prefixes("reduced user unit", k, v, errors)
+        for req in sorted(required_common_user_lines):
+            if req not in seen:
+                errors.append(f"reduced user unit [Service] lost hardening directive: {req}")
+
+    # 3. System unit (--system)
+    s_root = td_path / "s-root"
+    s_bin = s_root / "usr/local/bin/olivares"
+    s_bin.parent.mkdir(parents=True)
+    s_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    s_bin.chmod(0o755)
+    env_s = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "OLIVARES_OS": "linux",
+        "OLIVARES_ASSET_ROOT": str(root),
+    }
+    res_s = subprocess.run(
+        ["/bin/sh", str(root / "scripts/install-service.sh"),
+         "--system", "--root", str(s_root), "--init", "systemd",
+         "--binary", "/usr/local/bin/olivares"],
+        env=env_s, capture_output=True, text=True, check=False,
+    )
+    if res_s.returncode != 0:
+        errors.append(f"failed to render system unit: rc={res_s.returncode} {res_s.stderr}")
+    else:
+        s_lines = set((s_root / "etc/systemd/system/olivares.service").read_text(encoding="utf-8").splitlines())
+        for req in sorted(required_system_lines):
+            if req not in s_lines:
+                errors.append(f"system unit lost hardening directive: {req}")
+
+    # 4. Probe property parity: live systemd-run -p arguments MUST match every
+    # [Service] hardening line of the rendered full user unit (and reduced must
+    # omit only reduced_omitted_keys) plus RuntimeMaxSec= time limit.
+    if unit_full.is_file():
+        want_full_props = service_hardening_lines(unit_full)
+        want_red_props = [l for l in want_full_props if l.split("=", 1)[0] not in reduced_omitted_keys]
+        p_home = td_path / "p-home"
+        p_fake = td_path / "p-fakebin"
+        p_fake.mkdir(parents=True)
+        (p_home / ".local/bin").mkdir(parents=True)
+        p_bin = p_home / ".local/bin/olivares"
+        p_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        p_bin.chmod(0o755)
+        p_log = td_path / "probe-props.log"
+        srun = p_fake / "systemd-run"
+        srun.write_text(
+            "#!/bin/sh\n"
+            "props=''\n"
+            "has_full=0\n"
+            "while [ $# -gt 0 ]; do\n"
+            "  if [ \"$1\" = -p ]; then\n"
+            "    shift\n"
+            "    case \"$1\" in CapabilityBoundingSet=|ProtectClock=true|ProtectKernelModules=true) has_full=1 ;; esac\n"
+            "    props=\"$props$1\n\"\n"
+            "  elif [ \"$1\" = -- ]; then\n"
+            "    break\n"
+            "  fi\n"
+            "  shift\n"
+            "done\n"
+            "printf '===CALL===\\n%s' \"$props\" >>\"$PROBE_PROPS_LOG\"\n"
+            "if [ \"$has_full\" -eq 1 ]; then\n"
+            "  printf 'Main processes terminated with: code=exited, status=218/CAPABILITIES\\n' >&2\n"
+            "  exit 1\n"
+            "fi\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        srun.chmod(0o755)
+        env_p = {
+            "PATH": f"{p_fake}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(p_home),
+            "OLIVARES_OS": "linux",
+            "OLIVARES_ASSET_ROOT": str(root),
+            "PROBE_PROPS_LOG": str(p_log),
+        }
+        res_p = subprocess.run(
+            ["/bin/sh", str(root / "scripts/install-service.sh"),
+             "--user", "--init", "systemd", "--binary", str(p_bin)],
+            env=env_p, capture_output=True, text=True, check=False,
+        )
+        if res_p.returncode != 0:
+            errors.append(f"probe parity harness failed: rc={res_p.returncode} {res_p.stderr}")
+        else:
+            calls = [
+                [ln for ln in blk.splitlines() if ln]
+                for blk in p_log.read_text(encoding="utf-8").split("===CALL===\n")
+                if blk.strip()
+            ]
+            if len(calls) != 3:
+                errors.append(f"probe parity expected 3 systemd-run calls (baseline, full, reduced), got {len(calls)}")
+            else:
+                for idx, cname in ((0, "baseline"), (1, "full"), (2, "reduced")):
+                    if not any(ln.startswith("RuntimeMaxSec=") for ln in calls[idx]):
+                        errors.append(f"{cname} probe missing RuntimeMaxSec= time limit")
+                got_full = [ln for ln in calls[1] if not ln.startswith("RuntimeMaxSec=")]
+                got_red = [ln for ln in calls[2] if not ln.startswith("RuntimeMaxSec=")]
+                if got_full != want_full_props:
+                    errors.append(
+                        f"full probe -p list differs from rendered full user unit hardening lines:\n"
+                        f"  missing: {sorted(set(want_full_props) - set(got_full))}\n"
+                        f"  extra:   {sorted(set(got_full) - set(want_full_props))}"
+                    )
+                if got_red != want_red_props:
+                    errors.append(
+                        f"reduced probe -p list differs from rendered reduced user unit hardening lines:\n"
+                        f"  missing: {sorted(set(want_red_props) - set(got_red))}\n"
+                        f"  extra:   {sorted(set(got_red) - set(want_red_props))}"
+                    )
+
+for e in errors:
+    print(f"FAIL: {e}", file=sys.stderr)
+sys.exit(1 if errors else 0)
+PY
+[[ "$user_allow_rc" -eq 0 ]] || fail "systemd user-unit directive allowlist check failed"
 
 if [[ "$failures" -ne 0 ]]; then
   printf 'service install contract: %d failure(s)\n' "$failures" >&2

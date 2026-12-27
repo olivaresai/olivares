@@ -44,6 +44,12 @@ const (
 	DNFLogin    = "olivares-dnf"
 )
 
+// dnfCost puts the entitled channel before the public repository for a package both offer under one name, version and
+// release (the SELinux policies are in both): dnf then takes this channel's copy, always the same one, instead of either.
+// It is a cost (dnf's default is 1000) and not a priority: a priority would hide a newer version the other repository
+// offers, and a cost only decides between equals.
+const dnfCost = "cost=500\n"
+
 // File is one file to install: an absolute path, its mode and its bytes.
 type File struct {
 	Path    string
@@ -149,6 +155,7 @@ func DNF(origin string, d dnfrefresh.Document, now time.Time) ([]File, error) {
 		// repositories: dnf skips a section it cannot read, as it does for the public repository. Olivares's own
 		// update and edition steps require these sections on their command lines.
 		b.WriteString("skip_if_unavailable=1\n")
+		b.WriteString(dnfCost)
 		// Each check on its own: in DNF 4 gpgcheck checks the packages and repo_gpgcheck the metadata. DNF 4 has no
 		// pkg_gpgcheck (it ignores an option it does not know), so naming it would leave the packages unchecked.
 		b.WriteString("gpgcheck=1\nrepo_gpgcheck=1\n")

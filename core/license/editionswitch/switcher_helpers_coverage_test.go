@@ -260,9 +260,9 @@ func TestSanitizeSummaryBoundariesAndFailureLines(t *testing.T) {
 	t.Parallel()
 
 	t.Run("cuts multiline apt signature error at line boundary instead of mid-URL", func(t *testing.T) {
-		raw := "W: OpenPGP signature verification failed: https://licenses-sandbox.olivares.ai/connect/v2/apt entitled-security InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key FCC86361B6C9C73B30C2F975C12B579407389F15, which is needed to verify signature.\n" +
-			"E: The repository 'https://licenses-sandbox.olivares.ai/connect/v2/apt entitled-security InRelease' is not signed.\n" +
-			"W: OpenPGP signature verification failed: https://licenses-sandbox.olivares.ai/connect/v2/apt entitled InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key FCC86361B6C9C73B30C2F975C12B579407389F15."
+		raw := "W: OpenPGP signature verification failed: https://licenses-sandbox.test/connect/v2/apt entitled-security InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key FCC86361B6C9C73B30C2F975C12B579407389F15, which is needed to verify signature.\n" +
+			"E: The repository 'https://licenses-sandbox.test/connect/v2/apt entitled-security InRelease' is not signed.\n" +
+			"W: OpenPGP signature verification failed: https://licenses-sandbox.test/connect/v2/apt entitled InRelease: Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key FCC86361B6C9C73B30C2F975C12B579407389F15."
 		got := sanitizeSummary(raw)
 		if len(got) > 512 {
 			t.Fatalf("len = %d, want <= 512", len(got))

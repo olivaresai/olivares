@@ -49,6 +49,8 @@ type SessionCeilings struct {
 	State     string    `json:"state"`
 	Reason    string    `json:"reason,omitempty"`
 	Remedy    string    `json:"remedy,omitempty"`
+	// Server is the host whose engine checked: servers that share a data directory share the record.
+	Server string `json:"server,omitempty"`
 }
 
 var (
@@ -99,7 +101,7 @@ func sessionScopeReason(spec LaunchSpec, applied string) string {
 // observeCeilings records what a check or a launch found: in memory for the console, and in
 // the data directory (once the engine named it) for doctor. It returns the record.
 func observeCeilings(state, reason string) SessionCeilings {
-	c := SessionCeilings{CheckedAt: time.Now().UTC(), State: state, Reason: reason, Remedy: ceilingsRemedy(state, reason)}
+	c := SessionCeilings{CheckedAt: time.Now().UTC(), State: state, Reason: reason, Remedy: ceilingsRemedy(state, reason), Server: engineNode()}
 	lastCeilings.Store(&c)
 	if dir := ceilingsDir.Load(); dir != nil {
 		// A record that cannot be written is not a reason to refuse or to start anything.

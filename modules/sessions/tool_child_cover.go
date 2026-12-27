@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -47,7 +48,7 @@ var ErrToolChildNotWalled = errors.New("the tool was not started")
 // must be called on start error or after the child exits.
 //
 // On a server of two or more people (UseServerPeople; a count that cannot be read, or none named,
-// is more than one) a host that cannot confine the child, or cannot cover those folders, refuses
+// is more than one) a host that cannot confine the child, gives it no read-only mounts, or cannot cover those folders, refuses
 // it: the error wraps ErrToolChildNotWalled and names the cause and the remedy. A server of one
 // person runs it as before, and the state's reason names what this host cannot give. A host
 // administrator's command (HostAdministratorToolChild) runs as before too.
@@ -60,7 +61,15 @@ func ConfinedToolCommand(ctx context.Context, owner ToolChildOwner, what, dataDi
 // shell names confine.TerminalDomain, which the policy lets it enter from the engine; "" names none,
 // as ConfinedToolCommand. Off the policy the domain changes nothing.
 func ConfinedToolCommandInDomain(ctx context.Context, owner ToolChildOwner, what, dataDir string, policy confine.Policy, domain, program string, args ...string) (*exec.Cmd, confine.State, func(), error) {
+	if owner == HostAdministratorToolChild && confine.Probe().Mode == confine.ModeLandlock {
+		// The engine checks the host's read-only mounts when it starts; this process is not the engine
+		// and checks here, on the same directory. What it meets, the child's own launch says.
+		if info, err := os.Stat(dataDir); err == nil && info.IsDir() {
+			_ = checkRestReadOnly(dataDir)
+		}
+	}
 	cmd, state, err := toolChildCommand(ctx, policy, domain, program, args...)
+	noteSessionMounts()
 	if err != nil {
 		return nil, state, nil, err
 	}
@@ -69,6 +78,11 @@ func ConfinedToolCommandInDomain(ctx context.Context, owner ToolChildOwner, what
 			return nil, state, nil, fmt.Errorf("%w: this server cannot confine %s (%s), and with more than one person on it the tool would run with the engine's rights beside every person's homes; enable Landlock on the engine host and run olivares doctor (session-confinement)", ErrToolChildNotWalled, what, state.Reason)
 		}
 		return cmd, state, func() {}, nil
+	}
+	if owner != HostAdministratorToolChild {
+		if refusal := SeveralPeopleNeedReadOnlyMounts(ctx); refusal != "" {
+			return nil, state, nil, fmt.Errorf("%w: %s was not started: %s", ErrToolChildNotWalled, what, refusal)
+		}
 	}
 	reason, release, err := coverPeoplesHomes(ctx, cmd, LaunchSpec{PersonsRoots: dataDirRoots(dataDir)}, policy, owner == HostAdministratorToolChild, what)
 	if err != nil {
@@ -133,7 +147,7 @@ func coverPeoplesHomes(ctx context.Context, cmd *exec.Cmd, spec LaunchSpec, poli
 	case errors.Is(err, confine.ErrMountsUnavailable):
 		if !administrator && !onePersonServer(ctx) {
 			idempotentRelease()
-			return "", nil, fmt.Errorf("%w: this server cannot hide the other people's homes from %s (%v), and it has more than one person; allow unprivileged user and mount namespaces for the engine and run olivares doctor (session-confinement)", ErrToolChildNotWalled, what, err)
+			return "", nil, fmt.Errorf("%w: this server cannot hide the other people's homes from %s (%v), and it has more than one person%s", ErrToolChildNotWalled, what, err, toAllow(err))
 		}
 		return joinReasons(reason, "other people's homes remain reachable by path ("+err.Error()+")"), idempotentRelease, nil
 	case err != nil:

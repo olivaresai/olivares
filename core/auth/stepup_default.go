@@ -22,9 +22,13 @@ import (
 // pairing, approvals, provider keys, secrets and the rest. Only the
 // administrative actions the gate names ask more, through AdminChangeStepUp:
 //
-//   - a role change, a member's removal, an invitation's creation, regeneration
-//     or revocation, a change of the step-up policy itself, and adding or
-//     deleting a passkey (passkeyChangeSatisfied);
+//   - a role change, also through a group (its role, the people in it) or a
+//     grant that administers, a member's removal, an invitation's creation,
+//     regeneration or revocation, a change of the step-up policy itself, and
+//     adding or deleting a passkey (passkeyChangeSatisfied);
+//   - an API token that administers, by its role (AdministrativeToken) or by a
+//     grant made to its owner (Authorizer.GrantsAdminister), issued, rotated or
+//     exchanged for: it acts from then on with no person to ask;
 //   - of an administrator (an owner or admin of an organization, or a
 //     superadmin), and only one who holds a passkey usable at the address the
 //     request came to: a passkey that completed a ceremony, registration or
@@ -83,6 +87,16 @@ func (a *Authenticator) AdminChangeStepUpContext(ctx context.Context, p Principa
 	return ctx
 }
 
+// AdminChangeRefusal is the refusal of p at the administrative step-up of release gate
+// J2 (AdminChangeStepUp), nil when p meets it.
+func (a *Authenticator) AdminChangeRefusal(ctx context.Context, p Principal, rpID string) error {
+	ctx = a.AdminChangeStepUpContext(ctx, p, rpID)
+	if StepUpSatisfied(ctx, p) {
+		return nil
+	}
+	return StepUpRefusal(ctx, p)
+}
+
 // passkeyChangeRefused is passkeyChangeSatisfied as an error: nil when actor passes,
 // else ErrStepUpRequired, or ErrStepUpPolicyUnavailable when the policy could not be read.
 func (a *Authenticator) passkeyChangeRefused(ctx context.Context, actor Principal, rpID string) error {
@@ -91,6 +105,46 @@ func (a *Authenticator) passkeyChangeRefused(ctx context.Context, actor Principa
 		return nil
 	}
 	return stepUpOrUnavailable(ctx, actor, ErrStepUpRequired)
+}
+
+// AdministrativeToken reports whether an API token with this authority administers: it
+// reaches every organization, or its role changes other people's (administrator or owner).
+// Such a token is accepted later without a step-up, so the person who obtains one meets the
+// administrative step-up at that moment, whichever route gives it. A token with a lower
+// role may still administer by what its owner was granted (Authorizer.GrantsAdminister).
+func AdministrativeToken(role string, superadmin bool) bool {
+	return superadmin || RoleRank(role) >= RoleRank(RoleAdmin)
+}
+
+// GrantsAdminister reports whether a grant or a policy lets owner administer in tenant with
+// an API token of this role: whatever its role, a token keeps the grants made to its owner,
+// though not the ones made to their groups. The scoped engine is asked about the token as it
+// would be, on no object in particular. An engine that cannot answer counts as a grant.
+func (az *Authorizer) GrantsAdminister(ctx context.Context, owner model.ID, tenant model.TenantID, role string) bool {
+	if az == nil || az.scoped == nil {
+		return false
+	}
+	token := newPrincipal(KindToken, owner, "", false, "", map[model.TenantID]string{tenant: role}, nil)
+	for _, perm := range knownPermissions() {
+		if !administers(perm) {
+			continue
+		}
+		granted, err := az.scopedSafe(ctx, Request{Principal: token, Permission: perm, Tenant: tenant, Resource: ResourceFor(perm)})
+		if err != nil || granted.Effect == EffectGrant {
+			return true
+		}
+	}
+	return false
+}
+
+// administers reports whether perm administers: the admin verb of any resource, or a change
+// to the organization's people, their roles or its API tokens.
+func administers(perm Permission) bool {
+	switch perm {
+	case "user:write", "membership:write", "token:write":
+		return true
+	}
+	return perm.Verb() == VerbAdmin
 }
 
 // isAdministrator reports whether p is a person who administers an organization

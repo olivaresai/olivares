@@ -95,6 +95,16 @@ func (f *fakeAgentModule) AgentMessages(_ context.Context, _ model.TenantID, _, 
 	return nil, &agentRefusal{status: http.StatusUnprocessableEntity, message: "not supported"}
 }
 
+func (f *fakeAgentModule) AgentRecipient(_ context.Context, _ model.TenantID, _, launcher auth.Principal, ref string) (string, string, error) {
+	f.note(launcher)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s, ok := f.sessions[ref]; ok {
+		return s.RunRef, s.SID, nil
+	}
+	return "", "", &agentRefusal{status: http.StatusNotFound, message: "session not found"}
+}
+
 func (f *fakeAgentModule) AgentDeliver(_ context.Context, _ model.TenantID, _, launcher auth.Principal, ref, text, mode string, fresh bool) (sessions.AgentDelivery, error) {
 	f.note(launcher)
 	f.mu.Lock()

@@ -24,6 +24,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useKeptForm } from '@/lib/kept-text'
 import { gitpublishApi, gitpublishKeys } from './api'
 import {
   intentActions,
@@ -144,6 +145,7 @@ function IntentBody({
   onOpenIntent: (id: string) => void
 }) {
   const { t } = useTranslation('gitpublish')
+  const kept = useKeptForm(`publication-abandon:${intent.id}`)
   const { activeTenant, can } = useAuth()
   const actions = intentActions(intent, can)
   const [abandoning, setAbandoning] = useState(false)
@@ -172,6 +174,7 @@ function IntentBody({
     invalidateKeys,
     successMessage: t('intent.abandoned'),
     onDone: () => {
+      kept.forget()
       setAbandoning(false)
       setReason('')
     },
@@ -374,6 +377,7 @@ function IntentBody({
       >
         <Field label={t('intent.abandonReason')}>
           <Textarea
+            kept={kept.field('reason')}
             value={reason}
             maxLength={256}
             rows={3}

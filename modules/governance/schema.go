@@ -182,6 +182,11 @@ const (
 	// clobbers a registry-asserted orphan. Nullable: added post-reconciled
 	// additively onto existing tables.
 	colNHIRegistryOrphan = "registry_orphaned"
+	// colNHIQuarantine is why the identity is quarantined: a guardian rule or an outside
+	// revocation blocked it, and only a person lifts that. It has a column of its own because
+	// the staleness check, a rotation and an offboarding all write enforcement and its reason.
+	// Nullable: null = not quarantined, and the column is added to a live table.
+	colNHIQuarantine = "quarantine"
 	// colNHIKind distinguishes agent NHIs (sponsor-mandatory) from generic
 	// NHIs. Nullable for additive reconciliation onto live tables; empty string or
 	// NULL = legacy (no agent constraints applied).
@@ -191,7 +196,7 @@ const (
 // nhi_lifecycle_event columns (the append-only lifecycle trail).
 const (
 	colNHIEvtIdentity = "identity_ref"
-	colNHIEvtKind     = "event" // assigned|policy|rotated|retired|offboard_soft|offboard_finalize|restored|stale|escalated|blocked|unblocked|orphaned
+	colNHIEvtKind     = "event" // assigned|policy|rotated|retired|offboard_soft|offboard_finalize|restored|stale|escalated|blocked|unblocked|external_revoke|quarantine_lifted|orphaned; at the source: source_disabled|source_finalized, rotate_unavailable, and rotate|disable|finalize|restore + _failed
 	colNHIEvtActor    = "actor"
 	colNHIEvtUser     = "actor_user"
 	colNHIEvtDetail   = "detail" // bounded, non-secret (capability detail / approval ref)
@@ -205,7 +210,7 @@ const (
 	colRevContent   = "content"   // the authored document (JSON / Cedar / Rego source)
 	colRevAuthor    = "author"    // audit-actor string — provenance only, never a secret
 	colRevValidated = "validated" // passed validation/compilation when stored
-	colRevActive    = "active"    // PDP (cedar/opa): the currently-activated revision
+	colRevActive    = "active"    // PDP (cedar/opa): the currently-activated revision; a managed file: applied on this server
 	colRevNote      = "note"      // optional, bounded publish note (operator prose)
 )
 
@@ -272,7 +277,7 @@ const (
 	colAction             = "action"
 	colRequestedBy        = "requested_by"      // audit-actor string (user:<id>/token:<id>) — provenance only
 	colRequestedByUser    = "requested_by_user" // stable user id — the separation-of-duty identity
-	colLaunchedBy         = "launched_by"       // who launched the session that asks
+	colLaunchedBy         = "launched_by"       // who launched the session that asks, or is behind a request without one
 	colApprovalOrigin     = "origin"            // "ask" when Ask Olivares opened the request, set from the principal
 	approvalOriginAsk     = "ask"
 	colStatus             = "status"
@@ -289,10 +294,16 @@ const (
 	colExpiresAt          = "expires_at"
 	colEscalateAt         = "escalate_at"
 	colEscalatedAt        = "escalated_at" // set once when escalation emits — gates the finding against double-emit
+	// The fallback group an unanswered request was sent to. The ID is set once, when its
+	// people are asked; the name alone, as the policy wrote it, when nobody could be.
+	colEscalatedGroup     = "escalated_group"
+	colEscalatedGroupName = "escalated_group_name"
 	colDecidedAt          = "decided_at"
 	// colGrantExpiresAt is when an approved grant ends, as its approvers chose (never later
 	// than the request's own expires_at). NULL when no approver chose one.
 	colGrantExpiresAt = "grant_expires_at"
+	// colClosedByRestart says a restart of the server closed the request while its call waited.
+	colClosedByRestart = "closed_by_restart"
 	// (F-02) single-use consume of an APPROVED request. colConsumedBy is the
 	// stable id of the one caller (the Claude Code tool_use_id) that spent the
 	// approval; colConsumedAt is when. An approved request is a ONE-SHOT token: the
@@ -619,14 +630,18 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			// Serialized baseline workspace tree snapshot captured when a workspace-bound
 			// approval opens and verified fail-closed before consume. Added nullable like
 			// the consume markers; never exposed in public DTOs.
-			{Name: colWorkspaceSnapshot, Kind: model.KindText, Nullable: true, Principal: model.None("serialized workspace tree drift baseline snapshot captured at approval open, verified fail-closed before consume and never exposed in DTOs or resolved to an account: approvals.go:1530, approval_service.go:495")},
+			{Name: colWorkspaceSnapshot, Kind: model.KindText, Nullable: true, Principal: model.None("serialized workspace tree drift baseline snapshot captured at approval open, verified fail-closed before consume and never exposed in DTOs or resolved to an account: approvals.go:1530, approval_service.go:525")},
 			{Name: colExpiresAt, Kind: model.KindTimestamp, Nullable: true, Indexed: true},
 			{Name: colEscalateAt, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colEscalatedAt, Kind: model.KindTimestamp, Nullable: true},
+			// Added nullable like the consume markers below.
+			{Name: colEscalatedGroup, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("the ID of the directory group asked to decide, a key of the groups a person is in and never an account: approval_read.go:180, approvals.go:173")},
+			{Name: colEscalatedGroupName, Kind: model.KindText, Nullable: true, Principal: model.None("the name of that group, rendered only: approvals.go:176")},
 			{Name: colDecidedAt, Kind: model.KindTimestamp, Nullable: true},
 			// Added nullable like the consume markers below: the store's additive reconcile
 			// materializes it on an existing table.
 			{Name: colGrantExpiresAt, Kind: model.KindTimestamp, Nullable: true},
+			{Name: colClosedByRestart, Kind: model.KindBool, Nullable: true},
 			// (F-02): single-use consume markers, NULL until first consume. Added
 			// nullable so the store's additive reconcile materializes them on an existing
 			// table without a hand-authored migration (sqlstore reconcileColumns).
@@ -760,6 +775,8 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colNHIRecoverUntil, Kind: model.KindTimestamp, Nullable: true},
 			// (post-nullable => reconciled additively onto live tables).
 			{Name: colNHIRegistryOrphan, Kind: model.KindBool, Nullable: true},
+			// Nullable => reconciled additively onto live tables.
+			{Name: colNHIQuarantine, Kind: model.KindText, Nullable: true, Principal: model.None("the rules and the outside revocation that quarantined an identity, returned with its block and rendered: agent_quarantine.go:29")},
 			// (post-nullable => reconciled additively onto live tables).
 			{Name: colNHIKind, Kind: model.KindText, Nullable: true, Principal: model.None("empty or agent, compared at agentidentity.go:269")},
 		},

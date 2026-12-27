@@ -222,6 +222,11 @@ Olivares AI Server 上使用 Docker CE，请从 Docker 官方仓库为你的发�
 `docker` 命令），并设置 `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`。重启引擎；`olivares doctor` 会显示它找到的
 运行时。
 
+**软件包安装中的 rootless podman。** 软件包中的服务设置了 `NoNewPrivileges=true`，因此 rootless podman 无法在服务内部
+建立自己的用户命名空间：它返回 `cannot set user namespace`，容器会话不会启动。这是在 Debian 13 上测得的结果。请保留
+这项设置，它保护服务器；启动会话时不要加 `--isolation container`，原生会话不受影响。Olivares AI Server 自带已配置好的
+podman。
+
 **容器会话从哪里启动。** 容器的第一个进程是引擎自己的程序：它检查挂载进容器的每个文件夹，是否就是引擎检查过的
 那个文件夹（同一设备、同一 inode），然后才启动工具。这需要一个运行时，在引擎自己的 Linux 内核上、以引擎的用户
 身份运行容器：podman（rootless 或 rootful 均可）或 Docker Engine。无法做这项检查时，引擎会拒绝会话并指出运行时：
@@ -235,7 +240,14 @@ Olivares AI Server 上使用 Docker CE，请从 Docker 官方仓库为你的发�
 接受相同的参数）。从软件包构建：
 
 ```bash
-podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+cd /
+sudo -u olivares podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+**如果您在安装 Olivares AI 之后才安装 podman，** 请在构建前重启一次 `olivares` 账号的用户管理器。否则构建会在第一个 `RUN` 步骤停止，podman 会给出警告 `couldn't determine address of session bus`。会话在该管理器下运行，因此请在没有会话运行时执行。重启服务器效果相同。
+
+```bash
+sudo systemctl restart "user@$(id -u olivares).service"
 ```
 
 从源码检出构建：
@@ -256,9 +268,11 @@ HTTP 422 被拒绝。要让自己的镜像被检查，请用 `localhost/` 前缀
 **治理与网络。** 用 hook 治理工具调用的服务器（默认）把 hook 保留在容器中。hook 程序和这次运行的设置以只读方式
 挂载，主机的 Claude Code managed settings 挂载到容器读取它们的位置（`/etc/claude-code`），在镜像中无法运行的
 hook（其他架构、没有 `/bin/sh`）会阻止该工具调用，而不是放行。hook 通过引擎的回环地址调用引擎。绑定到提供商页面
-中某个提供商的会话（包括本地 Ollama 端点），运行时没有外部容器网络。引擎侧的代理强制使用绑定的端点和凭据；
-回环中继承载提供商请求和 hook 请求。工具无法通过直接的外部连接或主机的 Unix socket 绕过代理。如果无法建立这条
-边界，会话不会启动。指向引擎回环端点的未绑定容器使用主机网络；否则保持运行时的默认网络。
+中某个提供商的会话（包括本地 Ollama 端点），通过引擎侧的代理访问该提供商；代理保管组织的密钥，只把它加到发往
+绑定端点的请求上；回环中继承载提供商请求和 hook 请求。如果无法建立它们，会话不会启动。无论是否绑定，容器都保持
+其运行时的自有网络，在 SELinux 主机上也是如此：会话中的程序可以不经过该代理，直接连接你的组织网络和互联网，但
+绝不能连接这台服务器的回环地址。请在服务器防火墙中限制它的其他目的地，包括所用云的元数据地址；如果服务器也把
+某个地址用作 DNS 解析器，请保持该地址的 53 端口开放。
 
 **镜像要求。** 单个程序文件的工具可以工作；需要旁边有自己目录的工具，或需要 Node 这类运行时的工具，需要包含它们
 的镜像。镜像需要 `/bin/sh`、`git` 以及工具会调用的东西。被分配的 skill 和 git worktree 需要原生隔离。同址部署，

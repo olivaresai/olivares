@@ -3,8 +3,7 @@ title: "Rezept: deny-closed-Policies (Cedar / OPA)"
 description: >-
   Den Restrict-only Policy Decision Point verdrahten: ein Cedar-forbid-Overlay
   oder eine permit-by-default OPA-Policy, validiert und im Dry-Run getestet vor
-  der Veröffentlichung — Policies, die Zugriff nur entziehen, niemals erweitern
-  können.
+  der Veröffentlichung: Regeln, die Zugriff nur entziehen.
 sidebar:
   order: 1
 ---
@@ -12,13 +11,15 @@ sidebar:
 **Edition:** Das Erstellen und Bearbeiten eigener Cedar-Richtlinien, einschließlich permit und forbid, erfordert Olivares AI Business. Olivares AI Community setzt gespeicherte Richtlinien, eigene Rollen und begrenzte Berechtigungen weiterhin durch; Lesen und Widerrufen bleiben möglich. `DELETE /v1/m/governance/pdp/active?engine=cedar` deaktiviert nur die selbst verfasste Cedar-Richtlinie und erhält Verlauf, verwaltete Berechtigungen und übernommene Richtlinien. Integrierte Rollen, native Verweigerungsregeln und der Notausschalter bleiben in Olivares AI Community. Der externe PDP dieses Rezepts schränkt nur ein; selbst verfasste Cedar-permits können innerhalb ihres Geltungsbereichs Zugriff gewähren. Die Auswahl dieser externen Engine (`OLIVARES_PDP_ENGINE`, eine Cedar-Datei oder OPA) erfordert Olivares AI Business: Olivares AI Community verweigert den Start, wenn eine Engine ausgewählt ist.
 
 **Ziel:** attributbasierte Restriktionen oberhalb von deny-by-default RBAC
-hinzufügen — zum Beispiel „niemand fasst Ressourcen mit dem Tag `secret` an,
-ganz gleich, was seine Rolle erlaubt".
+hinzufügen, zum Beispiel „niemand listet die Provider-Schlüssel auf, ganz
+gleich, was seine Rolle erlaubt".
 
-Die eine Invariante, die man im Kopf behalten muss: der PDP **restringiert
-nur**. Die Entscheidung setzt sich als RBAC ∩ natives ABAC ∩ externer PDP
-zusammen — eine Policy kann niemals gewähren, was das Rollenmodell verweigert
+Die eine Invariante, die man im Kopf behalten muss: Der PDP des Servers
+**restringiert nur**. Die Entscheidung setzt sich als RBAC ∩ natives ABAC ∩
+externer PDP zusammen: Er kann niemals gewähren, was das Rollenmodell verweigert
 ([das Modell](/de/how-to/govern-and-approve/#die-policy-naht-abacpdp-schränkt-nur-ein)).
+Eine **veröffentlichte** Policy ist anders: Ihre `permit`-Regeln gewähren
+Zugriff, schreib hier also nur `forbid`-Regeln.
 
 ## Cedar (eingebettet, primär)
 
@@ -29,32 +30,40 @@ OLIVARES_PDP_ENGINE=cedar
 OLIVARES_PDP_CEDAR_FILE=/etc/olivares/policy.cedar
 ```
 
-Eine Cedar-Policy ist ein **forbid-Overlay** — das Basis-`permit` steht für
-„RBAC hat bereits entschieden", und deine `forbid`-Regeln subtrahieren davon:
+Schreib ein **forbid-Overlay**: RBAC hat bereits entschieden, und deine
+`forbid`-Regeln subtrahieren davon:
 
 ```cedar
-permit(principal, action, resource);
+// Niemand listet die Provider-Schlüssel auf, unabhängig von der Rolle.
+forbid(principal, action == Action::"models:keys:read", resource);
 
-forbid(principal, action, resource)
-  when { resource.kind == "credential" && resource.sensitivity == "secret" };
+// Claude Code führt diese Befehle nicht aus. Ein Befehl wird nach seinem ersten Wort benannt:
+// Das stoppt auch "terraform plan", nicht aber "cd infra && terraform apply".
+forbid(principal, action == Action::"claude.tool.use:use", resource)
+  when { [Resource::"terraform", Resource::"kubectl"].contains(resource) };
 ```
 
-Zwei Fakten zur Autorenschaft, gegen den Adapter verifiziert: `resource.kind`
-und `resource.sensitivity` sind immer im Entscheidungs-Input vorhanden
-(unbedingt referenzierbar); jedes andere Attribut muss mit `has()` abgesichert
-werden, sonst kann die Regel nicht greifen. Ein `permit`, das du schreibst,
-kann die Entscheidung niemals erweitern.
+Zwei Fakten zur Autorenschaft:
+
+- Eine `permit`-Regel ist nicht nötig: In der Policy-Datei des Servers bewirkt
+  sie nichts, und in einer veröffentlichten Policy gibt sie allen, die sie
+  nennt, ihre Aktion, unabhängig von der Rolle.
+  `permit(principal, action, resource);` gäbe allen jede Berechtigung.
+- `resource.kind` ist immer in der Entscheidungseingabe vorhanden. Jedes andere
+  Attribut muss mit `has` abgesichert werden, zum Beispiel `resource has tool`:
+  Ein `forbid`, das ein Attribut liest, das die Anfrage nicht enthält, lehnt
+  diese Anfrage ab.
 
 ## OPA (über HTTP)
 
 ```bash
 OLIVARES_PDP_ENGINE=opa
 OLIVARES_PDP_OPA_URL=http://opa.internal:8181
-OLIVARES_PDP_OPA_PATH=/v1/data/olivares/decision
+OLIVARES_PDP_OPA_PATH=olivares/allow
 OLIVARES_PDP_OPA_TOKEN=<bearer-reference>     # optional
 ```
 
-Verfasse das Rego **permit-by-default**:
+`OLIVARES_PDP_OPA_PATH` nennt das Paket und die Regel: Der Server fragt OPA nach `/v1/data/olivares/allow`. Verfasse das Rego **permit-by-default**:
 
 ```rego
 package olivares
@@ -62,8 +71,7 @@ package olivares
 default allow := true
 
 allow := false if {
-  input.resource.sensitivity == "secret"
-  endswith(input.permission, ":read")
+  input.permission == "models:keys:read"
 }
 ```
 
@@ -86,7 +94,7 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/validate" \
 # Eine Entscheidung OHNE Audit-Seiteneffekte vorab prüfen:
 curl -ks -X POST "$BASE/v1/m/governance/pdp/dry-run" \
   -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" \
-  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"credential","sensitivity":"secret"}}' \
+  -d "$(jq -n --rawfile source policy.cedar --argjson request '{"principal":{"kind":"user","id":"u1"},"permission":"models:keys:read","resource":{"kind":"keys"}}' \
         '{engine:"cedar",$source,$request}')"
 
 # Dann veröffentlichen (policy-admin-Berechtigung):
@@ -98,9 +106,9 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 
 ## Die Sicherheitseigenschaften verifizieren
 
-- Mit einer **ungültigen** Policy-Datei neu starten: die Engine deaktiviert
-  nur den externen PDP und protokolliert das — RBAC und natives ABAC governen
-  weiter; der Server fällt nicht aus.
+- Mit einer **ungültigen** Policy-Datei neu starten: Der Server verweigert
+  den Start und protokolliert den Grund. Er läuft nie ohne die konfigurierte
+  Policy.
 - Jede Restriktion, die der PDP anwendet, wird **auditiert** — prüfe das
   Ledger nach einer verweigerten Anfrage.
 

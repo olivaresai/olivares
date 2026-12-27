@@ -18,7 +18,7 @@ type batchListResponse struct {
 }
 
 // batchEntry is one message batch's inventory metadata. The connector reads only
-// the governance-relevant fields: identity, status, model, request counts and
+// the governance-relevant fields: identity, status, request counts and
 // lifecycle timestamps. It never reads the request payloads (results_url content).
 type batchEntry struct {
 	ID                string        `json:"id"`
@@ -46,23 +46,20 @@ func (r requestCounts) totalLines() int64 {
 	return r.Processing + r.Succeeded + r.Errored + r.Canceled + r.Expired
 }
 
-// fileListResponse is GET /v1/files. Cursor pagination via first_id/last_id +
-// has_more.
+// fileListResponse is GET /v1/files. Pagination is by the page query parameter and
+// next_page.
 type fileListResponse struct {
-	Data    []fileEntry `json:"data"`
-	HasMore bool        `json:"has_more"`
-	FirstID string      `json:"first_id"`
-	LastID  string      `json:"last_id"`
+	Data     []fileEntry `json:"data"`
+	NextPage string      `json:"next_page"`
 }
 
-// fileEntry is one file's inventory metadata. The connector reads identity, size,
-// purpose and timestamps — never the file content (docs/SECURITY-HARDENING.md).
+// fileEntry is one file's inventory metadata. The connector reads identity, size
+// and timestamps — never the file content (docs/SECURITY-HARDENING.md).
 type fileEntry struct {
 	ID           string `json:"id"`
 	Filename     string `json:"filename"`
 	MIMEType     string `json:"mime_type"`
 	SizeBytes    int64  `json:"size_bytes"`
-	Purpose      string `json:"purpose"`
 	Downloadable bool   `json:"downloadable"`
 	CreatedAt    string `json:"created_at"`
 }

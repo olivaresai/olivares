@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Olivares AI behind a reverse proxy that terminates TLS: your own Traefik, nginx or Caddy, or
+# the one of a platform such as Dokploy, Coolify or Easypanel. The proxy holds the certificate
+# and reaches this server over plain HTTP, on a Docker network they share.
+#
+# A COMPLETE FILE, used in place of docker-compose.yml, because a platform takes one file:
+#
+#   OLIVARES_PUBLIC_URL=https://olivares.example.com \
+#     docker compose -f deploy/compose/docker-compose.proxy.yml up --wait --wait-timeout 120
+#
+# In a platform, choose this file from the repository, send your domain to the service
+# `olivares`, port 8443, over HTTP, and set OLIVARES_PUBLIC_URL to the domain's https://
+# address. A proxy in a Compose project of its own joins this one's network:
+#
+#   docker network connect olivares_default <proxy container>
+#
+# IT PUBLISHES NO PORT, AND MUST NOT. Nothing on 8443 or 8444 is encrypted here, so only the
+# containers on its networks may reach them. Without a proxy, use docker-compose.yml.
+#
+# The Postgres, backup and agentops overrides layer on this file as on docker-compose.yml,
+# which explains the lines both have. The lines that differ are marked PROXY.
+name: olivares
+
+services:
+  olivares:
+    # release
+    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.6}
+    # /release
+    # PROXY: no container_name. A platform names its containers itself.
+    hostname: olivares
+    command:
+      - serve
+      - --listen=:8443
+      - --grpc-listen=:8444
+      - --data-dir=/var/lib/olivares
+      - --checkpoint-interval=1h
+    environment:
+      # PROXY: serve 8443 and 8444 without TLS. The server refuses to start this way unless
+      # the address below starts with https://.
+      OLIVARES_PLAIN_HTTP_BEHIND_PROXY: "true"
+      # PROXY: the address browsers open at the proxy. Sign-in, passkeys and links use it.
+      OLIVARES_PUBLIC_URL: "${OLIVARES_PUBLIC_URL:?set it to the https:// address browsers open at your proxy}"
+      # PROXY: the networks a proxy may connect from. Only containers that share a network
+      # with this one reach it, so the default is every private range Docker uses. Narrow it
+      # to the proxy's own network when you know it:
+      #   docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
+      # Do it when browsers come from private addresses, such as a company network or a VPN:
+      # with the default, one of those browsers could choose the address that its failed
+      # sign-ins count against. Make the proxy replace X-Forwarded-For too; in nginx:
+      #   proxy_set_header X-Forwarded-For $remote_addr;
+      OLIVARES_LOGIN_TRUSTED_PROXIES: "${OLIVARES_LOGIN_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8}"
+      OLIVARES_SETUP_TOKEN: "${OLIVARES_SETUP_TOKEN:-}"
+      HOME: /var/lib/olivares/home
+      OLIVARES_DATA_DIR: /var/lib/olivares
+    # PROXY: no ports. Never publish 8443 or 8444 from this file: nothing on them is encrypted.
+    volumes:
+      - olivares-data:/var/lib/olivares
+      - "${OLIVARES_PROJECT_DIR:-olivares-project}:/project"
+      - olivares-trust:/etc/olivares/trust
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp:size=${OLIVARES_TMP_SIZE:-2g},noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - apparmor=${OLIVARES_APPARMOR_PROFILE:-docker-default}
+      - seccomp=../seccomp/olivares-sessions.json
+      - systempaths=unconfined
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          cpus: "0.1"
+          memory: 256M
+    restart: unless-stopped
+    stop_grace_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/olivares
+        - readyz
+        # PROXY: the probe speaks plain HTTP too.
+        - --server=http://127.0.0.1:8443
+        - --timeout=3s
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 190s
+
+volumes:
+  olivares-data:
+  olivares-project:
+  olivares-trust:

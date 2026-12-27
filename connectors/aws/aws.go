@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -48,7 +49,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		return err
 	}
 	s.cfg = c
-	s.client = &http.Client{Timeout: c.timeout}
+	s.client = &http.Client{Timeout: c.timeout, Transport: keyguard.Transport(nil)}
 	return nil
 }
 
@@ -118,5 +119,5 @@ func (s *Source) httpClient() *http.Client {
 	if s.client != nil {
 		return s.client
 	}
-	return &http.Client{Timeout: defaultTimeout}
+	return &http.Client{Timeout: defaultTimeout, Transport: keyguard.Transport(nil)}
 }

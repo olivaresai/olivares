@@ -7,6 +7,7 @@ package governance_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -244,6 +245,53 @@ func TestApprovalSweepEscalatesThenExpiresOnce(t *testing.T) {
 	resolved := resolvedPayloads(t, h)
 	if len(resolved) != 1 || resolved[0].Outcome != "expired" || resolved[0].ApprovalID != r.body["id"].(string) {
 		t.Fatalf("sweep must emit exactly one expired approval.resolved, got %+v", resolved)
+	}
+}
+
+// The sweep runs every 30 seconds, so a request that only waits must leave nothing in the audit
+// ledger, whether a person asks for the sweep or the engine runs it. What a sweep did is
+// recorded once.
+func TestApprovalSweepRecordsOnlyWhatItDid(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		request map[string]any
+		want    int
+	}{
+		{"waiting", map[string]any{"action": "deploy"}, 0},
+		{"expired", map[string]any{"action": "deploy", "expires_in_seconds": 60}, 1},
+		{"escalated", map[string]any{"action": "deploy", "escalate_in_seconds": 60}, 1},
+	} {
+		for _, asked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, asked for %t", c.name, asked), func(t *testing.T) {
+				h := newHarnessWith(t, harnessOpts{storeSharesClock: true})
+				admin := h.adminLogin()
+				tenant := h.createOrg(admin, "acme")
+				_, editor := h.roleUser(admin, tenant, "ed@x.io", "editor")
+				if r := h.createApproval(editor, tenant, c.request); r.code != http.StatusCreated {
+					t.Fatalf("create = %d %s", r.code, r.raw)
+				}
+				h.clk.advance(2 * time.Minute)
+				for range 3 {
+					if asked {
+						if r := h.do("POST", govPath+"/approvals/sweep", admin, nil, tenantHdr(tenant)); r.code != http.StatusOK {
+							t.Fatalf("sweep = %d %s", r.code, r.raw)
+						}
+					} else if _, err := h.gov.SweepTenant(t.Context(), tenant); err != nil {
+						t.Fatal(err)
+					}
+					h.clk.advance(time.Second)
+				}
+				got := 0
+				for _, action := range h.auditActions(tenant) {
+					if action == "governance.approval.sweep" {
+						got++
+					}
+				}
+				if got != c.want {
+					t.Errorf("%d audit entries for three sweeps, want %d", got, c.want)
+				}
+			})
+		}
 	}
 }
 

@@ -44,15 +44,13 @@ func TestBindCommandChannelCommandAndOneLineP24(t *testing.T) {
 		}
 	}
 
-	for _, a := range []string{"", ChannelActionRetry, ChannelActionBind, ChannelActionWayBack} {
+	for _, a := range []string{"", ChannelActionRetry, ChannelActionBind, ChannelActionWayBack, ChannelActionInspect} {
 		if !validRecordedAction(a) {
 			t.Fatalf("validRecordedAction(%q) = false, want true", a)
 		}
 	}
-	for _, a := range []string{ChannelActionInspect, "delete_all"} {
-		if validRecordedAction(a) {
-			t.Fatalf("validRecordedAction(%q) = true, want false", a)
-		}
+	if a := "delete_all"; validRecordedAction(a) {
+		t.Fatalf("validRecordedAction(%q) = true, want false", a)
 	}
 
 	// OneLine collapses whitespace, redacts /ctx/<token>, and bounds to 600 bytes + ellipsis.

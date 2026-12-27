@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -23,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // Permission tiers for the OPERATE surface (verb-namespaced so roles grant by
@@ -253,19 +255,20 @@ func (m *Module) runtimeRoutes(reg api.RouteRegistrar) {
 	reg.Handle("PUT", "/limit-resume-settings", permRunWrite, m.handleLimitResumeSettings)
 	// The tools a run can name, from the engine's one table (tools_api.go).
 	reg.Handle("GET", "/tools", permRunRead, m.handleListTools)
-	// What the runs the caller may read used, totalled by model, account, provider or tool.
-	// Usage is a place of the people who hold the provider accounts' read, not a member's
-	// (memberModulePerms in core/auth).
-	reg.Handle("GET", "/usage", permAccountRead, m.handleRunUsage)
+	// What the runs the caller may read used, totaled by model, account, provider or tool. It
+	// asks what GET /runs asks, since it totals those rows: everybody who starts sessions reads
+	// their own usage, a member too, without what it cost (run_money.go).
+	reg.Handle("GET", "/usage", permRunRead, m.handleRunUsage)
 	// The uses of each governed connection per person, from the record (CS-12).
 	reg.Handle("GET", "/usage/connections", permRunRead, m.handleConnectionUsage)
 	// The caller's own uses of the secrets the store opened for them, from the record's counts.
 	reg.Handle("GET", "/usage/secrets", permRunRead, m.handleSecretUsage)
-	// The limits the server sets per person (usage_limits.go): one's own to
-	// read; other people's, and every change, the administrator's.
+	// The limits the server sets per person (usage_limits.go): everyone reads, sets and
+	// removes their own, so the routes ask the read permission, as the person's own devices
+	// and pins do; the handlers ask sessions:run:admin for anyone else's.
 	reg.Handle("GET", "/usage/limits", permRunRead, m.handlePersonLimits)
-	reg.Handle("PUT", "/usage/limits", permRunAdmin, m.handleSetPersonLimit)
-	reg.Handle("DELETE", "/usage/limits/{id}", permRunAdmin, m.handleRemovePersonLimit)
+	reg.Handle("PUT", "/usage/limits", permRunRead, m.handleSetPersonLimit)
+	reg.Handle("DELETE", "/usage/limits/{id}", permRunRead, m.handleRemovePersonLimit)
 	// The cockpit: the caller's own sessions in work, each with what it needs from them,
 	// and their counts (runs_in_work.go). Olivares AI Engineer (core/api placedRoutes).
 	reg.Handle("GET", "/cockpit", permRunRead, m.handleRunsInWork)
@@ -433,7 +436,7 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 		idemClaim = claim
 		defer idemClaim.abort()
 	}
-	// Refuse a name the rename refuses, one a session already holds, and a known
+	// Refuse a name the rename refuses, one a session of the caller already holds, and a known
 	// runner mismatch, before resolving (and possibly creating) the default profile:
 	// a refused launch leaves nothing behind. In-process launches repeat these
 	// checks in createRunInternal.
@@ -441,7 +444,7 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 		writeRunErr(w, r, err)
 		return
 	}
-	if err := m.refuseHeldRunName(r.Context(), mc.Tenant, strings.TrimSpace(body.Name)); err != nil {
+	if err := m.refuseHeldRunName(r.Context(), mc.Tenant, nameOwnerOfCaller(mc.Principal), strings.TrimSpace(body.Name)); err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
@@ -624,13 +627,17 @@ func (m *Module) callerQuestions(ctx context.Context, mc api.ModuleContext) call
 		runUnrestricted: sync.OnceValue(func() bool { return m.mayRunUnrestricted(ctx, mc) }),
 		secretEnv:       sync.OnceValue(func() bool { return m.mayUseSecretEnv(ctx, mc) }),
 		grantedSecrets:  m.askGrantedSecrets(mc.Tenant, mc.Principal),
+		belowEdition:    m.askSecretsBelowEdition(mc.Tenant, mc.Principal),
 		person:          auth.PersonRefOf(mc.Principal),
 		attachesSecrets: sync.OnceValue(m.askAttachesSecrets(ctx, mc.Tenant, mc.Principal)),
+		secretStepUp:    func() error { return secretStepUp(ctx, mc.Principal) },
 		profileAccess:   m.askProfileAccess(ctx, mc.Tenant, mc.Principal),
 		modelAccess:     m.askModelAccess(ctx, mc.Tenant, mc.Principal),
-		userGroups:      mc.Principal.GroupsIn(mc.Tenant),
+		userGroups:      mc.Principal.RestrictingGroupsIn(mc.Tenant),
 		standing:        m.askStanding(ctx, mc.Tenant, mc.Principal),
 		workspaceRights: m.askWorkspaceRights(ctx, mc.Tenant, mc.Principal, func(q auth.Request) bool { return mc.Admission != nil && mc.Admission(ctx, q) }),
+		folderHeld:      m.askFolderHeld(mc.Tenant, mc.Principal, mc.Admission),
+		folderAsOf:      m.rt.folderRights.changes.Load(),
 		networkAccess:   m.askNetworkAccess(ctx, mc.Tenant, mc.Principal),
 		providerReach: func(askCtx context.Context, rec ProviderRecord) ProviderReach {
 			return m.providerReachFor(askCtx, mc, rec)
@@ -668,15 +675,19 @@ func (m *Module) principalAsks(ctx context.Context, tenant model.TenantID, p aut
 		runUnrestricted: func() bool { return m.principalMayRunUnrestricted(ctx, tenant, p) },
 		secretEnv:       func() bool { return m.principalMayUseSecretEnv(ctx, tenant, p) },
 		grantedSecrets:  m.askGrantedSecrets(tenant, p),
+		belowEdition:    m.askSecretsBelowEdition(tenant, p),
 		person:          auth.PersonRefOf(p),
 		attachesSecrets: m.askAttachesSecrets(ctx, tenant, p),
+		secretStepUp:    func() error { return unattendedSecretStepUp(p) },
 		profileAccess:   m.askProfileAccess(ctx, tenant, p),
 		modelAccess:     m.askModelAccess(ctx, tenant, p),
-		userGroups:      p.GroupsIn(tenant),
+		userGroups:      p.RestrictingGroupsIn(tenant),
 		standing:        m.askStanding(ctx, tenant, p),
 		workspaceRights: m.askWorkspaceRights(ctx, tenant, p, func(q auth.Request) bool {
 			return m.WorkAuthorizer != nil && m.WorkAuthorizer.Authorize(ctx, q).Allow
 		}),
+		folderHeld:    m.askFolderHeld(tenant, p, nil),
+		folderAsOf:    m.rt.folderRights.changes.Load(),
 		networkAccess: m.askNetworkAccess(ctx, tenant, p),
 		providerReach: func(askCtx context.Context, rec ProviderRecord) ProviderReach {
 			return m.providerReachFor(askCtx, api.ModuleContext{Tenant: tenant, Principal: p}, rec)
@@ -959,7 +970,7 @@ func (m *Module) handleListRuns(w http.ResponseWriter, r *http.Request, mc api.M
 			decorateRunPin(&dto, rec, pins)
 			decorateRunMark(&dto, rec, marks)
 			dto.WorkLeaseState = runWorkLeaseState(r.Context(), sc, rec)
-			if dto.State == stateStopped && (endedByTheEngine(dto.Reason) || dto.ResumeApprovalRef != "") {
+			if (dto.State == stateStopped && (endedByTheEngine(dto.Reason) || dto.ResumeApprovalRef != "")) || strings.Contains(dto.Reason, approvalCutDetail) {
 				if lt, ltErr := lastRunTurn(r.Context(), sc, dto.RunRef); ltErr == nil {
 					dto.LastTurn = lt
 				}
@@ -1284,8 +1295,9 @@ func (m *Module) handleStopRun(w http.ResponseWriter, r *http.Request, mc api.Mo
 		return
 	}
 	ref := chi.URLParam(r, "ref")
+	ctx := withStopper(r.Context(), mc.Principal)
 	if body.WorkLeaseFence != nil {
-		if err := m.StopForWork(r.Context(), mc.Tenant, ref, *body.WorkLeaseFence, body.Reason); err != nil {
+		if err := m.StopForWork(ctx, mc.Tenant, ref, *body.WorkLeaseFence, body.Reason); err != nil {
 			writeRuntimeControlErr(w, r, err)
 			return
 		}
@@ -1297,7 +1309,7 @@ func (m *Module) handleStopRun(w http.ResponseWriter, r *http.Request, mc api.Mo
 		writeJSON(w, http.StatusOK, dto)
 		return
 	}
-	dto, err := m.stopRun(r.Context(), mc.Tenant, ref, mc.Principal.Actor(), mc.Principal.ActorKind())
+	dto, err := m.stopRun(ctx, mc.Tenant, ref, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -1341,6 +1353,13 @@ func (m *Module) handleResumeRun(w http.ResponseWriter, r *http.Request, mc api.
 		if err := m.checkLimitResumeEdition(&mc); err != nil {
 			writeRunErr(w, r, err)
 			return
+		}
+		// A running session is stopped now and resumed at the reset, with nobody there to ask.
+		if rec, err := m.loadRun(r.Context(), mc.Tenant, ref); err == nil {
+			if err := m.callerQuestions(r.Context(), mc).refuseStoredSecrets(rec); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
 		}
 		credential, _ := auth.QueuedCredentialFrom(mc.Principal)
 		dto, err := m.scheduleLimitResume(r.Context(), mc.Tenant, ref, mc.Principal, credential)
@@ -1628,13 +1647,17 @@ func (m *Module) handleAttachRun(w http.ResponseWriter, r *http.Request, mc api.
 			}
 			historyRead = read
 		} else if rec.String(colRunProfileDriver) == providerDriverOpenCode {
-			// A run this engine holds is shown from its ring, which also holds the replay
-			// OpenCode sends when a session is resumed: a stored copy beside it would show
-			// every message twice. A run it no longer holds (after an engine restart or
-			// upgrade) has only OpenCode's own record.
-			if lr == nil {
+			// The ring holds a conversation that began with this launch. OpenCode sends nothing
+			// of one it goes on with (session/resume), so what was said before the launch is only
+			// in OpenCode's own record, as all of it is for a run this engine no longer holds.
+			if lr == nil || lr.hasStoredConversation {
+				var window *openCodeWindow
+				if lr != nil {
+					windowRing, windowStart = lr.ring, start(lr)
+					window = newOpenCodeWindow(windowRing, windowStart)
+				}
 				lines, historyErr := readHistoryWaiting(rc, w, func() ([]string, error) {
-					return m.openCodeHistory(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc.Tenant, rec)
+					return m.openCodeHistory(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc.Tenant, rec, window)
 				})
 				if errors.Is(historyErr, errHistoryWrite) {
 					return
@@ -1642,6 +1665,7 @@ func (m *Module) handleAttachRun(w http.ResponseWriter, r *http.Request, mc api.
 				if historyErr != nil {
 					lines = []string{noticeLine(historyErr.Error())}
 				}
+				historyRead = historyErr == nil
 				for _, line := range lines {
 					if writeSSE(rc, w, "history", map[string]string{"line": line}) != nil {
 						return
@@ -1981,19 +2005,27 @@ func writeRunErr(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	var coded *codedRunErr
 	if errors.As(err, &coded) {
-		if coded.code == "policy_unavailable" {
+		if coded.code == "policy_unavailable" || coded.code == "rights_data_unavailable" {
 			w.Header().Set("Retry-After", "5")
 		}
+		logRunFault(r, coded.status, err)
 		writeJSON(w, coded.status, api.ErrorBody(coded.code, coded.msg))
 		return
 	}
 	var re *runErr
 	if errors.As(err, &re) {
-		if seconds, busy := RetryAfter(err); busy {
-			// A read refused for a busy tool home has already waited this long (holdHome).
+		if seconds, passes := RetryAfter(err); passes {
 			w.Header().Set("Retry-After", strconv.Itoa(seconds))
 		}
+		logRunFault(r, re.status, err)
 		writeJSON(w, re.status, errorBody(re.msg))
+		return
+	}
+	// A child the host cannot confine (a terminal, the engine's git) was not started: the fixed
+	// sentence says why, and what the host is missing.
+	var host *confine.HostLimitError
+	if errors.As(err, &host) {
+		writeJSON(w, http.StatusBadGateway, errorBody(host.Error()))
 		return
 	}
 	// A write that names a person whose standing refuses it (a removal under way) is a
@@ -2002,6 +2034,19 @@ func writeRunErr(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	writeStoreError(w, r, err)
+}
+
+// logRunFault logs a runErr that is a fault of the server's (500): its sentence is for the
+// person, and the cause it keeps behind it (refusalWithCause) is said nowhere else.
+func logRunFault(r *http.Request, status int, err error) {
+	if status != http.StatusInternalServerError {
+		return
+	}
+	var caused *causedRunErr
+	if errors.As(err, &caused) {
+		err = fmt.Errorf("%s: %w", caused.msg, caused.cause)
+	}
+	api.LogRequestFailed(r.Context(), err)
 }
 
 // writeRuntimeControlErr preserves both error vocabularies crossed by the K2

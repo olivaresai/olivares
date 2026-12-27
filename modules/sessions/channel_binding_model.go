@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -260,6 +261,9 @@ type ProtocolBindingReconcileResult struct {
 	Binding    ProtocolBinding              `json:"resource"`
 	Replayed   bool                         `json:"-"`
 }
+
+// ErrProtocolBindingNoGateway is a check of a connection no gateway of this server serves.
+var ErrProtocolBindingNoGateway = errors.New("sessions: no gateway of this server serves this protocol")
 
 // ProtocolBindingRemoteReconciler is implemented at the composition root.
 // TestProtocolBinding may perform an authenticated remote read but MUST NOT

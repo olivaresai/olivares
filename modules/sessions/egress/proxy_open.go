@@ -125,7 +125,23 @@ func (p *proxy) serveOpen(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "session destination unavailable", http.StatusBadGateway)
 		},
 	}
-	forward.ServeHTTP(streamingWriter{p.observeResponseHeaders(w, r.URL.Hostname())}, r)
+	if p.listeners[r.URL.Host] == nil {
+		// What a service of the engine for this session answers is no provider's quota.
+		w = p.observeResponseHeaders(w, r.URL.Hostname())
+	}
+	forward.ServeHTTP(streamingWriter{w}, r)
+}
+
+// dialOpen reaches a destination the policy does not list: a service of the engine for this session
+// at its exact address (listener.go), and any other over the organization's network.
+func (p *proxy) dialOpen(ctx context.Context, network, address string) (net.Conn, error) {
+	l := p.listeners[address]
+	if l == nil {
+		return p.openDial(ctx, network, address)
+	}
+	ctx, cancel := context.WithTimeout(ctx, openDialTimeout)
+	defer cancel()
+	return l.dial(ctx)
 }
 
 // serveOpenTunnel relays a CONNECT to any host and port as an opaque tunnel.
@@ -135,7 +151,7 @@ func (p *proxy) serveOpenTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), openDialTimeout)
-	upstream, err := p.openDial(ctx, "tcp", r.Host)
+	upstream, err := p.dialOpen(ctx, "tcp", r.Host)
 	cancel()
 	if why := refusal(err); why != "" {
 		http.Error(w, why, http.StatusForbidden)
@@ -178,7 +194,7 @@ func (p *proxy) openTransport() http.RoundTripper {
 		p.openRT = airgap.GuardTransport(&http.Transport{
 			Proxy: nil,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				c, err := p.openDial(ctx, network, address)
+				c, err := p.dialOpen(ctx, network, address)
 				if err != nil {
 					return nil, err
 				}
